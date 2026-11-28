@@ -16,10 +16,10 @@ import pytest
 from tests import ARCH, TOML, commit_base, config, edit, git, ours, xcraft
 from xcraft import branches, buildid, buildkey, devbuilds
 from xcraft import build as building
-from xcraft.builds import BuildId, builds_path, load_builds, save_builds
+from xcraft.buildenv.buildlock import BuildId, builds_path, load_builds, save_builds
+from xcraft.buildenv.lock import Lock, load_lock, save_lock
 from xcraft.cache import cache_keys, cached_build
 from xcraft.iso import checkout_iso, dev_suffixes, iso_key, iso_name
-from xcraft.lock import Lock, load_lock, save_lock
 from xcraft.project import Project
 
 if TYPE_CHECKING:

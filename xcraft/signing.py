@@ -23,8 +23,9 @@ from typing import TYPE_CHECKING
 
 from rich.markup import escape
 
-from xcraft import container, process
-from xcraft.container import ContainerError, side_image
+from xcraft import process
+from xcraft.buildenv import container
+from xcraft.buildenv.container import ContainerError, side_image
 from xcraft.display import console
 from xcraft.process import sha256_of
 from xcraft.project import fingerprint, write_atomically

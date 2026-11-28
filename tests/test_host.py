@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import xcraft
-from xcraft import host
-from xcraft.host import Fix
+from xcraft.buildenv import host
+from xcraft.buildenv.host import Fix
 
 if TYPE_CHECKING:
     from pathlib import Path

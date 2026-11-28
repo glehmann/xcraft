@@ -1,7 +1,7 @@
 """The compiler caches of the packages, shared through the remote storage.
 
 Each package built with a compiler ccache wraps has its own ccache directory, which the builds of CI fill: their build
-roots have ccache, see buildenv/resolve.py. It is shared as a signed tree,
+roots have ccache, see buildenv/scripts/resolve.py. It is shared as a signed tree,
 ``.xcraft/ccache/<arch>/<package>/``, with an object by entry, at its path in the directory, rather than read from the
 storage by ccache itself, as the builds run without the network: a build without a local compiler cache gets it first.
 Only what one side has and the other has not is transferred, see push() and fetch(). The entries are compressed again
@@ -16,10 +16,10 @@ from typing import TYPE_CHECKING
 
 from rich.markup import escape
 
-from xcraft import container, pinned
-from xcraft.container import DNF_LOCK
+from xcraft.buildenv import container, pinned
+from xcraft.buildenv.container import DNF_LOCK
+from xcraft.buildenv.lock import cached_lock
 from xcraft.display import activity, console
-from xcraft.lock import cached_lock
 from xcraft.process import sha256_of
 from xcraft.storage import remote, trees
 

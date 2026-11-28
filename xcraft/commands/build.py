@@ -11,6 +11,7 @@ import typer
 
 from xcraft import build as building
 from xcraft import builders, buildkey
+from xcraft.buildenv.graph import dependents
 from xcraft.cache import cached_build, previous_duration
 from xcraft.commands import (
     Arch,
@@ -27,7 +28,6 @@ from xcraft.commands import (
 )
 from xcraft.devbuilds import dev_keys
 from xcraft.display import console, duration, hint
-from xcraft.graph import dependents
 from xcraft.project import Project
 
 

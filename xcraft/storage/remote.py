@@ -5,7 +5,7 @@ in ``.xcraft/``, what xcraft keeps for itself: the source archives, as
 ``.xcraft/sources/<sha256>/<filename>`` like the local source cache, and the
 builds, as ``.xcraft/builds/<arch>/<package>/<key>/`` trees, with the signed
 builds, the compiler caches, the resolutions, the public keys, the ISOs of the checkouts, and the
-copy of the pinned upstream packages, see xcraft.upstream_copy.
+copy of the pinned upstream packages, see xcraft.buildenv.upstream_copy.
 Garage, like other S3 storages, stores identical files once: copies cost
 nothing, so builds are stored as their files, for the published repositories
 to be copies of them.
@@ -462,4 +462,4 @@ CCACHE = f"{INTERNAL}/ccache"
 
 
 RESOLVED = f"{INTERNAL}/resolved"
-"""The resolutions, a tree by architecture and key, see xcraft.resolution."""
+"""The resolutions, a tree by architecture and key, see xcraft.buildenv.resolution."""

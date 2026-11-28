@@ -9,9 +9,10 @@ import shutil
 import threading
 from typing import TYPE_CHECKING
 
-from xcraft import ccache, links, localrepo, resolution
+from xcraft import ccache, links
+from xcraft.buildenv import localrepo, resolution
+from xcraft.buildenv.container import DNF_LOCK, ROOT, local_repos, repo_file, run_container
 from xcraft.cache import BuildError, cache_keys, deps_repo
-from xcraft.container import DNF_LOCK, ROOT, local_repos, repo_file, run_container
 from xcraft.sources import fetch_sources, parse_manifest
 from xcraft.specs import STAGED_TIME, hash_dir, main_spec
 
@@ -19,9 +20,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
     from pathlib import Path
 
-    from xcraft.localrepo import LocalRepo
+    from xcraft.buildenv.localrepo import LocalRepo
+    from xcraft.buildenv.resolution import Resolved
     from xcraft.project import Project
-    from xcraft.resolution import Resolved
 
 
 def remove_tree(project: Project, name: str) -> None:

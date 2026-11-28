@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from xcraft.buildenv.iso import copy_templates, prune_firmware
+from xcraft.buildenv.scripts.iso import copy_templates, prune_firmware
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -70,8 +70,8 @@ the repositories publish other contents of the same version: the builds get the 
 giving another version or architecture of a pinned package fails too, rather than pinning it.
 
 The pinned RPMs are downloaded once by machine, into a store the projects share, checked against their SHA-256 there
-and before use, and installed from a repository of the pins only, see `xcraft.pinned`. Our copy of the upstream
-packages keeps those the repositories drop, see `xcraft.upstream_copy`.
+and before use, and installed from a repository of the pins only, see `xcraft.buildenv.pinned`. Our copy of the upstream
+packages keeps those the repositories drop, see `xcraft.buildenv.upstream_copy`.
 
 A table has one pin by name: another architecture of the same name, like a multilib i686 package, needs another
 format.
@@ -100,12 +100,12 @@ the resolutions no longer find keeps what the lock has.
 
 They are resolved by dnf, without installing anything, natively for every architecture, against the upstream
 repositories in the locked versions, our copy of them, and a repository of the metadata of our binary packages,
-written from their specs and what their builds recorded, see `xcraft.resolution` and `buildenv/resolve.py`. The
-results are cached by what they are resolved from, but the epoch-version-releases of our packages: a new release of
-one of them resolves nothing again. A cached result is used only while the binary packages of ours that a package
-refers to with a version, or in a rich dependency, have the epoch-version-releases it was resolved with: the
-resolution itself lists them, from all the packages of the repositories, upstream ones included, the build
-requirements of ours, and the requests of what is published. The architectures
+written from their specs and what their builds recorded, see `xcraft.buildenv.resolution` and
+`buildenv/scripts/resolve.py`. The results are cached by what they are resolved from, but the epoch-version-releases of
+our packages: a new release of one of them resolves nothing again. A cached result is used only while the binary
+packages of ours that a package refers to with a version, or in a rich dependency, have the epoch-version-releases it
+was resolved with: the resolution itself lists them, from all the packages of the repositories, upstream ones included,
+the build requirements of ours, and the requests of what is published. The architectures
 not cached are resolved at the same time.
 
 ### What the builds record

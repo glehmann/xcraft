@@ -10,10 +10,10 @@ from rich.text import Text
 
 from xcraft import build as building
 from xcraft import vm
+from xcraft.buildenv.graph import dependents
 from xcraft.cache import release_suffix
 from xcraft.commands import Arch, Dev, Final, Jobs, Key, NoCheck, Packages, dev_ident, prepared_project, sign_builds
 from xcraft.display import COMMAND, activity, console
-from xcraft.graph import dependents
 from xcraft.hosts import REMOTE, Host, connected, copy_repo, ssh_host, upgrade_packages
 from xcraft.packages import is_debug
 from xcraft.project import Project

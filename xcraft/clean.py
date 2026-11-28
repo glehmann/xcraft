@@ -13,9 +13,9 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field, TypeAdapter
 
 from xcraft import process
-from xcraft.container import BUILD_IMAGE, SIDE_IMAGES, side_name
-from xcraft.localrepo import OUTPUT_MARKER
-from xcraft.resolution import resolutions_read
+from xcraft.buildenv.container import BUILD_IMAGE, SIDE_IMAGES, side_name
+from xcraft.buildenv.localrepo import OUTPUT_MARKER
+from xcraft.buildenv.resolution import resolutions_read
 from xcraft.sources import read_manifest
 from xcraft.specs import specs_read
 

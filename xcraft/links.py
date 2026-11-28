@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from pydantic import TypeAdapter
 
 from xcraft import process
-from xcraft.container import BUILDENV
+from xcraft.buildenv.container import BUILDENV
 from xcraft.display import messages
 from xcraft.project import write_atomically
 

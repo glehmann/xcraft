@@ -2,7 +2,7 @@
 need, of an architecture, resolved from the lock and the specs.
 
 dnf resolves them without installing anything, in the base image of the host,
-natively, for any architecture (see buildenv/resolve.py): the image from the
+natively, for any architecture (see buildenv/scripts/resolve.py): the image from the
 packages of the base image and those of the configuration, and the build root
 of each package of ours from its BuildRequires, against the upstream
 repositories, in the locked versions, and a repository of our binary packages,
@@ -27,14 +27,22 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 from rich.markup import escape
 
-from xcraft import upstream_copy
-from xcraft.buildenv.resolve import canonical, evrs_of, follows
-from xcraft.builds import drop_gone
-from xcraft.container import BUILDENV, PACKAGES, SIDE_IMAGES, base_packages, repo_file, run_natively, source_repos
+from xcraft.buildenv import upstream_copy
+from xcraft.buildenv.buildlock import drop_gone
+from xcraft.buildenv.container import (
+    BUILDENV,
+    PACKAGES,
+    SIDE_IMAGES,
+    base_packages,
+    repo_file,
+    run_natively,
+    source_repos,
+)
+from xcraft.buildenv.graph import reachable
+from xcraft.buildenv.localrepo import extra_rpms
+from xcraft.buildenv.lock import Locked, Pin, cached_lock, choose_versions, load_lock, save_lock
+from xcraft.buildenv.scripts.resolve import canonical, evrs_of, follows
 from xcraft.display import activity, console
-from xcraft.graph import reachable
-from xcraft.localrepo import extra_rpms
-from xcraft.lock import Locked, Pin, cached_lock, choose_versions, load_lock, save_lock
 from xcraft.packages import dep_name
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import write_atomically
@@ -44,18 +52,18 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
-    from xcraft.lock import Lock
+    from xcraft.buildenv.lock import Lock
     from xcraft.project import Project, Remote
     from xcraft.signing import Signer
 
 _SCRIPT = BUILDENV / "resolve.py"
 ISO_TOOLS = ["dosfstools", "kmod", "mtools", "xorriso"]
 """The packages of the tools making the ISO, which the image does not have, on all the architectures: kmod for the
-firmware of the modules of the installer, by modinfo, see buildenv/iso.py."""
+firmware of the modules of the installer, by modinfo, see buildenv/scripts/iso.py."""
 BIOS_TOOLS = ["memtest86+", "syslinux-nonlinux"]
 """The packages of the tools of the BIOS, on x86 only."""
 ISO_ARCHES = ("x86_64", "x86_64_v2", "aarch64")
-"""The architectures of the ISOs, those of their boot loaders, see buildenv/iso.py."""
+"""The architectures of the ISOs, those of their boot loaders, see buildenv/scripts/iso.py."""
 
 
 def iso_tools(arch: str) -> list[str]:

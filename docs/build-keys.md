@@ -68,9 +68,9 @@ key, the same tree, whatever the checkout, its umask, its file times, and its em
 A package linked to its source tree, see
 [Linking a package to its source tree](builds.md#linking-a-package-to-its-source-tree), has the hash of its directory
 with the tree: the SHA-256 of the JSON of the array of the hash of the directory, the commit `git archive` makes its
-archive of, `xcraft.links.FORMAT`, and the SHA-256 of `buildenv/sync.py`, which synchronizes the directory of its
-sources with it. Its build ID is of its directory alone: a tree never changes `xcraft.builds`. Its build tree keeps the
-`BUILD/` of the previous one, which only the files of the tree change, see `xcraft.links`.
+archive of, `xcraft.links.FORMAT`, and the SHA-256 of `buildenv/scripts/sync.py`, which synchronizes the directory of
+its sources with it. Its build ID is of its directory alone: a tree never changes `xcraft.builds`. Its build tree keeps
+the `BUILD/` of the previous one, which only the files of the tree change, see `xcraft.links`.
 
 ## The recipe
 
@@ -82,8 +82,8 @@ of the JSON, keys sorted, of an array of:
 2. **The image and the scripts of the builds**: `recipe_key()`, the SHA-256 of the concatenation of the template of the
    repository of our builds, `REPO_FILE`, and of the `Containerfile` of the build environment, `rpmbuild`,
    `macros.archives`, `archives.lua`, `build.sh`, `chroot.py`, `record.py`, `made.py` and `rpmdeps.py`, of
-   `xcraft/buildenv/`. A change of them which makes the same packages, like a fix of how a build fails, or of a comment,
-   maps its hash to the earliest one making the same packages, in `_SAME_BUILDS`, to keep the builds.
+   `xcraft/buildenv/scripts/`. A change of them which makes the same packages, like a fix of how a build fails, or of a
+   comment, maps its hash to the earliest one making the same packages, in `_SAME_BUILDS`, to keep the builds.
 3. The packages of the root of the image, where the builds run: `packages` of `xcraft.toml`, sorted. Not the base
    image, nor the packages of the image around the root, the tools of xcraft, like dnf or Python, which make nothing of
    the builds.
@@ -130,9 +130,9 @@ architecture of a pinned package fails too, rather than pinning it. See `buildke
 the lock, `lock.FORMAT`.
 
 The image and the build roots get the pinned packages only: they install from a repository of the pinned RPMs of
-their architecture, and nothing else upstream, see `xcraft.pinned`. Each RPM is downloaded once, into a store of the
-machine the projects share, kept there only when it has the SHA-256 of its pin, and checked again before a repository
-of it is used, by each command: one damaged in the store is downloaded again. A dynamic BuildRequires not
+their architecture, and nothing else upstream, see `xcraft.buildenv.pinned`. Each RPM is downloaded once, into a store
+of the machine the projects share, kept there only when it has the SHA-256 of its pin, and checked again before a
+repository of it is used, by each command: one damaged in the store is downloaded again. A dynamic BuildRequires not
 pinned yet is not installed: the build records it, it is pinned, and the package built again. The packages the base
 image has already, in their pinned versions, are not installed again: they are those of its digest. What the builds
 installed is checked against the pins too, by name, version and architecture, as the database of rpm has them, see
@@ -142,10 +142,10 @@ taking a layer of the cache of podman.
 ## The dependencies
 
 The packages of ours a package is built against are those whose binary packages its build root installs: those of
-its BuildRequires, of its dynamic BuildRequires, and what they require, see `xcraft.graph.build_deps()`, and those
-replacing upstream packages of the image, like `kernel-headers`, in all the builds but those of the packages they need.
-The build key of a package covers their build IDs, with theirs, so a change of a package changes the keys of all the
-packages built against it, directly or not.
+its BuildRequires, of its dynamic BuildRequires, and what they require, see `xcraft.buildenv.graph.build_deps()`, and
+those replacing upstream packages of the image, like `kernel-headers`, in all the builds but those of the packages they
+need. The build key of a package covers their build IDs, with theirs, so a change of a package changes the keys of all
+the packages built against it, directly or not.
 
 The dependencies are those of all the architectures: a package built against another one on one architecture only,
 with `%ifarch`, has it as a dependency on all of them, for the same key everywhere.
@@ -164,8 +164,9 @@ the image, like on its macros, may then have another one.
 Packages depending on each other, like a compiler and its runtime, are the strongly connected components of the
 graph of the dependencies. The packages of a component have the same `<inputs>`, those of all of them, and their keys
 differ only by their names: a change to one of them changes all their keys. They cannot be built, though: the build
-order refuses a cycle on an architecture, see `xcraft.graph.build_order()`, which must be broken first. The components
-are computed in the order of the dependencies, each after those it depends on, see `xcraft.graph.components()`.
+order refuses a cycle on an architecture, see `xcraft.buildenv.graph.build_order()`, which must be broken first. The
+components are computed in the order of the dependencies, each after those it depends on, see
+`xcraft.buildenv.graph.components()`.
 
 ## Reuses
 

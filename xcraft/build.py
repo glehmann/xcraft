@@ -20,8 +20,13 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 from rich.markup import escape
 from rich.text import Text
 
-from xcraft import buildid, buildkey, ccache, container, links, lint, pinned, progress, resolution
-from xcraft.builds import load_builds
+from xcraft import buildid, buildkey, ccache, links, lint, progress
+from xcraft.buildenv import container, pinned, resolution
+from xcraft.buildenv.buildlock import load_builds
+from xcraft.buildenv.container import ContainerError, built_image, run_dnf
+from xcraft.buildenv.graph import build_order, reachable
+from xcraft.buildenv.localrepo import REPO_FILE, LocalRepo, repo_id
+from xcraft.buildenv.lock import lock_path
 from xcraft.cache import (
     NOCHECK,
     BuildError,
@@ -37,7 +42,6 @@ from xcraft.cache import (
     untested,
 )
 from xcraft.checks import BuildRootChangedError, record_build, record_dynamic, record_rpm_deps, resolved_root
-from xcraft.container import ContainerError, built_image, run_dnf
 from xcraft.devbuilds import dev_keys, keep_built
 from xcraft.display import (
     Board,
@@ -54,9 +58,6 @@ from xcraft.display import (
     print_log_lines,
     tagged,
 )
-from xcraft.graph import build_order, reachable
-from xcraft.localrepo import REPO_FILE, LocalRepo, repo_id
-from xcraft.lock import lock_path
 from xcraft.packages import is_debug
 from xcraft.process import read_tail, thread_pool
 from xcraft.rpmbuild import build_container, prepare_tree, remove_tree, root_replacements, run_build
@@ -165,8 +166,8 @@ def differences(project: Project, name: str, key: str, other: str) -> list[str]:
 
 def compare(project: Project, name: str, build: tuple[Path, str], other: tuple[Path, str]) -> list[str]:
     """Return how the builds of `name` in the directories of `build` and `other`, each with its release suffix, differ,
-    see buildenv/same.py, nothing when they are the same: compared in the image of the host, as they do not depend on
-    the architecture.
+    see buildenv/scripts/same.py, nothing when they are the same: compared in the image of the host, as they do not
+    depend on the architecture.
     """
     with project.tmp_dir("same") as work:
         container.run(

@@ -9,10 +9,10 @@ import pytest
 
 from tests import TOML, config, ours
 from xcraft import buildid, buildkey
+from xcraft.buildenv.buildlock import BuildId, Builds, save_builds
+from xcraft.buildenv.lock import Lock, Pin, Recorded, save_lock
 from xcraft.buildkey import recipe_key
-from xcraft.builds import BuildId, Builds, save_builds
 from xcraft.cache import cache_keys
-from xcraft.lock import Lock, Pin, Recorded, save_lock
 from xcraft.project import Extra, Project
 from xcraft.specs import hash_dir
 

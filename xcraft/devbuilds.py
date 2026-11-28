@@ -10,16 +10,16 @@ from typing import TYPE_CHECKING
 from pydantic import TypeAdapter
 
 from xcraft import buildid
+from xcraft.buildenv.graph import components
 from xcraft.buildid import proposed
 from xcraft.buildkey import Inputs
 from xcraft.cache import BuildError, cache_keys
-from xcraft.graph import components
 from xcraft.project import write_atomically
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from xcraft.builds import BuildId
+    from xcraft.buildenv.buildlock import BuildId
     from xcraft.project import Project
 
 

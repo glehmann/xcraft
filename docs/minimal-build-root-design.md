@@ -2,7 +2,7 @@
 
 Status: implemented, but the parsing of the specs with the macros of the root, see [Spec parsing](#spec-parsing). mock
 and the package sets below were tried by hand on 2026-11-25. The image is now two: the image of the tools, of the
-host, and the root of each platform on it, see `buildenv/Containerfile.root`.
+host, and the root of each platform on it, see `buildenv/scripts/Containerfile.root`.
 
 ## Context and goals
 
@@ -35,7 +35,7 @@ Non-goals:
 
 ## Today
 
-`xcraft/buildenv/Containerfile` installs the `packages` of `xcraft.toml` and `container.PACKAGES`
+`xcraft/buildenv/scripts/Containerfile` installs the `packages` of `xcraft.toml` and `container.PACKAGES`
 (`dnf-plugins-core`, `createrepo_c`, `sudo`) on the base image; `build.sh` runs `dnf builddep`, the loop of the
 dynamic `BuildRequires`, `record.py`, and `rpmbuild` without gaining privileges, in a container without the network
 but its loopback interface.

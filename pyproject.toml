@@ -88,7 +88,7 @@ ignore = [
     "ARG001",  # unused-function-argument
 ]
 # a script run in the build environment, not a module
-"xcraft/buildenv/*" = [
+"xcraft/buildenv/scripts/*" = [
     "INP001",  # implicit-namespace-package
 ]
 # a check of rpmlint, installed among its own in the lint image, not a module of xcraft

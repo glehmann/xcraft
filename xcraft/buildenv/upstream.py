@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
-from xcraft.container import BUILDENV, image_tag, run_natively
+from xcraft.buildenv.container import BUILDENV, image_tag, run_natively
+from xcraft.buildenv.resolution import resolve_image
 from xcraft.packages import dep_name
-from xcraft.resolution import resolve_image
 
 if TYPE_CHECKING:
     from xcraft.project import Project

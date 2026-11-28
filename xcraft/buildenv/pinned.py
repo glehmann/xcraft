@@ -2,13 +2,11 @@
 
 Their RPMs are in a store of the machine, a podman volume the projects share, by their SHA-256: each one downloaded
 once, and kept only with the SHA-256 of its pin, from a copy of the remote storages, with its metadata, when one has
-them all, see xcraft.upstream_copy, or else from the upstream repositories, see buildenv/pin.py. The repository of the
-pins of an architecture is made once, in the store too, of those RPMs, checked against the pins before it is used, and
-mounted read-only on
-/pinned in the containers installing from it:
-the build of the image, see container.built_image(), and the builds, see buildenv/build.sh, which install nothing
-else upstream. The packages of the base image, of the same versions, are not installed again: they are those of its
-digest.
+them all, see xcraft.buildenv.upstream_copy, or else from the upstream repositories, see buildenv/scripts/pin.py. The
+repository of the pins of an architecture is made once, in the store too, of those RPMs, checked against the pins before
+it is used, and mounted read-only on /pinned in the containers installing from it: the build of the image, see
+container.built_image(), and the builds, see buildenv/scripts/build.sh, which install nothing else upstream. The
+packages of the base image, of the same versions, are not installed again: they are those of its digest.
 """
 
 from __future__ import annotations
@@ -25,14 +23,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from xcraft import process
+from xcraft.buildenv.lock import cached_lock
 from xcraft.display import activity
-from xcraft.lock import cached_lock
 from xcraft.process import log, sha256_of, thread_pool
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from xcraft.lock import Pin
+    from xcraft.buildenv.lock import Pin
     from xcraft.project import Project, Remote
 
 VOLUME = "xcraft-pinned"
@@ -89,12 +87,12 @@ def _store() -> Path:
 
 def _from_copies(project: Project, pinned: dict[str, Pin], directory: Path) -> bool:
     """Make in `directory` the repository of the `pinned` packages from a copy of the remote storages, see
-    xcraft.upstream_copy, and return whether one has them all: the RPMs the store misses downloaded from it, checked
-    against their pins, and the entries of its metadata, without the metadata of the upstream repositories, nor a
-    container. A copy failing is skipped, like one missing some. Its metadata is only as trusted as the copy: the image
-    and the builds check what they installed against the pins.
+    xcraft.buildenv.upstream_copy, and return whether one has them all: the RPMs the store misses downloaded from it,
+    checked against their pins, and the entries of its metadata, without the metadata of the upstream repositories, nor
+    a container. A copy failing is skipped, like one missing some. Its metadata is only as trusted as the copy: the
+    image and the builds check what they installed against the pins.
     """
-    from xcraft import repodata, upstream_copy  # noqa: PLC0415, which import it, through xcraft.container
+    from xcraft.buildenv import repodata, upstream_copy  # noqa: PLC0415, which import it, through xcraft.buildenv.container
     from xcraft.storage import remote  # noqa: PLC0415
 
     store = _store() / "rpms"
@@ -135,7 +133,7 @@ def _from_copies(project: Project, pinned: dict[str, Pin], directory: Path) -> b
 
 def _run_pin(project: Project, pinned: dict[str, Pin], *directory: str) -> None:
     """Run pin.py on the `pinned` packages, making their `directory` in the store, if given."""
-    from xcraft.container import run_natively  # noqa: PLC0415, which builds the image of the pins
+    from xcraft.buildenv.container import run_natively  # noqa: PLC0415, which builds the image of the pins
 
     with project.tmp_dir("pin") as work:
         data = {"arch": project.arch, "pins": {name: pin.model_dump() for name, pin in pinned.items()}}
@@ -153,7 +151,7 @@ def _make_repository(project: Project, pinned: dict[str, Pin], store: Path, iden
     """Make the repository `ident` of the `pinned` packages, of their RPMs downloaded and checked: from a copy of the
     remote storages, or else see pin.py.
     """
-    from xcraft.container import run_natively  # noqa: PLC0415, which builds the image of the pins
+    from xcraft.buildenv.container import run_natively  # noqa: PLC0415, which builds the image of the pins
 
     part = f"repos/.{ident}.{os.getpid()}"
     if not _from_copies(project, pinned, store / part):

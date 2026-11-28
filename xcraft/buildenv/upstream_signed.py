@@ -1,7 +1,7 @@
 """Our copies of the pinned upstream packages signed again, once by key, for the snapshots of final mode, which the
 hosts install with our keys only: see docs/publishing-layout-design.md.
 
-The originals stay as they are, in the upstream copy, see xcraft.upstream_copy. A copy signed by a key is
+The originals stay as they are, in the upstream copy, see xcraft.buildenv.upstream_copy. A copy signed by a key is
 ``<sha256 of the original>/<file>``: found by the SHA-256 the lock pins, whatever the signature, which has a date. It
 is in the cache, ``.xcraft/cache/upstream-signed/<fingerprint>/``, and in the remote storage, in a repository by key
 and architecture, ``.xcraft/upstream-signed/<fingerprint>/<arch>/``, append-only and kept without expiry like the
@@ -13,7 +13,7 @@ from __future__ import annotations
 import shutil
 from typing import TYPE_CHECKING
 
-from xcraft import repodata, upstream_copy
+from xcraft.buildenv import repodata, upstream_copy
 from xcraft.display import activity
 from xcraft.process import sha256_of
 from xcraft.project import INTERNAL
@@ -23,8 +23,8 @@ from xcraft.storage import pages
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from xcraft.buildenv.repodata import Entry
     from xcraft.project import Project, Remote
-    from xcraft.repodata import Entry
     from xcraft.signing import Signer
 
 PREFIX = f"{INTERNAL}/upstream-signed"

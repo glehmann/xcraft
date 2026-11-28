@@ -16,7 +16,7 @@ its architecture only, without the source packages, which the ISO does not have,
 
 What is particular to the distribution, like the installer, Xen or the branding of XCP-ng, is made by the hook of the
 project, the executable `iso/hook`, which xcraft runs as root in the build environment, on `install.img` then on the
-tree of the ISO: see `xcraft/buildenv/iso.py` for its arguments. `[iso]` names the ISOs:
+tree of the ISO: see `xcraft/buildenv/scripts/iso.py` for its arguments. `[iso]` names the ISOs:
 
 ```toml
 [iso]

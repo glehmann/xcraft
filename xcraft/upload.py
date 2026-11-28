@@ -15,11 +15,12 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 from rich.markup import escape
 
-from xcraft import branches, contents, metalink, repodata
+from xcraft import branches, contents, metalink
+from xcraft.buildenv import repodata
+from xcraft.buildenv.localrepo import OUTPUT_MARKER
 from xcraft.cache import BUILDS, BuildError, build_path, cache_keys
 from xcraft.display import activity, console
 from xcraft.iso import iso_inputs
-from xcraft.localrepo import OUTPUT_MARKER
 from xcraft.process import sha256_of
 from xcraft.project import INTERNAL
 from xcraft.publish import ISO_DIR, REPO, StoredFile, published_packages, snapshot_key, snapshot_tree, trusted_key
@@ -29,8 +30,8 @@ from xcraft.storage import pages, remote, trees
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from xcraft.buildenv.repodata import Entry
     from xcraft.project import Project, Remote, Retention
-    from xcraft.repodata import Entry
 
 SUMS = "SHA256SUMS"
 """The checksums of the published ISOs, as sha256sum writes them, next to them."""

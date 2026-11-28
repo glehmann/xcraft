@@ -27,8 +27,8 @@ definition, so it is only built again when the configuration or the locked versi
 
 **Builds.** Each build runs in a fresh container, in its root: the dnf of the image installs there the `BuildRequires`
 of the spec, as the root reads it, then the dynamic ones if any, then `rpmbuild` runs in the root, a chroot, see
-`buildenv/chroot.py`, with stdin from `/dev/null`, and without the network, like koji and mock: in a container with
-only the loopback interface, as the build dependencies come from the repository of the pins, and without gaining
+`buildenv/scripts/chroot.py`, with stdin from `/dev/null`, and without the network, like koji and mock: in a container
+with only the loopback interface, as the build dependencies come from the repository of the pins, and without gaining
 privileges, so that `sudo` cannot change the build root once recorded. It runs against a local repository of what was built here, with a priority
 over the other repositories, so a package built locally always wins: one of its own, of the builds of its dependencies,
 as the packages independent of each other build at once, see [Builds at once](builds.md#builds-at-once). A build result is cached in

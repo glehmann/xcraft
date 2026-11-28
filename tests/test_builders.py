@@ -59,7 +59,7 @@ def should_build_on_the_builder_of_the_architecture_with_this_xcraft(
     # run from a wheel of this xcraft, a development version, with the files of the build environment
     wheels = list(builder.glob(f"{builders.ROOT}/wheels/*/*.whl"))
     assert len(wheels) == 1, wheels
-    assert "xcraft/buildenv/build.sh" in zipfile.ZipFile(wheels[0]).namelist()
+    assert "xcraft/buildenv/scripts/build.sh" in zipfile.ZipFile(wheels[0]).namelist()
     # built there, cached here, under its key, with its log
     project = Project.find()
     assert cached_build(project, "trivial", cache_keys(project)["trivial"]).exists()

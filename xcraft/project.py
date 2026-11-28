@@ -241,7 +241,7 @@ class Iso(BaseModel):
     """Volume id of the ISOs: the name and version, in capitals, with underscores, by default."""
     installer: list[str] = []
     """Packages of the installer's root filesystem, install.img: they are published too. The ISO needs the name and
-    version, and the hook of the project, iso/hook: see xcraft/buildenv/iso.py."""
+    version, and the hook of the project, iso/hook: see xcraft/buildenv/scripts/iso.py."""
     packages: list[str] = []
     """Packages of the repository of the ISO, with what they need, unless --netinstall."""
     unattended: str = ""
@@ -499,7 +499,7 @@ class Project:
         """The packages, by name, from their specs, with what their builds found in the lock of the builds: the
         requirements and capabilities rpm generated for their binary packages, and their dynamic BuildRequires.
         """
-        from xcraft.builds import load_builds, locked_packages  # noqa: PLC0415
+        from xcraft.buildenv.buildlock import load_builds, locked_packages  # noqa: PLC0415
 
         return locked_packages(self.parsed, load_builds(self), self.arch)
 
@@ -508,8 +508,8 @@ class Project:
         """The build dependencies of each package from the specs and the root of the image, which the build roots are
         resolved with: not those of the packages of ours replacing upstream ones of the build roots, see deps.
         """
-        from xcraft.graph import build_deps  # noqa: PLC0415, which needs the project
-        from xcraft.resolution import resolve_image  # noqa: PLC0415
+        from xcraft.buildenv.graph import build_deps  # noqa: PLC0415, which needs the project
+        from xcraft.buildenv.resolution import resolve_image  # noqa: PLC0415
 
         return build_deps(self.packages, resolve_image(self).root)
 
@@ -518,9 +518,9 @@ class Project:
         """The build dependencies of each package: the packages to build before it, those of spec_deps and the packages
         of ours its build root gets rather than the upstream ones of the lock, like kernel-headers with gcc.
         """
-        from xcraft.graph import build_deps  # noqa: PLC0415, which needs the project
-        from xcraft.lock import cached_lock  # noqa: PLC0415
-        from xcraft.resolution import resolve_image  # noqa: PLC0415
+        from xcraft.buildenv.graph import build_deps  # noqa: PLC0415, which needs the project
+        from xcraft.buildenv.lock import cached_lock  # noqa: PLC0415
+        from xcraft.buildenv.resolution import resolve_image  # noqa: PLC0415
 
         return build_deps(self.packages, resolve_image(self).root, cached_lock(self).roots.of(self.arch))
 

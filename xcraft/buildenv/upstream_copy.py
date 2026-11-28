@@ -3,9 +3,9 @@ docs/upstream-mirror-design.md.
 
 A flat repository by architecture, in ``.xcraft/upstream/<arch>/``, and one of their source packages, in
 ``.xcraft/upstream/Source/``, append-only: every package copied stays, the lock deciding which versions are used, as
-with the upstream repositories. Their metadata is updated with xcraft.repodata, from its own entries and those of the
-packages copied, without downloading the packages it has. The commands getting the pins, the resolution and the pin
-downloads, have it as a repository, see container.run_natively(); xcraft.pushing.push_upstream() fills it, xcraft
+with the upstream repositories. Their metadata is updated with xcraft.buildenv.repodata, from its own entries and those
+of the packages copied, without downloading the packages it has. The commands getting the pins, the resolution and the
+pin downloads, have it as a repository, see container.run_natively(); xcraft.pushing.push_upstream() fills it, xcraft
 publish copies from it.
 """
 
@@ -15,15 +15,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
-from xcraft import container, localrepo, process, repodata, signing
+from xcraft import process, signing
+from xcraft.buildenv import container, localrepo, repodata
 from xcraft.display import activity, download_progress
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import INTERNAL
 from xcraft.storage import pages, remote
 
 if TYPE_CHECKING:
+    from xcraft.buildenv.repodata import Entry
     from xcraft.project import Project, Remote
-    from xcraft.repodata import Entry
     from xcraft.signing import Signer
 
 PREFIX = f"{INTERNAL}/upstream"

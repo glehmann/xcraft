@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 from xcraft import build as building
 from xcraft import ccache
+from xcraft.buildenv.graph import build_order
 from xcraft.cache import BuildError, cached_build, cached_builds, release_suffix
-from xcraft.graph import build_order
 
 if TYPE_CHECKING:
     from pathlib import Path

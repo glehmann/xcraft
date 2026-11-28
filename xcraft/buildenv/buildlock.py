@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from xcraft.lock import Recorded
+from xcraft.buildenv.lock import Recorded
 from xcraft.process import changes
 
 if TYPE_CHECKING:

@@ -11,8 +11,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from collections.abc import Set as AbstractSet
 
+    from xcraft.buildenv.upstream import UpstreamRequires
     from xcraft.packages import Binary, Package
-    from xcraft.upstream import UpstreamRequires
 
 
 class GraphError(RuntimeError):

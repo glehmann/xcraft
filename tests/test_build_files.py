@@ -15,18 +15,19 @@ from pathlib import Path
 import pytest
 
 from tests import TOML, config, ours
-from xcraft import build, cache, lint, localrepo, resolution, rpmbuild, specs
-from xcraft.builds import load_builds, save_builds
+from xcraft import build, cache, lint, rpmbuild, specs
+from xcraft.buildenv import localrepo, resolution
+from xcraft.buildenv.buildlock import load_builds, save_builds
+from xcraft.buildenv.localrepo import OUTPUT_MARKER, RepoError, extra_rpms, fresh_dir
+from xcraft.buildenv.lock import Lock, Pin, save_lock
+from xcraft.buildenv.resolution import Resolved
 from xcraft.cache import BuildError, cache_keys, previous_duration
 from xcraft.checks import check_made, record_rpm_deps
 from xcraft.clean import caches_removal, freed, remove, repos_disk_usage, routine_removal, sources_removal
-from xcraft.localrepo import OUTPUT_MARKER, RepoError, extra_rpms, fresh_dir
-from xcraft.lock import Lock, Pin, save_lock
 from xcraft.packages import Binary, Package
 from xcraft.progress import queued
 from xcraft.project import Extra, Project
 from xcraft.publish import build_dependencies
-from xcraft.resolution import Resolved
 from xcraft.rpmbuild import prepare_tree
 from xcraft.sources import SourceError, cache_source, parse_manifest, write_manifest
 from xcraft.specs import STAGED_TIME, hash_dir, main_spec
@@ -355,7 +356,7 @@ def should_list_the_upstream_build_dependencies_to_publish(project: Project, mon
     binary = Binary(name="kernel-headers", evr="6.12-1", arch="x86_64_v2", provides=[], requires=[])
     project.packages = {"kernel": Package(name="kernel", binaries=[binary])}
     resolved = Resolved(image=["bash", "gcc", "kernel-headers"], buildroots={"xen": ["zlib-devel", "gcc"]})
-    monkeypatch.setattr("xcraft.resolution.resolve", lambda _: resolved)
+    monkeypatch.setattr("xcraft.buildenv.resolution.resolve", lambda _: resolved)
     pin = Pin(evr="1-1", arch="x86_64_v2", sha256="ab" * 32, source="bash")
     lock = Lock(sources={"bash": "1-1"}, binaries={project.arch: {"bash": pin}}, runtime={project.arch: ["bash"]})
     save_lock(project, lock)

@@ -6,22 +6,23 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from xcraft import links, pinned, publish, repodata, upstream_copy
+from xcraft import links, publish
+from xcraft.buildenv import pinned, repodata, upstream_copy
+from xcraft.buildenv.container import ContainerError
+from xcraft.buildenv.lock import load_lock
 from xcraft.cache import BUILD_FILES, build_path, cache_keys, cached_build, signed_build, untested
-from xcraft.container import ContainerError
 from xcraft.devbuilds import developed
 from xcraft.display import activity, console
-from xcraft.lock import load_lock
 from xcraft.process import thread_pool
 from xcraft.sources import package_archives, source_path
 from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
-    from xcraft.lock import Pin
+    from xcraft.buildenv.lock import Pin
+    from xcraft.buildenv.repodata import Entry
+    from xcraft.buildenv.upstream_copy import Copies
     from xcraft.project import Project, Remote
-    from xcraft.repodata import Entry
     from xcraft.signing import Signer
-    from xcraft.upstream_copy import Copies
 
 
 def push_builds(

@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING, Annotated
 import typer
 from rich.tree import Tree
 
+from xcraft.buildenv.graph import build_order, reachable, upstream_deps
+from xcraft.buildenv.resolution import resolve_image
+from xcraft.buildenv.upstream import upstream_requires
 from xcraft.commands import Arch, complete_package, prepared_project
 from xcraft.display import console
-from xcraft.graph import build_order, reachable, upstream_deps
-from xcraft.resolution import resolve_image
-from xcraft.upstream import upstream_requires
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

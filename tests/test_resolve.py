@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from xcraft.buildenv.resolve import canonical, entry, evrs_of, follows, primary, versioned_names, write_repo
+from xcraft.buildenv.scripts.resolve import canonical, entry, evrs_of, follows, primary, versioned_names, write_repo
 
 if TYPE_CHECKING:
     from pathlib import Path

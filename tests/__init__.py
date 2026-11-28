@@ -18,11 +18,11 @@ from typer.testing import CliRunner
 
 from xcraft import branches, buildid
 from xcraft.__main__ import app
+from xcraft.buildenv.resolution import Resolved
 from xcraft.iso import Image, cached_iso, iso_key
 from xcraft.packages import Binary, Package
 from xcraft.process import sha256_of
 from xcraft.project import Config, Project
-from xcraft.resolution import Resolved
 from xcraft.signing import Signer, release_signer
 
 PROJECT = Path(__file__).parent / "project"
@@ -102,7 +102,7 @@ def ours(project: Project, monkeypatch: pytest.MonkeyPatch, deps: dict[str, set[
         for name, needed in deps.items()
     }
     project.refresh()
-    monkeypatch.setattr("xcraft.resolution.resolve_image", lambda _: Resolved())
+    monkeypatch.setattr("xcraft.buildenv.resolution.resolve_image", lambda _: Resolved())
 
 
 runner = CliRunner()

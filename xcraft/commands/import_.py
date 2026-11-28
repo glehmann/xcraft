@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Annotated
 
 import typer
 
-from xcraft import process, resolution
+from xcraft import process
+from xcraft.buildenv import resolution
 from xcraft.commands import All, complete_package
 from xcraft.display import COMMAND, activity, console, download_progress
 from xcraft.importer import DEFAULT_URL, import_history, import_srpm

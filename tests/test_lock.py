@@ -7,9 +7,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import TOML, config
-from xcraft import resolution
-from xcraft.commands import complete_upstream
-from xcraft.lock import (
+from xcraft.buildenv import resolution
+from xcraft.buildenv.lock import (
     Lock,
     Locked,
     LockFormatError,
@@ -21,8 +20,9 @@ from xcraft.lock import (
     lock_path,
     save_lock,
 )
+from xcraft.buildenv.resolution import ResolutionError, Resolved, lock_sources
+from xcraft.commands import complete_upstream
 from xcraft.project import Project
-from xcraft.resolution import ResolutionError, Resolved, lock_sources
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -180,7 +180,7 @@ def should_keep_sources_locked_meanwhile_by_another_command(project: Project, mo
             save_lock(project, Lock(sources={"foo": "2-1"}))
         return {"foo": ["1-1"], "bar": ["3-1"]}, {}
 
-    monkeypatch.setattr("xcraft.resolution.available_versions", versions)
+    monkeypatch.setattr("xcraft.buildenv.resolution.available_versions", versions)
     lock_sources(project, ["foo", "bar"])
     assert load_lock(project).sources == {"foo": "2-1", "bar": "3-1"}
 
@@ -190,8 +190,10 @@ def should_hold_back_versions_whose_source_packages_are_not_published(
 ) -> None:
     found = {"foo": ["1-1", "2-1"], "bar": ["3-1"], "toy": ["4-1"]}
     repos = {"foo": ["baseos"], "bar": ["appstream"], "toy": ["toys"]}  # toys has no source repository
-    monkeypatch.setattr("xcraft.resolution.available_versions", lambda _platform, _sources: (found, repos))
-    monkeypatch.setattr("xcraft.resolution.published_sources", lambda _project, _repos: {"foo": {"1-1"}, "bar": set()})
+    monkeypatch.setattr("xcraft.buildenv.resolution.available_versions", lambda _platform, _sources: (found, repos))
+    monkeypatch.setattr(
+        "xcraft.buildenv.resolution.published_sources", lambda _project, _repos: {"foo": {"1-1"}, "bar": set()}
+    )
     # the latest versions published, and those held back
     assert resolution.latest_versions(project, ["foo", "bar", "toy"]) == (
         {"foo": "1-1", "toy": "4-1"},
@@ -213,8 +215,8 @@ def should_keep_pins_locked_meanwhile_by_another_command(project: Project, monke
         resolutions.append(_platform.arch)
         return resolved
 
-    monkeypatch.setattr("xcraft.resolution._image", image)
-    monkeypatch.setattr("xcraft.resolution._roots", lambda _: resolved)
+    monkeypatch.setattr("xcraft.buildenv.resolution._image", image)
+    monkeypatch.setattr("xcraft.buildenv.resolution._roots", lambda _: resolved)
     resolution._record(project)
     lock = load_lock(project)
     assert lock.sources == {"foo": "2-1", "glibc": "2.39-1"}
@@ -230,8 +232,8 @@ def should_keep_pins_until_pinned_again_on_purpose(project: Project, monkeypatch
         )
         return Resolved(packages={"glibc": glibc}, image=["glibc"])
 
-    monkeypatch.setattr("xcraft.resolution._image", image)
-    monkeypatch.setattr("xcraft.resolution._roots", image)
+    monkeypatch.setattr("xcraft.buildenv.resolution._image", image)
+    monkeypatch.setattr("xcraft.buildenv.resolution._roots", image)
     save_lock(project, Lock(sources={"glibc": "2.39-1"}))
 
     def pinned() -> set[str]:
@@ -254,7 +256,7 @@ def should_keep_pins_until_pinned_again_on_purpose(project: Project, monkeypatch
     # one name of two packages
     other = Locked(evr="2.39-2", arch="x86_64_v2", source="glibc", repo="baseos", sha256="ef" * 32)
     monkeypatch.setattr(
-        "xcraft.resolution._roots", lambda p: image(p).model_copy(update={"packages": {"glibc": other}})
+        "xcraft.buildenv.resolution._roots", lambda p: image(p).model_copy(update={"packages": {"glibc": other}})
     )
     with pytest.raises(ResolutionError, match=r"glibc resolved for .* as 2\.39-1\.1 .*, and as 2\.39-2"):
         resolution._record(project)
@@ -265,14 +267,16 @@ def should_keep_the_build_roots_that_cannot_be_resolved(project: Project, monkey
     (project.root / "base/foo/foo.spec").write_text("foo")
     image = Resolved(packages={"glibc": locked("2.39-1", "glibc"), "zlib": locked("1-1", "zlib")}, image=["glibc"])
     save_lock(project, Lock(sources={"glibc": "2.39-1", "zlib": "1-1"}, roots=Recorded(shared={"foo": ["zlib"]})))
-    monkeypatch.setattr("xcraft.resolution._image", lambda _: image)
+    monkeypatch.setattr("xcraft.buildenv.resolution._image", lambda _: image)
     # a build root not resolved keeps what the lock has for it
-    monkeypatch.setattr("xcraft.resolution._roots", lambda _: image.model_copy(update={"errors": {"foo": "no zlib"}}))
+    monkeypatch.setattr(
+        "xcraft.buildenv.resolution._roots", lambda _: image.model_copy(update={"errors": {"foo": "no zlib"}})
+    )
     resolution._record(project)
     assert load_lock(project).roots.shared == {"foo": ["zlib"]}
     # an image not resolved is not recorded
     monkeypatch.setattr(
-        "xcraft.resolution._image", lambda _: image.model_copy(update={"errors": {"image": "no glibc"}})
+        "xcraft.buildenv.resolution._image", lambda _: image.model_copy(update={"errors": {"image": "no glibc"}})
     )
     with pytest.raises(ResolutionError, match="cannot be resolved for x86_64_v2: no glibc"):
         resolution._record(project)

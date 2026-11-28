@@ -7,8 +7,9 @@ from typing import Annotated
 
 import typer
 
-from xcraft import branches, links, resolution
-from xcraft.lock import cached_lock
+from xcraft import branches, links
+from xcraft.buildenv import resolution
+from xcraft.buildenv.lock import cached_lock
 from xcraft.project import Project, Remote, StorageName
 from xcraft.signing import Signer, SigningError, build_signer, dev_signer, key_signer, new_dev_key
 

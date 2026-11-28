@@ -14,10 +14,11 @@ want to change in `xcraft/commands/`, then follow its calls into the modules bel
   by checksum in each package's `sources` manifest and stored separately by `sources.py`.
 - The **upstream lock**, `xcraft.lock`, pins upstream source versions and architecture-specific binary packages,
   including their checksums. It records what the image, build roots, published repositories, and ISO tools need.
-  `lock.py` owns its model and persistence; `resolution.py` coordinates DNF resolution and lock preparation.
+  `buildenv/lock.py` owns its model and persistence; `buildenv/resolution.py` coordinates DNF resolution and lock
+  preparation.
 - The **build lock**, `xcraft.builds`, records build IDs and facts discovered while building: dynamic
-  BuildRequires and generated binary requirements/provides. `builds.py` owns this file. These findings feed back
-  into dependency resolution.
+  BuildRequires and generated binary requirements/provides. `buildenv/buildlock.py` owns this file. These findings feed
+  back into dependency resolution.
 - A **build key** identifies build inputs across configured architectures. `buildkey.py` computes it from package
   contents, the recipe, locks, and dependency build IDs. `buildid.py` assigns build numbers and handles accepted
   reuse, against the official branch the current one forks from, which `branches.py` tells; `devbuilds.py` adds
@@ -59,13 +60,13 @@ Each word has one meaning in the code, the docs and the CLI:
 1. `__main__.py` registers Typer commands. `commands/__init__.py::unprepared_project()` discovers a project without
    preparing metadata; `prepared_project()` also calls `resolution.prepare()`. Directory-only commands can avoid
    container work.
-2. Preparation resolves upstream packages and records the lock. `graph.py` computes dependencies among project
+2. Preparation resolves upstream packages and records the lock. `buildenv/graph.py` computes dependencies among project
    packages, including runtime dependencies of the binaries installed into build roots, and our packages replacing
    upstream ones of the image or of a build root, like `kernel-headers`, for the builds installing them.
 3. `build.py::build()` selects an order and runs `_Run`, which coordinates the cached builds, remote fetches,
-   execution, and results. `rpmbuild.py` stages inputs and invokes the build; `container.py` owns image construction
-   and runs. `progress.py` marks the package being built and those still to build, which `xcraft status` and
-   `xcraft log` read.
+   execution, and results. `rpmbuild.py` stages inputs and invokes the build; `buildenv/container.py` owns image
+   construction and runs. `progress.py` marks the package being built and those still to build, which `xcraft status`
+   and `xcraft log` read.
 4. `checks.py` validates outputs and records findings. Changed findings can refresh dependencies and keys and cause
    bounded replanning. Source-directory hashes stay fixed for the run; edits during execution fail the build.
 
@@ -82,19 +83,19 @@ Paths below are relative to `xcraft/`.
 | --- | --- |
 | CLI option, selection, reporting | Matching `commands/*.py`; registration in `__main__.py`; output helpers in `display.py` |
 | Project setting or architecture selection | `project.py`; consumers of `Config` and platform views |
-| Package metadata or spec parsing | `packages.py`, `specs.py`, `buildenv/parse.py` |
-| Dependency rules, upstream versions, pins | `graph.py`, `resolution.py`, `lock.py`, `pinned.py`, `upstream.py`, `commands/lock.py`; DNF logic in `buildenv/resolve.py` |
+| Package metadata or spec parsing | `packages.py`, `specs.py`, `buildenv/scripts/parse.py` |
+| Dependency rules, upstream versions, pins | `buildenv/graph.py`, `buildenv/resolution.py`, `buildenv/lock.py`, `buildenv/pinned.py`, `buildenv/upstream.py`, `commands/lock.py`; DNF logic in `buildenv/scripts/resolve.py` |
 | Build identity, invalidation, reuse | `buildkey.py`, `buildid.py`, `branches.py`, `devbuilds.py`, `cache.py`, `commands/reuse.py` |
-| Build scheduling, execution, validation | `build.py`, `progress.py`, `rpmbuild.py`, `checks.py`, `lint.py`, `container.py`; in `buildenv/`, `build.sh` and the recording scripts `record.py`, `made.py`, `rpmdeps.py`, `requires.py` |
+| Build scheduling, execution, validation | `build.py`, `progress.py`, `rpmbuild.py`, `checks.py`, `lint.py`, `buildenv/container.py`; in `buildenv/scripts/`, `build.sh` and the recording scripts `record.py`, `made.py`, `rpmdeps.py`, `requires.py` |
 | Source downloads, imports, version bumps, patches | `sources.py`, `importer.py`, `commands/bump.py`, `release.py`, `patchset.py` |
-| Local RPM repositories or metadata | `localrepo.py`, `repodata.py`, `commands/repo.py` |
+| Local RPM repositories or metadata | `buildenv/localrepo.py`, `buildenv/repodata.py`, `commands/repo.py` |
 | Snapshot assembly or publication | `publish.py` and `_Assembler`, `upload.py` and `Uploader`, with the snapshot files like the .repo ones; orchestration in `commands/publish.py`, its ISOs in `iso.pushed_snapshot_isos()` and `iso.check_emulated_isos()` |
-| Remote transfers, verified trees, upstream mirror | `storage/remote.py`, `storage/trees.py`, `upstream_copy.py`, `pushing.py`, `commands/push.py`; directory HTML in `storage/pages.py` |
+| Remote transfers, verified trees, upstream mirror | `storage/remote.py`, `storage/trees.py`, `buildenv/upstream_copy.py`, `pushing.py`, `commands/push.py`; directory HTML in `storage/pages.py` |
 | Signing or compiler-cache sharing | `signing.py`, `ccache.py` |
-| Installer images or local VMs | `iso.py`, `buildenv/iso.py`, `vm.py`, `commands/boot.py` |
-| Host prerequisites, subprocesses, cleanup | `host.py`, `process.py`, `clean.py` |
+| Installer images or local VMs | `iso.py`, `buildenv/scripts/iso.py`, `vm.py`, `commands/boot.py` |
+| Host prerequisites, subprocesses, cleanup | `buildenv/host.py`, `process.py`, `clean.py` |
 
-`buildenv/` contains scripts executed inside containers, with the container's RPM/DNF Python libraries. Do not
+`buildenv/scripts/` contains scripts executed inside containers, with the container's RPM/DNF Python libraries. Do not
 assume host dependencies are installed there. Resolve foreign architectures natively with `run_natively()` or
 `run_dnf()`; emulate only operations that require target execution. Run architecture-independent tools on the
 host platform through `project.on_host()`.
@@ -109,8 +110,8 @@ repositories](publishing-layout-design.md). For CI, read [pull request CI](pr-ci
 [CI secrets](ci-secret-management-design.md), [rebuild releases](rebuild-release-workflow-design.md) and
 [security fixes under embargo](embargo-design.md). Preserve
 `--locked`, checksum/signature checks, and existing lock boundaries. The `Containerfile`, `build.sh`,
-`record.py`, `made.py` and `rpmdeps.py` of `buildenv/` are in [the recipe](build-keys.md#the-recipe) of every build
-key. Changes to these files normally invalidate every build key. For equivalent changes to the hashed build
+`record.py`, `made.py` and `rpmdeps.py` of `buildenv/scripts/` are in [the recipe](build-keys.md#the-recipe) of every
+build key. Changes to these files normally invalidate every build key. For equivalent changes to the hashed build
 scripts, `buildkey._SAME_BUILDS` can explicitly preserve the earlier script hash. This exception does not cover
 `Containerfile` changes.
 

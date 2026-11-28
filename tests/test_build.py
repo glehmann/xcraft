@@ -23,16 +23,17 @@ import pytest
 
 from tests import ARCH, TOML, TOYS, copy_project, edit, git, results, runner, write_spec, xcraft
 from xcraft import build as building
-from xcraft import buildid, clean, container, localrepo, pinned, process, progress, publish, resolution
+from xcraft import buildid, clean, process, progress, publish
 from xcraft.__main__ import app
-from xcraft.builds import builds_path, load_builds, save_builds
+from xcraft.buildenv import container, localrepo, pinned, resolution
+from xcraft.buildenv.buildlock import builds_path, load_builds, save_builds
+from xcraft.buildenv.localrepo import LocalRepo
+from xcraft.buildenv.lock import Recorded, load_lock, lock_path, save_lock
+from xcraft.buildenv.resolution import ISO_TOOLS, ResolutionError, iso_tools
 from xcraft.cache import BuildError
 from xcraft.iso import _check_installed_tools, install_tools
-from xcraft.localrepo import LocalRepo
-from xcraft.lock import Recorded, load_lock, lock_path, save_lock
 from xcraft.project import Project
 from xcraft.publish import _check_installable
-from xcraft.resolution import ISO_TOOLS, ResolutionError, iso_tools
 from xcraft.sources import write_manifest
 
 

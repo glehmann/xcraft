@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
 
-from xcraft import container
-from xcraft.container import BUILDENV, built_image, image_tag
+from xcraft.buildenv import container
+from xcraft.buildenv.container import BUILDENV, built_image, image_tag
 from xcraft.packages import Package
 
 if TYPE_CHECKING:

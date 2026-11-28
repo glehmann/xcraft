@@ -13,16 +13,16 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, TypeAdapter
 from rich.markup import escape
 
-from xcraft import resolution
-from xcraft.builds import load_builds, recordable, save_builds
+from xcraft.buildenv import resolution
+from xcraft.buildenv.buildlock import load_builds, recordable, save_builds
+from xcraft.buildenv.graph import reachable
+from xcraft.buildenv.lock import Locked, load_lock
+from xcraft.buildenv.resolution import Resolved, resolve_rpm_deps, rpm_deps_context
 from xcraft.cache import BuildError, cached_build, release_suffix
 from xcraft.display import console
-from xcraft.graph import reachable
-from xcraft.lock import Locked, load_lock
 from xcraft.packages import dep_name, is_debug
 from xcraft.process import changes, log
 from xcraft.project import write_atomically
-from xcraft.resolution import Resolved, resolve_rpm_deps, rpm_deps_context
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 
 class _Made(BaseModel):
-    """A binary package a build made, as buildenv/made.py writes it."""
+    """A binary package a build made, as buildenv/scripts/made.py writes it."""
 
     evr: str
     arch: str
@@ -40,7 +40,7 @@ class _Made(BaseModel):
 
 
 class _BuildRoot(BaseModel):
-    """The packages installed for a build, as buildenv/record.py writes them."""
+    """The packages installed for a build, as buildenv/scripts/record.py writes them."""
 
     installed: dict[str, Locked]
 
@@ -87,7 +87,7 @@ class BuildRootChangedError(BuildError):
 def _check_build_root(project: Project, name: str, installed: dict[str, Locked]) -> None:
     """Raise when dnf installed, in the build root of `name`, other packages than those pinned for it, by name,
     version and architecture, or than ours resolved for it: the pinned ones were checked when downloaded, see
-    xcraft.pinned.
+    xcraft.buildenv.pinned.
     """
     lock, arch, ours = load_lock(project), project.arch, resolution.resolve(project).ours[name]
     pins = lock.binaries.get(arch, {})

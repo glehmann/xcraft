@@ -1,12 +1,12 @@
 """The build environment: a container image made only of the configured repositories, run with podman.
 
 The image is built from the configured base image, without its repositories, with the packages resolved from the
-lock (see xcraft.resolution). It is tagged with a hash of its definition, so that it is
+lock (see xcraft.buildenv.resolution). It is tagged with a hash of its definition, so that it is
 built again only when the configuration or the versions of its packages change.
 Its ``builder`` user is mapped to the user running xcraft, and can use sudo.
 
-In the containers, dnf only sees the pinned upstream packages, in their repository, see xcraft.pinned, and ours: the
-image, the builds, and xcraft shell install from them only.
+In the containers, dnf only sees the pinned upstream packages, in their repository, see xcraft.buildenv.pinned, and
+ours: the image, the builds, and xcraft shell install from them only.
 
 The resolution runs in the base image of the host, natively, for any platform.
 """
@@ -24,16 +24,17 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
-from xcraft import host, pinned, process
+from xcraft import process
+from xcraft.buildenv import host, pinned
+from xcraft.buildenv.lock import Locked, cached_lock
 from xcraft.display import activity
-from xcraft.lock import Locked, cached_lock
 from xcraft.process import changes, read_tail, sha256_of
 from xcraft.project import ProjectLockedError, own_id, write_atomically
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from xcraft.lock import Pin
+    from xcraft.buildenv.lock import Pin
     from xcraft.project import Project, Repo
 
 MAX_LOG_SIZE = 256 * 2**20
@@ -42,7 +43,7 @@ MAX_LOG_SIZE = 256 * 2**20
 _LINE = 2**16
 """The longest part of a line of a log read at once."""
 
-BUILDENV = Path(__file__).parent / "buildenv"
+BUILDENV = Path(__file__).parent / "scripts"
 """The Containerfile of the image, and the scripts run in the containers, which have them in /xcraft."""
 
 BUILD_IMAGE = "localhost/xcraft-build"
@@ -63,7 +64,7 @@ DNF_LOCK = "sudo flock /var/cache/dnf/.xcraft.lock"
 """Prefix of the dnf commands: the containers share the dnf cache volume, which dnf does not lock across them."""
 ROOT = "/buildroot"
 """The root of the image the builds run in, its chroot, of the packages of `packages` of xcraft.toml only, which dnf
-installs from the image, see buildenv/chroot.py."""
+installs from the image, see buildenv/scripts/chroot.py."""
 
 
 PACKAGES = ["dnf-plugins-core", "createrepo_c", "sudo"]
@@ -73,7 +74,7 @@ SIDE_IMAGES = {"sign": ["rpm-sign", "gnupg2"], "lint": ["rpmlint"]}
 """The packages of the side images, by kind, over the build environment image: the signing image, with rpmsign and
 gpg, and the lint image, with rpmlint and Fedora's configuration of it."""
 
-RPMLINT_CHECKS = Path(__file__).parent / "rpmlint"
+RPMLINT_CHECKS = Path(__file__).parent.parent / "rpmlint"
 """xcraft's checks of rpmlint, a module and its descriptions each, installed in the lint image among rpmlint's own, as
 it imports them from its package; out of BUILDENV, not to change the build environment image, nor the cache keys."""
 
@@ -183,7 +184,7 @@ def source_repos(repos: dict[str, Repo]) -> dict[str, str]:
 
 def _tools_project(project: Project) -> Project:
     """Return the project on the platform of the tools of the image of `project`, which run its root: its own, when the
-    host runs it, or else the host's, the root of `project` running through qemu, see buildenv/chroot.py.
+    host runs it, or else the host's, the root of `project` running through qemu, see buildenv/scripts/chroot.py.
     """
     return project if project.native else project.on_host()
 
@@ -600,11 +601,11 @@ def run_natively(
     quiet: bool = False,
 ) -> None:
     """Run `args` as root in the base image of the host, for the platform of `project`, with its repositories, the
-    upstream copies of the storages, see xcraft.upstream_copy, the other `repos`, by file name, and its dnf cache,
-    logged in .xcraft/logs/_<step>.log. dnf gets the architecture of the platform with --forcearch, or the
+    upstream copies of the storages, see xcraft.buildenv.upstream_copy, the other `repos`, by file name, and its dnf
+    cache, logged in .xcraft/logs/_<step>.log. dnf gets the architecture of the platform with --forcearch, or the
     substitutions of its API.
     """
-    from xcraft import upstream_copy  # noqa: PLC0415, which runs containers
+    from xcraft.buildenv import upstream_copy  # noqa: PLC0415, which runs containers
 
     native, log = project.on_host(), project.state / f"logs/_{step}.log"
     container = f"xcraft-{step}-{own_id()}"

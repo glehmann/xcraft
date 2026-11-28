@@ -12,11 +12,12 @@ from pathlib import Path
 import pytest
 
 from tests import TOML, cache_image, needs_gpg, xcraft
-from xcraft import buildkey, container, iso, publish
-from xcraft.builds import BuildId, load_builds, save_builds
+from xcraft import buildkey, iso, publish
+from xcraft.buildenv import container
+from xcraft.buildenv.buildlock import BuildId, load_builds, save_builds
+from xcraft.buildenv.lock import Pin, load_lock, save_lock
 from xcraft.cache import BuildError
 from xcraft.iso import cached_iso, checkout_iso, iso_id, iso_key, iso_name, snapshot_isos
-from xcraft.lock import Pin, load_lock, save_lock
 from xcraft.project import Iso, Project, Remote
 from xcraft.signing import Signer, create_dev_key
 
@@ -70,10 +71,10 @@ def should_change_the_iso_key_only_with_what_the_iso_contains(
     # the build environment, which differs by checkout
     code = shutil.copytree(Path(iso.__file__).parent, project.root.parent / "xcraft")
     monkeypatch.setattr(iso, "__file__", str(code / "iso.py"))
-    monkeypatch.setattr(container, "BUILDENV", code / "buildenv")
+    monkeypatch.setattr(container, "BUILDENV", code / "buildenv/scripts")
     before = key()
-    (code / "buildenv/__pycache__").mkdir(exist_ok=True)
-    (code / "buildenv/__pycache__/xcraft-test.cpython-0.pyc").write_bytes(b"bytecode")
+    (code / "buildenv/scripts/__pycache__").mkdir(exist_ok=True)
+    (code / "buildenv/scripts/__pycache__/xcraft-test.cpython-0.pyc").write_bytes(b"bytecode")
     assert key() == before
     # but any other file of xcraft, like project.py, which gives the default volume id
     (code / "project.py").write_text(f"{(code / 'project.py').read_text()}\n")

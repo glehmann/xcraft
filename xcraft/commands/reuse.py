@@ -6,10 +6,10 @@ import typer
 
 from xcraft import branches, buildid
 from xcraft import build as building
+from xcraft.buildenv.resolution import upstream_sources
 from xcraft.commands import BuiltAgainst, Packages, prepared_project
 from xcraft.display import console
 from xcraft.project import Project
-from xcraft.resolution import upstream_sources
 
 
 def _ours(project: Project, names: list[str]) -> dict[str, str]:

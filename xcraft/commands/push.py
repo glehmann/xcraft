@@ -7,13 +7,14 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
-from xcraft import ccache, upstream_copy
+from xcraft import ccache
+from xcraft.buildenv import upstream_copy
+from xcraft.buildenv.resolution import push_resolutions
 from xcraft.commands import Arch, Final, Key, Packages, To, prepared_project, remote_storage, unprepared_project
 from xcraft.display import activity, console
 from xcraft.iso import push_isos
 from xcraft.project import Project, Remote, StorageName
 from xcraft.pushing import copy_packages, push_builds, push_upstream
-from xcraft.resolution import push_resolutions
 from xcraft.signing import key_signer
 from xcraft.sources import push_sources, stored_sources
 from xcraft.storage import pages

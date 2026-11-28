@@ -21,13 +21,14 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import ARCH, GARAGE, PROJECT, REMOTE, S3_PORT, TOML, TOYS, UPSTREAM, WEB_PORT, config, copy_project, garage
-from xcraft import container, process, resolution, upstream_copy
+from xcraft import process
+from xcraft.buildenv import container, resolution, upstream_copy
+from xcraft.buildenv.container import BUILDENV, built_image, repo_file, run_natively
+from xcraft.buildenv.localrepo import extra_rpms
+from xcraft.buildenv.resolution import Resolved
 from xcraft.cache import cache_keys
-from xcraft.container import BUILDENV, built_image, repo_file, run_natively
-from xcraft.localrepo import extra_rpms
 from xcraft.process import sha256_of
 from xcraft.project import Project, write_atomically
-from xcraft.resolution import Resolved
 from xcraft.signing import Signer
 
 if TYPE_CHECKING:

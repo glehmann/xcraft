@@ -13,9 +13,9 @@ from rich.table import Table
 
 from xcraft import build as building
 from xcraft import builders, buildid, buildkey, progress
+from xcraft.buildenv.container import image_tag
 from xcraft.cache import cached_build, has_normal_build, release_suffix
 from xcraft.commands import Arch, Dev, Final, Packages, dev_ident, prepared_project
-from xcraft.container import image_tag
 from xcraft.devbuilds import dev_keys
 from xcraft.display import console, hint, messages, print_wide
 

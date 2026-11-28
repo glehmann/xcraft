@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from xcraft.graph import GraphError, build_deps, build_order, components, dependents, reachable, upstream_deps
+from xcraft.buildenv.graph import GraphError, build_deps, build_order, components, dependents, reachable, upstream_deps
+from xcraft.buildenv.upstream import UpstreamRequires
 from xcraft.packages import Binary, Package
-from xcraft.upstream import UpstreamRequires
 
 
 def package(name: str, buildrequires: list[str] = [], **binaries: list[str]) -> Package:  # noqa: B006

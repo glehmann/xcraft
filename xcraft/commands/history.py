@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from xcraft import process
-from xcraft.builds import builds_path, toml_key
+from xcraft.buildenv.buildlock import builds_path, toml_key
 from xcraft.commands import OnePackage
 from xcraft.project import Project
 

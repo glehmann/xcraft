@@ -19,12 +19,13 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field
 from rich.markup import escape
 
-from xcraft import buildid, buildkey, container, devbuilds, publish, resolution
-from xcraft.builds import load_builds
+from xcraft import buildid, buildkey, devbuilds, publish
+from xcraft.buildenv import container, resolution
+from xcraft.buildenv.buildlock import load_builds
+from xcraft.buildenv.lock import load_lock
+from xcraft.buildenv.pinned import REPO_ID
 from xcraft.cache import BuildError
 from xcraft.display import activity, console
-from xcraft.lock import load_lock
-from xcraft.pinned import REPO_ID
 from xcraft.process import changes, sha256_of
 from xcraft.project import INTERNAL
 from xcraft.signing import Signer, key_paths, key_signer, signer_key_file
@@ -56,8 +57,8 @@ class Image(BaseModel):
 
 def _templates_hash(project: Project) -> str:
     """Return the hash of the templates of the ISO: their files, with whether they are executable, which gives their
-    modes in the ISO, see copy_templates() in buildenv/iso.py, and the targets of their links, like the units masked
-    by links to /dev/null.
+    modes in the ISO, see copy_templates() in buildenv/scripts/iso.py, and the targets of their links, like the units
+    masked by links to /dev/null.
     """
     root = project.root / "iso"
     digest = hashlib.sha256()
@@ -405,7 +406,7 @@ def check_iso_config(project: Project) -> None:
         msg = f"the ISOs are for {', '.join(resolution.ISO_ARCHES)}, for their boot loaders, not {project.arch}"
         raise RuntimeError(msg)
     if not os.access(project.root / "iso/hook", os.X_OK):
-        msg = "the ISO needs the hook of the project, an executable iso/hook: see xcraft/buildenv/iso.py"
+        msg = "the ISO needs the hook of the project, an executable iso/hook: see xcraft/buildenv/scripts/iso.py"
         raise RuntimeError(msg)
 
 
@@ -419,7 +420,7 @@ def _assemble_iso(
     iso = project.config.iso
     check_iso_config(project)
     # aarch64's by the tools of the host, natively but for the scriptlets of the installer's packages, see
-    # buildenv/iso.py; x86's by their own, which have the boot loaders of the BIOS
+    # buildenv/scripts/iso.py; x86's by their own, which have the boot loaders of the BIOS
     maker = project if project.arch.startswith("x86_64") else project.on_host()
     if error := resolution.resolve(project).tools_error:
         msg = f"the tools making the ISO cannot be installed: {error}"

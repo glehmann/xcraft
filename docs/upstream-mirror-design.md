@@ -1,6 +1,6 @@
 # Design: our own copy of the upstream packages we lock
 
-Status: implemented with the main and dev buckets, see xcraft/upstream_copy.py and push_upstream() of
+Status: implemented with the main and dev buckets, see xcraft/buildenv/upstream_copy.py and push_upstream() of
 xcraft/pushing.py; the check of the releases waits for their bucket. The pull requests have no copy of their own, see
 pr-ci-design.md.
 
@@ -37,14 +37,14 @@ on a commit which only changed build IDs.
   between two publishes is in none, and only x86_64_v2 is published yet.
 - The lock has the SHA-256 of each pinned binary package, from the metadata of its repository: a copy can be checked
   against it, and found by it.
-- Each machine keeps the pinned RPMs it downloaded, by SHA-256, in the store of xcraft/pinned.py, the `xcraft-pinned`
-  podman volume: the build environment and the builds install from a repository made there, of the pins only. A
-  developer's machine has many versions EPEL dropped since, like both `xxhash` RPMs of aarch64 above.
-- xcraft.repodata makes the metadata of a repository from the metadata entries of its packages, taken from other
-  repositories, without the packages: createrepo_c writes the entries of a package, in primary, filelists and other,
-  keyed by its SHA-256, the same in any repository but for the location. xcraft publish makes the snapshots so: the
-  entries of the packages of the latest snapshot are read from its metadata, `createrepo_c` only runs on the new RPMs,
-  and xcraft.repodata writes the whole metadata.
+- Each machine keeps the pinned RPMs it downloaded, by SHA-256, in the store of xcraft/buildenv/pinned.py, the
+  `xcraft-pinned` podman volume: the build environment and the builds install from a repository made there, of the pins
+  only. A developer's machine has many versions EPEL dropped since, like both `xxhash` RPMs of aarch64 above.
+- xcraft.buildenv.repodata makes the metadata of a repository from the metadata entries of its packages, taken from
+  other repositories, without the packages: createrepo_c writes the entries of a package, in primary, filelists and
+  other, keyed by its SHA-256, the same in any repository but for the location. xcraft publish makes the snapshots so:
+  the entries of the packages of the latest snapshot are read from its metadata, `createrepo_c` only runs on the new
+  RPMs, and xcraft.buildenv.repodata writes the whole metadata.
 - The storage stores identical files once, and copies files without transferring them.
 
 ## Goals
@@ -94,10 +94,11 @@ latest.
 `xcraft push upstream` copies, for the architecture, the pinned packages the copy misses, checked against the SHA-256
 of the lock, from, in order:
 
-1. the store of the pinned RPMs of the machine, xcraft/pinned.py: the RPMs the builds installed, on CI or on a
+1. the store of the pinned RPMs of the machine, xcraft/buildenv/pinned.py: the RPMs the builds installed, on CI or on a
    developer's machine, even long gone upstream;
 2. a published snapshot: its manifest has the SHA-256 of its files, so the copy is server-side, without transfer;
-3. the upstream repositories, while they still have it: downloaded like xcraft/buildenv/pin.py does, into the store.
+3. the upstream repositories, while they still have it: downloaded like xcraft/buildenv/scripts/pin.py does, into the
+   store.
 
 A package found nowhere is reported: the lock must be updated, as today, but it only happens to packages never copied
 nor installed on the machine.
@@ -123,7 +124,7 @@ the CI key: see ci-secret-management-design.md for the buckets.
   already.
 
 When a pull request is merged, CI on the main branch builds the packages it changed again, so it installs the pins of
-the new lock: the pin download, xcraft/buildenv/pin.py, takes them from the main copy, or else from the upstream
+the new lock: the pin download, xcraft/buildenv/scripts/pin.py, takes them from the main copy, or else from the upstream
 repositories. `xcraft push` then copies them to the main copy, from the store of the runner.
 
 A version is then lost only if upstream drops it before the main branch's CI downloads it, the risk of the lock
@@ -143,15 +144,15 @@ again, even if the release bucket only has what it publishes.
 
 ### Metadata
 
-Updated like the snapshots' are made, with xcraft.repodata: no RPM of the copy is downloaded to add others, and no
-`mergerepo_c`.
+Updated like the snapshots' are made, with xcraft.buildenv.repodata: no RPM of the copy is downloaded to add others, and
+no `mergerepo_c`.
 
 1. Download the metadata of `.xcraft/upstream/<arch>/`, a few MiB, and read its entries, by SHA-256.
 2. The pinned packages missing in it are those to copy. For those copied server-side from a snapshot, the entries are
    in the snapshot's metadata, which xcraft publish reads already; for those from the store of the machine or the
    upstream repositories, `createrepo_c` runs on these RPMs only, local then.
-3. Write the metadata of the old and new entries with xcraft.repodata, the location of each package being its file
-   name.
+3. Write the metadata of the old and new entries with xcraft.buildenv.repodata, the location of each package being its
+   file name.
 4. Upload the new metadata files, named after their checksums, so new paths, then `repomd.xml` last. The metadata files
    it replaces are deleted by the next update, not at once: a dnf which read the old `repomd.xml` just before still
    finds the files it names.
@@ -216,13 +217,13 @@ copying them all costs a few GiB once.
 ## Alternatives considered
 
 - **The metadata merged with `mergerepo_c`.** It has to be checked to keep the locations, and it needs the metadata of
-  the new packages from `createrepo_c` anyway: xcraft.repodata does both, already used by xcraft publish.
+  the new packages from `createrepo_c` anyway: xcraft.buildenv.repodata does both, already used by xcraft publish.
 - **Packages by SHA-256, and metadata by lock.** Nothing is overwritten, so no lost update, but the metadata of a lock
   needs the entries of all its packages: kept by package, or read from the metadata of another lock, which misses the
   packages of the locks of other branches. The lock already says which packages to use, so the copy does not need to.
-- **No metadata: fetch the pinned RPMs from the copy by SHA-256 in xcraft/buildenv/pin.py.** Enough for the builds,
-  which install from the repository of the pins, but not for the resolution of the image, the build roots and what is
-  published, which the checks of `--locked` run on metadata only.
+- **No metadata: fetch the pinned RPMs from the copy by SHA-256 in xcraft/buildenv/scripts/pin.py.** Enough for the
+  builds, which install from the repository of the pins, but not for the resolution of the image, the build roots and
+  what is published, which the checks of `--locked` run on metadata only.
 - **The latest snapshot as a repository of the builds.** It has the packages, with metadata, but only the latest
   snapshot, of a publish: a version locked and dropped between two publishes is in none, and the builds would depend on
   publishing.
@@ -253,6 +254,6 @@ copying them all costs a few GiB once.
 
 ## Risks
 
-- The metadata of the copy is read by Python: xcraft.repodata cannot read zstd before Python 3.14. The metadata it
-  writes is gzip, so this only matters if it changes.
+- The metadata of the copy is read by Python: xcraft.buildenv.repodata cannot read zstd before Python 3.14. The metadata
+  it writes is gzip, so this only matters if it changes.
 - The store of a developer's machine is trusted for nothing: its RPMs are copied only when their SHA-256 is the lock's.

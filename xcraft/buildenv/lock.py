@@ -9,7 +9,7 @@ locked yet are added to the lock, in the latest version all the architectures
 have.
 
 What only builds know, which the build roots computed from the specs need (see
-xcraft.resolution), is in the lock of the builds, see xcraft.builds.
+xcraft.buildenv.resolution), is in the lock of the builds, see xcraft.buildenv.buildlock.
 
 An update of upstream packages in the build root of one of our packages changes
 its build key, and so its build ID: it is built again, unless it reuses its

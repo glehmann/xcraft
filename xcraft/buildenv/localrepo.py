@@ -6,7 +6,8 @@ import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from xcraft import container, process
+from xcraft import process
+from xcraft.buildenv import container
 from xcraft.display import activity, download_progress
 from xcraft.process import sha256_of
 from xcraft.project import own_id

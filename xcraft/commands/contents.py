@@ -11,7 +11,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from xcraft import contents as snapshot
-from xcraft import resolution
+from xcraft.buildenv import resolution
 from xcraft.commands import Arch, prepared_project
 from xcraft.display import console, print_wide
 

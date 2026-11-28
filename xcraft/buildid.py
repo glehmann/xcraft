@@ -1,9 +1,9 @@
 """Build IDs: the numbers of the builds of our packages, with the build keys they are built from.
 
-A package's build ID is in the lock of the builds, see xcraft.builds: its number and build key. The build key is the
-same on all the architectures: it covers what goes into the package on any of them, from the package directory, the
-recipe and the locks, and the build IDs of the packages of ours it is built against, but not its own number, which it
-decides.
+A package's build ID is in the lock of the builds, see xcraft.buildenv.buildlock: its number and build key. The build
+key is the same on all the architectures: it covers what goes into the package on any of them, from the package
+directory, the recipe and the locks, and the build IDs of the packages of ours it is built against, but not its own
+number, which it decides.
 A package keeps the build ID of the main branch, where the current branch forks from it, as long as its key is the
 same, and gets the next number otherwise. On a maintenance branch, or a branch of one, the next number is a
 maintenance one, +b<n>.<m>, after the release's +b<n>, see docs/embargo-design.md. Which branches these are, and
@@ -17,16 +17,16 @@ from typing import TYPE_CHECKING, NamedTuple
 from rpm_version import evr_compare  # ty: ignore[unresolved-import]  # pyright: ignore[reportAttributeAccessIssue]
 
 from xcraft import branches, buildkey
-from xcraft.builds import BuildId, builds_path, load_builds, parse_builds, save_builds
+from xcraft.buildenv.buildlock import BuildId, builds_path, load_builds, parse_builds, save_builds
+from xcraft.buildenv.graph import components
+from xcraft.buildenv.lock import load_lock, lock_path, parse_lock
 from xcraft.display import console
-from xcraft.graph import components
-from xcraft.lock import load_lock, lock_path, parse_lock
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from xcraft.builds import Builds
+    from xcraft.buildenv.buildlock import Builds
     from xcraft.project import Project
 
 

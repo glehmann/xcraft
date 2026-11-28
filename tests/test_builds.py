@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import TOML, config, git
-from xcraft.builds import (
+from xcraft.buildenv.buildlock import (
     BuildId,
     Builds,
     builds_path,
@@ -19,7 +19,7 @@ from xcraft.builds import (
     recordable,
     save_builds,
 )
-from xcraft.lock import Recorded
+from xcraft.buildenv.lock import Recorded
 from xcraft.packages import Binary, Package
 from xcraft.project import Project
 

@@ -18,8 +18,9 @@ from typing import TYPE_CHECKING
 
 from rich.text import Text
 
-from xcraft import container, process
-from xcraft.container import side_image
+from xcraft import process
+from xcraft.buildenv import container
+from xcraft.buildenv.container import side_image
 from xcraft.display import activity, console, messages, tagged
 from xcraft.packages import is_debug
 from xcraft.project import write_atomically

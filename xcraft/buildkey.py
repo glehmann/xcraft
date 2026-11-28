@@ -11,16 +11,16 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from xcraft import links
-from xcraft.builds import load_builds, locked_packages
-from xcraft.container import BUILDENV
-from xcraft.graph import build_deps, reachable
-from xcraft.localrepo import REPO_FILE
-from xcraft.lock import cached_lock
+from xcraft.buildenv.buildlock import load_builds, locked_packages
+from xcraft.buildenv.container import BUILDENV
+from xcraft.buildenv.graph import build_deps, reachable
+from xcraft.buildenv.localrepo import REPO_FILE
+from xcraft.buildenv.lock import cached_lock
 from xcraft.specs import hash_dir
 
 if TYPE_CHECKING:
-    from xcraft.builds import BuildId, Builds
-    from xcraft.lock import Lock
+    from xcraft.buildenv.buildlock import BuildId, Builds
+    from xcraft.buildenv.lock import Lock
     from xcraft.project import Project
 
 FORMAT = 1
@@ -38,7 +38,7 @@ SCRIPTS = (
     "made.py",
     "rpmdeps.py",
 )
-"""The Containerfiles of the image and of its root, and the scripts of the builds, in xcraft/buildenv/: see The
+"""The Containerfiles of the image and of its root, and the scripts of the builds, in xcraft/buildenv/scripts/: see The
 recipe."""
 RECIPE = hashlib.sha256("".join([REPO_FILE, *((BUILDENV / s).read_text() for s in SCRIPTS)]).encode()).hexdigest()
 """What makes the builds, besides the settings of the image and the packages: a change to it rebuilds them all, but see

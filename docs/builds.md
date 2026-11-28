@@ -16,7 +16,7 @@ is named by the hash of its key and of the names of the builds of ours it is bui
 
 | Part | What it is | Changed by |
 |---|---|---|
-| The recipe | The Containerfile of the image, the build script, `xcraft/buildenv/build.sh`, the `.repo` file of the local repository, and the scripts recording what the builds install and isolating them from the network | A change to how xcraft builds, but one declared making the same packages |
+| The recipe | The Containerfile of the image, the build script, `xcraft/buildenv/scripts/build.sh`, the `.repo` file of the local repository, and the scripts recording what the builds install and isolating them from the network | A change to how xcraft builds, but one declared making the same packages |
 | The build environment | The base image, pinned by digest, `packages` of `xcraft.toml`, the repositories, the RPM macros (`%dist`...), the `release_suffixes`, and the names and URLs of `extra_upstream` | Any change to these settings |
 | The image | The upstream binary packages of the build environment image of all the architectures, by their pins in the lock: version, architecture and SHA-256 (see [The lock](dependencies.md#the-lock)) | An update of a package of the image, or other contents pinned for it |
 | The package | Its name, and all the files of `<repo>/<pkg>/`, but `origin`: their paths, contents, and whether they are executable. The `sources` manifest covers the archives by their SHA-256 | Any change to the spec, a patch, a source file, or an archive |
@@ -120,11 +120,11 @@ same, it reuses it, as `xcraft reuse` would, and its new build is dropped: those
 unless they changed otherwise. The same, for two builds, is the same packages, with the same files, by their paths,
 digests, modes, owners, groups, flags and link targets, not their times, the same dependencies, with the release of the
 build replaced in those on its own packages, but the requirements rpm adds for a `~` or a `^` in a release, and the
-same scriptlets, see `buildenv/same.py`: a build environment and specs making the same files whatever the release,
-like xcp-ng-dist's, see [identical-rebuilds-design.md](identical-rebuilds-design.md). The architecture of the build
-decides for all of them, as the build ID is the same on all: the others then take the build of the main branch, without
-comparing. With `--locked`, like in CI, the builds never reuse, as it would change the build IDs: the developer's builds
-do, to commit. With `--no-reuse`, they do not either: the rebuilds keep their own build IDs, like
+same scriptlets, see `buildenv/scripts/same.py`: a build environment and specs making the same files whatever the
+release, like xcp-ng-dist's, see [identical-rebuilds-design.md](identical-rebuilds-design.md). The architecture of the
+build decides for all of them, as the build ID is the same on all: the others then take the build of the main branch,
+without comparing. With `--locked`, like in CI, the builds never reuse, as it would change the build IDs: the
+developer's builds do, to commit. With `--no-reuse`, they do not either: the rebuilds keep their own build IDs, like
 when the main branch lacks the builds of an architecture, being added, which would otherwise have nothing to take. That
 is not the norm, where all the packages build on all the architectures: a missing build is then a failure to fix.
 
@@ -133,12 +133,12 @@ is not the norm, where all the packages build on all the architectures: a missin
 `xcraft reproduce` builds packages again, all by default, and checks that they are the same as their builds: made
 or fetched first, like `xcraft build` makes them. Each one is built again alone, with the same key and release,
 against the same builds of the packages it is built against, without its compiler caches, ccache's and dune's, nor
-anything fetched, then compared with its build as the reuses of the rebuilds compare them, see `buildenv/same.py`.
-`--with-caches` keeps the compiler caches, for a quick check of the rest, like the links and the packaging: what
-they cache is the same by construction, copied from them, the compilations whose determinism a cache relies on.
-Its build stays; the rebuild is dropped, or kept in `.xcraft/reproduce/<package>/again` when it differs, which fails.
-On the builder of the architecture, if any, unless `--local`, like `xcraft build`. What makes builds differ, and
-how xcp-ng-dist's are made the same, is in [identical-rebuilds-design.md](identical-rebuilds-design.md).
+anything fetched, then compared with its build as the reuses of the rebuilds compare them, see
+`buildenv/scripts/same.py`. `--with-caches` keeps the compiler caches, for a quick check of the rest, like the links and
+the packaging: what they cache is the same by construction, copied from them, the compilations whose determinism a cache
+relies on. Its build stays; the rebuild is dropped, or kept in `.xcraft/reproduce/<package>/again` when it differs,
+which fails. On the builder of the architecture, if any, unless `--local`, like `xcraft build`. What makes builds
+differ, and how xcp-ng-dist's are made the same, is in [identical-rebuilds-design.md](identical-rebuilds-design.md).
 
 ## Maintenance branches
 

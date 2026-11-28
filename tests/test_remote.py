@@ -47,11 +47,12 @@ from tests import (
     write_spec,
     xcraft,
 )  # fmt: skip
-from xcraft import ccache, container, pinned, repodata, resolution, upstream_copy
+from xcraft import ccache
 from xcraft.__main__ import app
+from xcraft.buildenv import container, pinned, repodata, resolution, upstream_copy
+from xcraft.buildenv.lock import load_lock
 from xcraft.cache import build_path, cache_keys
 from xcraft.iso import checkout_iso, fetch_isos, iso_key, iso_path
-from xcraft.lock import load_lock
 from xcraft.process import sha256_of
 from xcraft.project import Project, Remote
 from xcraft.rpmbuild import prepare_tree
