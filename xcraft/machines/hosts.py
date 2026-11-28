@@ -1,5 +1,5 @@
 """The hosts reached over SSH: the test hosts of xcraft repo --host, with the repositories of development builds
-copied to them, and the builders, see xcraft.builders.
+copied to them, and the builders, see xcraft.machines.builders.
 """
 
 from __future__ import annotations

@@ -49,7 +49,7 @@ Each word has one meaning in the code, the docs and the CLI:
 - **Tree**: the **build tree** of a package, where rpmbuild runs, in `.xcraft/build/`; a **signed tree** of a storage,
   a directory with its signed manifest, see `storage/trees.py`; the **source tree** a package is linked to, see
   `packaging/links.py`.
-- **Builder**: a remote host building for an architecture, see `builders.py`. The scheduling of the builds is
+- **Builder**: a remote host building for an architecture, see `machines/builders.py`. The scheduling of the builds is
   `builds/scheduler.py`.
 - **Storage**: a `[remote.<name>]` of `xcraft.toml`, by its `StorageName`, like main, dev or private, each an S3
   bucket: the main, dev or private **bucket** name the storage too.
@@ -94,7 +94,7 @@ Paths below are relative to `xcraft/`.
 | Snapshot assembly or publication | `distribution/publish.py` and `_Assembler`, `distribution/upload.py` and `Uploader`, with the snapshot files like the .repo ones; orchestration in `commands/publish.py`, its ISOs in `iso.pushed_snapshot_isos()` and `iso.check_emulated_isos()` |
 | Remote transfers, verified trees, upstream mirror | `storage/remote.py`, `storage/trees.py`, `buildenv/upstream_copy.py`, `distribution/pushing.py`, `commands/push.py`; directory HTML in `storage/pages.py` |
 | Signing or compiler-cache sharing | `signing.py`, `builds/ccache.py` |
-| Installer images or local VMs | `distribution/iso.py`, `buildenv/scripts/iso.py`, `vm.py`, `commands/boot.py` |
+| Installer images or local VMs | `distribution/iso.py`, `buildenv/scripts/iso.py`, `machines/vm.py`, `commands/boot.py` |
 | Host prerequisites, subprocesses, cleanup | `buildenv/host.py`, `process.py`, `clean.py` |
 
 `buildenv/scripts/` contains scripts executed inside containers, with the container's RPM/DNF Python libraries. Do not

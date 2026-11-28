@@ -18,7 +18,7 @@ import pytest
 from pydantic import BaseModel, Field, TypeAdapter
 
 from tests import xcraft
-from xcraft import vm
+from xcraft.machines import vm
 
 
 class Image(BaseModel):

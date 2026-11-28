@@ -9,11 +9,12 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
-from xcraft import process, vm
+from xcraft import process
 from xcraft.commands import Arch, Dev, Final, Key, NoCheck, Packages, dev_ident
 from xcraft.commands.iso import made_iso
 from xcraft.commands.vm import check_port, show
 from xcraft.display import console
+from xcraft.machines import vm
 from xcraft.project import Project
 
 

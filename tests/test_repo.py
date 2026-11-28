@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from tests import xcraft
-from xcraft.hosts import Host, connected, kept_packages, ssh_host
+from xcraft.machines.hosts import Host, connected, kept_packages, ssh_host
 
 
 def should_report_newer_packages_kept_by_test_hosts() -> None:

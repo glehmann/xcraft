@@ -7,7 +7,6 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
-from xcraft import builders
 from xcraft.builds.reproduce import DIR
 from xcraft.builds.reproduce import reproduce as reproduced
 from xcraft.commands import (
@@ -23,6 +22,7 @@ from xcraft.commands import (
     unprepared_project,
 )
 from xcraft.display import console
+from xcraft.machines import builders
 
 
 def reproduce(

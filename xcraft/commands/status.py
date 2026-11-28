@@ -11,13 +11,13 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from xcraft import builders
 from xcraft.buildenv.container import image_tag
 from xcraft.builds import buildid, buildkey, progress, scheduler
 from xcraft.builds.cache import cached_build, has_normal_build, release_suffix
 from xcraft.builds.devbuilds import dev_keys
 from xcraft.commands import Arch, Dev, Final, Packages, dev_ident, prepared_project
 from xcraft.display import console, hint, messages, print_wide
+from xcraft.machines import builders
 
 if TYPE_CHECKING:
     from pathlib import Path

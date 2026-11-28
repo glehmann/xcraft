@@ -10,10 +10,11 @@ from typing import Annotated
 
 import typer
 
-from xcraft import builders, hosts, process, vm
+from xcraft import process
 from xcraft.buildenv import host
 from xcraft.display import console
-from xcraft.hosts import ssh_host
+from xcraft.machines import builders, hosts, vm
+from xcraft.machines.hosts import ssh_host
 from xcraft.project import Project, ProjectNotFoundError
 from xcraft.storage import remote
 

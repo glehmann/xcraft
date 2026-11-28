@@ -9,7 +9,6 @@ from typing import Annotated
 
 import typer
 
-from xcraft import builders
 from xcraft.buildenv.graph import dependents
 from xcraft.builds import buildkey, scheduler
 from xcraft.builds.cache import cached_build, previous_duration
@@ -28,6 +27,7 @@ from xcraft.commands import (
     unprepared_project,
 )
 from xcraft.display import console, duration, hint
+from xcraft.machines import builders
 from xcraft.project import Project
 
 
@@ -103,7 +103,7 @@ def keys(
     recipe: Annotated[bool, typer.Option("--recipe", help="Only the hash of the recipe, without the keys.")] = False,
 ) -> None:
     """Print, as JSON, the hash of the recipe of the builds, and the cache keys of the builds of the packages, all by
-    default, with the development builds of --dev: for the builders, see xcraft.builders.
+    default, with the development builds of --dev: for the builders, see xcraft.machines.builders.
     """
     found: dict[str, object] = {"recipe": buildkey.recipe(unprepared_project(packages, arch=arch))}
     if not recipe:

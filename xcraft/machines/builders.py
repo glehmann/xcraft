@@ -29,7 +29,7 @@ from xcraft.builds import buildkey
 from xcraft.builds.cache import cached_builds, release_suffix
 from xcraft.display import activity, console
 from xcraft.distribution.iso import cached_iso
-from xcraft.hosts import Host, connected, ssh_host
+from xcraft.machines.hosts import Host, connected, ssh_host
 from xcraft.packaging import links
 from xcraft.packaging.sources import package_archives, source_path
 from xcraft.storage import remote

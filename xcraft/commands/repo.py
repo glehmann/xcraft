@@ -8,19 +8,19 @@ from typing import Annotated
 import typer
 from rich.text import Text
 
-from xcraft import vm
 from xcraft.buildenv.graph import dependents
 from xcraft.builds import scheduler
 from xcraft.builds.cache import release_suffix
 from xcraft.commands import Arch, Dev, Final, Jobs, Key, NoCheck, Packages, dev_ident, prepared_project, sign_builds
 from xcraft.display import COMMAND, activity, console
-from xcraft.hosts import REMOTE, Host, connected, copy_repo, ssh_host, upgrade_packages
+from xcraft.machines import vm
+from xcraft.machines.hosts import REMOTE, Host, connected, copy_repo, ssh_host, upgrade_packages
 from xcraft.packages import is_debug
 from xcraft.project import Project
 
 
 def _hosts(hosts: list[str] | None) -> list[str] | None:
-    """Check the hosts, see xcraft.hosts.ssh_host()."""
+    """Check the hosts, see xcraft.machines.hosts.ssh_host()."""
     for host in hosts or []:
         try:
             ssh_host(host)

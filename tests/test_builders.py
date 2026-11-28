@@ -16,10 +16,10 @@ from pathlib import Path
 import pytest
 
 from tests import ARCH, cache_image, commit_base, copy_project, edit, git, needs_gpg, xcraft
-from xcraft import builders
 from xcraft.builds import buildid
 from xcraft.builds.cache import cache_keys, cached_build
 from xcraft.distribution.iso import iso_name
+from xcraft.machines import builders
 from xcraft.project import Project
 from xcraft.signing import create_dev_key
 
@@ -130,7 +130,7 @@ def should_run_a_wheel_of_an_xcraft_installed_from_a_local_repository(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # like by uv tool run --from git+file://..., which the builder cannot reach: a wheel of that commit
-    repo = Path(builders.__file__).resolve().parents[1]
+    repo = Path(builders.__file__).resolve().parents[2]
     commit = git(repo, "rev-parse", "HEAD").strip()
 
     class Installed:
@@ -144,7 +144,7 @@ def should_run_a_wheel_of_an_xcraft_installed_from_a_local_repository(
     monkeypatch.setattr(builders.importlib.metadata, "distribution", lambda _: Installed)
     wheel = builders._source(tmp_path)
     assert isinstance(wheel, Path)
-    assert "xcraft/builders.py" in zipfile.ZipFile(wheel).namelist()
+    assert "xcraft/__main__.py" in zipfile.ZipFile(wheel).namelist()
     # but the repositories the builder reaches, by their URL
     remote = "https://github.com/glehmann/xcraft"
     monkeypatch.setattr(

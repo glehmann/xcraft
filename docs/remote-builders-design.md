@@ -1,7 +1,7 @@
 # Design: remote builders
 
-Status: implemented for `xcraft build`, in `xcraft/builders.py`: the builder of the architecture of the command. To
-do: `xcraft clean --builders`, the final builds, and the builds of several architectures at the same time.
+Status: implemented for `xcraft build`, in `xcraft/machines/builders.py`: the builder of the architecture of the
+command. To do: `xcraft clean --builders`, the final builds, and the builds of several architectures at the same time.
 
 ## The problem
 
@@ -147,19 +147,19 @@ held exclusively during the whole build, keeps from changing meanwhile. With `--
 
 | Change | Where | Status |
 |---|---|---|
-| The configuration of the user, `[builders]`, `$XCRAFT_BUILDERS`, `--local` | `builders.py`, `commands/build.py` | done |
-| The copy of the checkout and its state, the run over SSH, the copy of the results | `builders.py`, new | done |
-| The same xcraft on the host, by its recipe, and its builds checked once back, by the keys it gives | `builders.py`, `commands/build.py` | done |
-| The developer's key copied | `builders.py` | done |
-| `xcraft.builds` taken back | `builders.py` | done |
-| The development builds and the source archives here the host lacks, not in the remote storage, sent to it | `builders.py` | done |
-| The SSH helpers of `xcraft repo --host` shared | `hosts.py`, new | done |
-| The lock of the remote checkout | `builders.py` | done |
-| `xcraft status` showing the builds running on the builder, from their markers there, read by `flock` over SSH, and those it made, not back yet, by their directories: neither a copy, which would change the checkout under the build, nor xcraft, which would wait for the lock the build holds | `builders.py`, `commands/status.py` | done |
+| The configuration of the user, `[builders]`, `$XCRAFT_BUILDERS`, `--local` | `machines/builders.py`, `commands/build.py` | done |
+| The copy of the checkout and its state, the run over SSH, the copy of the results | `machines/builders.py`, new | done |
+| The same xcraft on the host, by its recipe, and its builds checked once back, by the keys it gives | `machines/builders.py`, `commands/build.py` | done |
+| The developer's key copied | `machines/builders.py` | done |
+| `xcraft.builds` taken back | `machines/builders.py` | done |
+| The development builds and the source archives here the host lacks, not in the remote storage, sent to it | `machines/builders.py` | done |
+| The SSH helpers of `xcraft repo --host` shared | `machines/hosts.py`, new | done |
+| The lock of the remote checkout | `machines/builders.py` | done |
+| `xcraft status` showing the builds running on the builder, from their markers there, read by `flock` over SSH, and those it made, not back yet, by their directories: neither a copy, which would change the checkout under the build, nor xcraft, which would wait for the lock the build holds | `machines/builders.py`, `commands/status.py` | done |
 | `xcraft clean --builders` | `commands/clean.py` | to do |
-| `xcraft doctor` checking the builders, and provisioning them with `--fix`, from an SSH account with sudo | `commands/doctor.py`, `builders.py` | done |
+| `xcraft doctor` checking the builders, and provisioning them with `--fix`, from an SSH account with sudo | `commands/doctor.py`, `machines/builders.py` | done |
 | The final builds, with `--final` or `--key`, refused on a builder for now | `commands/build.py` | to do |
-| `xcraft iso` and `xcraft boot` making the ISO on the builder, unless `--local` | `builders.py`, `commands/iso.py` | done |
+| `xcraft iso` and `xcraft boot` making the ISO on the builder, unless `--local` | `machines/builders.py`, `commands/iso.py` | done |
 
 ## Decisions
 
