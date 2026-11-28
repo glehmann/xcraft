@@ -9,7 +9,7 @@ from typing import Annotated
 import typer
 from rich.text import Text
 
-from xcraft import build as builder
+from xcraft import build as building
 from xcraft import process, vm
 from xcraft.cache import cached_build, release_suffix
 from xcraft.commands import Arch, Dev, Final, Jobs, Key, NoCheck, Packages, dev_ident, prepared_project, sign_builds
@@ -185,7 +185,7 @@ def repo(
     if with_dependents:
         names += sorted(dependents(project.deps, names) - set(names))
     with project.exclusive():
-        results, keys, autorev = builder.build(project, names, dev=ident, nocheck=nocheck, jobs=jobs)
+        results, keys, autorev = building.build(project, names, dev=ident, nocheck=nocheck, jobs=jobs)
         if failed := [r.name for r in results if r.failed]:
             msg = f"not built: {', '.join(failed)}"
             raise RuntimeError(msg)
@@ -196,7 +196,7 @@ def repo(
             console.print(f"[yellow]warning[/]: no development builds of {', '.join(main)}: the main branch's ones")
             developed = sorted(names)
         output = (output or project.root / (f"repo-{ident}" if developed else "repo")).absolute()
-        builder.make_repo(project, developed or [r.name for r in results], output, keys, alone=bool(developed))
+        building.make_repo(project, developed or [r.name for r in results], output, keys, alone=bool(developed))
     console.print(f"[bold green]✓[/] repository in {output}, with all dependencies satisfied")
     if developed and ident:
         url = baseurl or (f"file://{REMOTE}/{ident}" if targets else f"file://{output}")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import typer
 
-from xcraft import build as builder
+from xcraft import build as building
 from xcraft import ccache
 from xcraft.cache import cache_keys, cached_build
 from xcraft.commands import Arch, Final, Packages, prepared_project, unprepared_project
@@ -88,7 +88,7 @@ def builds(packages: Packages = None, final: Final = False, arch: Arch = None) -
     for name in [name for name in packages or sorted(project.packages) if name not in skipped]:
         if cached_build(project, name, keys[name]).exists():
             cached.append(name)
-        elif builder.fetch_build(project, name, keys[name]):
+        elif building.fetch_build(project, name, keys[name]):
             fetched.append(name)
             console.print(f"[green]↓[/] {name}")
         else:

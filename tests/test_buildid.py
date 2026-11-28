@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import ARCH, TOML, commit_base, config, edit, git, ours, xcraft
-from xcraft import build as builder
+from xcraft import build as building
 from xcraft import buildid, buildkey, devbuilds
 from xcraft.builds import BuildId, builds_path, load_builds, save_builds
 from xcraft.cache import cache_keys, cached_build
@@ -583,19 +583,19 @@ def should_count_builds_with_the_inputs_they_had(root: Path, monkeypatch: pytest
     edit(root, "changed")
     spec = root / "base/trivial/trivial.spec"
     before = spec.read_text()
-    launch = builder._Run._launch
+    launch = building._Run._launch
 
-    def edited(run: builder._Run, name: str) -> builder.Result | builder._Started:
+    def edited(run: building._Run, name: str) -> building.Result | building._Started:
         if name == "with-deps":  # a dependency of the build edited during the build
             spec.write_text(f"{before}# edited meanwhile\n")
         return launch(run, name)
 
-    monkeypatch.setattr(builder._Run, "_launch", edited)
+    monkeypatch.setattr(building._Run, "_launch", edited)
     assert built() == [
         "trivial-1.0-1+b2~1.dev.xcpng8.99.noarch.rpm",
         "with-deps-1.0-1+b2~1.dev.xcpng8.99.noarch.rpm",
     ]
-    monkeypatch.setattr(builder._Run, "_launch", launch)
+    monkeypatch.setattr(building._Run, "_launch", launch)
     # the counters of the inputs the builds had
     spec.write_text(before)
     assert built() == []

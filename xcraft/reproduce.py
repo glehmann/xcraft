@@ -5,7 +5,7 @@ from __future__ import annotations
 import shutil
 from typing import TYPE_CHECKING
 
-from xcraft import build as builder
+from xcraft import build as building
 from xcraft import ccache
 from xcraft.cache import BuildError, cached_build, cached_builds, release_suffix
 from xcraft.graph import build_order
@@ -31,7 +31,7 @@ def reproduce(
     development builds `dev`, if any, and without the tests of their specs with `nocheck`: they stay, and the rebuilds
     are dropped, but those which differ, kept in .xcraft/reproduce/<name>/again, to see how.
     """
-    results, keys, _ = builder.build(project, names, dev=dev, nocheck=nocheck, verbose=verbose)
+    results, keys, _ = building.build(project, names, dev=dev, nocheck=nocheck, verbose=verbose)
     if failed := sorted(r.name for r in results if r.failed):
         msg = f"not built: {', '.join(failed)}"
         raise BuildError(msg)
@@ -64,7 +64,7 @@ def _again(
         built = aside[0][1]
         # alone, from the builds of its dependencies, cached: neither fetched, nor reused, nor their compiler caches;
         # even when it reuses the build of the main branch, which is never made again otherwise
-        results, keys, _ = builder.build(
+        results, keys, _ = building.build(
             project,
             [name],
             with_deps=False,
@@ -81,7 +81,7 @@ def _again(
         if keys[name] != key:
             return [f"what its build recorded in the lock changed, and its key: {release_suffix(keys[name])}"]
         again = cached_build(project, name, key)
-        if found := builder.compare(project, name, (built, release_suffix(key)), (again, release_suffix(key))):
+        if found := building.compare(project, name, (built, release_suffix(key)), (again, release_suffix(key))):
             again.rename(work / "again")
         return found
     finally:

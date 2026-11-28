@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from tests import ARCH, TOML, TOYS, copy_project, edit, git, results, runner, write_spec, xcraft
-from xcraft import build as builder
+from xcraft import build as building
 from xcraft import buildid, clean, container, localrepo, pinned, process, publish, resolution
 from xcraft.__main__ import app
 from xcraft.builds import builds_path, load_builds, save_builds
@@ -156,13 +156,13 @@ def should_show_the_diagnostics_after_the_names_of_their_packages_in_ci(
 
 def should_not_cache_a_build_when_its_spec_changed_meanwhile(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     spec = root / "base/trivial/trivial.spec"
-    run_build = builder.run_build
+    run_build = building.run_build
 
     def changed(*args: object, **kwargs: object) -> None:
         run_build(*args, **kwargs)  # ty: ignore[invalid-argument-type]
         spec.write_text(f"{spec.read_text()}# changed\n")  # during the build, once staged
 
-    monkeypatch.setattr(builder, "run_build", changed)
+    monkeypatch.setattr(building, "run_build", changed)
     code, output = xcraft("build", "trivial")
     assert code == 1
     assert "base/trivial changed during the build, build it again" in output
@@ -173,14 +173,14 @@ def should_not_cache_a_build_when_its_spec_changed_since_the_builds_started(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     spec = root / "base/trivial/trivial.spec"
-    resolved_root = builder.resolved_root
+    resolved_root = building.resolved_root
 
     def changed(project: Project, name: str) -> object:
         # after the check of the directories of the keys, before the build tree has its files
         spec.write_text(f"{spec.read_text()}# changed\n")
         return resolved_root(project, name)
 
-    monkeypatch.setattr(builder, "resolved_root", changed)
+    monkeypatch.setattr(building, "resolved_root", changed)
     code, output = xcraft("build", "trivial")
     assert code == 1
     assert "base/trivial changed since the builds started, build it again" in output
@@ -1382,19 +1382,19 @@ def should_show_a_package_as_building_until_recorded(root: Path, monkeypatch: py
     # what rpm generated, recorded after the build container, still during the turn of the package, as xcraft status
     # shows it
     states = []
-    record = builder.record_rpm_deps
+    record = building.record_rpm_deps
 
     def recording(
         project: Project, names: list[str], keys: dict[str, str], *, quiet: bool = False, loose: bool = False
     ) -> bool:
-        states.extend(builder.building(project, name) for name in names)
+        states.extend(building.building(project, name) for name in names)
         return record(project, names, keys, quiet=quiet, loose=loose)
 
-    monkeypatch.setattr(builder, "record_rpm_deps", recording)
+    monkeypatch.setattr(building, "record_rpm_deps", recording)
     code, output = xcraft("build", "trivial")
     assert code == 0, output
     assert states == [True, False]
-    assert not builder.building(Project.find(), "trivial")
+    assert not building.building(Project.find(), "trivial")
 
 
 def should_show_the_status_during_a_build(root: Path) -> None:

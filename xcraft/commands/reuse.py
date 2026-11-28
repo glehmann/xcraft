@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import typer
 
-from xcraft import build as builder
+from xcraft import build as building
 from xcraft import buildid
 from xcraft.cache import cache_keys, cached_build
 from xcraft.commands import BuiltAgainst, Packages, prepared_project
@@ -33,7 +33,7 @@ def _missing(project: Project, names: list[str]) -> dict[str, list[str]]:
             and not platform.parsed[n].excluded
             and not cached_build(platform, n, keys[n]).exists()
         ]
-        found = builder.stored(platform, wanted, keys) if wanted and project.config.remote else {}
+        found = building.stored(platform, wanted, keys) if wanted and project.config.remote else {}
         for name in wanted:
             if not found.get(f"{name}/{keys[name]}"):
                 missing.setdefault(name, []).append(platform.arch)

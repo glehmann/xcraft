@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from rich.markup import escape
 
-from xcraft import build as builder
+from xcraft import build as building
 from xcraft import (
     buildid,
     buildkey,
@@ -326,7 +326,7 @@ def _built(
     """
     resolution.prepare(project)
     names = sorted(project.packages) if only is None else partial_keys(project, only, dev)[1]
-    results, keys, _ = builder.build(
+    results, keys, _ = building.build(
         project,
         names,
         with_deps=only is None,
@@ -579,7 +579,7 @@ class _Assembler:
             root, files = remote.read_tree(self.storage, path, trusted=trusted, signer=self.signer.key)
             if files:
                 return root, files, None
-        if not cached_build(project, name, key).exists() and not builder.fetch_build(project, name, key):
+        if not cached_build(project, name, key).exists() and not building.fetch_build(project, name, key):
             msg = f"the build of {name} is neither cached nor in the remote storage"
             raise BuildError(msg)
         local = (

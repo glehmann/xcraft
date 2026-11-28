@@ -9,7 +9,7 @@ from typing import Annotated
 
 import typer
 
-from xcraft import build as builder
+from xcraft import build as building
 from xcraft import builders, buildkey
 from xcraft.cache import cached_build
 from xcraft.commands import (
@@ -38,7 +38,7 @@ def _update_ids(packages: list[str] | None, *, dry_run: bool, locked: bool, arch
         raise typer.BadParameter(msg)
     project = prepared_project(locked=locked, arch=arch)
     with project.exclusive():
-        if not builder.update_build_ids(project):
+        if not building.update_build_ids(project):
             console.print("the build IDs are up to date")
 
 
@@ -102,7 +102,7 @@ def build(
         ),
     ] = False,
     fetch: Annotated[
-        builder.Fetch,
+        building.Fetch,
         typer.Option(
             help="What not cached locally is fetched from the remote storage, rather than built: all it has, only the "
             "builds the packages to build need, like in CI, or none.",
@@ -182,11 +182,11 @@ def build(
     if with_dependents:
         names += sorted(dependents(project.deps, names) - set(names))
     if dry_run:
-        builder.build(project, names, with_deps=not no_deps, dry_run=True, dev=ident, fetch=fetch)
+        building.build(project, names, with_deps=not no_deps, dry_run=True, dev=ident, fetch=fetch)
         return
     sign_builds(project, key, final=ident is None)
     with project.exclusive():
-        results, keys, autorev = builder.build(
+        results, keys, autorev = building.build(
             project,
             names,
             with_deps=not no_deps,

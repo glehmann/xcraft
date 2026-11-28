@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from tests import commit_base, edit, git, xcraft
-from xcraft import build as builder
+from xcraft import build as building
 from xcraft import buildid
 from xcraft.cache import cache_keys, cached_build
 from xcraft.project import Project
@@ -76,14 +76,14 @@ def should_build_again_the_builds_reused_from_the_main_branch(root: Path) -> Non
 
 def should_tell_a_rebuild_which_failed_from_one_which_differs(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert xcraft("build", "trivial")[0] == 0
-    build = builder.build
+    build = building.build
 
-    def failing(*args: Any, **kwargs: Any) -> tuple[list[builder.Result], dict[str, str], dict[str, str]]:  # noqa: ANN401
+    def failing(*args: Any, **kwargs: Any) -> tuple[list[building.Result], dict[str, str], dict[str, str]]:  # noqa: ANN401
         """Fail the rebuild only, the build of xcraft reproduce made again."""
         results, keys, suffixes = build(*args, **kwargs)
-        return [builder.Result("trivial", "failed")] if kwargs.get("again") else results, keys, suffixes
+        return [building.Result("trivial", "failed")] if kwargs.get("again") else results, keys, suffixes
 
-    monkeypatch.setattr(builder, "build", failing)
+    monkeypatch.setattr(building, "build", failing)
     code, output = xcraft("reproduce", "trivial")
     assert code == 1, output
     assert "✗ trivial: not built again\n  its build failed again" in output
