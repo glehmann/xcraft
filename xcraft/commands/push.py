@@ -7,7 +7,7 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
-from xcraft import ccache, remote_pages, upstream_copy
+from xcraft import ccache, upstream_copy
 from xcraft.commands import Arch, Final, Key, Packages, To, prepared_project, remote_storage, unprepared_project
 from xcraft.display import activity, console
 from xcraft.iso import push_isos
@@ -16,6 +16,7 @@ from xcraft.pushing import copy_packages, push_builds, push_upstream
 from xcraft.resolution import push_resolutions
 from xcraft.signing import key_signer
 from xcraft.sources import push_sources, stored_sources
+from xcraft.storage import pages
 
 app = typer.Typer()
 
@@ -201,7 +202,7 @@ def caches(packages: Packages = None, arch: Arch = None, key: Key = None, to: To
         console.print(f"[green]↑[/] {name}")
     if pushed:
         with activity("making the pages of the directories"):
-            remote_pages.update_pages(project, storage, [f"{ccache.remote_path(project, name)}/" for name in pushed])
+            pages.update_pages(project, storage, [f"{ccache.remote_path(project, name)}/" for name in pushed])
     console.print(f"{len(pushed)} pushed")
 
 
@@ -211,5 +212,5 @@ def index(to: To = "dev") -> None:
     project = Project.find()
     storage = remote_storage(project, to)
     with activity("making the pages of the directories"):
-        count = remote_pages.update_pages(project, storage, [""])
+        count = pages.update_pages(project, storage, [""])
     console.print(f"{count} pages")

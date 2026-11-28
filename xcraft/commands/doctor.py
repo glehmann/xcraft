@@ -10,10 +10,11 @@ from typing import Annotated
 
 import typer
 
-from xcraft import builders, host, hosts, process, remote, vm
+from xcraft import builders, host, hosts, process, vm
 from xcraft.display import console
 from xcraft.hosts import ssh_host
 from xcraft.project import Project, ProjectNotFoundError
+from xcraft.storage import remote
 
 _MARKS = {"ok": "[green]✓[/]", "warning": "[yellow]![/]", "error": "[red]✗[/]"}
 _TOOLS = {

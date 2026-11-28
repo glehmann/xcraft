@@ -13,11 +13,11 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, field_validator
 
-from xcraft import remote
 from xcraft.display import TreeProgress
 from xcraft.process import log, sha256_of, thread_pool
 from xcraft.project import INTERNAL
 from xcraft.signing import Signer, SigningError, dev_signer
+from xcraft.storage import remote
 
 if TYPE_CHECKING:
     from collections.abc import Callable

@@ -13,11 +13,12 @@ from __future__ import annotations
 import shutil
 from typing import TYPE_CHECKING
 
-from xcraft import remote_pages, repodata, upstream_copy
+from xcraft import repodata, upstream_copy
 from xcraft.display import activity
 from xcraft.process import sha256_of
 from xcraft.project import INTERNAL
 from xcraft.signing import check_signatures
+from xcraft.storage import pages
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -87,5 +88,5 @@ def push(
     files: upstream_copy.Copies = {f"{d}/{rpm.name}": (rpm, None) for d, rpm in copies.items()}
     new = upstream_copy.update(project, storage, project.arch, read_in, entries, hrefs, files, _prefix(signer), signer)
     with activity("making the pages of the directories"):
-        remote_pages.update_pages(project, storage, [f"{_prefix(signer)}/"])
+        pages.update_pages(project, storage, [f"{_prefix(signer)}/"])
     return {f.split("/")[0]: (entry, sha256_of(copies[f.split("/")[0]])) for f, entry in new.items()}

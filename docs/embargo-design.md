@@ -373,8 +373,8 @@ commit. Three ways, together:
 | `maintenance_branches`, whose commit it is by the first-parent chains, the most recent fork point of the others | `project.py`, `branches.py` | done |
 | The numbers `+b<n>.<m>`, and `+b<n>.<m>~<c>.<ident>`, in `xcraft.builds`, `%{autorev}` and the build paths | `builds.py`, `buildid.py` | done |
 | Master keeping the build IDs of other parents with the same key, and `--locked` checking them and the merge commits | `buildid.py` | done |
-| `embargo_branches`, `[remote.private]` read through S3 on them only, the other remotes not written there | `project.py`, `branches.py`, `remote.py`, `commands/__init__.py` | done |
-| `xcraft push --from private`: server-side copies of the builds and sources of the commit | `pushing.py`, `commands/push.py`, `remote.py`, `trees.py` | done |
+| `embargo_branches`, `[remote.private]` read through S3 on them only, the other remotes not written there | `project.py`, `branches.py`, `storage/remote.py`, `commands/__init__.py` | done |
+| `xcraft push --from private`: server-side copies of the builds and sources of the commit | `pushing.py`, `commands/push.py`, `storage/remote.py`, `storage/trees.py` | done |
 | The commit of a snapshot in its inputs | `upload.py` | done |
 | `xcraft maint start [<release>]`: the branch at the commit of the latest stable snapshot | `commands/maint.py` | done |
 | `xcraft --maintenance <branch>`, `$XCRAFT_MAINTENANCE`: the builds numbered against the target of the branch | `branches.py`, `__main__.py` | done |

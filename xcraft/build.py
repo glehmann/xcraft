@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 from rich.markup import escape
 from rich.text import Text
 
-from xcraft import buildid, buildkey, ccache, container, links, lint, pinned, progress, remote, resolution, trees
+from xcraft import buildid, buildkey, ccache, container, links, lint, pinned, progress, resolution
 from xcraft.builds import load_builds
 from xcraft.cache import (
     NOCHECK,
@@ -61,6 +61,7 @@ from xcraft.packages import is_debug
 from xcraft.process import read_tail, thread_pool
 from xcraft.rpmbuild import build_container, prepare_tree, remove_tree, root_replacements, run_build
 from xcraft.signing import KEY_FILE, check_signatures, run_signer
+from xcraft.storage import remote, trees
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator

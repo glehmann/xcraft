@@ -24,12 +24,13 @@ import watchfiles
 from pydantic import BaseModel, ConfigDict
 
 import xcraft
-from xcraft import branches, buildkey, links, process, remote
+from xcraft import branches, buildkey, links, process
 from xcraft.cache import cached_builds, release_suffix
 from xcraft.display import activity, console
 from xcraft.hosts import Host, connected, ssh_host
 from xcraft.iso import cached_iso
 from xcraft.sources import package_archives, source_path
+from xcraft.storage import remote
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator

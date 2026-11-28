@@ -41,19 +41,7 @@ from tests import (
     write_spec,
     xcraft,
 )  # fmt: skip
-from xcraft import (
-    buildid,
-    metalink,
-    mirror,
-    prune,
-    remote,
-    remote_pages,
-    repodata,
-    trees,
-    upload,
-    upstream_copy,
-    upstream_signed,
-)
+from xcraft import buildid, metalink, mirror, prune, repodata, upload, upstream_copy, upstream_signed
 from xcraft import publish as publisher
 from xcraft.cache import BuildError
 from xcraft.iso import iso_name, push_isos, pushed_isos
@@ -70,6 +58,7 @@ from xcraft.signing import (
     release_signer,
     signed_by,
 )
+from xcraft.storage import pages, remote, trees
 
 ARCHES = {"x86_64_v2": {PLATFORM: ARCH, "linux/amd64": "x86_64"}}.get(ARCH, {PLATFORM: ARCH})
 """The architectures the host runs, by platform, all built for: two on x86_64."""
@@ -523,7 +512,7 @@ def should_remove_expired_snapshots_of_stages_with_snapshot_days(root: Path) -> 
     for tree in old:
         remote.upload(storage, f"{tree}/file", root / "xcraft.toml")
         trees.write_manifest(storage, tree, {"file": sha256_of(root / "xcraft.toml")}, signer=signer)
-    remote_pages.update_pages(project, storage, [f"{tree}/" for tree in old])
+    pages.update_pages(project, storage, [f"{tree}/" for tree in old])
     # kept without snapshot_days, like the stages of the releases
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked")
     assert code == 0, output

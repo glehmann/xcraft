@@ -10,9 +10,9 @@ from html import escape
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
-from xcraft import remote, trees
 from xcraft.process import log, thread_pool
-from xcraft.remote import CCACHE, INDEX, REQUESTS, Entry
+from xcraft.storage import remote, trees
+from xcraft.storage.remote import CCACHE, INDEX, REQUESTS, Entry
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client

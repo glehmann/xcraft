@@ -1,7 +1,7 @@
 """Running commands and downloading files, logged at debug level, to follow what xcraft does: xcraft --debug shows
 them; and the hashes, tails and changes of files and sets, which the commands need without the terminal.
 
-The operations on the remote storage are logged there too, in xcraft.remote.
+The operations on the remote storage are logged there too, in xcraft.storage.remote.
 """
 
 from __future__ import annotations

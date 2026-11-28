@@ -11,7 +11,7 @@ from urllib.parse import quote
 import typer
 from pydantic import ValidationError
 
-from xcraft import links, trees
+from xcraft import links
 from xcraft import publish as publisher
 from xcraft.build import update_build_ids
 from xcraft.cache import cache_keys, cached_build, release_suffix
@@ -22,6 +22,7 @@ from xcraft.project import Project, Publish, Remote, StorageName
 from xcraft.publish import ISO_DIR, REPO, snapshot, snapshot_tree
 from xcraft.resolution import ISO_ARCHES
 from xcraft.signing import dev_signer, new_dev_key
+from xcraft.storage import trees
 from xcraft.upload import Uploader, repo_file, write_snapshot_files
 
 app = typer.Typer()

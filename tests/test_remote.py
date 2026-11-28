@@ -47,7 +47,7 @@ from tests import (
     write_spec,
     xcraft,
 )  # fmt: skip
-from xcraft import ccache, container, pinned, remote, remote_pages, repodata, resolution, trees, upstream_copy
+from xcraft import ccache, container, pinned, repodata, resolution, upstream_copy
 from xcraft.__main__ import app
 from xcraft.cache import build_path, cache_keys
 from xcraft.iso import checkout_iso, fetch_isos, iso_key, iso_path
@@ -57,6 +57,7 @@ from xcraft.project import Project, Remote
 from xcraft.rpmbuild import prepare_tree
 from xcraft.signing import Signer, create_dev_key, dev_signer, key_signer, release_signer
 from xcraft.sources import SourceError, cache_source, source_path, write_manifest
+from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -1328,7 +1329,7 @@ def should_show_the_sizes_of_nested_directories_in_their_pages(root: Path, tmp_p
     storage = Project.find().config.remote["main"]
     (tmp_path / "file").write_bytes(b"x" * 1000)
     remote.upload(storage, "nested/a/b/file", tmp_path / "file")
-    remote_pages.update_pages(Project.find(), storage, ["nested/a/", "nested/"])
+    pages.update_pages(Project.find(), storage, ["nested/a/", "nested/"])
     assert 'href="b/">b/</a></td><td data-k="1000"' in page("nested/a/")
     assert 'href="a/">a/</a></td><td data-k="1000"' in page("nested/")
 
@@ -1337,11 +1338,11 @@ def should_show_the_logo_of_the_project_in_the_pages(root: Path, tmp_path: Path)
     storage = Project.find().config.remote["main"]
     (tmp_path / "file").write_bytes(b"x" * 1000)
     remote.upload(storage, "logo/file", tmp_path / "file")
-    remote_pages.update_pages(Project.find(), storage, ["logo/"])
+    pages.update_pages(Project.find(), storage, ["logo/"])
     assert "<img" not in page("logo/")
     before, sep, after = (root / "xcraft.toml").read_text().partition("\n[")
     (root / "xcraft.toml").write_text(f'{before}logo = "https://xcp-ng.org/assets/img/mainlogo.png"\n{sep}{after}')
-    remote_pages.update_pages(Project.find(), storage, ["logo/"])
+    pages.update_pages(Project.find(), storage, ["logo/"])
     assert '<img src="https://xcp-ng.org/assets/img/mainlogo.png" alt="">' in page("logo/")
 
 
@@ -1356,7 +1357,7 @@ def should_read_directory_totals_through_a_proxy(root: Path, tmp_path: Path) -> 
     prefix = f"cased-{secrets.token_hex(4)}"
     for directory in ("listed", "paged"):
         remote.upload(storage, f"{prefix}/{directory}/file", file)
-    remote_pages.update_pages(project, storage, [f"{prefix}/paged/"])
+    pages.update_pages(project, storage, [f"{prefix}/paged/"])
 
     class Proxy(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"  # for Expect: 100-continue
@@ -1386,7 +1387,7 @@ def should_read_directory_totals_through_a_proxy(root: Path, tmp_path: Path) -> 
         thread.start()
         try:
             proxied = storage.model_copy(update={"s3_endpoint": f"http://localhost:{proxy.server_port}"})
-            remote_pages.update_pages(project, proxied, [f"{prefix}/listed/"])
+            pages.update_pages(project, proxied, [f"{prefix}/listed/"])
         finally:
             proxy.shutdown()
             thread.join()
@@ -1401,7 +1402,7 @@ def should_list_the_signing_keys_in_a_page(root: Path, tmp_path: Path) -> None:
     file = tmp_path / "file"
     file.write_text("signed tree")
     trees.upload_tree(storage, "pages-with-key", tmp_path, ["file"], signer=signer)
-    remote_pages.update_pages(project, storage, ["pages-with-key/"])
+    pages.update_pages(project, storage, ["pages-with-key/"])
     assert f'href="{signer.key}.asc"' in page(".xcraft/keys/")
     internal = page(".xcraft/")
     assert 'href="keys/"' in internal

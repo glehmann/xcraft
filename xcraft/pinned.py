@@ -94,7 +94,8 @@ def _from_copies(project: Project, pinned: dict[str, Pin], directory: Path) -> b
     container. A copy failing is skipped, like one missing some. Its metadata is only as trusted as the copy: the image
     and the builds check what they installed against the pins.
     """
-    from xcraft import remote, repodata, upstream_copy  # noqa: PLC0415, which import it, through xcraft.container
+    from xcraft import repodata, upstream_copy  # noqa: PLC0415, which import it, through xcraft.container
+    from xcraft.storage import remote  # noqa: PLC0415
 
     store = _store() / "rpms"
     for storage in remote.storages(project):

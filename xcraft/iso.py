@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field
 from rich.markup import escape
 
-from xcraft import buildid, buildkey, container, devbuilds, publish, remote, remote_pages, resolution, trees
+from xcraft import buildid, buildkey, container, devbuilds, publish, resolution
 from xcraft.builds import load_builds
 from xcraft.cache import BuildError
 from xcraft.display import activity, console
@@ -28,6 +28,7 @@ from xcraft.pinned import REPO_ID
 from xcraft.process import changes, sha256_of
 from xcraft.project import INTERNAL
 from xcraft.signing import Signer, key_paths, key_signer, signer_key_file
+from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
     from xcraft.project import Project, Remote
@@ -310,7 +311,7 @@ def push_isos(project: Project, storage: Remote, *, signer: Signer | None) -> di
             files = ["image.iso", "image.json", *([SIGNATURE] if (tree / SIGNATURE).exists() else [])]
             with activity("uploading the ISO", log=True):
                 trees.upload_tree(storage, path, tree, files, signer=trusted)
-            remote_pages.update_pages(project, storage, [f"{path}/"])
+            pages.update_pages(project, storage, [f"{path}/"])
             count += 1
         # as the manifest found or written has it, which may be of another machine's image
         stored |= _stored(project, storage, path, netinstall=netinstall, signer=signer, trusted=trusted)

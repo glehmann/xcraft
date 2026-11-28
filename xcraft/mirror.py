@@ -14,10 +14,10 @@ import os
 import shutil
 from typing import TYPE_CHECKING, NoReturn
 
-from xcraft import remote, trees
 from xcraft.cache import BuildError
 from xcraft.process import sha256_of, thread_pool
 from xcraft.publish import snapshot_tree
+from xcraft.storage import remote, trees
 
 if TYPE_CHECKING:
     import datetime as dt

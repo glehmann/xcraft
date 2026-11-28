@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 from rich.markup import escape
 
-from xcraft import remote, remote_pages, trees, upstream_copy
+from xcraft import upstream_copy
 from xcraft.buildenv.resolve import canonical, evrs_of, follows
 from xcraft.builds import drop_gone
 from xcraft.container import BUILDENV, PACKAGES, SIDE_IMAGES, base_packages, repo_file, run_natively, source_repos
@@ -38,6 +38,7 @@ from xcraft.lock import Locked, Pin, cached_lock, choose_versions, load_lock, sa
 from xcraft.packages import dep_name
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import write_atomically
+from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -253,7 +254,7 @@ def push_resolutions(project: Project, storage: Remote, *, signer: Signer | None
             trees.upload_tree(storage, tree, cache_files[tree].parent, [cache_files[tree].name], signer=signer)
     if missing:
         with activity("making the pages of the directories"):
-            remote_pages.update_pages(project, storage, [f"{tree}/" for tree in missing])
+            pages.update_pages(project, storage, [f"{tree}/" for tree in missing])
     console.print(
         f"resolutions: {len(missing)} pushed, {len(cache_files) - len(missing)} already in the remote storage"
     )

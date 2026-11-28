@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from xcraft import links, pinned, publish, remote, remote_pages, repodata, trees, upstream_copy
+from xcraft import links, pinned, publish, repodata, upstream_copy
 from xcraft.cache import BUILD_FILES, build_path, cache_keys, cached_build, signed_build, untested
 from xcraft.container import ContainerError
 from xcraft.devbuilds import developed
@@ -14,6 +14,7 @@ from xcraft.display import activity, console
 from xcraft.lock import load_lock
 from xcraft.process import thread_pool
 from xcraft.sources import package_archives, source_path
+from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
     from xcraft.lock import Pin
@@ -57,7 +58,7 @@ def push_builds(
         console.print(f"[green]↑[/] {name}")
     if pushed:
         with activity("making the pages of the directories"):
-            remote_pages.update_pages(project, storage, [f"{paths[name]}/" for name in pushed])
+            pages.update_pages(project, storage, [f"{paths[name]}/" for name in pushed])
     console.print(f"{len(pushed)} pushed, {len(present)} already in the remote storage")
     return not_built
 
@@ -99,7 +100,7 @@ def copy_packages(
                     console.print(f"[green]↑[/] {name}")
     if archives or copied:
         with activity("making the pages of the directories"):
-            remote_pages.update_pages(
+            pages.update_pages(
                 project, storage, [*(f"{p.rsplit('/', 1)[0]}/" for p in archives), *(f"{p}/" for p in copied)]
             )
     console.print(f"{len(archives)} source archives and {len(copied)} builds copied")
@@ -184,5 +185,5 @@ def push_upstream(project: Project, storage: Remote) -> list[str]:
             changed |= bool(upstream_copy.update(project, storage, upstream_copy.SOURCE, work, entries, hrefs, copies))
     if changed:
         with activity("making the pages of the directories"):
-            remote_pages.update_pages(project, storage, [f"{upstream_copy.PREFIX}/"])
+            pages.update_pages(project, storage, [f"{upstream_copy.PREFIX}/"])
     return problems

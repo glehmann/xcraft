@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 from rich.markup import escape
 
-from xcraft import branches, contents, metalink, remote, remote_pages, repodata, trees
+from xcraft import branches, contents, metalink, repodata
 from xcraft.cache import BUILDS, BuildError, build_path, cache_keys
 from xcraft.display import activity, console
 from xcraft.iso import iso_inputs
@@ -24,6 +24,7 @@ from xcraft.process import sha256_of
 from xcraft.project import INTERNAL
 from xcraft.publish import ISO_DIR, REPO, StoredFile, published_packages, snapshot_key, snapshot_tree, trusted_key
 from xcraft.signing import KEY_FILE, Signer, key_signer, repo_keys
+from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -110,7 +111,7 @@ def remove_trees(project: Project, storage: Remote, prefixes: list[str]) -> int:
         storage, [f for f in files if f not in manifests] + [f"{d}/{remote.INDEX}" for d in sorted(directories)]
     )
     parents = sorted({f"{PurePosixPath(prefix).parent}/" for prefix in prefixes})
-    remote_pages.update_pages(project, storage, parents)
+    pages.update_pages(project, storage, parents)
     return len(files)
 
 
@@ -368,7 +369,7 @@ class Uploader:
                 self._update_cumulative(target, name, files, keys, retention, on_line)
             else:
                 self._update_latest(kind, target, files, keys, on_line)
-            remote_pages.update_pages(self.project, self.storage, [f"{target}/", f"{latest}/"])
+            pages.update_pages(self.project, self.storage, [f"{target}/", f"{latest}/"])
         console.print(f"[bold green]✓[/] published {target}, and as {latest} (republished the matching snapshot)")
         return True
 
@@ -539,7 +540,7 @@ class Uploader:
                 for p, keys in platforms
             },
             stored=self._built(platforms) | stored,
-            pages=signed,
+            dirs=signed,
         )
 
     def _built(self, platforms: list[tuple[Project, dict[str, str]]]) -> dict[str, StoredFile]:
@@ -591,10 +592,10 @@ class Uploader:
         *,
         inputs: dict[str, str],
         stored: dict[str, StoredFile],
-        pages: list[str] | None = None,
+        dirs: list[str] | None = None,
     ) -> None:
         """Upload the files of `src` as the snapshot `name` of `kind`, and as the latest one too, made from the input
-        keys `inputs`, and write the pages of their directories and of the directories `pages`.
+        keys `inputs`, and write the pages of their directories and of the directories `dirs`.
 
         The files the storage has already, in the latest snapshot, or in `stored`, as path and SHA-256 by file, are
         copied there, with those of `stored` not in `src`.
@@ -618,8 +619,8 @@ class Uploader:
             else:
                 self._update_latest(kind, tree, manifest, inputs, on_line)
             on_line("the pages of the directories")
-            pages = [f"{tree}/", f"{latest}/", f"{inputs_tree(latest)}/", *(pages or [])]
-            remote_pages.update_pages(self.project, self.storage, pages)
+            dirs = [f"{tree}/", f"{latest}/", f"{inputs_tree(latest)}/", *(dirs or [])]
+            pages.update_pages(self.project, self.storage, dirs)
         console.print(f"[bold green]✓[/] published {tree}, and as {latest}")
 
     def _write(

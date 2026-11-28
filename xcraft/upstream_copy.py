@@ -15,10 +15,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
-from xcraft import container, localrepo, process, remote, remote_pages, repodata, signing
+from xcraft import container, localrepo, process, repodata, signing
 from xcraft.display import activity, download_progress
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import INTERNAL
+from xcraft.storage import pages, remote
 
 if TYPE_CHECKING:
     from xcraft.project import Project, Remote
@@ -201,7 +202,7 @@ def add(project: Project, storage: Remote, rpms: list[str]) -> list[str]:
             changed |= bool(update(project, storage, directory, work, entries, hrefs, copies))
     if changed:
         with activity("making the pages of the directories"):
-            remote_pages.update_pages(project, storage, [f"{PREFIX}/"])
+            pages.update_pages(project, storage, [f"{PREFIX}/"])
     return known
 
 

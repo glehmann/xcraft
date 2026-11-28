@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
-from xcraft import buildkey, process, remote, resolution, trees
+from xcraft import buildkey, process, resolution
 from xcraft.cache import release_suffix
 from xcraft.devbuilds import dev_keys
 from xcraft.lock import cached_lock
@@ -18,6 +18,7 @@ from xcraft.process import sha256_of
 from xcraft.project import Project
 from xcraft.publish import build_dependencies
 from xcraft.signing import dev_signer
+from xcraft.storage import remote, trees
 
 if TYPE_CHECKING:
     from collections.abc import Generator

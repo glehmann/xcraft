@@ -6,10 +6,10 @@ from typing import Annotated
 
 import typer
 
-from xcraft import remote
 from xcraft.commands import StorageName, remote_storage
 from xcraft.display import console
 from xcraft.project import Project
+from xcraft.storage import remote
 
 Storage = Annotated[StorageName, typer.Argument(help="Remote storage of the S3 server.")]
 

@@ -18,10 +18,11 @@ from typing import TYPE_CHECKING, Annotated
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from xcraft import process, remote, remote_pages
+from xcraft import process
 from xcraft.display import activity, console, download_progress
 from xcraft.process import sha256_of
 from xcraft.project import INTERNAL, write_atomically
+from xcraft.storage import pages, remote
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -201,6 +202,6 @@ def push_sources(project: Project, storage: Remote, packages: list[str] | None) 
         console.print(f"[green]↑[/] {filename}")
     if missing:
         with activity("making the pages of the directories"):
-            remote_pages.update_pages(project, storage, [f"{source_path(f, d).rsplit('/', 1)[0]}/" for f, d in missing])
+            pages.update_pages(project, storage, [f"{source_path(f, d).rsplit('/', 1)[0]}/" for f, d in missing])
     console.print(f"{len(missing)} pushed, {len(stored) - len(missing) - len(absent)} already in the remote storage")
     return [filename for filename, _ in absent]

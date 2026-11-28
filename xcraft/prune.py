@@ -17,10 +17,11 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 
-from xcraft import remote, remote_pages, trees, upload
+from xcraft import upload
 from xcraft.cache import BUILDS
 from xcraft.iso import ISOS
 from xcraft.process import thread_pool
+from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
     from xcraft.project import Project, Remote
@@ -142,4 +143,4 @@ def prune(project: Project, storage: Remote, pruning: Pruned) -> None:
     emptied = {d for f in pruning.files for d in _ancestors(f) if d.startswith(prefixes) and d not in used}
     remote.delete(storage, [f"{d}/{remote.INDEX}" for d in sorted(emptied)])
     parents = {_ancestors(f)[0] for f in [*pruning.files, *emptied]} - emptied
-    remote_pages.update_pages(project, storage, sorted(f"{d}/" for d in parents))
+    pages.update_pages(project, storage, sorted(f"{d}/" for d in parents))

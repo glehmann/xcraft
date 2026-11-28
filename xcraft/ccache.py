@@ -16,11 +16,12 @@ from typing import TYPE_CHECKING
 
 from rich.markup import escape
 
-from xcraft import container, pinned, remote, trees
+from xcraft import container, pinned
 from xcraft.container import DNF_LOCK
 from xcraft.display import activity, console
 from xcraft.lock import cached_lock
 from xcraft.process import sha256_of
+from xcraft.storage import remote, trees
 
 if TYPE_CHECKING:
     from pathlib import Path

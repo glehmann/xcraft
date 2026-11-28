@@ -307,7 +307,7 @@ def writing(storage: Remote, action: str, given: Credentials | None = None) -> G
 
 
 on_write: list[Callable[[Remote, list[str]], None]] = []
-"""What forgets what was read of the paths written to a storage, like the manifests of xcraft.trees."""
+"""What forgets what was read of the paths written to a storage, like the manifests of xcraft.storage.trees."""
 
 
 def transfer(

@@ -7,12 +7,12 @@ from typing import Annotated
 
 import typer
 
-from xcraft import trees
 from xcraft.branches import maintenance
 from xcraft.commands import remote_storage
 from xcraft.display import console
 from xcraft.process import git
 from xcraft.project import Project
+from xcraft.storage import trees
 from xcraft.upload import INPUTS, SnapshotInputs, inputs_tree
 
 app = typer.Typer(help="The maintenance branches of the releases, for their fixes: see docs/embargo-design.md.")
