@@ -209,6 +209,51 @@ def should_fail_when_the_storage_reports_files_not_deleted(root: Path, monkeypat
         remote.delete(storage, ["file"])
 
 
+def should_upload_with_their_sha256_which_the_storage_checks(root: Path, tmp_path: Path) -> None:
+    storage = Project.find().config.remote["main"]
+    small, large = tmp_path / "small", tmp_path / "large"
+    small.write_bytes(b"small file")
+    large.write_bytes(secrets.token_bytes(remote.SINGLE + 1))  # in parts
+    prefix = f"checked/{secrets.token_hex(4)}"
+    remote.transfer(storage, {f"{prefix}/small": small, f"{prefix}/large": large})
+    with remote.writing(storage, "check") as s3:
+        for name in ("small", "large"):
+            head = s3.head_object(Bucket=storage.bucket, Key=f"{prefix}/{name}", ChecksumMode="ENABLED")
+            assert head.get("ChecksumSHA256"), head
+        # what does not match its SHA-256 is refused
+        with pytest.raises(Exception, match=r"(?i)checksum|digest"):
+            s3.put_object(Bucket=storage.bucket, Key=f"{prefix}/bad", Body=b"data", ChecksumSHA256="A" * 43 + "=")
+
+
+def should_leave_no_part_of_a_tree_whose_upload_fails(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    storage = Project.find().config.remote["main"]
+    src = tmp_path / "tree"
+    src.mkdir()
+    for name in ("a", "b"):
+        (src / name).write_text(name)
+    prefix = f"builds/failing/{secrets.token_hex(4)}"
+    signer = release_signer(Project.find())
+    assert signer
+    transfer = remote.transfer
+
+    def failing(storage: Remote, files: dict, *args: object, **kwargs: object) -> None:
+        # one file written, then the storage fails, like when its disk is full
+        first = dict(list(files.items())[:1])
+        transfer(storage, first)
+        if len(files) > 1:
+            msg = "cannot write: No space left on device"
+            raise remote.RemoteError(msg)
+
+    monkeypatch.setattr(remote, "transfer", failing)
+    with pytest.raises(remote.RemoteError, match="No space left"):
+        trees.upload_tree(storage, prefix, src, ["a", "b"], signer=signer)
+    monkeypatch.setattr(remote, "transfer", transfer)
+    assert not trees.tree_exists(storage, prefix)
+    assert remote.listing(storage, f"{prefix}/") == []
+
+
 def should_trust_only_trees_signed_by_a_build_key(root: Path, tmp_path: Path) -> None:
     storage = Project.find().config.remote.get("main")
     assert storage

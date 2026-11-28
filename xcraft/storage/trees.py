@@ -4,6 +4,7 @@ docs/remote-storage-security-design.md.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import itertools
 import re
@@ -426,7 +427,7 @@ def upload_tree(storage: Remote, prefix: str, src: Path, names: list[str], *, si
     files = sorted(f for name in names for f in [src / name, *(src / name).rglob("*")] if f.is_file())
     manifest = {f.relative_to(src).as_posix(): sha256_of(f) for f in files}
     root = generation(prefix, manifest)
-    remote.transfer(storage, {f"{root}/{name}": src / name for name in manifest})
+    _written_whole(storage, prefix, {f"{root}/{name}": src / name for name in manifest})
     sizes = {name: (src / name).stat().st_size for name in manifest}
     write_manifest(storage, prefix, manifest, signer=signer, root=root, sizes=sizes)
     return manifest
@@ -441,13 +442,24 @@ def copy_tree(source: Remote, storage: Remote, prefix: str, *, signer: str) -> b
     if not files:
         return False
     key = f"{KEYS}/{signer}.asc"
-    remote.transfer(
-        storage,
-        {f"{root}/{name}": remote.Located(source, f"{root}/{name}") for name in files}
-        | {key: remote.Located(source, key)},
-    )
+    _written_whole(storage, prefix, {f"{root}/{name}": remote.Located(source, f"{root}/{name}") for name in files})
+    remote.transfer(storage, {key: remote.Located(source, key)})
     remote.transfer(storage, {f"{prefix}/{MANIFEST}": remote.Located(source, f"{prefix}/{MANIFEST}")})
     return True
+
+
+def _written_whole(storage: Remote, prefix: str, files: dict[str, Path | remote.Located]) -> None:
+    """Write the `files` of the tree `prefix`, before its manifest, or none: those written are deleted when one fails,
+    unless the tree has its manifest, written meanwhile with the same files by another command, for no part of a tree
+    to stay in the storage, broken, or orphan.
+    """
+    try:
+        remote.transfer(storage, files)
+    except BaseException:  # interrupted too
+        with contextlib.suppress(remote.RemoteError, OSError):
+            if not remote.exists(storage, f"{prefix}/{MANIFEST}"):
+                remote.delete(storage, list(files))
+        raise
 
 
 def read_tree(

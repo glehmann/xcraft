@@ -318,7 +318,8 @@ def transfer(
     requests: int = REQUESTS,
 ) -> None:
     """Write the paths of `files`, `requests` at once: copies of the paths of the storage, or of another bucket of the
-    same S3 service, whatever its endpoint, which refuses them otherwise, or uploads of the local files.
+    same S3 service, whatever its endpoint, which refuses them otherwise, or uploads of the local files, with their
+    SHA-256, or that of each of their parts, which the storage checks: it refuses the data altered on the way.
     """
     for hook in on_write:
         hook(storage, list(files))
@@ -328,9 +329,9 @@ def transfer(
             if isinstance(src, Path):
                 log.debug("uploading %s to %s", src, _s3_url(storage, dest))
                 if src.stat().st_size < SINGLE:  # without the machinery of the uploads in parts
-                    s3.put_object(Bucket=storage.bucket, Key=dest, Body=src.read_bytes())
+                    s3.put_object(Bucket=storage.bucket, Key=dest, Body=src.read_bytes(), ChecksumAlgorithm="SHA256")
                 else:
-                    s3.upload_file(str(src), storage.bucket, dest)
+                    s3.upload_file(str(src), storage.bucket, dest, ExtraArgs={"ChecksumAlgorithm": "SHA256"})
             else:
                 source = src if isinstance(src, Located) else Located(storage, src)
                 log.debug("copying %s to %s", _s3_url(source.storage, source.path), _s3_url(storage, dest))

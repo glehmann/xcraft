@@ -122,7 +122,10 @@ The trees made once, like the builds, the signed builds, the resolutions and the
 directory of their own, their generation, `<tree>/<sha256>/`, named by the SHA-256 of the tree path and its file
 lines: machines uploading the same tree with other files, like two builds of the same key, never write over each
 other's files, and the tree is as its last manifest says, for the readers of either manifest. A tree whose upload is
-interrupted before its manifest is as it was. The snapshots and the compiler caches, updated in place, and the trees
+interrupted before its manifest is as it was: the files of its generation already written are deleted, unless its
+manifest was written meanwhile by another machine, with the same files, for no part of a tree to stay in the storage.
+The files are uploaded with their SHA-256, or that of each of their parts, which the storage checks: it refuses the
+data altered on the way. It cannot tell that its own disk lost them, which `xcraft verify` finds. The snapshots and the compiler caches, updated in place, and the trees
 of older versions of xcraft, have their files in the tree itself.
 So the uploads of the builds, the signed builds, the resolutions and the ISOs can run on many machines at once, while
 the publishes of a release and stage must not: they copy into its `latest` snapshot, and its dated ones, in place,
