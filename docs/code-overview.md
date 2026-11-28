@@ -7,8 +7,8 @@ want to change in `xcraft/commands/`, then follow its calls into the modules bel
 ## Core concepts
 
 - A **project** is a directory with `xcraft.toml`. `project.py` defines configuration, discovery, platform views,
-  paths, and the project lock. Package directories live under configured repositories, such as `base/xen/`.
-  Generated state, logs, and caches live under `.xcraft/`.
+  paths, and the exclusive hold of the project. Package directories live under configured repositories, such as
+  `base/xen/`. Generated state, logs, and caches live under `.xcraft/`.
 - A **package** is a source package defined by a spec; it can produce several binary RPMs. `packages.py` defines
   `Package` and `Binary`. `specs.py` parses specs using RPM in the build environment. Source archives are listed
   by checksum in each package's `sources` manifest and stored separately by `sources.py`.
@@ -23,9 +23,36 @@ want to change in `xcraft/commands/`, then follow its calls into the modules bel
   reuse; `devbuilds.py` adds development-build identities. `cache.py` locates cached outputs using keys that also
   account for release suffixes.
 - A **snapshot** contains distribution repositories, with optional build repositories and installer ISOs.
-  `publish.py` assembles repositories; `upload.py` publishes or reuses snapshots in remote storage. Package
+  `publish.py` assembles repositories; `upload.py` publishes or republishes snapshots in remote storage. Package
   signatures protect whoever installs the distribution; signed tree manifests protect what xcraft reads back from
   the remote storage, like the builds CI pushed. See `signing.py` and `remote.py`.
+
+## Vocabulary
+
+Each word has one meaning in the code, the docs and the CLI:
+
+- **Reuse**: a package's build ID accepts an existing build, made the same, rather than taking a new build number,
+  see `buildid.reuse()` and `xcraft reuse`. A snapshot made of packages the storage has gets them by **copies** in the
+  storage, and the latest snapshot is **republished**: neither is a reuse.
+- **Stored**: in a remote storage, like `publish.StoredFile`. The RPMs of the pins on this machine are in the **pin
+  store**, see `pinned.pinned_rpm()`.
+- **Lock**: a file, the upstream lock, `xcraft.lock`, or the build lock, `xcraft.builds`; **the locks** are both.
+  `Project.exclusive()` holds the project for one command at a time.
+- **Checkout**: the working tree of the project as it is now. `publish.CheckoutState` is what a snapshot is made of
+  in it; a **worktree**, `contents.worktree()`, is one of another revision.
+- **Key**: the **build key**, of the inputs of a build, the same on all the architectures; the **cache key**, the
+  build key with the release suffix, which the caches and the storages have the builds by, see `cache.cache_keys()`;
+  the keys of the snapshots and of the ISOs. A GPG key is a **signing key**, or a signer; those a storage trusts are
+  its `trusted_keys`.
+- **Tree**: the **build tree** of a package, where rpmbuild runs, in `.xcraft/build/`; a **signed tree** of a storage,
+  a directory with its signed manifest, see `remote.py`; the **source tree** a package is developed from, see
+  `develop.py`.
+- **Builder**: a remote host building for an architecture, see `builders.py`. The module of the builds, `build.py`,
+  is imported as `building`.
+- **Storage**: a `[remote.<name>]` of `xcraft.toml`, by its `StorageName`, like main, dev or private; **bucket** is
+  for its S3 bucket only.
+- **Development build**: a build with the suffix `~<counter>.<ident>`, of the identifier `ident`, from `--dev` or
+  `$XCRAFT_DEV`; the others are **final builds**.
 
 ## Follow a build
 
@@ -35,8 +62,9 @@ want to change in `xcraft/commands/`, then follow its calls into the modules bel
 2. Preparation resolves upstream packages and records the lock. `graph.py` computes dependencies among project
    packages, including runtime dependencies of the binaries installed into build roots, and our packages replacing
    upstream ones of the image or of a build root, like `kernel-headers`, for the builds installing them.
-3. `build.py::build()` selects an order and runs `_Run`, which coordinates cache reuse, remote fetches, execution,
-   and results. `rpmbuild.py` stages inputs and invokes the build; `container.py` owns image construction and runs.
+3. `build.py::build()` selects an order and runs `_Run`, which coordinates the cached builds, remote fetches,
+   execution, and results. `rpmbuild.py` stages inputs and invokes the build; `container.py` owns image construction
+   and runs.
 4. `checks.py` validates outputs and records findings. Changed findings can refresh dependencies and keys and cause
    bounded replanning. Source-directory hashes stay fixed for the run; edits during execution fail the build.
 
