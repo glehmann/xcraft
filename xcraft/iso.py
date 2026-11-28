@@ -455,7 +455,7 @@ def _assemble_iso(
 def _snapshot_iso(
     project: Project,
     snapshot: Path,
-    checkout: publish.Checkout,
+    checkout: publish.CheckoutState,
     output: Path | None,
     *,
     netinstall: bool,
@@ -502,7 +502,7 @@ def _snapshot_iso(
 def snapshot_isos(
     project: Project,
     snapshot: Path,
-    checkout: publish.Checkout,
+    checkout: publish.CheckoutState,
     dest: Path,
     *,
     signer: Signer | None,

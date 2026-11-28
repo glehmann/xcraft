@@ -380,7 +380,7 @@ def _summary(dest: Path, built: list[tuple[Project, dict[str, str]]], *, build: 
     )
 
 
-class Checkout(NamedTuple):
+class CheckoutState(NamedTuple):
     """What a snapshot is made of in the checkout, which its keys, and those of its ISOs, are computed from: the hashes
     of the package directories and xcraft.toml as its builds start, and the locks once they are done, which they
     change.
@@ -398,16 +398,16 @@ def _locks(project: Project) -> bytes:
     )
 
 
-def current_checkout(project: Project) -> Checkout:
-    """Return the checkout as it is now."""
-    return Checkout(buildkey.directories(project), (project.root / "xcraft.toml").read_bytes(), _locks(project))
+def checkout_state(project: Project) -> CheckoutState:
+    """Return the state of the checkout now."""
+    return CheckoutState(buildkey.directories(project), (project.root / "xcraft.toml").read_bytes(), _locks(project))
 
 
-def check_checkout(project: Project, checkout: Checkout) -> None:
-    """Raise when the checkout is no longer `checkout`, changed by another command, like git checkout: what was made
-    of it would get the keys of the new one.
+def check_checkout(project: Project, checkout: CheckoutState) -> None:
+    """Raise when the checkout is no longer in the state `checkout`, changed by another command, like git checkout:
+    what was made of it would get the keys of the new one.
     """
-    if checkout != current_checkout(project):
+    if checkout != checkout_state(project):
         msg = "the checkout changed while making the snapshot, which is of the one before: run again"
         raise BuildError(msg)
 
@@ -786,7 +786,7 @@ def snapshot(
     only: list[str] | None = None,
     sources: bool = True,
     build_missing: bool = True,
-) -> tuple[list[tuple[Project, dict[str, str]]], dict[str, StoredFile], Checkout]:
+) -> tuple[list[tuple[Project, dict[str, str]]], dict[str, StoredFile], CheckoutState]:
     """Make the snapshot of the `platforms` in `dest`, and return them with the keys of their packages, the
     packages of `storage`, by path in the snapshot, with their paths there and SHA-256: they are not in `dest`, see
     materialize(), and the checkout it is made of, which must stay the same until what is keyed by it is made, see
@@ -808,7 +808,7 @@ def snapshot(
     in the storage fails, rather than being built, as for the platforms the host emulates.
     """
     project = platforms[0]
-    start = current_checkout(project)
+    start = checkout_state(project)
     fresh_dir(project, dest)
     main = _main(project, storage, keep=keep)
     assembler = _Assembler(

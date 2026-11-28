@@ -150,7 +150,7 @@ def contents(
     current = snapshot.contents(project)
     if diff or diff_stage:
         if diff:
-            with snapshot.checkout(project, diff) as other:
+            with snapshot.worktree(project, diff) as other:
                 resolution.prepare(other)
                 old = snapshot.contents(other)
         else:

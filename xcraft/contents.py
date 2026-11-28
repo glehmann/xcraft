@@ -160,7 +160,7 @@ def changes(old: Contents, new: Contents) -> dict[str, list[Change]]:
 
 
 @contextlib.contextmanager
-def checkout(project: Project, ref: str) -> Generator[Project]:
+def worktree(project: Project, ref: str) -> Generator[Project]:
     """Return the project at the git revision `ref`, in a temporary worktree sharing the caches of `project` keyed by
     their inputs, the parsed specs, the resolutions and the packages of the base image: what is resolved once is
     resolved for both.
