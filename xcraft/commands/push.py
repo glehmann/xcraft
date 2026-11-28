@@ -12,7 +12,7 @@ from xcraft.commands import Arch, Final, Key, Packages, To, prepared_project, re
 from xcraft.display import activity, console
 from xcraft.iso import push_isos
 from xcraft.project import Project, Remote, StorageName
-from xcraft.pushing import copy_packages, push_builds
+from xcraft.pushing import copy_packages, push_builds, push_upstream
 from xcraft.resolution import push_resolutions
 from xcraft.signing import key_signer
 from xcraft.sources import push_sources
@@ -36,7 +36,7 @@ def _push_upstream(project: Project, storage: Remote) -> list[str]:
     """Copy the pinned upstream packages the upstream copy of `storage` misses, and return the problems: without holding
     the project exclusively, like during a build, as it only reads the lock, and writes its own files.
     """
-    problems = upstream_copy.push(project, storage)
+    problems = push_upstream(project, storage)
     for problem in problems:
         console.print(f"[red]✗[/] {escape(problem)}")
     return [f"the upstream copy is incomplete: {len(problems)} problems, see above"] if problems else []

@@ -5,7 +5,8 @@ A flat repository by architecture, in ``.xcraft/upstream/<arch>/``, and one of t
 ``.xcraft/upstream/Source/``, append-only: every package copied stays, the lock deciding which versions are used, as
 with the upstream repositories. Their metadata is updated with xcraft.repodata, from its own entries and those of the
 packages copied, without downloading the packages it has. The commands getting the pins, the resolution and the pin
-downloads, have it as a repository, see container.run_natively(); xcraft publish copies from it.
+downloads, have it as a repository, see container.run_natively(); xcraft.pushing.push_upstream() fills it, xcraft
+publish copies from it.
 """
 
 from __future__ import annotations
@@ -14,15 +15,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
-from xcraft import container, localrepo, pinned, process, remote, remote_pages, repodata, signing
-from xcraft.container import ContainerError
+from xcraft import container, localrepo, process, remote, remote_pages, repodata, signing
 from xcraft.display import activity, download_progress
-from xcraft.lock import load_lock
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import INTERNAL
 
 if TYPE_CHECKING:
-    from xcraft.lock import Pin
     from xcraft.project import Project, Remote
     from xcraft.repodata import Entry
     from xcraft.signing import Signer
@@ -117,35 +115,6 @@ def stored(project: Project, storage: Remote, arches: list[str]) -> tuple[dict[s
     return known, sources
 
 
-def _published(project: Project) -> set[str]:
-    """Return the pinned packages the snapshots publish, of the lock: those of the published repositories, and of the
-    build environment and the build roots, with the build repository, see publish.build_dependencies().
-    """
-    lock, arch = load_lock(project), project.arch
-    names = {*lock.runtime.get(arch, [])}
-    if project.config.publish.build:
-        names |= {
-            *lock.image.get(arch, []), *lock.root.get(arch, []),
-            *(n for names in lock.roots.of(arch).values() for n in names),
-        }  # fmt: skip
-    return names
-
-
-def _wanted(
-    entries: dict[str, Entry], files: dict[str, tuple[str, Pin]]
-) -> tuple[dict[str, tuple[str, Pin]], list[str]]:
-    """Return those of the pinned packages `files`, by file name, the copy of `entries` misses, and the problems: the
-    file names it has with other contents.
-    """
-    names = {repodata.location(e): digest for digest, e in entries.items()}
-    missing = {f: (n, p) for f, (n, p) in files.items() if p.sha256 not in entries}
-    clashing = [f for f in missing if f in names]
-    return (
-        {f: missing[f] for f in missing if f not in clashing},
-        [f"{f}: in the copy with the SHA-256 {names[f]}, not {missing[f][1].sha256}" for f in clashing],
-    )
-
-
 def update(
     project: Project,
     storage: Remote,
@@ -194,62 +163,6 @@ def update(
         if stale := [p for p in remote.listing(storage, f"{prefix}/repodata/") if f"repodata/{p}" not in keep]:
             remote.delete(storage, [f"{prefix}/repodata/{p}" for p in stale])
     return new
-
-
-def push(project: Project, storage: Remote) -> list[str]:
-    """Copy to `storage` the pinned packages of the architecture of `project` its copy misses, and the source packages
-    of those the snapshots publish, from the store of the pinned RPMs of the machine, signed, the latest snapshot, or
-    else the upstream repositories, and return the problems: the packages found nowhere, and those of the file names of
-    others. The pages of the directories of the copy are updated when it changes.
-    """
-    from xcraft import publish  # noqa: PLC0415, which uses this module
-
-    pins = pinned.pins(project)
-    snapshot: list[tuple[dict[str, tuple[Entry, str]], dict[str, str]]] = []
-
-    def latest() -> tuple[dict[str, tuple[Entry, str]], dict[str, str]]:
-        if not snapshot:  # read once, when needed
-            snapshot.append(publish.published_packages(project, storage, None))
-        return snapshot[0]
-
-    with project.tmp_dir("upstream") as work:
-        entries, hrefs = read(storage, project.arch, work / "metadata")
-        wanted, problems = _wanted(entries, {pinned.file_name(n, p): (n, p) for n, p in pins.items()})
-        copies: Copies = {f: (rpm, None) for f, (n, p) in wanted.items() if (rpm := pinned.pinned_rpm(n, p))}
-        if left := [f for f in wanted if f not in copies]:
-            known = latest()[0]
-            copies |= {f: (known[s][1], known[s][0]) for f in left if (s := wanted[f][1].sha256) in known}
-        if left := {n: p for f, (n, p) in wanted.items() if f not in copies}:
-            pinned.download(project, left)
-            copies |= {
-                f: (rpm, None) for f, (n, p) in wanted.items() if f not in copies and (rpm := pinned.pinned_rpm(n, p))
-            }
-        problems += [f"{f}: in no repository, nor in the store of the pinned RPMs" for f in wanted if f not in copies]
-        pinned.check_signed(project, {n: p for f, (n, p) in wanted.items() if f in copies and not copies[f][1]})
-        new = update(project, storage, project.arch, work, entries, hrefs, copies)
-        changed = bool(new)
-        entries |= {wanted[f][1].sha256: entry for f, entry in new.items()}
-        # the source packages of those the snapshots publish, from their metadata
-        binaries = {pins[n].sha256: f"{n}-{pins[n].evr}.{pins[n].arch}" for n in _published(project)}
-        srpms = {repodata.sourcerpm(e): binaries[s] for s, e in entries.items() if s in binaries}
-        entries, hrefs = read(storage, SOURCE, work / "source-metadata")
-        have = {repodata.location(e) for e in entries.values()}
-        if missing := {f: nevra for f, nevra in srpms.items() if f not in have}:
-            known, sources = latest()
-            copies = {f: (known[s][1], known[s][0]) for f in missing if (s := sources.get(f, "")) in known}
-            if left := {f: nevra for f, nevra in missing.items() if f not in copies}:
-                try:
-                    cache = publish.download_sources(project, left)
-                except ContainerError as e:
-                    problems.append(f"source packages: {e}")
-                else:
-                    copies |= {f: (cache / f, None) for f in left if (cache / f).exists()}
-            problems += [f"{f}: in no repository, nor in the latest snapshot" for f in missing if f not in copies]
-            changed |= bool(update(project, storage, SOURCE, work, entries, hrefs, copies))
-    if changed:
-        with activity("making the pages of the directories"):
-            remote_pages.update_pages(project, storage, [f"{PREFIX}/"])
-    return problems
 
 
 def add(project: Project, storage: Remote, rpms: list[str]) -> list[str]:
