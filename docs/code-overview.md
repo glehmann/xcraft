@@ -4,6 +4,56 @@ xcraft builds an RPM distribution from a separate packaging project, such as xcp
 coordinates Git, caches, storage, and containers; RPM and DNF run inside containers. Start with the command you
 want to change in `xcraft/commands/`, then follow its calls into the modules below.
 
+## Code structure
+
+xcraft follows a pipeline: a packaging project is built in a controlled environment, its builds are kept in a shared
+storage, and they become a published distribution, which runs on machines. `xcraft/` has a package for each step, in
+layers: a package imports only from the packages below it, and from the core modules, never from above. A change to a
+layer can then only break the layers above it, and each layer can be read without those above.
+
+```
+machines/       where xcraft runs and what it reaches: builders, VMs, test hosts
+distribution/   what we deliver: snapshots, their repositories and ISOs, pushes to the storage
+builds/         how our packages are built: their identity, scheduling, checks and cache
+packaging/      what we build: specs, sources, patches, releases, imports, linked source trees
+buildenv/       what we build against: the upstream lock, the image, the build roots, the containers
+storage/        where everything is shared and trusted: the remote storage and its signed trees
+core            project.py, packages.py, process.py, display.py, signing.py, branches.py, clean.py
+```
+
+- `storage/` is the remote storage, knowing nothing of what it holds: `remote.py`, its transport by HTTP and S3, and
+  the choice of the storages a command uses; `trees.py`, the signed trees, directories whose manifest a trusted key
+  signs; `pages.py`, the pages of its directories.
+- `buildenv/` is what every build runs in and against. The upstream packages are pinned in the lock, `lock.py`, by
+  their resolution in the image and the build roots, `resolution.py`, with what the builds found, `buildlock.py`,
+  and the dependencies between the packages, `graph.py`; the pins are kept in a store, `pinned.py`, and copied to the
+  storage, `upstream_copy.py`, `upstream_signed.py`; the containers run with podman, `container.py`, from local
+  repositories, `localrepo.py`, `repodata.py`, on a host checked by `host.py`, and sign or check RPMs, `rpmsign.py`.
+  `buildenv/scripts/` holds the files of the image and the scripts run in the containers, mounted there as `/xcraft`.
+- `packaging/` is what we build: the specs, parsed in the build environment, `specs.py`, their source archives,
+  `sources.py`, patches, `patchset.py`, versions and releases, `release.py`, imported histories, `importer.py`, and
+  the source trees packages are linked to, `links.py`.
+- `builds/` is how our packages are built: the identity of a build, `buildkey.py`, `buildid.py`, `devbuilds.py`, its
+  scheduling, `scheduler.py`, its build tree, `rpmbuild.py`, its checks, `checks.py`, `lint.py`, its cache,
+  `cache.py`, `ccache.py`, what a running build tells the other commands, `progress.py`, and its reproduction,
+  `reproduce.py`.
+- `distribution/` is what we deliver: the snapshots, `publish.py`, their upload, `upload.py`, contents, metalinks
+  and mirrors, `contents.py`, `metalink.py`, `mirror.py`, the ISOs, `iso.py`, and what is pushed to the storage and
+  pruned from it, `pushing.py`, `prune.py`.
+- `machines/` is where xcraft runs and what it reaches: the builders, which run the commands of every layer below on a
+  remote host, `builders.py`, the local VMs, `vm.py`, and the test hosts, `hosts.py`.
+- The core modules are those every layer uses: the project, `project.py`, and its packages, `packages.py`, the
+  processes, `process.py`, the terminal, `display.py`, the GPG keys, `signing.py`, and the branches of the checkout,
+  `branches.py`.
+
+Above the layers, `commands/` is the command line, a module by command, which parses the options, calls the layers
+and shows the outcome, without rules of its own; `__main__.py` registers them. `rpmlint/` holds the checks xcraft adds
+to rpmlint.
+
+Two core modules import from the layers: the properties of `Project`, like `packages` and `deps`, read the specs and
+the locks there, within functions, as the one object all the commands share; and `clean.py` removes what every layer
+caches.
+
 ## Core concepts
 
 - A **project** is a directory with `xcraft.toml`. `project.py` defines configuration, discovery, platform views,
