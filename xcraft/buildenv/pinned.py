@@ -222,11 +222,11 @@ def unsigned(project: Project) -> set[str]:
 
 def check_signed(project: Project, pinned: dict[str, Pin]) -> None:
     """Check the RPMs of the `pinned` packages in the store are signed with the keys of the repositories, see
-    signing.check_signatures(): the lock does not tell which repository each one is from, and its SHA-256 may come from
+    rpmsign.check_signatures(): the lock does not tell which repository each one is from, and its SHA-256 may come from
     metadata no key signs, like that of the upstream copies. Not those of the repositories of gpgcheck = false, see
     unsigned().
     """
-    from xcraft.signing import check_signatures  # noqa: PLC0415, which runs containers
+    from xcraft.buildenv.rpmsign import check_signatures  # noqa: PLC0415, which runs containers
 
     skipped = unsigned(project)
     files = {f"{p.sha256}/{file_name(n, p)}": p.sha256 for n, p in pinned.items() if n not in skipped}

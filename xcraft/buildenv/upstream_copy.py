@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
 from xcraft import process, signing
-from xcraft.buildenv import container, localrepo, repodata
+from xcraft.buildenv import container, localrepo, repodata, rpmsign
 from xcraft.display import activity, download_progress
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import INTERNAL
@@ -187,7 +187,7 @@ def add(project: Project, storage: Remote, rpms: list[str]) -> list[str]:
                     process.download(rpm, files / name, download_progress(on_line))
             else:
                 localrepo.link(Path(rpm), files / name)
-        signing.check_signatures(project, files, sorted(names.values()), what="upstream packages")
+        rpmsign.check_signatures(project, files, sorted(names.values()), what="upstream packages")
         for directory in sorted(set(dirs.values())):
             entries, hrefs = read(storage, directory, work / f"metadata-{directory}")
             located = {repodata.location(e): digest for digest, e in entries.items()}

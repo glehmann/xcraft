@@ -18,12 +18,13 @@ from tests import ARCH, PROJECT, TOYS, config, copy_project, git, needs_gpg, xcr
 from xcraft.buildenv import pinned
 from xcraft.buildenv.container import ContainerError
 from xcraft.buildenv.lock import cached_lock, load_lock, save_lock
+from xcraft.buildenv.rpmsign import check_signatures
 from xcraft.builds import buildid
 from xcraft.builds.cache import cache_keys, cached_build, signed_build
 from xcraft.commands import choose_signer
 from xcraft.distribution import publish
 from xcraft.project import Config, Project, Remote, Repo, Sign
-from xcraft.signing import Signer, SigningError, check_signatures, create_dev_key, dev_keyring, dev_signer, key_signer
+from xcraft.signing import Signer, SigningError, create_dev_key, dev_keyring, dev_signer, key_signer
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator

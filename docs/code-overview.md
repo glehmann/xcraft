@@ -93,7 +93,7 @@ Paths below are relative to `xcraft/`.
 | Local RPM repositories or metadata | `buildenv/localrepo.py`, `buildenv/repodata.py`, `commands/repo.py` |
 | Snapshot assembly or publication | `distribution/publish.py` and `_Assembler`, `distribution/upload.py` and `Uploader`, with the snapshot files like the .repo ones; orchestration in `commands/publish.py`, its ISOs in `iso.pushed_snapshot_isos()` and `iso.check_emulated_isos()` |
 | Remote transfers, verified trees, upstream mirror | `storage/remote.py`, `storage/trees.py`, `buildenv/upstream_copy.py`, `distribution/pushing.py`, `commands/push.py`; directory HTML in `storage/pages.py` |
-| Signing or compiler-cache sharing | `signing.py`, `builds/ccache.py` |
+| Signing or compiler-cache sharing | `signing.py`, `buildenv/rpmsign.py`, `builds/ccache.py` |
 | Installer images or local VMs | `distribution/iso.py`, `buildenv/scripts/iso.py`, `machines/vm.py`, `commands/boot.py` |
 | Host prerequisites, subprocesses, cleanup | `buildenv/host.py`, `process.py`, `clean.py` |
 

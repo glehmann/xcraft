@@ -26,6 +26,7 @@ from xcraft.buildenv.container import ContainerError, built_image, run_dnf
 from xcraft.buildenv.graph import build_order, reachable
 from xcraft.buildenv.localrepo import REPO_FILE, LocalRepo, repo_id
 from xcraft.buildenv.lock import lock_path
+from xcraft.buildenv.rpmsign import check_signatures, sign_rpms
 from xcraft.builds import buildid, buildkey, ccache, lint, progress
 from xcraft.builds.cache import (
     NOCHECK,
@@ -62,7 +63,7 @@ from xcraft.display import (
 from xcraft.packages import is_debug
 from xcraft.packaging import links
 from xcraft.process import read_tail, thread_pool
-from xcraft.signing import KEY_FILE, check_signatures, run_signer
+from xcraft.signing import KEY_FILE, run_signer
 from xcraft.storage import remote, trees
 
 if TYPE_CHECKING:
@@ -845,7 +846,7 @@ class _Run:
         the specs never get near the key.
         """
         project, signer = self.project, run_signer(self.project)
-        signer.sign_rpms(project, tree / "RPMS", tree / "SRPMS")
+        sign_rpms(signer, project, tree / "RPMS", tree / "SRPMS")
         build_dir = signed_build_dir(project, signer.key, name, key)
         # assembled next to it, and renamed, not to leave a partial build in the cache
         new = build_dir.with_name(f".{build_dir.name}")

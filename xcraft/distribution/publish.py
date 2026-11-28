@@ -25,6 +25,7 @@ from xcraft.buildenv.buildlock import builds_path, load_builds
 from xcraft.buildenv.container import BUILDENV, buildenv_hash, run_natively, source_repos
 from xcraft.buildenv.localrepo import extra_rpms, fresh_dir
 from xcraft.buildenv.lock import load_lock, lock_path
+from xcraft.buildenv.rpmsign import check_signatures
 from xcraft.builds import buildid, buildkey, devbuilds, scheduler
 from xcraft.builds.cache import (
     BUILD_FILES,
@@ -38,7 +39,7 @@ from xcraft.builds.cache import (
 )
 from xcraft.display import activity, console
 from xcraft.process import sha256_of, thread_pool
-from xcraft.signing import KEY_FILE, Signer, check_signatures, dev_signer, signer_key_file
+from xcraft.signing import KEY_FILE, Signer, dev_signer, signer_key_file
 from xcraft.storage import remote, trees
 
 if TYPE_CHECKING:

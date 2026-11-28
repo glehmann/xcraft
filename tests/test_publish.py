@@ -44,6 +44,7 @@ from tests import (
 from xcraft.buildenv import repodata, upstream_copy, upstream_signed
 from xcraft.buildenv.lock import Pin, load_lock
 from xcraft.buildenv.resolution import resolve_image
+from xcraft.buildenv.rpmsign import check_signatures
 from xcraft.builds import buildid
 from xcraft.builds.cache import BuildError
 from xcraft.distribution import metalink, mirror, prune, upload
@@ -53,7 +54,6 @@ from xcraft.process import sha256_of
 from xcraft.project import Project, Remote, Retention
 from xcraft.signing import (
     KEY_FILE,
-    check_signatures,
     create_dev_key,
     dev_signer,
     key_signer,

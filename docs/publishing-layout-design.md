@@ -67,8 +67,8 @@ Each build signs its packages at its end, before it is stored in the cache: its 
 
 rpmbuild has no access to gpg: the container of the build gets neither the agent's socket, nor a key, nor a
 `GNUPGHOME`, as its specs, scriptlets and build tools could otherwise sign anything with the key. The packages are
-signed once it is gone, in a new container, the one of xcraft/signing.py publishing uses now: the image of the host
-with rpmsign, the RPMs of the build and the agent's socket only, running no code of the packages.
+signed once it is gone, in a new container, the one of xcraft/buildenv/rpmsign.py publishing uses now: the image of
+the host with rpmsign, the RPMs of the build and the agent's socket only, running no code of the packages.
 
 The PR key is the key of the dev runs of the pull requests. The key is checked to be in its keyring before the
 builds, not to fail at the end of a long one. The developer's key is an Ed25519 one, made at once: the tests make one

@@ -14,10 +14,10 @@ import shutil
 from typing import TYPE_CHECKING
 
 from xcraft.buildenv import repodata, upstream_copy
+from xcraft.buildenv.rpmsign import check_signatures, sign_rpms
 from xcraft.display import activity
 from xcraft.process import sha256_of
 from xcraft.project import INTERNAL
-from xcraft.signing import check_signatures
 from xcraft.storage import pages
 
 if TYPE_CHECKING:
@@ -62,7 +62,7 @@ def signed(project: Project, signer: Signer, rpms: dict[str, Path]) -> dict[str,
             for digest, rpm in todo.items():
                 (work / digest).mkdir()
                 shutil.copy2(rpm, work / digest / rpm.name)  # a copy: signing changes it
-            signer.sign_rpms(project, work)
+            sign_rpms(signer, project, work)
             files = [f"{d}/{rpm.name}" for d, rpm in todo.items()]
             check_signatures(
                 project, work, files, what="upstream packages signed again", public_key=signer.public_key()

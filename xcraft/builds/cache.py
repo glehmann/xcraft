@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from xcraft.buildenv.graph import components, reachable
 from xcraft.buildenv.localrepo import LocalRepo
+from xcraft.buildenv.rpmsign import sign_rpms
 from xcraft.builds import buildid, buildkey
 from xcraft.process import read_tail
 from xcraft.project import INTERNAL
@@ -107,7 +108,7 @@ def signed_build(project: Project, name: str, key: str, signer: Signer) -> Path:
         work = signed.with_name(f".{key}")
         shutil.rmtree(work, ignore_errors=True)
         shutil.copytree(build, work)  # a copy: signing changes the packages
-        signer.sign_rpms(project, work / "RPMS", work / "SRPMS")
+        sign_rpms(signer, project, work / "RPMS", work / "SRPMS")
         (work / KEY_FILE).write_text(signer.public_key())
         work.rename(signed)
     os.utime(signed)  # used, see xcraft clean --keep-days
