@@ -852,7 +852,12 @@ class _Run:
         project = self.project
         if not (forked := self._forked(name)):
             return None
-        if found := differences(project, name, key, forked):
+        try:
+            found = differences(project, name, key, forked)
+        except (OSError, RuntimeError, ValueError) as e:  # built all the same, only not reused
+            console.print(f"[yellow]{name}: not compared to its build {release_suffix(forked)}[/]: {escape(str(e))}")
+            return None
+        if found:
             console.print(f"{name}: not the same as its build {release_suffix(forked)}: {escape(found[0])}")
             return None
         if name not in buildid.reuse(project, [name], []) or not buildid.read(project)[name].accepts:
