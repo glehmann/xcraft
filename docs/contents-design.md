@@ -117,7 +117,7 @@ checking out one of them.
 `main@incoming`, `main@incoming/latest`, or `main@incoming/2026-11-08.2`: what a release would change, compared with
 the last one. A snapshot has its sets, as published: `contents.json`, which `xcraft publish` writes next to its
 manifest, signed with it, from the resolution, with the versions of its packages, those of its builds: the development
-ones of a stage of dev mode. Its manifest must be signed by a key the storage trusts, `build_keys` of its
+ones of a stage of dev mode. Its manifest must be signed by a key the storage trusts, `trusted_keys` of its
 `[remote.<name>]`, or the key of the command, or the developer's. A snapshot published before has no such file: the
 command says so, as the stages are published again with each change.
 

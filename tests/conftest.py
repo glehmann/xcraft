@@ -319,7 +319,7 @@ def storage_root(
     remote = REMOTE.replace(
         "[remote.main]",
         f'[sign]\nkey = "{build_signer[0]}"\ngnupghome = "{build_signer[1]}"\n'
-        f'[remote.main]\nbuild_keys = ["{build_signer[0]}"]',
+        f'[remote.main]\ntrusted_keys = ["{build_signer[0]}"]',
     ).replace("[publish]\n", f'[publish]\nstage = "{stage}"\n')
     monkeypatch.setattr(request.module, "REMOTE", remote)
     (root / "xcraft.toml").write_text(remote)

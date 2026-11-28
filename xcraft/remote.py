@@ -569,7 +569,7 @@ def _checked_manifest(
         keyring = work / "keys"
         keyring.mkdir(mode=0o700)
         verifier = Signer(key="", gnupghome=keyring)
-        keys = [k for fingerprint in storage.build_keys if (k := public_key(storage, fingerprint))]
+        keys = [k for fingerprint in storage.trusted_keys if (k := public_key(storage, fingerprint))]
         (work / "keys.asc").write_text("\n".join([*keys, *([trusted.public_key()] if trusted else [])]))
         try:
             if keys or trusted:
@@ -595,7 +595,7 @@ def _manifest(
     """Return the directory of the files of the trusted tree `prefix`, and their SHA-256, signed by `signer`, with one,
     or None.
     """
-    fingerprints = frozenset(storage.build_keys + ([trusted.key.upper()] if trusted else []))
+    fingerprints = frozenset(storage.trusted_keys + ([trusted.key.upper()] if trusted else []))
     if not fingerprints:
         return None
     if (storage.url, prefix, fingerprints) not in _checked:
@@ -628,7 +628,7 @@ def checked_manifest(
     """Return the directory of the files of the tree `prefix` of the storage, and their SHA-256, from the `text` of
     its manifest, like a copy of it has, when a key the storage trusts signs it: None otherwise.
     """
-    fingerprints = frozenset(storage.build_keys + ([trusted.key.upper()] if trusted else []))
+    fingerprints = frozenset(storage.trusted_keys + ([trusted.key.upper()] if trusted else []))
     return checked[:2] if (checked := _checked_manifest(storage, prefix, trusted, fingerprints, text)) else None
 
 
@@ -672,12 +672,12 @@ def storages(project: Project) -> list[Remote]:
     """
     from xcraft import buildid  # noqa: PLC0415, which imports what imports this module
 
-    keys = sorted({key for storage in project.config.remote.values() for key in storage.build_keys})
+    keys = sorted({key for storage in project.config.remote.values() for key in storage.trusted_keys})
     if "private" in project.config.remote and str(project.root) not in _embargoed:
         _embargoed[str(project.root)] = buildid.embargoed(project)
     names = ["main", "dev", *(["private"] if _embargoed.get(str(project.root)) else [])]
     return [
-        storage.model_copy(update={"build_keys": keys})
+        storage.model_copy(update={"trusted_keys": keys})
         for name in names
         if (storage := project.config.remote.get(name))
     ]

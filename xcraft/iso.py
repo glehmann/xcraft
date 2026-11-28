@@ -535,9 +535,9 @@ def snapshot_isos(
 
 
 def _build_signers(project: Project) -> list[Signer]:
-    """Return the keys of the builds of the remote storages, which sign what CI publishes, see Remote.build_keys."""
+    """Return the keys of the builds of the remote storages, which sign what CI publishes, see Remote.trusted_keys."""
     return [
-        Signer(key) for key in sorted({k for storage in project.config.remote.values() for k in storage.build_keys})
+        Signer(key) for key in sorted({k for storage in project.config.remote.values() for k in storage.trusted_keys})
     ]
 
 

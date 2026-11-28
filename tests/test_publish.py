@@ -206,7 +206,7 @@ def should_publish_releases_with_the_builds_of_main_signed_again_by_the_release_
     try:
         (root / "xcraft.toml").write_text(
             f'{REMOTE}[remote.release-9]\nurl = "http://{bucket}.web.garage.localhost:{WEB_PORT}"\n'
-            f's3_endpoint = "http://localhost:{S3_PORT}"\nbucket = "{bucket}"\nbuild_keys = ["{release.key}"]\n'
+            f's3_endpoint = "http://localhost:{S3_PORT}"\nbucket = "{bucket}"\ntrusted_keys = ["{release.key}"]\n'
         )
         # from the builds of the main bucket alone, without building
         shutil.rmtree(root / ".xcraft/cache/builds")
@@ -298,7 +298,7 @@ def should_sign_published_packages_and_metadata(root: Path) -> None:  # noqa: PL
         # again, on that latest snapshot, which the configuration does not trust
         assert xcraft("publish", "--to", "main")[0] == 0
         (root / "xcraft.toml").write_text(
-            re.sub(r"build_keys = \[.*?\]", f'build_keys = ["{signer.key}"]', toml)
+            re.sub(r"trusted_keys = \[.*?\]", f'trusted_keys = ["{signer.key}"]', toml)
             + f'[sign]\nkey = "{signer.key}"\ngnupghome = "{signer.gnupghome}"\n'
         )
         code, output = xcraft("publish", "--to", "main")
@@ -950,7 +950,7 @@ def should_not_reuse_snapshot_names_taken_by_another_signer(root: Path) -> None:
     storage = project.config.remote["dev"]
     signer = release_signer(project)
     assert signer
-    assert not storage.build_keys
+    assert not storage.trusted_keys
     day = upload.Uploader(project, storage, None, build=False).snapshot_name()
     prefix = f"isos/9.0/{project.config.publish.stage}/{day}"
     remote.write_manifest(storage, prefix, {}, signer=signer)

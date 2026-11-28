@@ -48,7 +48,7 @@ ISO is the one of what `xcraft build` just made, without building them again as 
 suffixes of the development builds, and its name has their identifier, like `<name>-<version>-<id>.dev-<arch>.iso`;
 it is never taken from the remote storage, nor pushed to it, like them. Of final builds, without `--key`, when the
 ISO signed with the default key, like the developer's, is neither cached nor in the remote storage, the one CI
-published, signed with a key of `build_keys` of the storage, is taken rather than made. The ISOs are always signed:
+published, signed with a key of `trusted_keys` of the storage, is taken rather than made. The ISOs are always signed:
 without a key, the developer's is made, as for the builds of dev mode.
 
 `xcraft push isos` uploads cached images matching the checkout, with signed manifests like RPM builds.

@@ -61,7 +61,7 @@ Each build signs its packages at its end, before it is stored in the cache: its 
 
 - **Dev mode,** with `--dev`: the key configured, or else one xcraft generates, without passphrase, with
   `xcraft key create`, in `.xcraft/key/`, showing its fingerprint once, and how to replace it. It is trusted by
-  nobody: it only tells which host made a build, as the dev bucket has no `build_keys`. The final builds a dev run
+  nobody: it only tells which host made a build, as the dev bucket has no `trusted_keys`. The final builds a dev run
   makes, those the remote storage misses, are signed by it too: a dev run never fails for want of a key.
 - **Final mode,** with `--final`: the key configured, the CI key on master, or the run fails before building anything.
 
@@ -91,7 +91,7 @@ builds/<fingerprint>/<arch>/<pkg>/<build key>/
 An entry has the packages signed by its key, its manifest signed by the same key, and its public key. An entry signed
 again from another has the same main headers, only the signatures differ. A command of key F builds against the
 builds of any key it trusts, the signatures not mattering to the build roots: those of the cache, and those of the
-storage under F, or a remote's `build_keys`, in that order, known without listing the storage; else it builds, and
+storage under F, or a remote's `trusted_keys`, in that order, known without listing the storage; else it builds, and
 signs by F. A build is signed again into `builds/F/`, from the one of another key, only when F pushes or publishes it
 in final mode: the manifest and the packages of a tree always have the same signer, and a remote tree is trusted only
 when signed by the key of its path. A change of key, of the CI key or a developer's, a

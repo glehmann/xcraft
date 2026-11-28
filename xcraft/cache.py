@@ -179,10 +179,10 @@ def build_path(project: Project, name: str, key: str, fingerprint: str) -> str:
 
 def build_signers(project: Project) -> list[str]:
     """Return the keys whose builds the remote storage gives, in order: the command's, or the developer's, then the
-    trusted keys of the storages, `build_keys`.
+    trusted keys of the storages, `trusted_keys`.
     """
     own = project.signer or dev_signer(project)
-    trusted = sorted({key for storage in project.config.remote.values() for key in storage.build_keys})
+    trusted = sorted({key for storage in project.config.remote.values() for key in storage.trusted_keys})
     return [own.key, *(k for k in trusted if k != own.key)] if own else trusted
 
 

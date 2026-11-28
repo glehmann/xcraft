@@ -9,7 +9,7 @@ url = "https://xcraft.example/"           # public reads, like the website endpo
 s3_endpoint = "https://s3.example/"       # authenticated writes
 bucket = "xcraft"
 region = "garage"
-build_keys = ["<full GPG fingerprint>"] # trusted public keys for verifying trees
+trusted_keys = ["<full GPG fingerprint>"] # trusted public keys for verifying trees
 
 [remote.dev]
 url = "https://xcraft-dev.example/"
@@ -30,7 +30,7 @@ the published repositories, in `repos/`, the published ISOs, in `isos/`, and wha
 `.xcraft/builds/<fingerprint>/<arch>/<package>/<key>+b<n>/`, by the key signing its packages and its `manifest.asc`,
 and the compiler caches, the resolutions, the public keys and the ISOs of the checkouts, in `.xcraft/ccache/`,
 `.xcraft/resolved/`, `.xcraft/keys/` and `.xcraft/isos/`. A build is trusted when its key is the one of its path: one
-of `build_keys`, or the command's own.
+of `trusted_keys`, or the command's own.
 
 - When an archive of a manifest is not in the source cache, the build, or `xcraft fetch sources`, downloads it, from
   the storage, or else from the source of the spec whose URL has the name of the archive, and checks it against the
@@ -92,7 +92,7 @@ embargo_branches = ["embargo/*"]
 s3_endpoint = "https://s3.example/"
 bucket = "xcraft-private"
 region = "garage"
-build_keys = ["<fingerprint of the key of the private CI>"]
+trusted_keys = ["<fingerprint of the key of the private CI>"]
 ```
 
 There, the builds, the sources, the resolutions and the compiler caches are fetched from it after main and dev, and the
@@ -111,7 +111,8 @@ The builds, their uploads, the compiler caches, publishing and `xcraft iso` acce
 made with `xcraft key create`, or by the first build of dev mode.
 The keyring is `[sign].gnupghome`, or `GNUPGHOME` when it is omitted. Publishing uses its selected signer for signed
 builds and snapshot manifests, and always signs: a local snapshot without a key makes the developer's one.
-`remote.main.build_keys` only lists trusted public keys for verification; its order does not select the signing key.
+`remote.main.trusted_keys` only lists trusted public keys for verification; its order does not select the signing key.
+Its former name, `build_keys`, is still read.
 The checkout also trusts its own developer key, without any configuration change.
 Public keys are uploaded to `.xcraft/keys/<fingerprint>.asc` and checked against the configured
 fingerprints. Each `manifest.asc` is signed in clear: its text is the path of the tree's files, then a line by file
@@ -132,7 +133,7 @@ Missing or invalid signatures make a remote tree unavailable. There is no unsign
 Only the manifest and public keys are downloaded before verifying the signer and signature. Build
 files and compiler-cache tarballs are downloaded only after verification, then checked against the signed digests.
 
-To rotate CI keys, change the fingerprint passed with `--key`, add it to `remote.main.build_keys`, and retain the old
+To rotate CI keys, change the fingerprint passed with `--key`, add it to `remote.main.trusted_keys`, and retain the old
 fingerprints while their trees are still needed.
 `xcraft push --to main` uploads cached sources and builds to main storage, so it requires CI's credentials and a signing key.
 
@@ -143,7 +144,7 @@ runner can use an HSM or an existing host keyring, just as publishing does. The 
 private key nor the agent socket. Only the separate RPM-signing container gets the agent's restricted socket.
 
 For an ephemeral runner, store the armored release private key in a protected CI secret and import it into a temporary
-keyring before pushing or publishing. Keep only `remote.main.build_keys` in the committed configuration; CI selects the
+keyring before pushing or publishing. Keep only `remote.main.trusted_keys` in the committed configuration; CI selects the
 private key with `--key`. With `[sign].gnupghome` omitted, a CI shell step can use:
 
 ```sh

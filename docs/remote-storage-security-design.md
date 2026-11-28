@@ -72,7 +72,7 @@ url = "https://xcraft.storage.example/"
 s3_endpoint = "https://s3.storage.example/"
 bucket = "xcraft"
 region = "garage"
-build_keys = ["<CI signing fingerprint>"] # trusted public keys for verifying trees
+trusted_keys = ["<CI signing fingerprint>"] # trusted public keys for verifying trees
 
 [remote.dev]
 url = "https://xcraft-dev.storage.example/"
@@ -87,7 +87,7 @@ error. Neither bucket's URL or name is derived from the other.
 
 Each command uses the S3 credentials of its caller, from the environment, or else from the desktop keyring, by S3
 endpoint. The two buckets can use independent S3
-services. `build_keys` belongs only to the trusted remote: a developer upload does not require CI's signing key.
+services. `trusted_keys` belongs only to the trusted remote: a developer upload does not require CI's signing key.
 
 ### Upload destination
 
@@ -181,7 +181,7 @@ or invalid signature must not trigger any build-file or compiler-cache payload d
 
   ```toml
   [remote.main]
-  build_keys = ["<fingerprint>"]   # trusted public keys, all verify
+  trusted_keys = ["<fingerprint>"]   # trusted public keys, all verify
   ```
 
   The public keys are in the storage, `keys/<fingerprint>.asc`, which is safe: xcraft checks their fingerprints.

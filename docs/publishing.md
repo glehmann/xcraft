@@ -177,7 +177,7 @@ the main bucket has. Its ISOs, which have the key of their packages, are made fo
 url = "https://releases.example/"
 s3_endpoint = "https://s3.example/"
 bucket = "xcraft-release"
-build_keys = ["<fingerprint of the release key>"]
+trusted_keys = ["<fingerprint of the release key>"]
 ```
 
 `xcraft publish --dev ID` publishes in dev mode, like the CI of a pull request: its snapshot has the development
@@ -238,7 +238,7 @@ available to the builds, which run the code of the specs.
   storage could not store once. The snapshot's packages are checked against the public key, its `repomd.xml` are signed, and
   it has the key, as `RPM-GPG-KEY`. `--key <fingerprint>` overrides `[sign].key`, and `--dev-key` explicitly selects the
   developer's key even when `[sign]` exists. Without `[sign]` or `--key`, publishing uses the developer's key by
-  default. Trees signed with that key are trusted by the same checkout without adding it to `remote.main.build_keys`.
+  default. Trees signed with that key are trusted by the same checkout without adding it to `remote.main.trusted_keys`.
 
 The upstream packages are checked against the keys of their repositories. In final mode, the snapshot signs them
 again with its key, so that the hosts and the ISOs trust that key alone: once by key, kept in

@@ -17,7 +17,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PositiveInt, field_validator, model_validator
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -132,12 +132,13 @@ class Remote(BaseModel):
     """S3 API, for the writes."""
     bucket: str = ""
     region: str = "garage"
-    build_keys: list[str] = []
-    """Trusted fingerprints for verifying remote trees, including older release keys. Order does not matter."""
+    trusted_keys: list[str] = Field(default=[], validation_alias=AliasChoices("trusted_keys", "build_keys"))
+    """Trusted fingerprints for verifying remote trees, including older release keys. Order does not matter. Named
+    build_keys before, which xcraft.toml may still have."""
     private: bool = Field(default=False, exclude=True)
     """Whether it is the private one, read through S3, with credentials: set by xcraft, for remote.private."""
 
-    @field_validator("build_keys")
+    @field_validator("trusted_keys")
     @classmethod
     def fingerprints(cls, keys: list[str]) -> list[str]:
         """Check they are fingerprints, and put them in uppercase, like gpg gives them in its status."""
@@ -341,8 +342,10 @@ class Config(BaseModel):
         if missing := [name for name, storage in self.remote.items() if not storage.url and name != "private"]:
             msg = f"the url of the public reads of remote.{missing[0]} is missing"
             raise ValueError(msg)
-        if (dev := self.remote.get("dev")) and dev.build_keys:
-            msg = "remote.dev cannot have build_keys: the keys of all the buckets are trusted, see docs/pr-ci-design.md"
+        if (dev := self.remote.get("dev")) and dev.trusted_keys:
+            msg = (
+                "remote.dev cannot have trusted_keys: the keys of all the buckets are trusted, see docs/pr-ci-design.md"
+            )
             raise ValueError(msg)
         if unknown := [p for p in self.embargo_branches if p not in self.maintenance_branches]:
             msg = f"embargo_branches must be maintenance_branches too: {', '.join(unknown)}"

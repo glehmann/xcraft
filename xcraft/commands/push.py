@@ -113,12 +113,15 @@ def _copy(
     if archives:
         with activity(f"copying {len(archives)} source archives"):
             remote.transfer(storage, {path: remote.Located(source, path) for path in archives})
-    keys, trusted = cache_keys(project) if builds else {}, source.model_copy(update={"build_keys": storage.build_keys})
+    keys, trusted = (
+        cache_keys(project) if builds else {},
+        source.model_copy(update={"trusted_keys": storage.trusted_keys}),
+    )
     paths = {
         (name, fingerprint): build_path(project, name, keys[name], fingerprint)
         for name in names
         if name in keys
-        for fingerprint in storage.build_keys
+        for fingerprint in storage.trusted_keys
     }
     with activity("checking the remote storages"), thread_pool(remote.REQUESTS) as pool:
         present = set(pool.map(lambda p: p if remote.tree_exists(storage, p) else None, paths.values()))

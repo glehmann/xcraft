@@ -27,7 +27,7 @@ secrets to the steps needing them only.
 
 | Who has it | What they can do |
 |---|---|
-| The S3 key of the main bucket | Delete anything, replace the `index.html` pages, store junk. Not make readers use a forged build or compiler cache: their manifests must be signed by a key of `build_keys`. Not a forged source archive: it must match the committed `sources` manifests. Not forged packages on the hosts: they check the signatures of the packages and of the repositories' metadata. |
+| The S3 key of the main bucket | Delete anything, replace the `index.html` pages, store junk. Not make readers use a forged build or compiler cache: their manifests must be signed by a key of `trusted_keys`. Not a forged source archive: it must match the committed `sources` manifests. Not forged packages on the hosts: they check the signatures of the packages and of the repositories' metadata. |
 | The signing key | Sign builds, compiler caches, packages, snapshots and ISOs that every checkout and every XCP-ng host trusts. |
 | Whoever can push a branch | Both: a branch can change `build.yml`, and the `master` conditions with it, and the repository secrets are given to any workflow of the repository. |
 | Code run by the build, the specs and their build tools | Nothing, as long as the containers isolate it: the builds have no network, and the key is imported after them. Escaping a container gives the runner's account, which has passwordless sudo on GitHub's runners, and so the secrets imported later in the same job. |
@@ -59,7 +59,7 @@ availability, which backups cover.
    be made again from the sources and the commits, the published releases cannot.
 6. **A signing subkey in CI, the primary key offline.** The secret becomes the subkey alone (`gpg
    --export-secret-subkeys`): the primary key, which certifies and revokes, stays offline. xcraft already accepts a
-   signature by a subkey of a key of `build_keys`, as gpg reports the primary key's fingerprint too, and RPM and dnf
+   signature by a subkey of a key of `trusted_keys`, as gpg reports the primary key's fingerprint too, and RPM and dnf
    accept them as well. A leak is then fixed by revoking the subkey and making a new one, without changing the
    fingerprint in `xcraft.toml` nor the key installed on the hosts. For that, xcraft must reject the signatures of
    revoked or expired keys, which it does not check yet: it only looks for `VALIDSIG`, which gpg may report for them
@@ -102,7 +102,7 @@ GitHub's runners cannot use a device: the signing moves to a machine of ours, or
 | | Where the key is | What a compromise gives | Changes |
 |---|---|---|---|
 | **A.** Today, improved by part 1 | A CI secret, a subkey, in the upload job of `master` | Signing forever, until the subkey is revoked | None |
-| **B.** Two keys | The CI key, as in A, used by the workflow for the builds, the compiler caches and `incoming`; the release key on a hardware key, used by a release manager, a person, on their own machine, for the other stages | For the CI key, as in A: the hosts of the published stages do not trust it, but its forged builds get into the next publication, see below | `build_keys` with both; the publications of the other stages run by hand, with an S3 key of the release bucket, part 4, on the release manager's machine |
+| **B.** Two keys | The CI key, as in A, used by the workflow for the builds, the compiler caches and `incoming`; the release key on a hardware key, used by a release manager, a person, on their own machine, for the other stages | For the CI key, as in A: the hosts of the published stages do not trust it, but its forged builds get into the next publication, see below | `trusted_keys` with both; the publications of the other stages run by hand, with an S3 key of the release bucket, part 4, on the release manager's machine |
 | **C1.** A signing host publishing | The CI key as in A, for the builds and compiler caches the workflow pushes; the release key on a hardware key, on a host of ours, which publishes the repositories and ISOs | For the CI key, as in B. Of the host: release signatures while compromised only | The host; xcraft unchanged |
 | **C2.** A signing host pulling everything from GitHub | A hardware key on a host of ours, which fetches the artifacts of the builds of `master`, pushes the builds and compiler caches, and publishes the repositories and ISOs | Of the host: signing while compromised only. Of GitHub: nothing | The host; an xcraft push from the artifacts, without building |
 | **D.** A cloud KMS, reached by OIDC | The provider's HSM; the upload job gets temporary cloud credentials for the signing only | Signing while an upload job of `master` runs | A cloud account; a bridge from gpg to the KMS, to prototype |
@@ -231,7 +231,7 @@ that job alone; the pull requests of forks never get one.
 
 The published stages, the ones hosts install, get a bucket of their own, the release bucket: written only by the
 release manager, then by the signing host of part 2, C1 or C2, with an S3 key allowed to write it and to read the main
-bucket, and nothing else. `[remote.release] build_keys` has the release key only. The main bucket keeps what CI writes:
+bucket, and nothing else. `[remote.release] trusted_keys` has the release key only. The main bucket keeps what CI writes:
 the builds, the sources, the compiler caches, and the `incoming` stage, signed with the CI key, and keeps its name:
 main, dev, and release, the three buckets.
 
@@ -257,7 +257,7 @@ pull requests, as a developer, with the PR key, see [the CI of pull requests](pr
 A release stage of the main bucket, signed with the release key, would keep the CI key from forging a release: the hosts
 check the signatures of the packages and of the repositories' metadata. But not from deleting it, nor replacing it
 by an older release, as validly signed, which the hosts accept: Garage's S3 keys have rights by bucket, not by prefix,
-see part 3. xcraft trusts the keys of `build_keys` for a whole remote, the CI key with the release key. And the
+see part 3. xcraft trusts the keys of `trusted_keys` for a whole remote, the CI key with the release key. And the
 backups and retention apply by bucket. The stage names a channel, the bucket who writes it: the release bucket has
 stages too.
 

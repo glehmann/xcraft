@@ -259,7 +259,7 @@ embargo_branches = ["embargo/*"]
 s3_endpoint = "https://s3.example/"
 bucket = "xcraft-private"
 region = "garage"
-build_keys = ["<fingerprint of the key of the private CI>"]
+trusted_keys = ["<fingerprint of the key of the private CI>"]
 ```
 
 The private bucket is read through S3, with the credentials of its server, rather than over public http(s): it has no
@@ -275,7 +275,7 @@ have, those of the release the branch starts from, which its CI never fetched: t
 checkout, like any storage, for the hosts of the tests, or a snapshot, to be made from it alone. Garage shares the
 blocks of the copies.
 
-**The signing key.** The private CI signs with a key of its own, in `build_keys` of the private remote, and of the main
+**The signing key.** The private CI signs with a key of its own, in `trusted_keys` of the private remote, and of the main
 one, committed on master beforehand: a public key reveals nothing. The builds copied keep their signatures, trusted
 there.
 

@@ -216,15 +216,15 @@ def should_trust_only_trees_signed_by_a_build_key(root: Path, tmp_path: Path) ->
     signer = release_signer(Project.find())
     assert signer
     # Verification keys neither select the signer nor need to be configured for uploads.
-    remote.upload_tree(storage.model_copy(update={"build_keys": []}), prefix, src, ["file"], signer=signer)
+    remote.upload_tree(storage.model_copy(update={"trusted_keys": []}), prefix, src, ["file"], signer=signer)
     assert remote.download_tree(storage, prefix, tmp_path / "valid")
     assert (tmp_path / "valid/file").read_text() == "trusted"
-    assert remote.tree_exists(storage.model_copy(update={"build_keys": ["0" * 40, *storage.build_keys]}), prefix)
-    assert not remote.tree_exists(storage.model_copy(update={"build_keys": []}), prefix)
+    assert remote.tree_exists(storage.model_copy(update={"trusted_keys": ["0" * 40, *storage.trusted_keys]}), prefix)
+    assert not remote.tree_exists(storage.model_copy(update={"trusted_keys": []}), prefix)
     key = tmp_path / "key.asc"
     key.write_text(signer.public_key())
     remote.upload(storage, f"{remote.KEYS}/{'0' * 40}.asc", key)
-    assert not remote.tree_exists(storage.model_copy(update={"build_keys": ["0" * 40]}), prefix)
+    assert not remote.tree_exists(storage.model_copy(update={"trusted_keys": ["0" * 40]}), prefix)
     # A signed manifest cannot be transplanted to another build key.
     generation = remote.read_tree(storage, prefix)[0]
     remote.transfer(
@@ -309,7 +309,7 @@ def should_fetch_trees_from_dev_when_the_main_copy_is_untrusted_or_corrupted(
     generation = remote.generation(prefix, manifest)
     assert any(f"downloading {dev.url}/{generation}/file " in line for line in caplog.messages)
     # The bucket does not grant trust. An unknown signer must not trigger payload downloads in either bucket.
-    project.config.remote["main"] = main.model_copy(update={"build_keys": ["0" * 40]})
+    project.config.remote["main"] = main.model_copy(update={"trusted_keys": ["0" * 40]})
     caplog.clear()
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
         assert not remote.tree_available(project, prefix)
@@ -399,7 +399,7 @@ def should_push_and_fetch_builds_with_the_dev_bucket_only(root: Path) -> None:
     trees = remote.listing(storage, f".xcraft/builds/{signer.key}/{ARCH}/trivial/")
     assert any(path.endswith(remote.MANIFEST) for path in trees)
     assert not any(path.endswith(".asc") for path in trees if not path.endswith(remote.MANIFEST))
-    assert signer.key not in storage.build_keys
+    assert signer.key not in storage.trusted_keys
     shutil.rmtree(root / ".xcraft/cache/builds")
     code, output = xcraft("fetch", "builds", "trivial")
     assert code == 0, output
@@ -436,7 +436,7 @@ def should_keep_embargoed_builds_in_the_private_storage(
     branches = 'maintenance_branches = ["maint/*", "embargo/*"]\nembargo_branches = ["embargo/*"]\n'
     private = f'[remote.private]\ns3_endpoint = "http://localhost:{S3_PORT}"\nbucket = "{bucket}"\n'
     config = unsigned(REMOTE)
-    (root / "xcraft.toml").write_text(f'{branches}{config}{private}build_keys = ["{build_signer[0]}"]\n')
+    (root / "xcraft.toml").write_text(f'{branches}{config}{private}trusted_keys = ["{build_signer[0]}"]\n')
     (root / ".gitignore").write_text(".xcraft/\n")
     commit_base(root)
     monkeypatch.setenv("GNUPGHOME", str(build_signer[1]))
@@ -484,7 +484,7 @@ def should_copy_to_the_private_storage_what_the_main_one_has(
     garage("bucket", "allow", "--read", "--write", bucket, "--key", "test")
     branches = 'maintenance_branches = ["maint/*", "embargo/*"]\nembargo_branches = ["embargo/*"]\n'
     private = f'[remote.private]\ns3_endpoint = "http://localhost:{S3_PORT}"\nbucket = "{bucket}"\n'
-    (root / "xcraft.toml").write_text(f'{branches}{unsigned(REMOTE)}{private}build_keys = ["{build_signer[0]}"]\n')
+    (root / "xcraft.toml").write_text(f'{branches}{unsigned(REMOTE)}{private}trusted_keys = ["{build_signer[0]}"]\n')
     (root / ".gitignore").write_text(".xcraft/\n")
     commit_base(root)
     monkeypatch.setenv("GNUPGHOME", str(build_signer[1]))
@@ -792,7 +792,7 @@ def _ci(root: Path, monkeypatch: pytest.MonkeyPatch, build_signer: tuple[str, Pa
 
 def _developer(root: Path, *_: object) -> list[str]:
     """Configure the project like a developer's, trusting no build key but theirs, and return the options to push."""
-    (root / "xcraft.toml").write_text(re.sub(r"build_keys = \[.*?\]", "build_keys = []", unsigned(REMOTE)))
+    (root / "xcraft.toml").write_text(re.sub(r"trusted_keys = \[.*?\]", "trusted_keys = []", unsigned(REMOTE)))
     create_dev_key(Project.find(), "Developer <dev@example.com>")
     return []
 
@@ -988,7 +988,7 @@ def should_not_ask_developers_for_the_credentials_of_ci_storage(root: Path, monk
     monkeypatch.setattr(keyring.core, "_keyring_backend", _Keyring())
     monkeypatch.delenv("AWS_ACCESS_KEY_ID")
     monkeypatch.delenv("AWS_SECRET_ACCESS_KEY")
-    # the main bucket, of build_keys, on a server of its own: CI's only, which the developers do not push to
+    # the main bucket, of trusted_keys, on a server of its own: CI's only, which the developers do not push to
     toml, main = root / "xcraft.toml", f's3_endpoint = "http://localhost:{S3_PORT}"\nbucket = "xcraft"\n'
     assert main in toml.read_text()
     toml.write_text(toml.read_text().replace(main, main.replace("localhost", "127.0.0.1")))
@@ -1044,7 +1044,7 @@ def should_keep_trees_complete_when_uploaded_concurrently(
         url=f"http://xcraft-dev.web.garage.localhost:{WEB_PORT}",
         s3_endpoint=f"http://localhost:{S3_PORT}",
         bucket="xcraft-dev",
-        build_keys=[signer.key],
+        trusted_keys=[signer.key],
     )
     prefix = f".xcraft/builds/race/{secrets.token_hex(4)}"
     for host in ("a", "b", "c"):
