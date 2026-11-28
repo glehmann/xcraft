@@ -10,9 +10,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import config, copy_project
-from xcraft.commands.bump import _update_specs, same_version
 from xcraft.project import Project
-from xcraft.release import add_changelog_entry, bump_release, reset_release, set_version
+from xcraft.release import add_changelog_entry, bump_release, reset_release, same_version, set_version, update_specs
 from xcraft.sources import archive_name
 
 if TYPE_CHECKING:
@@ -115,7 +114,7 @@ def should_change_nothing_when_a_bump_fails(tmp_path: Path, build_environment: P
         (root / "base" / name / f"{name}.spec").write_text(specs[name])
     project = Project(root, config()).on_host()
 
-    bump = partial(_update_specs, project, project.parsed, ["a", "b"], author="Me", message="", day=date(2026, 10, 19))
+    bump = partial(update_specs, project, project.parsed, ["a", "b"], author="Me", message="", day=date(2026, 10, 19))
     # the archive of a downloaded, but b has none
     with pytest.raises(ValueError, match="the Source0 of b is not a URL"):
         bump(version="2")
