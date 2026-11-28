@@ -1,4 +1,4 @@
-"""Persistent local QEMU sessions and their control transports."""
+"""Persistent local QEMU sessions, their control transports, and the unattended installations of xcraft boot."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import socket
 import subprocess
 import threading
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import TYPE_CHECKING, Self
 
@@ -24,6 +25,8 @@ from xcraft.project import write_atomically
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from types import TracebackType
+
+    from xcraft.project import Project
 
 
 class Launch(BaseModel):
@@ -324,6 +327,49 @@ def launch(directory: Path, session: Session) -> tuple[subprocess.Popen[bytes], 
         return _launched(directory, session)
 
 
+def answered(text: str, answers: list[str]) -> str:
+    """Return the answer file `text` with the `answers`: NAME=VALUE sets the text of the element NAME of the
+    installation, NAME.ATTR=VALUE an attribute of it, each added when missing.
+
+    Raise ValueError on an answer of neither form.
+    """
+    root = ET.fromstring(text, ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))  # noqa: S314, the project's
+    for answer in answers:
+        if not (match := re.fullmatch(r"([A-Za-z][\w-]*)(?:\.([A-Za-z][\w-]*))?=(.*)", answer, re.DOTALL)):
+            msg = f"{answer}: not NAME=VALUE nor NAME.ATTR=VALUE"
+            raise ValueError(msg)
+        name, attribute, value = match.groups()
+        element = root.find(name)
+        if element is None:
+            element = ET.SubElement(root, name)
+        if attribute:
+            element.set(attribute, value)
+        else:
+            element.text = value
+    ET.indent(root)
+    # what is before the element of the installation as it is, like the declaration and the comments
+    prolog = text[: text.index(f"<{root.tag}")]
+    return prolog + ET.tostring(root, encoding="unicode") + "\n"
+
+
+def answer_file(project: Project, answers: list[str]) -> str:
+    """Return the answer file of [iso] unattended of xcraft.toml with the `answers`, see answered().
+
+    Raise RuntimeError when the project has none, or not one that parses, and ValueError on a wrong answer.
+    """
+    if not project.config.iso.unattended:
+        msg = "no unattended answer file in [iso] of xcraft.toml"
+        raise RuntimeError(msg)
+    if not (path := project.root / project.config.iso.unattended).is_file():
+        msg = f"no answer file {path}, the unattended one of [iso] of xcraft.toml"
+        raise RuntimeError(msg)
+    try:
+        return answered(path.read_text(), answers)
+    except ET.ParseError as e:
+        msg = f"{path}: {e}"
+        raise RuntimeError(msg) from e
+
+
 ANSWER_URL = "http://10.0.2.100/unattended.xml"
 """Where the installer gets the answer file of xcraft boot --unattended: an address of the user network of QEMU, which
 answers with it, see qemu_command()."""
@@ -495,6 +541,26 @@ def _stop_reason(events: Monitor) -> str | None:
     return reason
 
 
+INSTALLED = "The installation completed successfully"
+FAILED = "INSTALL FAILED"
+"""What the log of the installer says at its end, on the serial console, see installation_failure()."""
+
+
+def installation_failure(log: str) -> str | None:
+    """Return why the unattended installation of the serial console `log`, with its escape sequences, failed, as the
+    installer's log says, or None when it says it succeeded.
+    """
+    log = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]|\r", "", log)
+    if FAILED in log:
+        lines = log[log.rfind("\n", 0, log.index(FAILED)) + 1 :].splitlines()  # from the start of its line
+        # the traceback, until the exception
+        end = next((i for i, line in enumerate(lines) if re.match(r"(\w+\.)*\w*(Error|Exception)\b", line)), 12)
+        return "the installation failed:\n" + "\n".join(lines[: end + 1])
+    if INSTALLED not in log:
+        return "the installer told neither its success nor its failure"
+    return None
+
+
 def press(monitor: Monitor, keys: list[str]) -> None:
     """Press a QEMU key-code chord, releasing it before the next command."""
     monitor.execute("send-key", {"keys": [{"type": "qcode", "data": key} for key in keys], "hold-time": 1})
@@ -609,6 +675,18 @@ def edit_default_entry(directory: Path, args: str, timeout: float = 120) -> None
         press(monitor, ["ctrl", "x"])
     booted = re.compile(rb"Kernel command line: [^\r\n]*" + re.escape(args.encode()))
     _wait_serial(directory, lambda data: bool(booted.search(data)), "the kernel booted with them", timeout, start)
+
+
+def boot_with(proc: subprocess.Popen[bytes], directory: Path, args: str) -> None:
+    """Boot the default entry of the GRUB menu of the VM of `proc` with `args`, see edit_default_entry(), or stop it
+    when that fails, not to leave it running, with its disk and its ssh port, in a state nobody asked for.
+    """
+    try:
+        edit_default_entry(directory, args)
+    except BaseException:
+        proc.terminate()
+        proc.wait(timeout=10)
+        raise
 
 
 def collect(directory: Path, destination: Path) -> None:

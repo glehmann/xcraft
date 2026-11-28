@@ -15,13 +15,10 @@ import time
 from pathlib import Path
 
 import pytest
-import typer
 from pydantic import BaseModel, Field, TypeAdapter
 
 from tests import xcraft
 from xcraft import vm
-from xcraft.commands import boot
-from xcraft.commands.boot import answered
 
 
 class Image(BaseModel):
@@ -218,15 +215,15 @@ def should_set_the_answers_in_the_answer_file() -> None:
         '<?xml version="1.0"?>\n<!-- for test VMs -->\n<installation srtype="ext">\n'
         "  <primary-disk>sda</primary-disk>\n  <keymap>us</keymap>\n</installation>\n"
     )
-    edited = answered(text, ["keymap=fr", "primary-disk.fs-type=ext4", "system-snapshot.name=installed"])
+    edited = vm.answered(text, ["keymap=fr", "primary-disk.fs-type=ext4", "system-snapshot.name=installed"])
     # the text and the attributes of the elements, those missing added, the comments kept
     assert "<!-- for test VMs -->" in edited
     assert '<primary-disk fs-type="ext4">sda</primary-disk>' in edited
     assert "<keymap>fr</keymap>" in edited
     assert '<system-snapshot name="installed" />' in edited
-    assert answered(text, []).count("<keymap>us</keymap>") == 1
-    with pytest.raises(typer.BadParameter, match=r"not NAME=VALUE nor NAME\.ATTR=VALUE"):
-        answered(text, ["keymap"])
+    assert vm.answered(text, []).count("<keymap>us</keymap>") == 1
+    with pytest.raises(ValueError, match=r"not NAME=VALUE nor NAME\.ATTR=VALUE"):
+        vm.answered(text, ["keymap"])
 
 
 def should_serve_the_answer_file_to_the_guest(tmp_path: Path) -> None:
@@ -517,18 +514,18 @@ def should_tell_the_outcome_of_an_unattended_installation_from_its_log() -> None
         "During handling of the above exception, another exception occurred:\n"
         "INFO     [2026-11-24 19:09:42] An unrecoverable error has occurred.\n"
     )
-    failed = boot._unattended_outcome(log)
+    failed = vm.installation_failure(log)
     assert failed is not None
     assert failed.startswith("the installation failed:\nINFO     [2026-11-24 19:09:21] INSTALL FAILED.")
     assert failed.endswith("No such file or directory: '/tmp/root/boot/xen-4.21.2-3.gz'")
-    assert boot._unattended_outcome("INFO     The installation completed successfully.\n") is None
+    assert vm.installation_failure("INFO     The installation completed successfully.\n") is None
     # to the first exception, without a module, like the installer's own
     log = (
         "INFO     INSTALL FAILED.\nTraceback (most recent call last):\nException: The disk appears to be in use\nmore\n"
     )
-    assert (boot._unattended_outcome(log) or "").endswith("\nException: The disk appears to be in use")
+    assert (vm.installation_failure(log) or "").endswith("\nException: The disk appears to be in use")
     # an installer stopped before either, like by a crash
-    assert boot._unattended_outcome("INFO     Starting actual installation\n") == (
+    assert vm.installation_failure("INFO     Starting actual installation\n") == (
         "the installer told neither its success nor its failure"
     )
 

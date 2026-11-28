@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import contextlib
-import re
-import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated
+from typing import Annotated
 
 import typer
 from rich.markup import escape
@@ -17,9 +15,6 @@ from xcraft.commands.iso import made_iso
 from xcraft.commands.vm import check_port, show
 from xcraft.display import console
 from xcraft.project import Project
-
-if TYPE_CHECKING:
-    import subprocess
 
 
 def _check_host(arch: str, accel: str, *, new_disk: bool, bios: bool) -> None:
@@ -35,29 +30,6 @@ def _check_host(arch: str, accel: str, *, new_disk: bool, bios: bool) -> None:
     vm.check_tools(accel, new_disk=new_disk, arch=arch)
 
 
-def answered(text: str, answers: list[str]) -> str:
-    """Return the answer file `text` with the `answers`: NAME=VALUE sets the text of the element NAME of the
-    installation, NAME.ATTR=VALUE an attribute of it, each added when missing.
-    """
-    root = ET.fromstring(text, ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))  # noqa: S314, the project's
-    for answer in answers:
-        if not (match := re.fullmatch(r"([A-Za-z][\w-]*)(?:\.([A-Za-z][\w-]*))?=(.*)", answer, re.DOTALL)):
-            msg = f"{answer}: not NAME=VALUE nor NAME.ATTR=VALUE"
-            raise typer.BadParameter(msg, param_hint="--answer")
-        name, attribute, value = match.groups()
-        element = root.find(name)
-        if element is None:
-            element = ET.SubElement(root, name)
-        if attribute:
-            element.set(attribute, value)
-        else:
-            element.text = value
-    ET.indent(root)
-    # what is before the element of the installation as it is, like the declaration and the comments
-    prolog = text[: text.index(f"<{root.tag}")]
-    return prolog + ET.tostring(root, encoding="unicode") + "\n"
-
-
 def _check_edits(*, bios: bool, kernel_args: str | None, unattended: bool, answer: list[str] | None) -> None:
     if bios and (kernel_args or unattended):
         msg = "--kernel-args and --unattended edit the GRUB menu of the ISO: not with --bios"
@@ -67,19 +39,14 @@ def _check_edits(*, bios: bool, kernel_args: str | None, unattended: bool, answe
         raise typer.BadParameter(msg)
 
 
-def _unattended(project: Project, answers: list[str]) -> str:
-    """Return the answer file of [iso] unattended of xcraft.toml with the `answers`, see answered()."""
-    if not project.config.iso.unattended:
-        msg = "no unattended answer file in [iso] of xcraft.toml"
-        raise typer.BadParameter(msg, param_hint="--unattended")
-    if not (path := project.root / project.config.iso.unattended).is_file():
-        msg = f"no answer file {path}, the unattended one of [iso] of xcraft.toml"
-        raise typer.BadParameter(msg, param_hint="--unattended")
+def _answer_file(project: Project, answers: list[str]) -> str:
+    """Return vm.answer_file(), with its errors as those of --unattended and --answer."""
     try:
-        return answered(path.read_text(), answers)
-    except ET.ParseError as e:
-        msg = f"{path}: {e}"
-        raise typer.BadParameter(msg, param_hint="--unattended") from e
+        return vm.answer_file(project, answers)
+    except RuntimeError as e:
+        raise typer.BadParameter(str(e), param_hint="--unattended") from e
+    except ValueError as e:
+        raise typer.BadParameter(str(e), param_hint="--answer") from e
 
 
 _STOPS = {
@@ -91,25 +58,6 @@ _STOPS = {
 """What stopped the VM, by the reason of the SHUTDOWN event of QEMU, but the installer asking to reboot."""
 
 
-INSTALLED = "The installation completed successfully"
-FAILED = "INSTALL FAILED"
-"""What the log of the installer says at its end, on the serial console, see _unattended_outcome()."""
-
-
-def _unattended_outcome(log: str) -> str | None:
-    """Return why the unattended installation of the serial console `log` failed, as the installer's log says, or
-    None when it says it succeeded.
-    """
-    if FAILED in log:
-        lines = log[log.rfind("\n", 0, log.index(FAILED)) + 1 :].splitlines()  # from the start of its line
-        # the traceback, until the exception
-        end = next((i for i, line in enumerate(lines) if re.match(r"(\w+\.)*\w*(Error|Exception)\b", line)), 12)
-        return "the installation failed:\n" + "\n".join(lines[: end + 1])
-    if INSTALLED not in log:
-        return "the installer told neither its success nor its failure"
-    return None
-
-
 def _show_end(reason: str | None, vm_dir: Path, *, unattended: bool = False) -> None:
     """Show how the VM ended, by the `reason` QEMU gave, and fail unless the installer asked to reboot, which it does
     once it has installed the system. With `unattended`, its log on the serial console must say it succeeded too: it
@@ -117,7 +65,7 @@ def _show_end(reason: str | None, vm_dir: Path, *, unattended: bool = False) -> 
     """
     if reason == "guest-reset":
         log = (vm_dir / "serial.log").read_text(errors="replace") if unattended else ""
-        if unattended and (failed := _unattended_outcome(re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]|\r", "", log))):
+        if unattended and (failed := vm.installation_failure(log)):
             console.print(f"[bold red]✗[/] {escape(failed)}\nsee {vm_dir / 'serial.log'}")
             raise typer.Exit(1)
         console.print(
@@ -127,19 +75,6 @@ def _show_end(reason: str | None, vm_dir: Path, *, unattended: bool = False) -> 
     why = _STOPS.get(reason or "", f"QEMU stopped: {reason}" if reason else "QEMU stopped without telling why")
     console.print(f"[bold red]✗[/] {why}, rather than the installer asking to reboot: see {vm_dir / 'serial.log'}")
     raise typer.Exit(1)
-
-
-def _boot_with(proc: subprocess.Popen[bytes], vm_dir: Path, kernel_args: str) -> None:
-    """Boot the default entry of the GRUB menu of the VM of `proc` with `kernel_args`, or stop it when that fails, not
-    to leave it running, with its disk and its ssh port, in a state nobody asked for.
-    """
-    try:
-        vm.edit_default_entry(vm_dir, kernel_args)
-    except BaseException:
-        proc.terminate()
-        proc.wait(timeout=10)
-        raise
-    console.print(f"booted the default entry with {kernel_args}", markup=False)
 
 
 def boot(
@@ -235,7 +170,7 @@ def boot(
     check_port(ssh_port)
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
     project = Project.find(arch)
-    answers = _unattended(project, answer or []) if unattended else None
+    answers = _answer_file(project, answer or []) if unattended else None
     # its log on the serial console, where the installer runs on aarch64 only
     unattended_args = f"rt_answerfile={vm.ANSWER_URL}" + (" log_console=hvc0" if project.arch != "aarch64" else "")
     kernel_args = " ".join(filter(None, [unattended_args if unattended else "", kernel_args])) or None
@@ -295,6 +230,7 @@ def boot(
             stack.enter_context(events)
         show(vm_dir, session)
         if kernel_args:
-            _boot_with(proc, vm_dir, kernel_args)
+            vm.boot_with(proc, vm_dir, kernel_args)
+            console.print(f"booted the default entry with {kernel_args}", markup=False)
         if events:
             _show_end(vm.wait(proc, vm_dir, events), vm_dir, unattended=unattended)
