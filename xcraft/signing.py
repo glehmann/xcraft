@@ -180,6 +180,43 @@ def run_signer(project: Project) -> Signer:
     return project.signer
 
 
+def use_signer(project: Project, key: str | None, *, final: bool, signer: Signer | None = None) -> None:
+    """Make `signer`, or else the key signing the builds, see build_signer(), the one of the builds of the command,
+    see run_signer(), checked to be in its keyring: before the builds, not after one.
+    """
+    project.signer = signer or build_signer(project, key, final=final)
+    project.signer.public_key()
+
+
+def snapshot_signer(
+    project: Project, *, local: bool, dev_key: bool, key: str | None = None, dev_storage: bool = False
+) -> Signer | None:
+    """Return the key signing a snapshot: `key`, the developer's with `dev_key`, or the default one, see
+    key_signer(), or none, for a `local` one only. One of the `dev_storage` without `key` is signed by the developer's
+    key, made when there is none.
+    """
+    if key and dev_key:
+        msg = "--key and --dev-key cannot be used together"
+        raise SigningError(msg)
+    if dev_storage and not (key or dev_key):
+        return dev_signer(project) or new_dev_key(project)
+    signer = dev_signer(project) if dev_key else key_signer(project, key)
+    if dev_key and not signer:
+        msg = "no developer's key: run xcraft key create"
+        raise SigningError(msg)
+    if not (signer or local):
+        msg = "no key to sign the packages: run xcraft key create, configure [sign], or use --key"
+        raise SigningError(msg)
+    return signer
+
+
+def iso_signer(project: Project, key: str | None) -> Signer:
+    """Return the key signing the ISO of the checkout: `key`, or the default one, see key_signer(), or else the
+    developer's, made now.
+    """
+    return key_signer(project, key) or new_dev_key(project)
+
+
 def create_dev_key(project: Project, name: str) -> Signer:
     """Make the developer's key for development builds, `name` being its user id, and return its signer."""
     keyring = dev_keyring(project)

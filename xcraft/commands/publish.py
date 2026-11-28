@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from xcraft.buildenv.resolution import ISO_ARCHES
 from xcraft.builds.cache import cache_keys, cached_build, release_suffix
 from xcraft.builds.scheduler import update_build_ids
-from xcraft.commands import Key, To, choose_signer, complete_arch, prepared_project, remote_storage, sign_builds
+from xcraft.commands import Key, To, complete_arch, prepared_project, remote_storage, sign_builds
 from xcraft.display import console
 from xcraft.distribution import publish as publisher
 from xcraft.distribution.iso import check_emulated_isos, check_iso_config, pushed_snapshot_isos
@@ -22,7 +22,7 @@ from xcraft.distribution.publish import ISO_DIR, REPO, snapshot, snapshot_tree
 from xcraft.distribution.upload import Uploader, repo_file, write_snapshot_files
 from xcraft.packaging import links
 from xcraft.project import Project, Publish, Remote, StorageName
-from xcraft.signing import dev_signer, new_dev_key
+from xcraft.signing import SigningError, snapshot_signer
 from xcraft.storage import trees
 
 app = typer.Typer()
@@ -182,14 +182,11 @@ def _publish(  # noqa: C901, PLR0912
         project = replace(project, config=project.config.model_copy(update={"publish": publish}))
     # signed always: by --key, [sign] or the developer's key, which a local snapshot, or one of the dev bucket, makes
     # when there is none
-    if not (local or dev_key or key or to != "dev" or dev_signer(project)):
-        new_dev_key(project)
-    sign_builds(
-        project,
-        key,
-        final=False,
-        signer=choose_signer(project, local=local, dev_key=dev_key or (not local and to == "dev" and not key), key=key),
-    )  # before the platforms, which copy it
+    try:
+        signer = snapshot_signer(project, local=local, dev_key=dev_key, key=key, dev_storage=not local and to == "dev")
+    except SigningError as e:
+        raise typer.BadParameter(str(e)) from None
+    sign_builds(project, key, final=False, signer=signer)  # before the platforms, which copy it
     signer = project.signer
     platforms = project.all_platforms() if arch == "all" or (arch is None and not local) else [project]
     if arch is None and len(platforms) < len(others := project.all_platforms()):

@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-import typer
 
 from tests import ARCH, PROJECT, TOYS, config, copy_project, git, needs_gpg, xcraft
 from xcraft.buildenv import pinned
@@ -21,10 +20,17 @@ from xcraft.buildenv.lock import cached_lock, load_lock, save_lock
 from xcraft.buildenv.rpmsign import check_signatures
 from xcraft.builds import buildid
 from xcraft.builds.cache import cache_keys, cached_build, signed_build
-from xcraft.commands import choose_signer
 from xcraft.distribution import publish
 from xcraft.project import Config, Project, Remote, Repo, Sign
-from xcraft.signing import Signer, SigningError, create_dev_key, dev_keyring, dev_signer, key_signer
+from xcraft.signing import (
+    Signer,
+    SigningError,
+    create_dev_key,
+    dev_keyring,
+    dev_signer,
+    key_signer,
+    snapshot_signer,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
@@ -63,7 +69,7 @@ def should_choose_the_key_to_sign_with(root: Path) -> None:
     project = Project.find()
     developer = create_dev_key(project, "Developer")
     assert key_signer(project) == developer
-    assert choose_signer(project, local=False, dev_key=False) == developer
+    assert snapshot_signer(project, local=False, dev_key=False) == developer
     assert key_signer(project, "A" * 40) == Signer("A" * 40)
     project.config.sign = Sign(key="B" * 40, gnupghome=str(root / "release-keyring"))
     assert key_signer(project) == Signer("B" * 40, root / "release-keyring")
@@ -75,9 +81,9 @@ def should_choose_the_key_to_sign_with(root: Path) -> None:
     assert Sign(key="b" * 40).key == "B" * 40
     with pytest.raises(ValueError, match="not the fingerprint of a key"):
         Sign(key="B" * 39)
-    assert choose_signer(project, local=True, dev_key=True) == developer
-    with pytest.raises(typer.BadParameter, match="cannot be used"):
-        choose_signer(project, local=True, dev_key=True, key="A" * 40)
+    assert snapshot_signer(project, local=True, dev_key=True) == developer
+    with pytest.raises(SigningError, match="cannot be used"):
+        snapshot_signer(project, local=True, dev_key=True, key="A" * 40)
 
 
 @contextmanager

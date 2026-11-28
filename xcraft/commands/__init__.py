@@ -12,7 +12,7 @@ from xcraft.buildenv import resolution
 from xcraft.buildenv.lock import cached_lock
 from xcraft.packaging import links
 from xcraft.project import Project, Remote, StorageName
-from xcraft.signing import Signer, SigningError, build_signer, dev_signer, key_signer, new_dev_key
+from xcraft.signing import Signer, SigningError, use_signer
 
 
 def complete_package(incomplete: str) -> list[str]:
@@ -204,34 +204,9 @@ BuiltAgainst = Annotated[
 
 def sign_builds(project: Project, key: str | None, *, final: bool, signer: Signer | None = None) -> None:
     """Make `signer`, or else `key`, or the default key, the key signing the builds of the command, see
-    xcraft.signing.build_signer(): of the `final` builds, it must be configured.
+    xcraft.signing.use_signer(): of the `final` builds, it must be configured. Its errors are of the options.
     """
     try:
-        project.signer = signer or build_signer(project, key, final=final)
-        project.signer.public_key()  # in the keyring: before the builds, not after one
+        use_signer(project, key, final=final, signer=signer)
     except SigningError as e:
         raise typer.BadParameter(str(e)) from None
-
-
-def choose_signer(project: Project, *, local: bool, dev_key: bool, key: str | None = None) -> Signer | None:
-    """Return the key signing a snapshot: `key`, the developer's with `dev_key`, or the default one, see
-    key_signer(), or none, for a `local` one only.
-    """
-    if key and dev_key:
-        msg = "--key and --dev-key cannot be used together"
-        raise typer.BadParameter(msg)
-    signer = dev_signer(project) if dev_key else key_signer(project, key)
-    if dev_key and not signer:
-        msg = "no developer's key: run xcraft key create"
-        raise typer.BadParameter(msg)
-    if not (signer or local):
-        msg = "no key to sign the packages: run xcraft key create, configure [sign], or use --key"
-        raise typer.BadParameter(msg)
-    return signer
-
-
-def iso_signer(project: Project, key: str | None) -> Signer:
-    """Return the key signing the ISO of the checkout: `key`, or the default one, see key_signer(), or else the
-    developer's, made now.
-    """
-    return choose_signer(project, local=True, dev_key=False, key=key) or new_dev_key(project)
