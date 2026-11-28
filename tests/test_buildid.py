@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import ARCH, TOML, commit_base, config, edit, git, ours, xcraft
+from xcraft import branches, buildid, buildkey, devbuilds
 from xcraft import build as building
-from xcraft import buildid, buildkey, devbuilds
 from xcraft.builds import BuildId, builds_path, load_builds, save_builds
 from xcraft.cache import cache_keys, cached_build
 from xcraft.commands import reuse as reuse_command
@@ -271,13 +271,13 @@ def should_number_maintenance_fixes_between_releases(root: Path) -> None:
 
 def should_identify_the_commit_of_the_checkout(root: Path) -> None:
     project = Project.find()
-    assert buildid.commit(project) is None  # out of git
+    assert branches.commit(project) is None  # out of git
     (root / ".gitignore").write_text(".xcraft/\n")
     commit_base(root)
     head = git(root, "rev-parse", "HEAD")
-    assert buildid.commit(project) == head
+    assert branches.commit(project) == head
     edit(root, "changed")
-    assert buildid.commit(project) == f"{head}-dirty"
+    assert branches.commit(project) == f"{head}-dirty"
 
 
 @pytest.mark.skipif(not shutil.which("jj"), reason="needs jj")
@@ -292,9 +292,9 @@ def should_identify_the_commit_of_the_working_copy_of_jj(
     commit_base(root)
     head = git(root, "rev-parse", "HEAD")
     subprocess.run(["jj", "git", "init", "--colocate"], cwd=root, capture_output=True, check=True)
-    assert buildid.commit(project) == head
+    assert branches.commit(project) == head
     edit(root, "changed with jj")
-    working = buildid.commit(project)
+    working = branches.commit(project)
     assert working not in (head, f"{head}-dirty")
     log = ["jj", "log", "-r", "@", "--no-graph", "-T", "commit_id"]
     assert working == subprocess.run(log, cwd=root, capture_output=True, text=True, check=True).stdout
@@ -336,7 +336,7 @@ def should_number_a_fix_after_its_target_when_master_did_not_move(root: Path, mo
     # master still at the release: the branch is told a maintenance one by its target only, like in CI
     assert update() == {"trivial": 2, "with-deps": 2}
     monkeypatch.setenv("XCRAFT_MAINTENANCE", "nothing")
-    with pytest.raises(buildid.BuildIdError, match="no maintenance branch nothing, of maint/"):
+    with pytest.raises(branches.BranchError, match="no maintenance branch nothing, of maint/"):
         update()
     monkeypatch.setenv("XCRAFT_MAINTENANCE", "maint/9.0")
     assert update() == {"trivial": "1.1", "with-deps": "1.1"}

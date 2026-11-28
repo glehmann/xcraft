@@ -7,7 +7,7 @@ from typing import Annotated
 
 import typer
 
-from xcraft import buildid, links, resolution
+from xcraft import branches, links, resolution
 from xcraft.lock import cached_lock
 from xcraft.project import Project, Remote, StorageName
 from xcraft.signing import Signer, SigningError, build_signer, dev_signer, key_signer, new_dev_key
@@ -119,7 +119,7 @@ def remote_storage(project: Project, to: StorageName = "main", *, write: bool = 
     """Return the remote storage of the project, which the command needs, to `write` to it: only the private one on an
     embargo branch, for nothing under embargo to go to the others.
     """
-    if write and to != "private" and buildid.embargoed(project):
+    if write and to != "private" and branches.embargoed(project):
         msg = f"on an embargo branch, nothing goes to the {to} remote storage: --to private"
         raise typer.BadParameter(msg)
     if not (storage := project.config.remote.get(to)):

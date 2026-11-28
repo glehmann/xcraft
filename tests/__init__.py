@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from xcraft import buildid
+from xcraft import branches, buildid
 from xcraft.__main__ import app
 from xcraft.iso import Image, cached_iso, iso_key
 from xcraft.packages import Binary, Package
@@ -111,7 +111,7 @@ runner = CliRunner()
 def xcraft(*args: str) -> tuple[int, str]:
     """Run xcraft, returning its exit code and output, including the error main() would show."""
     result = runner.invoke(app, list(args))
-    buildid.target = None  # of its --maintenance, for this command only, not the functions the next tests call
+    branches.target = None  # of its --maintenance, for this command only, not the functions the next tests call
     error = result.exception if result.exception and not isinstance(result.exception, SystemExit) else ""
     return result.exit_code, f"{result.output}{error}"
 

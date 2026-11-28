@@ -24,7 +24,7 @@ import watchfiles
 from pydantic import BaseModel, ConfigDict
 
 import xcraft
-from xcraft import buildid, buildkey, links, process, remote
+from xcraft import branches, buildkey, links, process, remote
 from xcraft.cache import cached_builds, release_suffix
 from xcraft.display import activity, console
 from xcraft.hosts import Host, connected, ssh_host
@@ -308,7 +308,7 @@ def _copied(project: Project, name: str) -> Generator[_Copy]:
     The copy is the working tree, the files git has and those it does not ignore, with .git, for the build IDs, its
     repository for a worktree, see _copy_git(), but not .xcraft/, which the builder keeps, with its caches, and the
     source trees the packages are linked to, see _copy_source_trees(). Its builds are numbered against the branch of
-    this checkout, when one is named, see xcraft.buildid.named(), which the copy may not tell, like a bookmark of jj.
+    this checkout, when one is named, see xcraft.branches.named(), which the copy may not tell, like a bookmark of jj.
     """
     remote = f"{ROOT}/{project.id}"
     with tempfile.TemporaryDirectory(prefix="xcraft-builder-") as tmp, connected(ssh_host(name)) as host:
@@ -325,7 +325,7 @@ def _copied(project: Project, name: str) -> Generator[_Copy]:
                 _rsync(host, "--relative", *(f"{project.root}/./.xcraft/{p}" for p in state), f"{destination}/")
             source_trees = _copy_source_trees(project, host, remote)
             xcraft_command = _xcraft(host, Path(tmp))
-        branch = buildid.named(project)
+        branch = branches.named(project)
         copy = _Copy(host, remote, [*xcraft_command, *(["--maintenance", branch] if branch else [])], source_trees)
         with activity(f"checking the xcraft of {name}"):
             if (there := copy.keys("--recipe")["recipe"]) != (here := buildkey.recipe(project)):

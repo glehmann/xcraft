@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 from rich.markup import escape
 
-from xcraft import buildid, metalink, remote, remote_pages, repodata
+from xcraft import branches, metalink, remote, remote_pages, repodata
 from xcraft.cache import BUILDS, BuildError, build_path, cache_keys
 from xcraft.display import activity, console
 from xcraft.iso import iso_inputs
@@ -46,7 +46,7 @@ class SnapshotInputs(BaseModel):
     files: dict[str, str]
     commit: str | None = None
     """The git commit of its publication, a maintenance branch of the release starts from, see xcraft maint start:
-    <commit>-dirty for a checkout with changes, see xcraft.buildid.commit(), none for the snapshots published before it
+    <commit>-dirty for a checkout with changes, see xcraft.branches.commit(), none for the snapshots published before it
     was recorded."""
     snapshot: str | None = None
     """The name of the dated snapshot of a cumulative stage, whose latest one has the older versions too."""
@@ -298,7 +298,7 @@ class Uploader:
         """
         with self.project.tmp_dir("snapshot-inputs") as work:
             inputs = SnapshotInputs(
-                keys=keys, files=manifest, commit=buildid.commit(self.project), snapshot=snapshot, left=left or {}
+                keys=keys, files=manifest, commit=branches.commit(self.project), snapshot=snapshot, left=left or {}
             )
             (work / INPUTS).write_text(inputs.model_dump_json())
             remote.upload_tree(self.storage, inputs_tree(latest), work, [INPUTS], signer=self._signing)
@@ -503,9 +503,7 @@ class Uploader:
         copied there, and so are those of `stored`, which are not in `src`, by path in the snapshot, with their paths in
         the storage and SHA-256.
         """
-        signed = [
-            f"{BUILDS}/{self.signer.key}/{p.arch}/" for p, _ in platforms if not self.dev and self.signer
-        ]
+        signed = [f"{BUILDS}/{self.signer.key}/{p.arch}/" for p, _ in platforms if not self.dev and self.signer]
         self._upload(
             src,
             "repos",

@@ -28,7 +28,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, field_validator
 
-from xcraft import process
+from xcraft import branches, process
 from xcraft.display import TreeProgress, download_progress
 from xcraft.process import log, sha256_of, thread_pool
 from xcraft.project import INTERNAL
@@ -669,11 +669,9 @@ def storages(project: Project) -> list[Remote]:
     """Return the storages, main, dev, then the private one, on an embargo branch only, each trusting the keys of all:
     a tree is as trusted in any.
     """
-    from xcraft import buildid  # noqa: PLC0415, which imports what imports this module
-
     keys = sorted({key for storage in project.config.remote.values() for key in storage.trusted_keys})
     if "private" in project.config.remote and str(project.root) not in _embargoed:
-        _embargoed[str(project.root)] = buildid.embargoed(project)
+        _embargoed[str(project.root)] = branches.embargoed(project)
     names = ["main", "dev", *(["private"] if _embargoed.get(str(project.root)) else [])]
     return [
         storage.model_copy(update={"trusted_keys": keys})

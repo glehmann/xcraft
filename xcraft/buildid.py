@@ -6,20 +6,17 @@ recipe and the locks, and the build IDs of the packages of ours it is built agai
 decides.
 A package keeps the build ID of the main branch, where the current branch forks from it, as long as its key is the
 same, and gets the next number otherwise. On a maintenance branch, or a branch of one, the next number is a
-maintenance one, +b<n>.<m>, after the release's +b<n>, see docs/embargo-design.md.
+maintenance one, +b<n>.<m>, after the release's +b<n>, see docs/embargo-design.md. Which branches these are, and
+where the current one forks from them, is xcraft.branches'.
 """
 
 from __future__ import annotations
 
-import json
-import os
-import shutil
-from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from rpm_version import evr_compare  # ty: ignore[unresolved-import]  # pyright: ignore[reportAttributeAccessIssue]
 
-from xcraft import buildkey, process
+from xcraft import branches, buildkey
 from xcraft.builds import BuildId, builds_path, load_builds, parse_builds, save_builds
 from xcraft.display import console
 from xcraft.graph import components
@@ -27,6 +24,7 @@ from xcraft.lock import load_lock, lock_path, parse_lock
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from xcraft.builds import Builds
     from xcraft.project import Project
@@ -36,41 +34,24 @@ class BuildIdError(RuntimeError):
     """Raised when the build IDs would change, which --locked forbids, or give a number to two different builds."""
 
 
+class Base(NamedTuple):
+    """The build IDs the current ones are numbered against, see compute()."""
+
+    ids: dict[str, BuildId]
+    """Those of the fork point, see branches.fork_point()."""
+    maintenance: bool = False
+    """Whether they are of a maintenance branch, numbered +b<n>.<m>."""
+    others: tuple[dict[str, BuildId], ...] = ()
+    """Those of the maintenance branches merged, kept for the same keys."""
+
+
 def read(project: Project) -> dict[str, BuildId]:
     """Return the build IDs of the working tree, but those of a merge conflict, which update() gives again."""
     return load_builds(project).ids
 
 
-def _git(project: Project, *args: str) -> str | None:
-    result = process.run(["git", "-C", str(project.root), *args], check=False, capture=True)
-    return result.stdout.strip() if result.returncode == 0 else None
-
-
-def _jj(project: Project, revset: str, template: str) -> str | None:
-    """Return what jj prints of `revset` with `template`, when the checkout is one of jj, colocated with git: None
-    otherwise. jj snapshots its working copy first.
-    """
-    if not (top := _git(project, "rev-parse", "--show-toplevel")) or not (Path(top) / ".jj").is_dir():
-        return None
-    if not shutil.which("jj"):
-        return None
-    found = process.run(["jj", "-R", top, "log", "-r", revset, "--no-graph", "-T", template], check=False, capture=True)
-    return found.stdout if found.returncode == 0 else None
-
-
-def commit(project: Project) -> str | None:
-    """Return the commit of the checkout, None out of a git repository: with jj, the commit of its working copy, which
-    it snapshots, or its parent's while it is empty, as git sees it; with git, HEAD, as <commit>-dirty with changes.
-    """
-    if found := _jj(project, "@", 'commit_id ++ " " ++ empty ++ " " ++ parents.map(|c| c.commit_id()).join(" ")'):
-        working, empty, *parents = found.split()
-        return parents[0] if empty == "true" and len(parents) == 1 else working
-    head = _git(project, "rev-parse", "-q", "--verify", "HEAD")
-    return head and (f"{head}-dirty" if _git(project, "status", "--porcelain") else head)
-
-
 def _builds_at(project: Project, commit: str) -> Builds:
-    return parse_builds(_git(project, "show", f"{commit}:./{builds_path(project).name}") or "")
+    return parse_builds(branches.git(project, "show", f"{commit}:./{builds_path(project).name}") or "")
 
 
 _commits: dict[tuple[str, str], dict[str, BuildId]] = {}
@@ -83,184 +64,13 @@ def _at(project: Project, commit: str) -> dict[str, BuildId]:
     return _commits[str(project.root), commit]
 
 
-def _main(project: Project) -> str | None:
-    """Return the commit of the main branch: the remote's, as last fetched, or else the local one, if any."""
-    branch = project.config.main_branch
-    return next(
-        filter(None, (_git(project, "rev-parse", "-q", "--verify", ref) for ref in (f"origin/{branch}", branch))), None
-    )
-
-
-_RELEASE_TAGS = "refs/tags/release/"
-"""The tags of the published releases, which keep the commits of the maintenance branches removed since."""
-
-
-def _branches(project: Project, patterns: list[str], *refs: str) -> dict[str, str]:
-    """Return the commits of the branches of `patterns`, and of the `refs`, by name: the remote's, as last fetched, or
-    else the local ones.
-    """
-    if not (patterns or refs):
-        return {}
-    named = [*(f"refs/{p}/{pattern}" for pattern in patterns for p in ("heads", "remotes/origin")), *refs]
-    found, listed = {}, _git(project, "for-each-ref", "--format=%(refname) %(*objectname) %(objectname)", *named)
-    for line in (listed or "").splitlines():
-        ref, commit = line.split()[:2]  # the commit of an annotated tag, else of the ref
-        found[ref.removeprefix("refs/heads/").removeprefix("refs/remotes/origin/")] = commit
-    return found
-
-
-def maintenance(project: Project) -> dict[str, str]:
-    """Return the commits of the maintenance branches, and of the release tags, by name, see _branches()."""
-    return _branches(project, project.config.maintenance_branches, _RELEASE_TAGS)
-
-
-_chains: dict[tuple[str, str], frozenset[str]] = {}
-
-
-def _chain(project: Project, commit: str) -> frozenset[str]:
-    """Return the commits of the first-parent chain of `commit`, a commit id, read once."""
-    if (str(project.root), commit) not in _chains:
-        chain = _git(project, "rev-list", "--first-parent", commit) or ""
-        _chains[str(project.root), commit] = frozenset(chain.split())
-    return _chains[str(project.root), commit]
-
-
-def _owner(project: Project, commit: str) -> str | None:
-    """Return the official branch whose first-parent chain brought `commit`: the main branch, for its chain, else a
-    maintenance branch, or a release tag, for the commits of its chain the main branch's does not have; None for the
-    commits of no official branch.
-    """
-    if (main := _main(project)) and commit in _chain(project, main):
-        return project.config.main_branch
-    return next((name for name, c in maintenance(project).items() if commit in _chain(project, c)), None)
-
-
-def _ancestor(project: Project, commit: str, of: str) -> bool:
-    return _git(project, "merge-base", "--is-ancestor", commit, of) is not None
-
-
-class _Fork(NamedTuple):
-    commit: str
-    maintenance: bool
-    """Whether it is a commit of a maintenance branch, rather than of the main branch."""
-    others: tuple[str, ...] = ()
-    """The fork points with the maintenance branches the current branch merges, whose build IDs it may keep."""
-    embargoed: bool = False
-    """Whether it is a commit of an embargo branch, see embargo_branches of xcraft.toml."""
-    branch: str = ""
-    """The branch it is a commit of: the main one, or a maintenance one, or a release tag."""
-
-
-def _current(project: Project) -> list[str]:
-    """Return the branches the checkout is on: with jj, the nearest bookmarks of the main and maintenance branches, on
-    its working copy, or else on its closest ancestors, like `jj new maint/9.0` makes; or else git's, whose HEAD jj may
-    leave on a branch, after jj git init.
-    """
-    names = [f"exact:{json.dumps(project.config.main_branch)}"]
-    names += [f"glob:{json.dumps(pattern)}" for pattern in project.config.maintenance_branches]
-    revset = f"heads(::@ & ({' | '.join(f'bookmarks({n})' for n in names)}))"
-    if (found := _jj(project, revset, 'local_bookmarks.map(|b| b.name()).join(" ") ++ " "')) is not None:
-        return found.split()
-    return list(filter(None, [_git(project, "symbolic-ref", "-q", "--short", "HEAD")]))
-
-
-target: str | None = None
-"""The branch the builds are numbered against, the main one or a maintenance one, given by xcraft --maintenance, like
-the target of a pull request in CI, rather than told by the fork points: see _fork()."""
-
-
-def named(project: Project, branches: dict[str, str] | None = None) -> str | None:
-    """Return the branch the builds are numbered against when one is named: by `target`, $XCRAFT_MAINTENANCE, or the
-    current one, see _current(), when it is a maintenance one, of `branches` (see maintenance()); None to tell it by the
-    fork points.
-    """
-    if name := target or os.environ.get("XCRAFT_MAINTENANCE"):
-        return name
-    branches = maintenance(project) if branches is None else branches
-    return next((b for b in _current(project) if b in branches and not b.startswith(_RELEASE_TAGS)), None)
-
-
-def _fork(project: Project) -> _Fork | None:
-    """Return the fork point of the current branch, if any: where it forks from the main branch, or from a
-    maintenance branch when that is the most recent of its fork points, which descends from the others; with a merge in
-    progress, where the merge forks from them. The tip of a maintenance branch without commits of its own yet, like
-    just made, at the release, is one of its commits, but while the main branch is there too.
-
-    With a `target`, or $XCRAFT_MAINTENANCE, or else on a maintenance branch, see _current(), the fork point is that of
-    the branch it names.
-    """
-    if not (main := _main(project)):
-        return None
-    heads = ["HEAD", *filter(None, [_git(project, "rev-parse", "-q", "--verify", "MERGE_HEAD")])]
-    if not (fork := _git(project, "merge-base", main, *heads)):
-        return None
-    branches = maintenance(project)
-    name = named(project, branches)
-    embargoes = _branches(project, project.config.embargo_branches).keys()
-    if name and name != project.config.main_branch:
-        if name not in branches or name.startswith(_RELEASE_TAGS):
-            msg = f"no maintenance branch {name}, of {', '.join(project.config.maintenance_branches)}, fetched"
-            raise BuildIdError(msg)
-        forked = _git(project, "merge-base", branches[name], *heads) or fork
-        return _Fork(forked, maintenance=True, embargoed=name in embargoes, branch=name)
-    maintained: dict[str, set[str]] = {}
-    for ref, c in branches.items():
-        if (f := _git(project, "merge-base", c, *heads)) and (
-            _owner(project, f) not in (None, project.config.main_branch)
-            or (f == c and c != main and not ref.startswith(_RELEASE_TAGS))
-        ):
-            maintained.setdefault(f, set()).add(ref)
-    if not name and (after := [f for f in maintained if _ancestor(project, fork, f)]):
-        forked = next(f for f in sorted(after) if all(_ancestor(project, g, f) for g in after))
-        refs = sorted(maintained[forked], key=lambda ref: (ref.startswith(_RELEASE_TAGS), ref))  # branches first
-        return _Fork(forked, maintenance=True, embargoed=bool(maintained[forked] & embargoes), branch=refs[0])
-    return _Fork(
-        fork,
-        maintenance=False,
-        others=tuple(sorted(f for f in maintained if not _ancestor(project, f, fork))),
-        branch=project.config.main_branch,
-    )
-
-
-def embargoed(project: Project) -> bool:
-    """Return whether the current branch is an embargo branch, or one of its branches, see _fork(): its builds go to
-    the private remote storage only.
-    """
-    return bool((fork := _fork(project)) and fork.embargoed)
-
-
-class Base(NamedTuple):
-    """The build IDs the current ones are numbered against, see compute()."""
-
-    ids: dict[str, BuildId]
-    """Those of the fork point, see _fork()."""
-    maintenance: bool = False
-    """Whether they are of a maintenance branch, numbered +b<n>.<m>."""
-    others: tuple[dict[str, BuildId], ...] = ()
-    """Those of the maintenance branches merged, kept for the same keys."""
-
-
-def fork_branch(project: Project) -> str | None:
-    """Return the official branch the current one forks from, see _fork(): None out of a git repository, or without
-    the main branch.
-    """
-    return fork.branch if (fork := _fork(project)) else None
-
-
 def base(project: Project) -> Base | None:
-    """Return the build IDs of the official branch where the current one forks from it, see _fork(), or None out of a
-    git repository, or without the main branch.
+    """Return the build IDs of the official branch where the current one forks from it, see branches.fork_point(), or
+    None out of a git repository, or without the main branch.
     """
-    if not (fork := _fork(project)):
+    if not (fork := branches.fork_point(project)):
         return None
     return Base(_at(project, fork.commit), fork.maintenance, tuple(_at(project, c) for c in fork.others))
-
-
-def _official(project: Project) -> bool:
-    """Return whether the current commit is one of an official branch, whose build IDs are those of final builds: of
-    the main branch, or of a maintenance one.
-    """
-    return bool(head := _git(project, "rev-parse", "-q", "--verify", "HEAD")) and _owner(project, head) is not None
 
 
 def _evr(project: Project, name: str) -> str | None:
@@ -281,14 +91,15 @@ def check_first_parent(project: Project, ids: dict[str, BuildId]) -> None:
     numbers come from the maintenance branches it merges, the other parents, with the same keys, rather than from a
     fast-forward or a squash of one: the maintenance branches, or their release tags, must be fetched.
     """
-    if not (head := _git(project, "rev-parse", "-q", "--verify", "HEAD")) or not (owner := _owner(project, head)):
+    head = branches.git(project, "rev-parse", "-q", "--verify", "HEAD")
+    if not head or not (owner := branches.owner(project, head)):
         return
-    if not (parents := (_git(project, "rev-parse", "HEAD^@") or "").split()):
+    if not (parents := (branches.git(project, "rev-parse", "HEAD^@") or "").split()):
         console.print("[yellow]warning[/]: the build IDs are not checked against the previous commit, not fetched")
         return
     main = project.config.main_branch
     previous = _at(project, parents[0])
-    merged = [_at(project, p) for p in parents[1:] if _owner(project, p) not in (None, main)]
+    merged = [_at(project, p) for p in parents[1:] if branches.owner(project, p) not in (None, main)]
     if reused := sorted(
         name
         for name, i in ids.items()
@@ -347,12 +158,12 @@ def reuse(project: Project, names: list[str], sources: list[str], ours: list[str
 
     The packages built against them keep their builds too, unless they changed otherwise.
     """
-    if not (found := _fork(project)):
+    if not (found := branches.fork_point(project)):
         msg = f"reusing builds needs the main branch, {project.config.main_branch}, in a git repository"
         raise BuildIdError(msg)
     fork = found.commit
     forked, forked_builds = _at(project, fork), _builds_at(project, fork)
-    forked_lock = parse_lock(_git(project, "show", f"{fork}:./{lock_path(project).name}") or "")
+    forked_lock = parse_lock(branches.git(project, "show", f"{fork}:./{lock_path(project).name}") or "")
     lock, builds, updated, dependencies = load_lock(project), load_builds(project), set(sources), set(ours or [])
     # the inputs of the keys with the locks of the fork, the rest as it is now
     forked_inputs = buildkey.Inputs(project, lock=forked_lock, builds=forked_builds)
@@ -375,8 +186,10 @@ def reuse(project: Project, names: list[str], sources: list[str], ours: list[str
         links = [p.resolve() for p in path.rglob("*") if p.is_symlink()]
         paths = [p.relative_to(project.root).as_posix() for p in [path, *links]]
         origin = (path / "origin").relative_to(project.root).as_posix()
-        untracked = (_git(project, "ls-files", "--others", "--", *paths) or "").splitlines()
-        return _git(project, "diff", "--quiet", fork, "--", *paths) is None or any(f != origin for f in untracked)
+        untracked = (branches.git(project, "ls-files", "--others", "--", *paths) or "").splitlines()
+        return branches.git(project, "diff", "--quiet", fork, "--", *paths) is None or any(
+            f != origin for f in untracked
+        )
 
     def reusable(name: str, ids: dict[str, BuildId]) -> bool:
         if changed(project.package_dirs[name]):
@@ -478,4 +291,6 @@ def final_only(project: Project) -> bool:
     """Return whether the builds of the checkout are all final ones, without computing their IDs: out of a git
     repository, without the main branch, or on it without changes.
     """
-    return _fork(project) is None or (_official(project) and not _git(project, "status", "--porcelain"))
+    return branches.fork_point(project) is None or (
+        branches.official(project) and not branches.git(project, "status", "--porcelain")
+    )

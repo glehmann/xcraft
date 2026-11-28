@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 
 from xcraft import remote
-from xcraft.buildid import maintenance
+from xcraft.branches import maintenance
 from xcraft.commands import remote_storage
 from xcraft.display import console
 from xcraft.process import git

@@ -13,7 +13,7 @@ import re
 import shutil
 from typing import TYPE_CHECKING
 
-from xcraft import buildkey
+from xcraft import buildid, buildkey
 from xcraft.display import read_tail
 from xcraft.graph import components, reachable
 from xcraft.localrepo import LocalRepo
@@ -49,8 +49,6 @@ def cache_keys(
     `ids` are those computed then, unless given, both from the `inputs` of the keys, unless given. The lock must be
     prepared: see resolution.prepare().
     """
-    from xcraft import buildid  # noqa: PLC0415, which imports this module
-
     inputs = inputs or buildkey.Inputs(project, hashes)
     ids = ids if ids is not None else buildid.compute(project, buildid.base(project), inputs=inputs)
     # of all the architectures, like the build IDs: the same keys on all of them

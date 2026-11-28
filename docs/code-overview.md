@@ -20,8 +20,8 @@ want to change in `xcraft/commands/`, then follow its calls into the modules bel
   into dependency resolution.
 - A **build key** identifies build inputs across configured architectures. `buildkey.py` computes it from package
   contents, the recipe, locks, and dependency build IDs. `buildid.py` assigns build numbers and handles accepted
-  reuse; `devbuilds.py` adds development-build identities. `cache.py` locates cached outputs using keys that also
-  account for release suffixes.
+  reuse, against the official branch the current one forks from, which `branches.py` tells; `devbuilds.py` adds
+  development-build identities. `cache.py` locates cached outputs using keys that also account for release suffixes.
 - A **snapshot** contains distribution repositories, with optional build repositories and installer ISOs.
   `publish.py` assembles repositories; `upload.py` publishes or republishes snapshots in remote storage. Package
   signatures protect whoever installs the distribution; signed tree manifests protect what xcraft reads back from
@@ -83,7 +83,7 @@ Paths below are relative to `xcraft/`.
 | Project setting or architecture selection | `project.py`; consumers of `Config` and platform views |
 | Package metadata or spec parsing | `packages.py`, `specs.py`, `buildenv/parse.py` |
 | Dependency rules, upstream versions, pins | `graph.py`, `resolution.py`, `lock.py`, `pinned.py`, `upstream.py`, `commands/lock.py`; DNF logic in `buildenv/resolve.py` |
-| Build identity, invalidation, reuse | `buildkey.py`, `buildid.py`, `devbuilds.py`, `cache.py`, `commands/reuse.py` |
+| Build identity, invalidation, reuse | `buildkey.py`, `buildid.py`, `branches.py`, `devbuilds.py`, `cache.py`, `commands/reuse.py` |
 | Build scheduling, execution, validation | `build.py`, `rpmbuild.py`, `checks.py`, `lint.py`, `container.py`; in `buildenv/`, `build.sh` and the recording scripts `record.py`, `made.py`, `rpmdeps.py`, `requires.py` |
 | Source downloads, imports, version bumps, patches | `sources.py`, `importer.py`, `commands/bump.py`, `release.py`, `patchset.py` |
 | Local RPM repositories or metadata | `localrepo.py`, `repodata.py`, `commands/repo.py` |
