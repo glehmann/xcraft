@@ -26,8 +26,8 @@ from rich.markup import escape
 from xcraft import container, process
 from xcraft.container import ContainerError, side_image
 from xcraft.display import console
+from xcraft.process import sha256_of
 from xcraft.project import fingerprint, write_atomically
-from xcraft.sources import sha256_of
 
 if TYPE_CHECKING:
     from xcraft.project import Project

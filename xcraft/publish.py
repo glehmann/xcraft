@@ -49,9 +49,8 @@ from xcraft.container import BUILDENV, buildenv_hash, run_natively, source_repos
 from xcraft.display import activity, console
 from xcraft.localrepo import extra_rpms, fresh_dir
 from xcraft.lock import load_lock, lock_path
-from xcraft.process import thread_pool
+from xcraft.process import sha256_of, thread_pool
 from xcraft.signing import KEY_FILE, Signer, check_signatures, dev_signer, signer_key_file
-from xcraft.sources import sha256_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable

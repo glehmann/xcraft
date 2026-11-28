@@ -20,7 +20,7 @@ from xcraft import container, pinned, remote
 from xcraft.container import DNF_LOCK
 from xcraft.display import activity, console
 from xcraft.lock import cached_lock
-from xcraft.sources import sha256_of
+from xcraft.process import sha256_of
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -27,8 +27,7 @@ from typing import TYPE_CHECKING
 from xcraft import process
 from xcraft.display import activity
 from xcraft.lock import cached_lock
-from xcraft.process import log, thread_pool
-from xcraft.sources import sha256_of
+from xcraft.process import log, sha256_of, thread_pool
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

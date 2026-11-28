@@ -25,10 +25,10 @@ from xcraft import container, process, resolution, upstream_copy
 from xcraft.cache import cache_keys
 from xcraft.container import BUILDENV, built_image, repo_file, run_natively
 from xcraft.localrepo import extra_rpms
+from xcraft.process import sha256_of
 from xcraft.project import Project, write_atomically
 from xcraft.resolution import Resolved
 from xcraft.signing import Signer
-from xcraft.sources import sha256_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence

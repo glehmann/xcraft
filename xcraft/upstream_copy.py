@@ -18,9 +18,8 @@ from xcraft import container, localrepo, pinned, process, remote, remote_pages, 
 from xcraft.container import ContainerError
 from xcraft.display import activity, download_progress
 from xcraft.lock import load_lock
-from xcraft.process import thread_pool
+from xcraft.process import sha256_of, thread_pool
 from xcraft.project import INTERNAL
-from xcraft.sources import sha256_of
 
 if TYPE_CHECKING:
     from xcraft.lock import Pin

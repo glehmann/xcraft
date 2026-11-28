@@ -20,10 +20,10 @@ from xcraft.cache import BuildError, build_path, cache_keys
 from xcraft.display import activity, console
 from xcraft.iso import iso_inputs
 from xcraft.localrepo import OUTPUT_MARKER
+from xcraft.process import sha256_of
 from xcraft.project import INTERNAL
 from xcraft.publish import ISO_DIR, REPO, StoredFile, published_packages, snapshot_key, snapshot_tree, trusted_key
 from xcraft.signing import Signer, key_signer
-from xcraft.sources import sha256_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping

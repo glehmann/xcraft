@@ -57,6 +57,7 @@ from xcraft import publish as publisher
 from xcraft.cache import BuildError
 from xcraft.iso import iso_name, push_isos, pushed_isos
 from xcraft.lock import Pin, load_lock
+from xcraft.process import sha256_of
 from xcraft.project import Project, Remote, Retention
 from xcraft.resolution import resolve_image
 from xcraft.signing import (
@@ -68,7 +69,6 @@ from xcraft.signing import (
     release_signer,
     signed_by,
 )
-from xcraft.sources import sha256_of
 
 ARCHES = {"x86_64_v2": {PLATFORM: ARCH, "linux/amd64": "x86_64"}}.get(ARCH, {PLATFORM: ARCH})
 """The architectures the host runs, by platform, all built for: two on x86_64."""

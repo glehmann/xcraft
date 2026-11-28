@@ -15,9 +15,9 @@ from typing import TYPE_CHECKING
 
 from xcraft import remote_pages, repodata, upstream_copy
 from xcraft.display import activity
+from xcraft.process import sha256_of
 from xcraft.project import INTERNAL
 from xcraft.signing import check_signatures
-from xcraft.sources import sha256_of
 
 if TYPE_CHECKING:
     from pathlib import Path

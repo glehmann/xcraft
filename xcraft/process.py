@@ -5,6 +5,7 @@ The operations on the remote storage are logged there too, in xcraft.remote.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import shlex
 import subprocess
@@ -67,6 +68,12 @@ def popen(
     """Start `cmd`, with the given standard streams, for its output as it comes, or to write to it."""
     log.debug("starting %s", shlex.join(cmd))
     return subprocess.Popen(cmd, stdin=stdin, stdout=stdout, stderr=stderr, text=True, errors="replace", env=env)
+
+
+def sha256_of(path: Path) -> str:
+    """Return the SHA-256 hex digest of a file."""
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def download(url: str, dest: Path, report: Callable[[int, int, int], None] | None = None) -> None:

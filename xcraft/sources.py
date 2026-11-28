@@ -9,7 +9,6 @@ or else from the URLs of the spec.
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import os
 import shutil
 import tempfile
@@ -19,8 +18,9 @@ from typing import TYPE_CHECKING, Annotated
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from xcraft import process
+from xcraft import process, remote
 from xcraft.display import activity, download_progress
+from xcraft.process import sha256_of
 from xcraft.project import INTERNAL, write_atomically
 
 if TYPE_CHECKING:
@@ -45,12 +45,6 @@ class SourceManifest(BaseModel):
             msg = f"invalid file name: {bad[0]!r}"
             raise ValueError(msg)
         return files
-
-
-def sha256_of(path: Path) -> str:
-    """Return the SHA-256 hex digest of a file."""
-    with path.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def parse_manifest(text: str) -> dict[str, str]:
@@ -106,8 +100,6 @@ def _fetch_source(project: Project, name: str, filename: str, digest: str) -> bo
 
     It comes from the remote storage, or else from the source of the spec of `name` whose URL is its own.
     """
-    from xcraft import remote  # noqa: PLC0415, which uses sha256_of()
-
     archive = project.source_cache / digest / filename
     archive.parent.mkdir(parents=True, exist_ok=True)
     # one of its own, next to it, for the commands downloading it at once

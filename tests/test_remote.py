@@ -52,10 +52,11 @@ from xcraft.__main__ import app
 from xcraft.cache import build_path, cache_keys
 from xcraft.iso import checkout_iso, fetch_isos, iso_key, iso_path
 from xcraft.lock import load_lock
+from xcraft.process import sha256_of
 from xcraft.project import Project, Remote
 from xcraft.rpmbuild import prepare_tree
 from xcraft.signing import Signer, create_dev_key, dev_signer, key_signer, release_signer
-from xcraft.sources import SourceError, cache_source, sha256_of, source_path, write_manifest
+from xcraft.sources import SourceError, cache_source, source_path, write_manifest
 
 if TYPE_CHECKING:
     from collections.abc import Callable

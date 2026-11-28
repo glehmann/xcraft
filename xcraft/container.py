@@ -27,8 +27,8 @@ from typing import TYPE_CHECKING, NamedTuple
 from xcraft import host, pinned, process
 from xcraft.display import activity, changes, read_tail
 from xcraft.lock import Locked, cached_lock
+from xcraft.process import sha256_of
 from xcraft.project import ProjectLockedError, own_id, write_atomically
-from xcraft.sources import sha256_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence

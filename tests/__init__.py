@@ -20,10 +20,10 @@ from xcraft import buildid
 from xcraft.__main__ import app
 from xcraft.iso import Image, cached_iso, iso_key
 from xcraft.packages import Binary, Package
+from xcraft.process import sha256_of
 from xcraft.project import Config, Project
 from xcraft.resolution import Resolved
 from xcraft.signing import Signer, release_signer
-from xcraft.sources import sha256_of
 
 PROJECT = Path(__file__).parent / "project"
 UPSTREAM = Path(__file__).parent / "upstream"

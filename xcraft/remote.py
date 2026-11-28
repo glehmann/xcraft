@@ -30,10 +30,9 @@ from pydantic import BaseModel, field_validator
 
 from xcraft import process
 from xcraft.display import TreeProgress, download_progress
-from xcraft.process import log, thread_pool
+from xcraft.process import log, sha256_of, thread_pool
 from xcraft.project import INTERNAL
 from xcraft.signing import Signer, SigningError, dev_signer
-from xcraft.sources import sha256_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping

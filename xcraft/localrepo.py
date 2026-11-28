@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 
 from xcraft import container, process
 from xcraft.display import activity, download_progress
+from xcraft.process import sha256_of
 from xcraft.project import own_id
-from xcraft.sources import sha256_of
 
 if TYPE_CHECKING:
     from pathlib import Path

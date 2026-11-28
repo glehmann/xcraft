@@ -13,11 +13,11 @@ from xcraft.commands import Arch, Final, Key, Packages, To, prepared_project, re
 from xcraft.devbuilds import developed
 from xcraft.display import activity, console
 from xcraft.iso import push_isos
-from xcraft.process import thread_pool
+from xcraft.process import sha256_of, thread_pool
 from xcraft.project import Project, Remote, StorageName
 from xcraft.resolution import remote_tree, resolutions_read
 from xcraft.signing import Signer, key_signer
-from xcraft.sources import has_cached_source, read_manifest, sha256_of, source_path
+from xcraft.sources import has_cached_source, read_manifest, source_path
 
 app = typer.Typer()
 
