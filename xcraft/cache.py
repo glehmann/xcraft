@@ -172,9 +172,13 @@ def deps_repo(project: Project, name: str, keys: dict[str, str]) -> LocalRepo:
     return builds_repo(project, keys, reachable(project.deps, project.deps[name]), build=name)
 
 
+BUILDS = f"{INTERNAL}/builds"
+"""The builds in the remote storage, a tree by signer, architecture, package and key, see build_path()."""
+
+
 def build_path(project: Project, name: str, key: str, fingerprint: str) -> str:
     """Return the path of the tree of a build in the remote storage, signed by the key `fingerprint`."""
-    return f"{INTERNAL}/builds/{fingerprint}/{project.arch}/{name}/{key}"
+    return f"{BUILDS}/{fingerprint}/{project.arch}/{name}/{key}"
 
 
 def build_signers(project: Project) -> list[str]:

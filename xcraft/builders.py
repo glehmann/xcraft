@@ -29,8 +29,7 @@ from xcraft.cache import cached_builds, release_suffix
 from xcraft.display import activity, console
 from xcraft.hosts import Host, connected, ssh_host
 from xcraft.iso import cached_iso
-from xcraft.project import INTERNAL
-from xcraft.sources import read_manifest
+from xcraft.sources import read_manifest, source_path
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
@@ -475,22 +474,21 @@ def _send_sources(project: Project, name: str, copy: _Copy) -> None:
     and the remote storage does not have, like those of the packages imported here, from git LFS, not pushed yet: it
     downloads the others.
     """
-    archives = sorted(
-        {
-            f"{digest}/{filename}"
-            for directory in project.package_dirs.values()
-            if (manifest := directory / "sources").exists()
-            for filename, digest in read_manifest(manifest).items()
-            if (project.source_cache / digest / filename).exists()
-        }
-    )
-    if not archives or not (lacking := _lacking(copy, "sources", archives)):
+    # by their paths in the cache, and in the remote storage
+    archives = {
+        f"{digest}/{filename}": source_path(filename, digest)
+        for directory in project.package_dirs.values()
+        if (manifest := directory / "sources").exists()
+        for filename, digest in read_manifest(manifest).items()
+        if (project.source_cache / digest / filename).exists()
+    }
+    if not archives or not (lacking := _lacking(copy, "sources", sorted(archives))):
         return
     stored: set[str] = set()
     for storage in remote.storages(project):
         with contextlib.suppress(remote.RemoteError, OSError):  # unreachable: sent
-            stored |= remote.existing(storage, [f"{INTERNAL}/sources/{a}" for a in lacking])
-    if unstored := [a for a in lacking if f"{INTERNAL}/sources/{a}" not in stored]:
+            stored |= remote.existing(storage, [archives[a] for a in lacking])
+    if unstored := [a for a in lacking if archives[a] not in stored]:
         _send(project, name, copy, "sources", unstored, "source archives")
 
 

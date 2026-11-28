@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from rich.markup import escape
 
 from xcraft import buildid, metalink, remote, remote_pages, repodata
-from xcraft.cache import BuildError, build_path, cache_keys
+from xcraft.cache import BUILDS, BuildError, build_path, cache_keys
 from xcraft.display import activity, console
 from xcraft.iso import iso_inputs
 from xcraft.localrepo import OUTPUT_MARKER
@@ -504,7 +504,7 @@ class Uploader:
         the storage and SHA-256.
         """
         signed = [
-            f"{INTERNAL}/builds/{self.signer.key}/{p.arch}/" for p, _ in platforms if not self.dev and self.signer
+            f"{BUILDS}/{self.signer.key}/{p.arch}/" for p, _ in platforms if not self.dev and self.signer
         ]
         self._upload(
             src,

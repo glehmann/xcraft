@@ -179,9 +179,13 @@ def cached_iso(project: Project, key: str) -> Path:
     return project.state / "cache/isos" / project.arch / key
 
 
+ISOS = f"{INTERNAL}/isos"
+"""The ISOs pushed in the remote storage, a tree by architecture and key, see iso_path()."""
+
+
 def iso_path(project: Project, key: str) -> str:
     """Return the path of the tree of the ISO of `key` in the remote storage."""
-    return f"{INTERNAL}/isos/{project.arch}/{key}"
+    return f"{ISOS}/{project.arch}/{key}"
 
 
 def _verified_image(tree: Path) -> Image:

@@ -18,16 +18,13 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 
 from xcraft import remote, remote_pages, upload
+from xcraft.cache import BUILDS
+from xcraft.iso import ISOS
 from xcraft.process import thread_pool
-from xcraft.project import INTERNAL
 
 if TYPE_CHECKING:
     from xcraft.project import Project, Remote
 
-BUILDS = f"{INTERNAL}/builds"
-"""The builds in the storage, a tree by signer, architecture, package and key, see xcraft.cache.build_path()."""
-ISOS = f"{INTERNAL}/isos"
-"""The ISOs pushed in the storage, a tree by architecture and key, see xcraft.iso.iso_path()."""
 GRACE = 15
 """The days the builds and the ISOs are kept after their push, published or not."""
 _KINDS = {BUILDS: ("repos", ".rpm"), ISOS: ("isos", ".iso")}
