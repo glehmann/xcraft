@@ -7,7 +7,6 @@ repositories. Packages not built locally come from those repositories.
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import shutil
@@ -21,7 +20,7 @@ from typing import TYPE_CHECKING, Literal
 from rich.markup import escape
 from rich.text import Text
 
-from xcraft import buildid, buildkey, ccache, container, links, lint, pinned, remote, resolution
+from xcraft import buildid, buildkey, ccache, container, links, lint, pinned, progress, remote, resolution
 from xcraft.builds import load_builds
 from xcraft.cache import (
     NOCHECK,
@@ -93,57 +92,6 @@ class Result:
 def _estimate(project: Project, name: str) -> str:
     previous = previous_duration(project, name)
     return f" [dim](~{duration(previous)})[/]" if previous else ""
-
-
-@contextmanager
-def _marking(path: Path) -> Generator[None]:
-    """Mark what runs in the context with `path`, locked meanwhile: the kernel releases the lock when the process ends,
-    however it does, and another process can take the same pid, which a pid in the file would not tell apart.
-    """
-    with path.open("w") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            path.unlink(missing_ok=True)
-
-
-def _marked_text(path: Path) -> str | None:
-    """Return the text of the marker `path` while what it marks runs, see _marking(), or None."""
-    try:
-        with path.open() as f:
-            try:
-                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return f.read()
-    except OSError:
-        pass
-    return None
-
-
-def _turn_file(project: Project, name: str) -> Path:
-    return project.state / "build" / f"{name}.turn"
-
-
-@contextmanager
-def _turn(project: Project, name: str) -> Generator[None]:
-    """Mark `name` as being built during its turn: from the resolutions before its build, to the recording after it."""
-    with _marking(_turn_file(project, name)):
-        yield
-
-
-def building(project: Project, name: str) -> bool:
-    """Return whether `name` is being built."""
-    return _marked_text(_turn_file(project, name)) is not None
-
-
-def _queue_file(project: Project) -> Path:
-    return project.state / "build" / ".queue"  # not a package name
-
-
-def queued(project: Project) -> list[str]:
-    """Return the packages a running build is still to build, after the current one, in order."""
-    return text.split() if (text := _marked_text(_queue_file(project))) else []
 
 
 @contextmanager
@@ -355,7 +303,7 @@ class _Started:
     shown: ExitStack
     """Its display, closed as soon as it is done."""
     turn: ExitStack = field(default_factory=ExitStack)
-    """Its turn, see _turn(), closed once recorded."""
+    """Its turn, see progress.turn(), closed once recorded."""
     wall_start: float = field(default_factory=time.time)
     """When it started, for ccache.note_build()."""
 
@@ -473,7 +421,7 @@ class _Run:
                 while pending or running:
                     while len(running) < self.jobs and (name := self._startable(pending, set(plan), running)):
                         pending.remove(name)
-                        _queue_file(project).write_text("".join(f"{n}\n" for n in pending))
+                        progress.write_queue(project, pending)
                         started = self._start(name, reused=name in reused)
                         if isinstance(started, Result):
                             self._done_with(started)
@@ -569,7 +517,7 @@ class _Run:
         """
         project = self.project
         turn = ExitStack()
-        turn.enter_context(_turn(project, name))
+        turn.enter_context(progress.turn(project, name))
         try:
             self._refresh()
             counted = self._to_build(name)
@@ -987,7 +935,6 @@ def build(
         if dry_run:
             _show_plan(project, plan, keys, set(autorev) if nocheck else set(), fetch=fetch)
             return [], keys, autorev
-        _queue_file(project).parent.mkdir(parents=True, exist_ok=True)
         run = _Run(
             project,
             hashes,
@@ -1004,7 +951,7 @@ def build(
             again=again,
             jobs=jobs or default_jobs(),
         )
-        with _marking(_queue_file(project)):
+        with progress.queue(project):
             results = run.build(plan)
         keys, autorev = run.keys, run.autorev
         if attempt or all(r.status != "again" for r in results):

@@ -12,7 +12,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from xcraft import build as building
-from xcraft import builders, buildid, buildkey
+from xcraft import builders, buildid, buildkey, progress
 from xcraft.cache import cached_build, has_normal_build, release_suffix
 from xcraft.commands import Arch, Dev, Final, Packages, dev_ident, prepared_project
 from xcraft.container import image_tag
@@ -124,7 +124,7 @@ def _state(
     """Return the state of the package `name`, of `build`, see status(): the first which holds, checked in turn."""
     checks = {
         "error": lambda: bool(project.packages[name].error),
-        "building": lambda: building.building(project, name) or name in there.building,
+        "building": lambda: progress.building(project, name) or name in there.building,
         "queued": lambda: name in queue,
         "ready": build.exists,
         "built there": lambda: name in there.built,
@@ -169,7 +169,7 @@ def status(
     there = _on_builder(project, {name: build for name, build in builds.items() if not build.exists()})
     queue = [
         name
-        for name in [*building.queued(project), *there.queued]
+        for name in [*progress.queued(project), *there.queued]
         if name in keys  # not those of another checkout of the builder's, like of a package removed here
         and not cached_build(project, name, keys[name]).exists()
     ]

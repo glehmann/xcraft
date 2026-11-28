@@ -16,7 +16,6 @@ import pytest
 
 from tests import TOML, config, ours
 from xcraft import build, cache, lint, localrepo, resolution, rpmbuild, specs
-from xcraft.build import queued
 from xcraft.builds import load_builds, save_builds
 from xcraft.cache import BuildError, cache_keys, previous_duration
 from xcraft.checks import check_made, record_rpm_deps
@@ -24,6 +23,7 @@ from xcraft.clean import caches_removal, freed, remove, repos_disk_usage, routin
 from xcraft.localrepo import OUTPUT_MARKER, RepoError, extra_rpms, fresh_dir
 from xcraft.lock import Lock, Pin, save_lock
 from xcraft.packages import Binary, Package
+from xcraft.progress import queued
 from xcraft.project import Extra, Project
 from xcraft.publish import build_dependencies
 from xcraft.resolution import Resolved

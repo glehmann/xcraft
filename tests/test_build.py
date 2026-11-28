@@ -23,7 +23,7 @@ import pytest
 
 from tests import ARCH, TOML, TOYS, copy_project, edit, git, results, runner, write_spec, xcraft
 from xcraft import build as building
-from xcraft import buildid, clean, container, localrepo, pinned, process, publish, resolution
+from xcraft import buildid, clean, container, localrepo, pinned, process, progress, publish, resolution
 from xcraft.__main__ import app
 from xcraft.builds import builds_path, load_builds, save_builds
 from xcraft.cache import BuildError
@@ -1387,14 +1387,14 @@ def should_show_a_package_as_building_until_recorded(root: Path, monkeypatch: py
     def recording(
         project: Project, names: list[str], keys: dict[str, str], *, quiet: bool = False, loose: bool = False
     ) -> bool:
-        states.extend(building.building(project, name) for name in names)
+        states.extend(progress.building(project, name) for name in names)
         return record(project, names, keys, quiet=quiet, loose=loose)
 
     monkeypatch.setattr(building, "record_rpm_deps", recording)
     code, output = xcraft("build", "trivial")
     assert code == 0, output
     assert states == [True, False]
-    assert not building.building(Project.find(), "trivial")
+    assert not progress.building(Project.find(), "trivial")
 
 
 def should_show_the_status_during_a_build(root: Path) -> None:

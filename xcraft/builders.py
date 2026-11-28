@@ -344,9 +344,9 @@ while IFS= read -r build; do
 done
 exit 0
 """
-"""What a copy has of the builds: the markers of those running, see xcraft.build.building() and queued(), those locked,
-read by flock, which builders have, with util-linux, and the builds given on its input, one path by line, which it has,
-named built."""
+"""What a copy has of the builds: the markers of those running, see xcraft.progress.building() and queued(), those
+locked, read by flock, which builders have, with util-linux, and the builds given on its input, one path by line, which
+it has, named built."""
 
 
 class OnBuilder(NamedTuple):

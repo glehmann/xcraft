@@ -64,7 +64,8 @@ Each word has one meaning in the code, the docs and the CLI:
    upstream ones of the image or of a build root, like `kernel-headers`, for the builds installing them.
 3. `build.py::build()` selects an order and runs `_Run`, which coordinates the cached builds, remote fetches,
    execution, and results. `rpmbuild.py` stages inputs and invokes the build; `container.py` owns image construction
-   and runs.
+   and runs. `progress.py` marks the package being built and those still to build, which `xcraft status` and
+   `xcraft log` read.
 4. `checks.py` validates outputs and records findings. Changed findings can refresh dependencies and keys and cause
    bounded replanning. Source-directory hashes stay fixed for the run; edits during execution fail the build.
 
@@ -84,7 +85,7 @@ Paths below are relative to `xcraft/`.
 | Package metadata or spec parsing | `packages.py`, `specs.py`, `buildenv/parse.py` |
 | Dependency rules, upstream versions, pins | `graph.py`, `resolution.py`, `lock.py`, `pinned.py`, `upstream.py`, `commands/lock.py`; DNF logic in `buildenv/resolve.py` |
 | Build identity, invalidation, reuse | `buildkey.py`, `buildid.py`, `branches.py`, `devbuilds.py`, `cache.py`, `commands/reuse.py` |
-| Build scheduling, execution, validation | `build.py`, `rpmbuild.py`, `checks.py`, `lint.py`, `container.py`; in `buildenv/`, `build.sh` and the recording scripts `record.py`, `made.py`, `rpmdeps.py`, `requires.py` |
+| Build scheduling, execution, validation | `build.py`, `progress.py`, `rpmbuild.py`, `checks.py`, `lint.py`, `container.py`; in `buildenv/`, `build.sh` and the recording scripts `record.py`, `made.py`, `rpmdeps.py`, `requires.py` |
 | Source downloads, imports, version bumps, patches | `sources.py`, `importer.py`, `commands/bump.py`, `release.py`, `patchset.py` |
 | Local RPM repositories or metadata | `localrepo.py`, `repodata.py`, `commands/repo.py` |
 | Snapshot assembly or publication | `publish.py` and `_Assembler`, `upload.py` and `Uploader`; orchestration in `commands/publish.py` |

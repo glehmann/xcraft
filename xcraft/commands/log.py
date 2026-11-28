@@ -9,8 +9,7 @@ from typing import TYPE_CHECKING, Annotated
 
 import typer
 
-from xcraft import build as building
-from xcraft import buildkey
+from xcraft import buildkey, progress
 from xcraft.cache import cached_build
 from xcraft.commands import Arch, Dev, Final, OnePackage, dev_ident, prepared_project
 from xcraft.devbuilds import dev_keys
@@ -93,6 +92,6 @@ def log(
         return
     for line in lines:
         print_log_line(line)
-    for line in follow_log(path, lambda: building.building(project, package)):
+    for line in follow_log(path, lambda: progress.building(project, package)):
         if not grep or re.search(grep, line):
             print_log_line(line)
