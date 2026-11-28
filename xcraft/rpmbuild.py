@@ -203,11 +203,14 @@ rpmbuild() {{{{
         rm -f /build/{REFRESH}.error
         return 1
     fi
-    python3 /xcraft/{develop.SYNC} /build/SPECS/{{spec}} {{arch}}-linux && command rpmbuild "$@"
+    local undefined parsed
+    undefined=$(sed 's/^/--undefine /' /etc/xcraft/undefined.list)
+    parsed=$(python3 /xcraft/chroot.py rpmspec -P $undefined /build/SPECS/{{spec}} </dev/null) \\
+        && printf '%s\\n' "$parsed" | python3 /xcraft/{develop.SYNC} && command rpmbuild "$@"
 }}}}
 """
-"""The rpmbuild of the shell of a package developed from a tree, with its `{spec}` and the RPM architecture of the
-root in `{arch}`: with the archive of the tree as it is then, its directories synchronized with it, like a build."""
+"""The rpmbuild of the shell of a package developed from a tree, with its `{spec}`: with the archive of the tree as it
+is then, its directories synchronized with it, like a build."""
 
 
 @contextlib.contextmanager
@@ -285,11 +288,7 @@ def shell(project: Project, name: str) -> None:
             for name, command in SHELL_COMMANDS.items()
         )
         + """ && echo 'PATH=~/bin:$PATH' >> ~/.bashrc"""
-        + (
-            f" && printf %s {shlex.quote(REFRESHED_RPMBUILD.format(spec=spec, arch=project.arch))} >> ~/.bashrc"
-            if developed
-            else ""
-        )
+        + (f" && printf %s {shlex.quote(REFRESHED_RPMBUILD.format(spec=spec))} >> ~/.bashrc" if developed else "")
         + " && cd /build"
         ' && dim= bold= cyan= off= && if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then'
         " dim=$'\\e[2m' bold=$'\\e[0;1m' cyan=$'\\e[0;1;36m' off=$'\\e[0m'; fi"

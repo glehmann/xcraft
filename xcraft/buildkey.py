@@ -53,6 +53,10 @@ _SAME_BUILDS: dict[str, str] = {
     "237cf1c277ddacde33ac98ea4bc6d5590549287df6e26c8b140491ec0c45da38": (
         "6bec4158f5303f57a1b4996c6901e214bf126dff1755fa651a643659f4221144"
     ),
+    # the directories of the packages developed from trees as the root parses their specs, the others untouched
+    "67f03f3b9b6db2b8f5a09b573efebe0f90bc1fb23a9149a59aae954b4be4edca": (
+        "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
+    ),
 }
 """Recipes making the same packages as an earlier one, by their hash, with the earliest one: their builds keep its
 keys."""

@@ -1,12 +1,12 @@
 """Synchronize the directories of the sources of a package developed from a tree with its archive, before rpmbuild.
 
-Run in the build environment, out of the root, with the rpm python API, before each rpmbuild of a build tree:
-``develop.py <spec> <target>``, the target like ``aarch64-linux``. The directories are those of the %setup of the %prep
-xcraft.develop rewrote, of the branches of its %if taken, which its MARK lines name, with the archive: nothing to do for
-a spec without them, not developed from a tree. The files of the archive a directory has with other contents, or other
-modes, or misses, are written; the others keep their times, so that the build in the directory, kept from the previous
-one, makes only what changed, like a build in the tree. The files of the previous archive it does not have anymore are
-removed, as listed next to the directory: what the builds made stays.
+Run in the build environment, out of the root, before each rpmbuild of a build tree, with the spec on its input as
+rpmspec -P parses it in the root, with the macros of its packages, like rpmbuild: ``develop.py < <parsed spec>``. The
+directories are those of the %setup of the %prep xcraft.develop rewrote, of the branches of its %if taken, which its
+MARK lines name, with the archive. The files of the archive a directory has with other contents, or other modes, or
+misses, are written; the others keep their times, so that the build in the directory, kept from the previous one, makes
+only what changed, like a build in the tree. The files of the previous archive it does not have anymore are removed, as
+listed next to the directory: what the builds made stays.
 """
 
 import json
@@ -15,8 +15,6 @@ import shutil
 import sys
 import tarfile
 from pathlib import Path
-
-import rpm  # ty: ignore[unresolved-import]  # pyright: ignore[reportMissingImports]
 
 MARK = ": xcraft develop "
 """The start of the line of %prep naming the archive and the directory to synchronize with it, see xcraft.develop."""
@@ -73,15 +71,8 @@ def _sync(archive_path: str) -> None:
 
 
 def main() -> None:
-    """Synchronize the directories of the spec of the command line, parsed for its target, with their archive."""
-    spec, target = sys.argv[1:]
-    if MARK not in Path(spec).read_text():
-        return
-    rpm.reloadConfig(target)
-    for macro in Path("/etc/xcraft/undefined.list").read_text().split():
-        rpm.delMacro(macro)
-    rpm.addMacro("_topdir", str(Path(spec).resolve().parent.parent))
-    for line in dict.fromkeys(line for line in rpm.spec(spec).prep.splitlines() if line.startswith(MARK)):
+    """Synchronize the directories of the parsed spec on the input with their archive."""
+    for line in dict.fromkeys(line for line in sys.stdin.read().splitlines() if line.startswith(MARK)):
         archive, directory = line.removeprefix(MARK).split(" ", 1)
         Path(directory).mkdir(parents=True, exist_ok=True)
         os.chdir(directory)

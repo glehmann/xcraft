@@ -14,7 +14,7 @@
 # without gaining privileges, so that sudo cannot change the build root once recorded. The container has no network,
 # but its loopback interface, like the builds of koji and mock: the build only uses what it is given, and the root
 # only has the packages of the builds, not the tools of the image, like dnf or python3.
-# shellcheck shell=bash disable=SC2086 # $lock, $replace and $nocheck are lists of words
+# shellcheck shell=bash disable=SC2086 # $lock, $replace, $nocheck and $undefined are lists of words
 : "${spec:?}" "${stage:?}" "${repo:?}" "${lock:?}" "${autorev?}" "${replace?}" "${nocheck?}" "${arch:?}"
 set -euo pipefail
 export CCACHE_DIR=/ccache PATH=/usr/lib64/ccache:$PATH
@@ -44,8 +44,12 @@ time {
     chrooted rpmbuild -bs --nodeps -D '_source_payload w0.ufdio' "${defines[@]}" "$spec" </dev/null >/dev/null
     $lock dnf -y "${installed[@]}" builddep /build/SRPMS/*.src.rpm
     rm -f /build/SRPMS/*.src.rpm
-    # the directories of the sources of a package developed from a tree, synchronized with its archive before %prep
-    python3 /xcraft/develop.py "$spec" "$arch-linux"
+    # the directories of the sources of a package developed from a tree, synchronized with its archive before %prep:
+    # those of its spec as the root parses it, with the macros of the build dependencies, like rpmbuild
+    if grep -q '^: xcraft develop ' "$spec"; then
+        undefined=$(sed 's/^/--undefine /' /etc/xcraft/undefined.list)
+        chrooted rpmspec -P $undefined "${defines[@]}" "$spec" </dev/null | python3 /xcraft/develop.py
+    fi
     if grep -q '^%generate_buildrequires' "$spec"; then
         # rpmbuild -br exits with 11 while some dynamic BuildRequires are missing
         while rc=0; chrooted rpmbuild -br "${defines[@]}" "$spec" </dev/null || rc=$?; [ $rc -eq 11 ]; do
