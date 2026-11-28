@@ -11,7 +11,7 @@ import typer
 
 from xcraft import build as building
 from xcraft import builders, buildkey
-from xcraft.cache import cached_build
+from xcraft.cache import cached_build, previous_duration
 from xcraft.commands import (
     Arch,
     Dev,
@@ -26,7 +26,7 @@ from xcraft.commands import (
     unprepared_project,
 )
 from xcraft.devbuilds import dev_keys
-from xcraft.display import console, hint
+from xcraft.display import console, duration, hint
 from xcraft.graph import dependents
 from xcraft.project import Project
 
@@ -40,6 +40,34 @@ def _update_ids(packages: list[str] | None, *, dry_run: bool, locked: bool, arch
     with project.exclusive():
         if not building.update_build_ids(project):
             console.print("the build IDs are up to date")
+
+
+def _estimate(project: Project, name: str) -> str:
+    previous = previous_duration(project, name)
+    return f" [dim](~{duration(previous)})[/]" if previous else ""
+
+
+def _show_plan(project: Project, plan: building.Plan) -> None:
+    """Show what is to build or fetch in `plan`, and how long it took last time, with how many are cached, or only
+    in the remote storage.
+    """
+    for name in plan.order:
+        if name in plan.to_build:
+            console.print(f"[bold]build[/]    {name}{_estimate(project, name)}")
+        elif name in plan.fetched:
+            console.print(f"[dim]fetch[/]    {name}")
+    summary = [f"{len(plan.to_build)} to build"]
+    if durations := [d for name in plan.to_build if (d := previous_duration(project, name))]:
+        summary.append(
+            f"~{duration(sum(durations))}"
+            + (" for the ones built before" if len(durations) < len(plan.to_build) else "")
+        )
+    counts = {
+        "to fetch": len(plan.fetched),
+        "in the remote storage": len(plan.stored - plan.fetched),
+        "cached": len(plan.order) - len(plan.to_build) - len(plan.stored),
+    }
+    console.print(", ".join(summary + [f"{n} {what}" for what, n in counts.items() if n]))
 
 
 def _build_remotely(
@@ -182,7 +210,7 @@ def build(
     if with_dependents:
         names += sorted(dependents(project.deps, names) - set(names))
     if dry_run:
-        building.build(project, names, with_deps=not no_deps, dry_run=True, dev=ident, fetch=fetch)
+        _show_plan(project, building.planned(project, names, with_deps=not no_deps, dev=ident, fetch=fetch))
         return
     sign_builds(project, key, final=ident is None)
     with project.exclusive():

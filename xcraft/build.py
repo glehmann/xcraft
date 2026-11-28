@@ -15,7 +15,7 @@ from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from rich.markup import escape
 from rich.text import Text
@@ -88,9 +88,15 @@ class Result:
         return self.status in ("failed", "skipped", "again")
 
 
-def _estimate(project: Project, name: str) -> str:
-    previous = previous_duration(project, name)
-    return f" [dim](~{duration(previous)})[/]" if previous else ""
+class Plan(NamedTuple):
+    """The packages of builds, in their order, those to build, those only in the remote storage, and those of them to
+    fetch.
+    """
+
+    order: list[str]
+    to_build: list[str]
+    stored: set[str]
+    fetched: set[str]
 
 
 @contextmanager
@@ -177,51 +183,6 @@ def _stored_build(project: Project, name: str, key: str) -> bool:
     return any(trees.tree_available(project, build_path(project, name, key, f), f) for f in build_signers(project))
 
 
-def _split_plan(
-    project: Project, plan: list[str], keys: dict[str, str], nocheck: set[str], *, fetch: Fetch
-) -> tuple[list[str], set[str], set[str]]:
-    """Return the packages of `plan` to build, those only in the remote storage, and those of them to fetch: those
-    cached without the tests of their specs are built again, but those of `nocheck`.
-    """
-    to_build = [
-        n
-        for n in plan
-        if not cached_build(project, n, keys[n]).exists() or (n not in nocheck and untested(project, n, keys[n]))
-    ]
-    stored = set()
-    if fetch != "none" and project.config.remote:
-        try:
-            stored = {name for name in to_build if _stored_build(project, name, keys[name])}
-        except remote.RemoteError as e:
-            console.print(f"[yellow]remote storage unavailable[/]: {escape(str(e))}")
-        to_build = [name for name in to_build if name not in stored]
-    needed = reachable(project.deps, {d for n in to_build for d in project.deps[n]})
-    return to_build, stored, stored if fetch == "all" else stored & needed
-
-
-def _show_plan(project: Project, plan: list[str], keys: dict[str, str], nocheck: set[str], *, fetch: Fetch) -> None:
-    """Show what is to build or fetch in `plan`, and how long it took last time, with how many are cached, or only
-    in the remote storage, see _split_plan().
-    """
-    to_build, stored, fetched = _split_plan(project, plan, keys, nocheck, fetch=fetch)
-    for name in plan:
-        if name in to_build:
-            console.print(f"[bold]build[/]    {name}{_estimate(project, name)}")
-        elif name in fetched:
-            console.print(f"[dim]fetch[/]    {name}")
-    summary = [f"{len(to_build)} to build"]
-    if durations := [d for name in to_build if (d := previous_duration(project, name))]:
-        summary.append(
-            f"~{duration(sum(durations))}" + (" for the ones built before" if len(durations) < len(to_build) else "")
-        )
-    counts = {
-        "to fetch": len(fetched),
-        "in the remote storage": len(stored - fetched),
-        "cached": len(plan) - len(to_build) - len(stored),
-    }
-    console.print(", ".join(summary + [f"{n} {what}" for what, n in counts.items() if n]))
-
-
 def update_build_ids(project: Project) -> list[str]:
     """Update the build IDs of the packages, showing the changed ones, and return them, or fail with --locked, see
     xcraft.buildid.
@@ -251,6 +212,29 @@ def _record_cached(project: Project, dev: str | None) -> tuple[dict[str, str], d
         resolution.prepare(project)  # for what they recorded
     msg = "what the cached builds recorded keeps changing the keys"
     raise BuildError(msg)
+
+
+def planned(
+    project: Project, targets: list[str], *, with_deps: bool = True, dev: str | None = None, fetch: Fetch = "all"
+) -> Plan:
+    """Return the plan of the builds of `targets` and, unless `with_deps` is false, what they need, see build(), with
+    what rpm generated for the cached builds recorded first: those cached without the tests of their specs are built
+    again.
+    """
+    if dev is None:
+        links.check_none(project, "final builds")
+    keys = _record_cached(project, dev)[0]
+    order = build_order(project.deps, targets, with_deps=with_deps)
+    to_build = [n for n in order if not cached_build(project, n, keys[n]).exists() or untested(project, n, keys[n])]
+    stored = set()
+    if fetch != "none" and project.config.remote:
+        try:
+            stored = {name for name in to_build if _stored_build(project, name, keys[name])}
+        except remote.RemoteError as e:
+            console.print(f"[yellow]remote storage unavailable[/]: {escape(str(e))}")
+        to_build = [name for name in to_build if name not in stored]
+    needed = reachable(project.deps, {d for n in to_build for d in project.deps[n]})
+    return Plan(order, to_build, stored, stored if fetch == "all" else stored & needed)
 
 
 def stored(project: Project, names: list[str], keys: dict[str, str]) -> dict[str, bool]:
@@ -887,7 +871,6 @@ def build(
     targets: list[str],
     *,
     with_deps: bool = True,
-    dry_run: bool = False,
     verbose: bool = False,
     dev: str | None = None,
     nocheck: bool = False,
@@ -926,14 +909,10 @@ def build(
     """
     if dev is None:
         links.check_none(project, "final builds")
-    if not dry_run:
-        update_build_ids(project)
+    update_build_ids(project)
     for attempt in (0, 1):
         keys, hashes, autorev = _record_cached(project, dev)
         plan = build_order(project.deps, targets, with_deps=with_deps)
-        if dry_run:
-            _show_plan(project, plan, keys, set(autorev) if nocheck else set(), fetch=fetch)
-            return [], keys, autorev
         run = _Run(
             project,
             hashes,
