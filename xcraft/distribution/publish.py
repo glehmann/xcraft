@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from rich.markup import escape
 
-from xcraft.buildenv import container, localrepo, pinned, repodata, resolution, upstream_copy, upstream_signed
+from xcraft.buildenv import container, localrepo, pinned, repodata, resolution, upstream_copy
 from xcraft.buildenv.buildlock import builds_path, load_builds
 from xcraft.buildenv.container import BUILDENV, buildenv_hash, run_natively, source_repos
 from xcraft.buildenv.localrepo import extra_rpms, fresh_dir
@@ -38,6 +38,7 @@ from xcraft.builds.cache import (
     signed_build,
 )
 from xcraft.display import activity, console
+from xcraft.distribution import upstream_signed
 from xcraft.process import sha256_of, thread_pool
 from xcraft.signing import KEY_FILE, Signer, dev_signer, signer_key_file
 from xcraft.storage import remote, trees
@@ -59,7 +60,7 @@ ISO_DIR = "iso"
 
 
 _MODULES = (
-    "distribution/publish.py", "buildenv/localrepo.py", "buildenv/repodata.py", "buildenv/upstream_signed.py",
+    "distribution/publish.py", "buildenv/localrepo.py", "buildenv/repodata.py", "distribution/upstream_signed.py",
     "distribution/contents.py", "commands/publish.py",
 )  # fmt: skip
 """The modules making the snapshots, their .repo and contents files: whole, rather than a list of what they use, easy
@@ -163,7 +164,7 @@ def as_pinned(packages: dict[str, Pin], name: str, entry: Entry) -> bool:
     """Return whether the metadata `entry` is the one of the package `name` as pinned in `packages`: its name,
     epoch-version-release, architecture and location, which forged metadata of the upstream copy, unsigned, could
     change, for a package of the pinned SHA-256: its file name, in the directory of the SHA-256 of its original for a
-    signed copy, see xcraft.buildenv.upstream_signed.path().
+    signed copy, see xcraft.distribution.upstream_signed.path().
     """
     pin = packages[name]
     return repodata.nevra(entry) == (name, pin.evr, pin.arch) and bool(
@@ -642,7 +643,7 @@ class _Assembler:
     ) -> None:
         """Add the upstream packages `names`, named `rpms`, and the extra RPMs `extras`, by SHA-256, to `repo`, signed
         by `signer`: the copies of the storage, or else signed now, once, from the originals, whose signatures are
-        checked first, but those of the extra RPMs, see xcraft.buildenv.upstream_signed, and pushed there.
+        checked first, but those of the extra RPMs, see xcraft.distribution.upstream_signed, and pushed there.
         """
         locked = pinned.pins(project)
         originals = {name: locked[name].sha256 for name in names}

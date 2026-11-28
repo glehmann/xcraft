@@ -41,13 +41,13 @@ from tests import (
     write_spec,
     xcraft,
 )  # fmt: skip
-from xcraft.buildenv import repodata, upstream_copy, upstream_signed
+from xcraft.buildenv import repodata, upstream_copy
 from xcraft.buildenv.lock import Pin, load_lock
 from xcraft.buildenv.resolution import resolve_image
 from xcraft.buildenv.rpmsign import check_signatures
 from xcraft.builds import buildid
 from xcraft.builds.cache import BuildError
-from xcraft.distribution import metalink, mirror, prune, upload
+from xcraft.distribution import metalink, mirror, prune, upload, upstream_signed
 from xcraft.distribution import publish as publisher
 from xcraft.distribution.iso import iso_name, push_isos, pushed_isos
 from xcraft.process import sha256_of

@@ -27,8 +27,8 @@ core            project.py, packages.py, process.py, display.py, signing.py, bra
 - `buildenv/` is what every build runs in and against. The upstream packages are pinned in the lock, `lock.py`, by
   their resolution in the image and the build roots, `resolution.py`, with what the builds found, `buildlock.py`,
   and the dependencies between the packages, `graph.py`; the pins are kept in a store, `pinned.py`, and copied to the
-  storage, `upstream_copy.py`, `upstream_signed.py`; the containers run with podman, `container.py`, from local
-  repositories, `localrepo.py`, `repodata.py`, on a host checked by `host.py`, and sign or check RPMs, `rpmsign.py`.
+  storage, `upstream_copy.py`; the containers run with podman, `container.py`, from local repositories,
+  `localrepo.py`, `repodata.py`, on a host checked by `host.py`, and sign or check RPMs, `rpmsign.py`.
   `buildenv/scripts/` holds the files of the image and the scripts run in the containers, mounted there as `/xcraft`.
 - `packaging/` is what we build: the specs, parsed in the build environment, `specs.py`, their source archives,
   `sources.py`, patches, `patchset.py`, versions and releases, `release.py`, imported histories, `importer.py`, and
@@ -37,9 +37,10 @@ core            project.py, packages.py, process.py, display.py, signing.py, bra
   scheduling, `scheduler.py`, its build tree, `rpmbuild.py`, its checks, `checks.py`, `lint.py`, its cache,
   `cache.py`, `ccache.py`, what a running build tells the other commands, `progress.py`, its reproduction,
   `reproduce.py`, and the removal of what xcraft caches, `clean.py`.
-- `distribution/` is what we deliver: the snapshots, `publish.py`, their upload, `upload.py`, contents, metalinks
-  and mirrors, `contents.py`, `metalink.py`, `mirror.py`, the ISOs, `iso.py`, and what is pushed to the storage and
-  pruned from it, `pushing.py`, `prune.py`.
+- `distribution/` is what we deliver: the snapshots, `publish.py`, the upstream packages signed again for those of
+  final mode, `upstream_signed.py`, their upload, `upload.py`, contents, metalinks and mirrors, `contents.py`,
+  `metalink.py`, `mirror.py`, the ISOs, `iso.py`, and what is pushed to the storage and pruned from it, `pushing.py`,
+  `prune.py`.
 - `machines/` is where xcraft runs and what it reaches: the builders, which run the commands of every layer below on a
   remote host, `builders.py`, the local VMs, `vm.py`, and the test hosts, `hosts.py`.
 - The core modules are those every layer uses: the project, `project.py`, and its packages, `packages.py`, the
