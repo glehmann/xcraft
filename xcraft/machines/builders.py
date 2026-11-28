@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict
 import xcraft
 from xcraft import branches, process
 from xcraft.builds import buildkey
-from xcraft.builds.cache import cached_builds, release_suffix
+from xcraft.builds.cache import cached_builds, is_dev_build
 from xcraft.display import activity, console
 from xcraft.distribution.iso import cached_iso
 from xcraft.machines.hosts import Host, connected, ssh_host
@@ -465,7 +465,7 @@ def _send_builds(project: Project, name: str, copy: _Copy, dev: str) -> None:
     builds = [
         str(path.relative_to(cache))
         for package, key in keys.items()
-        if "~" in release_suffix(key)
+        if is_dev_build(key)
         for path in cached_builds(project, package, key)
     ]
     if builds and (lacking := _lacking(copy, "builds", builds)):

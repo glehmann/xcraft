@@ -78,6 +78,11 @@ def release_suffix(key: str) -> str:
     return key[64:]
 
 
+def is_dev_build(key: str) -> bool:
+    """Return whether the build of the cache `key` is a development build, whose release suffix is ``~<n>.<ident>``."""
+    return "~" in release_suffix(key)
+
+
 def signed_build_dir(project: Project, fingerprint: str, name: str, key: str) -> Path:
     """Return where the build of `name` with `key` signed by the key `fingerprint` is cached."""
     return project.state / "cache/builds" / fingerprint / project.arch / name / key

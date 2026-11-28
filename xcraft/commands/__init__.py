@@ -170,6 +170,13 @@ NoCheck = Annotated[
 ]
 
 
+def check_dev_ident(ident: str, param_hint: str | None = None) -> None:
+    """Raise when `ident` is not an identifier of development builds: 1 to 16 letters and digits."""
+    if not re.fullmatch(r"[a-zA-Z0-9]{1,16}", ident):
+        msg = f"the development build ID must be 1 to 16 letters and digits: {ident}"
+        raise typer.BadParameter(msg, param_hint=param_hint)
+
+
 def dev_ident(ctx: typer.Context, dev: str | None, *, final: bool, nocheck: bool = False) -> str | None:
     """Return the identifier of the development builds, or None for final builds: --final overrides $XCRAFT_DEV, and
     cannot be used with --nocheck.
@@ -182,9 +189,7 @@ def dev_ident(ctx: typer.Context, dev: str | None, *, final: bool, nocheck: bool
             msg = "--final and --dev cannot be used together"
             raise typer.BadParameter(msg)
         return None
-    if not re.fullmatch(r"[a-zA-Z0-9]{1,16}", ident := dev or "dev"):
-        msg = f"the development build ID must be 1 to 16 letters and digits: {ident}"
-        raise typer.BadParameter(msg)
+    check_dev_ident(ident := dev or "dev")
     return ident
 
 

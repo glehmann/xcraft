@@ -33,8 +33,8 @@ from xcraft.builds.cache import (
     build_path,
     build_signers,
     cached_build,
+    is_dev_build,
     latest_build,
-    release_suffix,
     signed_build,
 )
 from xcraft.display import activity, console
@@ -557,7 +557,7 @@ class _Assembler:
         build of the main bucket is there, signed by a key it trusts, like CI's, for the snapshots of another bucket,
         rather than uploaded again.
         """
-        if self.keep and (main := self.main) and "~" not in release_suffix(key):
+        if self.keep and (main := self.main) and not is_dev_build(key):
             trusted = trusted_key(project, self.signer)
             for fingerprint in build_signers(project):
                 root, files = trees.read_tree(

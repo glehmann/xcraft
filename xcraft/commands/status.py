@@ -13,7 +13,7 @@ from rich.table import Table
 
 from xcraft.buildenv.container import image_tag
 from xcraft.builds import buildid, buildkey, progress, scheduler
-from xcraft.builds.cache import cached_build, has_normal_build, release_suffix
+from xcraft.builds.cache import cached_build, has_normal_build, is_dev_build, release_suffix
 from xcraft.builds.devbuilds import dev_keys
 from xcraft.commands import Arch, Dev, Final, Packages, dev_ident, prepared_project
 from xcraft.display import console, hint, messages, print_wide
@@ -110,7 +110,7 @@ def _stored(
         and n not in there.built
         and n not in there.building
         and n not in queue
-        and "~" not in release_suffix(keys[n])
+        and not is_dev_build(keys[n])
     ]
     if not asked or not project.config.remote:
         return set()

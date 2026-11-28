@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Annotated
@@ -12,9 +11,9 @@ import typer
 from pydantic import ValidationError
 
 from xcraft.buildenv.resolution import ISO_ARCHES
-from xcraft.builds.cache import cache_keys, cached_build, release_suffix
+from xcraft.builds.cache import cache_keys, cached_build, is_dev_build
 from xcraft.builds.scheduler import update_build_ids
-from xcraft.commands import Key, To, complete_arch, prepared_project, remote_storage, sign_builds
+from xcraft.commands import Key, To, check_dev_ident, complete_arch, prepared_project, remote_storage, sign_builds
 from xcraft.display import console
 from xcraft.distribution import publish as publisher
 from xcraft.distribution.iso import check_emulated_isos, check_iso_config, pushed_snapshot_isos
@@ -125,7 +124,7 @@ def _write_summary(
             "dnf upgrade --refresh",
             "```",
         ]
-        if dev := {n: cached_build(platform, n, k) for n, k in sorted(keys.items()) if "~" in release_suffix(k)}:
+        if dev := {n: cached_build(platform, n, k) for n, k in sorted(keys.items()) if is_dev_build(k)}:
             lines += ["", f"Development builds, {platform.arch}, by source package:", ""]
         for package, build in dev.items():
             files = [(f"{REPO}/{platform.arch}", f.name) for f in sorted(build.glob("RPMS/*/*.rpm"))]
@@ -169,9 +168,8 @@ def _publish(  # noqa: C901, PLR0912
     """Publish the repositories and the ISOs of a snapshot, or `only` the repos or the isos, of dev mode with `dev`,
     with a `summary` of where it is published; only of what the storage has with `fetch_only`.
     """
-    if dev is not None and not re.fullmatch(r"[a-zA-Z0-9]{1,16}", dev):
-        msg = f"the development build ID must be 1 to 16 letters and digits: {dev}"
-        raise typer.BadParameter(msg, param_hint="--dev")
+    if dev is not None:
+        check_dev_ident(dev, "--dev")
     links.check_none(project := prepared_project(locked=locked, arch=None if arch == "all" else arch), "publishing")
     if stage is not None:
         try:
