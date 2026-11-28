@@ -1,13 +1,13 @@
 """Put the pinned upstream binary packages of an architecture in a directory, from the store of the pinned RPMs.
 
-Run natively, as root, in the base image, with the repositories of the architecture, by xcraft.pinned, with the
-input file, the store, mounted on /store, and the directory, in it: each RPM missing in /store/rpms/, by its SHA-256
-and its file name, of its name, version and architecture, is downloaded, and kept there only when it has the SHA-256
-of its pin; the directory has them all, hard-linked, for xcraft to make a repository of. Nothing is kept of a package
-of other contents, or missing: the repositories do not have the pinned ones anymore.
+Run natively, as root, in the base image, with the repositories of the architecture, by xcraft.buildenv.pinned, with
+the input file, the store, mounted on /store, and the directory, in it: each RPM missing in /store/rpms/, by its
+SHA-256 and its file name, of its name, version and architecture, is downloaded, and kept there only when it has the
+SHA-256 of its pin; the directory has them all, hard-linked, for xcraft to make a repository of. Nothing is kept of a
+package of other contents, or missing: the repositories do not have the pinned ones anymore.
 
-Without the directory, for the upstream copy of xcraft.upstream_copy, those the repositories have are downloaded into
-the store, and the others only reported.
+Without the directory, for the upstream copy of xcraft.buildenv.upstream_copy, those the repositories have are
+downloaded into the store, and the others only reported.
 """
 
 import hashlib

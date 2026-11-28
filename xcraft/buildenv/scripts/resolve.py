@@ -154,8 +154,9 @@ def evrs_of(ours: list[dict]) -> dict[str, str]:
 
 def follows(dep: str, evrs: dict[str, str]) -> bool:
     """Return whether the dependency `dep` refers to a capability of ours with the epoch-version-release `evrs` gives
-    it, like ``foo = %{version}-%{release}``: xcraft.resolution._unversioned() keys its version as a placeholder, so
-    another release either changes both alike, which resolves the same, or leaves `dep` in the key as is.
+    it, like ``foo = %{version}-%{release}``: xcraft.buildenv.resolution._unversioned() keys its version as a
+    placeholder, so another release either changes both alike, which resolves the same, or leaves `dep` in the key as
+    is.
     """
     return len(words := dep.split()) == 3 and evrs.get(words[0]) == words[2]  # noqa: PLR2004, name, operator, version
 
@@ -469,8 +470,8 @@ class Resolver:
     def versioned(self) -> dict[str, str]:
         """Return the binary packages of ours a package of the repositories, upstream or ours, a build of ours, or what
         is published refers to with a version, or in a rich dependency, by any of their names, with their
-        epoch-version-releases: their other versions may resolve otherwise, which xcraft.resolution checks before
-        using what this resolved for others.
+        epoch-version-releases: their other versions may resolve otherwise, which xcraft.buildenv.resolution checks
+        before using what this resolved for others.
         """
         providers: dict[str, set[str]] = {}  # the names of ours, and their capabilities, to those having them
         for p in self.ours.values():
@@ -615,7 +616,7 @@ def main() -> None:
     if multiarch := sorted(resolver.multiarch & result["packages"].keys()):
         sys.exit(f"upstream packages of several architectures, which the lock cannot pin: {', '.join(multiarch)}")
     result["unlocked"] = sorted(resolver.needed - locked.keys())
-    if "builds" in data:  # see xcraft.resolution._unversioned()
+    if "builds" in data:  # see xcraft.buildenv.resolution._unversioned()
         result["versioned"] = resolver.versioned()
     result["versions"] = {
         s: resolver.by_version(resolver.versions[s])

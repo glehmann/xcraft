@@ -62,6 +62,10 @@ _SAME_BUILDS: dict[str, str] = {
     "db8df4afcf8074a2e110b21a79fff0cc4d0873b10fa47dfcea6dd73f63a4b839": (
         "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
     ),
+    # the names of the modules in the comments of the scripts, the packages untouched
+    "5859e61833f205a6f7555f5ee5fc454b9038c364aec9e0df01e454a36a31b8d9": (
+        "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
+    ),
 }
 """Recipes making the same packages as an earlier one, by their hash, with the earliest one: their builds keep its
 keys."""
