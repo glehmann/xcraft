@@ -8,8 +8,6 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-import typer
-
 from xcraft import process
 
 if TYPE_CHECKING:
@@ -30,10 +28,13 @@ class Host:
 
 
 def ssh_host(name: str) -> Host:
-    """Return the host `name`, as ssh takes it, or as ssh://[user@]host[:port], whose port rsync cannot take."""
+    """Return the host `name`, as ssh takes it, or as ssh://[user@]host[:port], whose port rsync cannot take.
+
+    Raise ValueError when it is not a host, like an option of ssh.
+    """
     if name.startswith("-"):  # which ssh and rsync would take for options
         msg = f"not a host: {name}"
-        raise typer.BadParameter(msg)
+        raise ValueError(msg)
     if not name.startswith("ssh://"):
         return Host(name, name)
     url = urlsplit(name)
@@ -45,7 +46,7 @@ def ssh_host(name: str) -> Host:
     # nor an option once parsed, like ssh://-oProxyCommand=...
     if not url.hostname or url.path or port == -1 or f"{user}{url.hostname}".startswith("-"):
         msg = f"not a host: {name}, as ssh://[user@]host[:port]"
-        raise typer.BadParameter(msg)
+        raise ValueError(msg)
     return Host(name, f"{user}{url.hostname}", ["-p", str(port)] if port else [])
 
 

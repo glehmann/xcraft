@@ -10,7 +10,6 @@ import time
 from pathlib import Path
 
 import pytest
-import typer
 
 from tests import xcraft
 from xcraft.commands.repo import _kept
@@ -32,7 +31,7 @@ def should_accept_test_hosts_with_their_ports() -> None:
     assert ssh_host("ssh://root@127.0.0.1:2222") == Host("ssh://root@127.0.0.1:2222", "root@127.0.0.1", ["-p", "2222"])
     assert ssh_host("ssh://h") == Host("ssh://h", "h")
     for bad in ("-oProxyCommand=x", "ssh://-oProxyCommand=x", "ssh://-u@h", "ssh://h:port", "ssh://h/path", "ssh://"):
-        with pytest.raises(typer.BadParameter, match="not a host"):
+        with pytest.raises(ValueError, match="not a host"):
             ssh_host(bad)
 
 

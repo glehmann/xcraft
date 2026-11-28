@@ -30,7 +30,10 @@ KEY_FILE = "RPM-GPG-KEY-xcraft-test"
 def _hosts(hosts: list[str] | None) -> list[str] | None:
     """Check the hosts, see xcraft.hosts.ssh_host()."""
     for host in hosts or []:
-        ssh_host(host)
+        try:
+            ssh_host(host)
+        except ValueError as e:
+            raise typer.BadParameter(str(e)) from None
     return hosts
 
 
