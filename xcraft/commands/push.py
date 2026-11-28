@@ -15,7 +15,7 @@ from xcraft.project import Project, Remote, StorageName
 from xcraft.pushing import copy_packages, push_builds, push_upstream
 from xcraft.resolution import push_resolutions
 from xcraft.signing import key_signer
-from xcraft.sources import push_sources
+from xcraft.sources import push_sources, stored_sources
 
 app = typer.Typer()
 
@@ -109,11 +109,17 @@ def sources(
 ) -> None:
     """Upload cached sources to the selected bucket, or only check it with --check."""
     project = unprepared_project(packages, arch=arch)
-    if not check:
-        _copy_to_private(project, to, packages, builds=False)
-    if missing := push_sources(project, remote_storage(project, to, write=not check), packages, check=check):
-        if check:
+    if check:
+        stored = stored_sources(project, remote_storage(project, to, write=False), packages)
+        missing = [filename for (filename, _), here in stored.items() if not here]
+        for filename in missing:
+            console.print(f"[red]✗[/] {filename} is not in the remote storage")
+        console.print(f"{len(stored) - len(missing)} archives in the remote storage, {len(missing)} missing")
+        if missing:
             raise typer.Exit(1)
+        return
+    _copy_to_private(project, to, packages, builds=False)
+    if missing := push_sources(project, remote_storage(project, to), packages):
         msg = f"not in the source cache: {', '.join(missing)}"
         raise RuntimeError(msg)
 

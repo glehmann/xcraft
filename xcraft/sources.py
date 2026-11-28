@@ -176,23 +176,25 @@ def fetch_sources(project: Project, name: str, manifest: dict[str, str] | None =
     ]
 
 
-def push_sources(project: Project, storage: Remote, packages: list[str] | None, *, check: bool = False) -> list[str]:
-    """Upload the cached archives of `packages`, all by default, which `storage` misses, and return those missing from
-    the source cache; with `check`, only check `storage`, and return those it misses.
+def stored_sources(project: Project, storage: Remote, packages: list[str] | None) -> dict[tuple[str, str], bool]:
+    """Return whether `storage` has each archive of `packages`, all by default, by file name and SHA-256, sorted by
+    path.
     """
     archives = {
         source_path(*archive): archive for archive in package_archives(project, packages or project.package_dirs)
     }
     with activity("checking the remote storage"):
         present = remote.existing(storage, list(archives))
-    missing = [archive for path, archive in sorted(archives.items()) if path not in present]
-    if check:
-        for filename, _ in missing:
-            console.print(f"[red]✗[/] {filename} is not in the remote storage")
-        console.print(f"{len(archives) - len(missing)} archives in the remote storage, {len(missing)} missing")
-        return [filename for filename, _ in missing]
-    absent = [archive for archive in missing if not has_cached_source(project, *archive)]
-    missing = [archive for archive in missing if archive not in absent]
+    return {archive: path in present for path, archive in sorted(archives.items())}
+
+
+def push_sources(project: Project, storage: Remote, packages: list[str] | None) -> list[str]:
+    """Upload the cached archives of `packages`, all by default, which `storage` misses, and return those missing from
+    the source cache.
+    """
+    stored = stored_sources(project, storage, packages)
+    absent = [archive for archive, here in stored.items() if not here and not has_cached_source(project, *archive)]
+    missing = [archive for archive, here in stored.items() if not here and archive not in absent]
     for filename, digest in missing:
         with activity(f"uploading {filename}"):
             remote.upload(storage, source_path(filename, digest), project.source_cache / digest / filename)
@@ -200,5 +202,5 @@ def push_sources(project: Project, storage: Remote, packages: list[str] | None, 
     if missing:
         with activity("making the pages of the directories"):
             remote_pages.update_pages(project, storage, [f"{source_path(f, d).rsplit('/', 1)[0]}/" for f, d in missing])
-    console.print(f"{len(missing)} pushed, {len(archives) - len(missing) - len(absent)} already in the remote storage")
+    console.print(f"{len(missing)} pushed, {len(stored) - len(missing) - len(absent)} already in the remote storage")
     return [filename for filename, _ in absent]
