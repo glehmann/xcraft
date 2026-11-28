@@ -7,12 +7,12 @@ from typing import Annotated
 
 import typer
 
-from xcraft import branches
 from xcraft.buildenv import resolution
 from xcraft.buildenv.lock import cached_lock
 from xcraft.packaging import links
 from xcraft.project import Project, Remote, StorageName
 from xcraft.signing import Signer, SigningError, use_signer
+from xcraft.storage import remote
 
 
 def complete_package(incomplete: str) -> list[str]:
@@ -118,16 +118,13 @@ def prepared_project(
 
 
 def remote_storage(project: Project, to: StorageName = "main", *, write: bool = True) -> Remote:
-    """Return the remote storage of the project, which the command needs, to `write` to it: only the private one on an
-    embargo branch, for nothing under embargo to go to the others.
+    """Return the remote storage of the project, which the command needs, to `write` to it, see
+    remote.named_storage().
     """
-    if write and to != "private" and branches.embargoed(project):
-        msg = f"on an embargo branch, nothing goes to the {to} remote storage: --to private"
-        raise typer.BadParameter(msg)
-    if not (storage := project.config.remote.get(to)):
-        msg = f"no {to} remote storage: see [remote.{to}] in xcraft.toml"
-        raise typer.BadParameter(msg)
-    return storage
+    try:
+        return remote.named_storage(project, to, write=write)
+    except remote.RemoteError as e:
+        raise typer.BadParameter(str(e)) from e
 
 
 Dev = Annotated[

@@ -22,8 +22,8 @@ core            project.py, packages.py, process.py, display.py, signing.py, bra
 ```
 
 - `storage/` is the remote storage, knowing nothing of what it holds: `remote.py`, its transport by HTTP and S3, and
-  the choice of the storages a command uses; `trees.py`, the signed trees, directories whose manifest a trusted key
-  signs; `pages.py`, the pages of its directories.
+  the choice of the storages a command reads and writes, only the private one on an embargo branch; `trees.py`, the
+  signed trees, directories whose manifest a trusted key signs; `pages.py`, the pages of its directories.
 - `buildenv/` is what every build runs in and against. The upstream packages are pinned in the lock, `lock.py`, by
   their resolution in the image and the build roots, `resolution.py`, with what the builds found, `buildlock.py`,
   and the dependencies between the packages, `graph.py`; the pins are kept in a store, `pinned.py`, and copied to the

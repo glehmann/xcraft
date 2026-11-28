@@ -108,6 +108,18 @@ def copy_packages(
     console.print(f"{len(archives)} source archives and {len(copied)} builds copied")
 
 
+def copy_to_private(
+    project: Project, storage: Remote, packages: list[str] | None = None, *, builds: bool = True
+) -> None:
+    """Copy to `storage`, when it is the private bucket, what the main one has of `packages`, all by default, which it
+    does not: the sources and builds of the release an embargo branch starts from, for it to have all those of its
+    checkout, like the others, rather than only those of the packages the branch changed. The sources only without
+    `builds`, see copy_packages().
+    """
+    if storage.private and (main := project.config.remote.get("main")):
+        copy_packages(project, main, storage, packages, builds=builds)
+
+
 def _published(project: Project) -> set[str]:
     """Return the pinned packages the snapshots publish, of the lock: those of the published repositories, and of the
     build environment and the build roots, with the build repository, see publish.build_dependencies().

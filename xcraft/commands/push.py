@@ -13,25 +13,13 @@ from xcraft.builds import ccache
 from xcraft.commands import Arch, Final, Key, Packages, To, prepared_project, remote_storage, unprepared_project
 from xcraft.display import activity, console
 from xcraft.distribution.iso import push_isos
-from xcraft.distribution.pushing import copy_packages, push_builds, push_upstream
+from xcraft.distribution.pushing import copy_packages, copy_to_private, push_builds, push_upstream
 from xcraft.packaging.sources import push_sources, stored_sources
 from xcraft.project import Project, Remote, StorageName
 from xcraft.signing import key_signer
 from xcraft.storage import pages
 
 app = typer.Typer()
-
-
-def _copy_to_private(
-    project: Project, to: StorageName, packages: list[str] | None = None, *, builds: bool = True
-) -> None:
-    """Copy to the private bucket, `to`, what the main one has of `packages`, all by default, which it does not: the
-    sources and builds of the release an embargo branch starts from, for it to have all those of its checkout, like the
-    others, rather than only those of the packages the branch changed. The sources only without `builds`, see
-    pushing.copy_packages().
-    """
-    if to == "private" and (main := project.config.remote.get("main")):
-        copy_packages(project, main, remote_storage(project, to), packages, builds=builds)
 
 
 def _push_upstream(project: Project, storage: Remote) -> list[str]:
@@ -85,7 +73,7 @@ def everything(
         )
         return
     storage = remote_storage(project, to)
-    _copy_to_private(project, to)
+    copy_to_private(project, storage)
     # those of the packages of the architecture: the others' are not fetched here, nor needed
     absent = push_sources(project, storage, sorted(project.packages))
     signer = key_signer(project, key)
@@ -120,8 +108,8 @@ def sources(
         if missing:
             raise typer.Exit(1)
         return
-    _copy_to_private(project, to, packages, builds=False)
-    if missing := push_sources(project, remote_storage(project, to), packages):
+    copy_to_private(project, storage := remote_storage(project, to), packages, builds=False)
+    if missing := push_sources(project, storage, packages):
         msg = f"not in the source cache: {', '.join(missing)}"
         raise RuntimeError(msg)
 
@@ -135,7 +123,7 @@ def builds(packages: Packages = None, final: Final = False, arch: Arch = None, k
     """
     project = prepared_project(packages, arch=arch)
     storage, signer = remote_storage(project, to), key_signer(project, key)
-    _copy_to_private(project, to, packages)
+    copy_to_private(project, storage, packages)
     if not_built := push_builds(project, storage, packages, signer=signer, final=final):
         msg = f"not built: {', '.join(not_built)}"
         raise RuntimeError(msg)

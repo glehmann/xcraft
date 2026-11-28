@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     import urllib3
     from mypy_boto3_s3 import S3Client
 
-    from xcraft.project import Project, Remote
+    from xcraft.project import Project, Remote, StorageName
 
 
 class Located(NamedTuple):
@@ -451,6 +451,19 @@ def storages(project: Project) -> list[Remote]:
         for name in names
         if (storage := project.config.remote.get(name))
     ]
+
+
+def named_storage(project: Project, name: StorageName, *, write: bool = True) -> Remote:
+    """Return the storage `name` of the project, to `write` to it: only the private one on an embargo branch, for
+    nothing under embargo to go to the others. Raises a RemoteError otherwise, or when the project has no such storage.
+    """
+    if write and name != "private" and branches.embargoed(project):
+        msg = f"on an embargo branch, nothing goes to the {name} remote storage: --to private"
+        raise RemoteError(msg)
+    if not (found := project.config.remote.get(name)):
+        msg = f"no {name} remote storage: see [remote.{name}] in xcraft.toml"
+        raise RemoteError(msg)
+    return found
 
 
 Entry = tuple[int, dt.datetime]
