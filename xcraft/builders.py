@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Event, Thread
@@ -274,25 +275,28 @@ class _Copy(NamedTuple):
         """Return the copy, for rsync."""
         return f"{self.host.destination}:{self.remote}"
 
-    def script(self, *command: str) -> str:
+    def script(self, *command: str, marker: str | None = None) -> str:
         """Return the shell script running the xcraft `command` in the copy, one command at a time, held with flock,
-        which builders have, with util-linux.
+        which builders have, with util-linux: touching `marker` first, if given, once it holds the lock, see
+        _copy_back().
         """
         lock = f"../{Path(self.remote).name}.lock"
         locked = f"cd {self.remote} && PATH=$HOME/.local/bin:$PATH XCRAFT_PROJECT=$PWD flock {lock} "
+        if marker:
+            return locked + shlex.join(["sh", "-c", 'touch "$0" && exec "$@"', marker, *self.prefix, *command])
         return locked + shlex.join([*self.prefix, *command])
 
     def keys(self, *options: str) -> dict:
         """Return what xcraft keys with `options` says in the copy."""
         return json.loads(process.run(self.host.ssh(self.script("keys", *options)), capture=True).stdout)
 
-    def run(self, *command: str) -> int:
-        """Run the xcraft `command` in the copy, with a terminal when this process has one, and return its exit
-        code.
+    def run(self, *command: str, marker: str | None = None) -> int:
+        """Run the xcraft `command` in the copy, with a terminal when this process has one, touching `marker` first,
+        if given, see script(), and return its exit code.
         """
         tty = ["-t", "-q"] if sys.stdout.isatty() else []
         return process.run(
-            ["ssh", *tty, *self.host.options, self.host.destination, self.script(*command)], check=False
+            ["ssh", *tty, *self.host.options, self.host.destination, self.script(*command, marker=marker)], check=False
         ).returncode
 
 
@@ -377,12 +381,13 @@ def on_builder(project: Project, name: str, builds: dict[str, Path]) -> OnBuilde
     )
 
 
-def _copy_back(project: Project, name: str, copy: _Copy, logs_there: str) -> None:
+def _copy_back(project: Project, name: str, copy: _Copy, marker: str) -> None:
     """Copy back from the copy of the checkout on the builder `name` its builds of the architecture, the logs of the
     builds it made, the counters and xcraft.builds, as they are then.
 
-    The logs are those written since the start of the command, by their times there: not those of earlier builds
-    there, which would replace newer ones here, like those of another architecture.
+    The logs are those written since the start of the command, by their times there, newer than its `marker`, see
+    _marker(): not those of earlier builds there, which would replace newer ones here, like those of another
+    architecture, or of another command running there meanwhile.
     """
     with activity(f"copying the builds back from {name}"):
         (project.state / "cache/builds").mkdir(parents=True, exist_ok=True)
@@ -395,7 +400,8 @@ def _copy_back(project: Project, name: str, copy: _Copy, logs_there: str) -> Non
             f"{destination}/.xcraft/cache/builds/",
             f"{project.state}/cache/builds/",
         )
-        written = f"cd {logs_there} && find . -maxdepth 1 -name '[!_.]*.log' -newer .run -printf '%f\\n'"
+        written = f"cd {copy.remote} && {{ find .xcraft/logs -maxdepth 1 -name '[!_.]*.log' -newer {marker}"
+        written += f" -printf '%f\\n' 2>/dev/null; rm -f {marker}; }}"  # none when the command never started
         logs = [f"--include=/{log}" for log in process.run(host.ssh(written), capture=True).stdout.split()]
         _rsync(host, *logs, "--exclude=*", f"{destination}/.xcraft/logs/", f"{project.state}/logs/")
         _rsync(host, "--ignore-missing-args", f"{destination}/.xcraft/dev-builds.json", f"{project.state}/")
@@ -488,11 +494,11 @@ def _send_sources(project: Project, name: str, copy: _Copy) -> None:
         _send(project, name, copy, "sources", unstored, "source archives")
 
 
-def _started(copy: _Copy) -> str:
-    """Mark the start of a command in the copy `copy`, for _copy_back(), and return the directory of its logs."""
-    logs_there = f"{copy.remote}/.xcraft/logs"
-    process.run(copy.host.ssh(f"touch {logs_there}/.run"), capture=True)
-    return logs_there
+def _marker() -> str:
+    """Return the path of a marker of the start of a command in a copy, relative to it, of this command only, which
+    Copy.run() touches and _copy_back() removes.
+    """
+    return f".xcraft/logs/.run-{uuid.uuid4().hex}"
 
 
 def build(project: Project, name: str, args: list[str], keys: list[str], dev: str) -> tuple[int, dict[str, str]]:
@@ -504,9 +510,8 @@ def build(project: Project, name: str, args: list[str], keys: list[str], dev: st
     with _copied(project, name) as copy:
         _send_sources(project, name, copy)
         _send_builds(project, name, copy, dev)
-        logs_there = _started(copy)
-        code = copy.run("build", *args)
-        _copy_back(project, name, copy, logs_there)
+        code = copy.run("build", *args, marker=(marker := _marker()))
+        _copy_back(project, name, copy, marker)
         built = copy.keys(*keys)["keys"] if code == 0 and keys else {}
     return code, built
 
@@ -521,9 +526,8 @@ def iso(project: Project, name: str, args: list[str], key: Callable[[], str], de
     with _copied(project, name) as copy:
         _send_sources(project, name, copy)
         _send_builds(project, name, copy, dev)
-        logs_there = _started(copy)
-        code = copy.run("iso", *args)
-        _copy_back(project, name, copy, logs_there)
+        code = copy.run("iso", *args, marker=(marker := _marker()))
+        _copy_back(project, name, copy, marker)
         _rsync(copy.host, f"{copy.destination}/xcraft.lock", f"{project.root}/")
         if code == 0:
             tree = cached_iso(project, made := key())
@@ -547,9 +551,8 @@ def reproduce(project: Project, name: str, args: list[str], dev: str | None) -> 
         _send_sources(project, name, copy)
         if dev:
             _send_builds(project, name, copy, dev)
-        logs_there = _started(copy)
-        code = copy.run("reproduce", *args)
-        _copy_back(project, name, copy, logs_there)
+        code = copy.run("reproduce", *args, marker=(marker := _marker()))
+        _copy_back(project, name, copy, marker)
     return code
 
 
