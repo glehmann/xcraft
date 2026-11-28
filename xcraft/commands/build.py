@@ -37,7 +37,7 @@ def _update_ids(packages: list[str] | None, *, dry_run: bool, locked: bool, arch
         msg = "--ids updates the build IDs of all the packages: without packages, nor --dry-run"
         raise typer.BadParameter(msg)
     project = prepared_project(locked=locked, arch=arch)
-    with project.lock():
+    with project.exclusive():
         if not builder.update_build_ids(project):
             console.print("the build IDs are up to date")
 
@@ -59,7 +59,7 @@ def _build_remotely(
     keys = [] if options.get("--dry-run") else [*(packages or []), "--dev", ident, "--arch", project.arch]
     if keys:
         sign_builds(project, None, final=False)  # the developer's key, made here, for the builder to sign with it
-    with project.lock():
+    with project.exclusive():
         code, built = builders.build(project, host, args, keys, ident)
     if code:
         raise typer.Exit(code)
@@ -185,7 +185,7 @@ def build(
         builder.build(project, names, with_deps=not no_deps, dry_run=True, dev=ident, fetch=fetch)
         return
     sign_builds(project, key, final=ident is None)
-    with project.lock():
+    with project.exclusive():
         results, keys, autorev = builder.build(
             project,
             names,

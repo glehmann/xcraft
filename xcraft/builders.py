@@ -277,7 +277,7 @@ class _Copy(NamedTuple):
 
     def script(self, *command: str, marker: str | None = None) -> str:
         """Return the shell script running the xcraft `command` in the copy, one command at a time, held with flock,
-        which builders have, with util-linux: touching `marker` first, if given, once it holds the lock, see
+        which builders have, with util-linux: touching `marker` first, if given, once flock holds the copy, see
         _copy_back().
         """
         lock = f"../{Path(self.remote).name}.lock"

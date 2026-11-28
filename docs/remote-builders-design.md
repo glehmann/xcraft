@@ -116,14 +116,14 @@ left for later, for hosts shared more widely, if needed.
 
 A build may record what it found in `xcraft.builds`, like the requirements rpm generated, which can change the keys of
 the packages built against it. The host writes them in its copy of `xcraft.builds`; the local side takes the entries
-of the architecture of the host back: its `xcraft.builds` replaces the local one, which the lock of the project,
-held during the whole build, keeps from changing meanwhile. With `--locked`, the builder fails when it would change.
+of the architecture of the host back: its `xcraft.builds` replaces the local one, which the project,
+held exclusively during the whole build, keeps from changing meanwhile. With `--locked`, the builder fails when it would change.
 
 ## Concurrency and cleanup
 
 - A command building on a host holds a lock there, `<project id>.lock` next to the remote checkout, with flock: two
   commands of the same checkout build there one at a time, those of other checkouts or developers at the same time.
-  Locally, it holds the lock of the project, as the local builds do.
+  Locally, it holds the project exclusively, as the local builds do.
 - The images, the pinned packages and the dnf caches of the host are shared by its checkouts, as on any machine.
 - `xcraft clean --builders` removes the remote checkout and its caches on the hosts; `xcraft clean` on the host itself
   works as usual.

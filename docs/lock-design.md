@@ -137,8 +137,8 @@ What a build records can change its build root: it is then not cached, and built
   packages again, even of the same versions; **`--outdated`**, for CI, says whether it would change versions.
 - **`--locked`**, for CI, forbids any change: of the lock, and of the build IDs, see buildid.py.
 
-The lock is changed from the lock as read, and saved only if it did not change meanwhile, by another command, under
-the lock of the project: changed again from the new one otherwise, see `resolution._saved()`.
+The lock is changed from the lock as read, and saved only if it did not change meanwhile, by another command, holding
+the project exclusively: changed again from the new one otherwise, see `resolution._saved()`.
 
 ## How it is read
 
@@ -172,8 +172,8 @@ What a command reads of the packages has two lifetimes:
   `prepare()`, when the content of the locks changed, still with the hashes of the start, and `build()` plans the
   builds again, once, when the builds found what changes the build roots of others.
 
-The builds change the lock of the builds first, under the lock of the project, from the file as read, then
-`prepare()` the lock, under the lock of the project only to save it, see `resolution._saved()`, resolving out of it.
+The builds change the lock of the builds first, holding the project exclusively, from the file as read, then
+`prepare()` the lock, holding the project only to save it, see `resolution._saved()`, resolving out of it.
 The two files are written apart, each one atomically, not together: a command stopped between them leaves records
 without the build roots they need, which the next `prepare()` resolves and pins.
 
@@ -321,7 +321,7 @@ requiring something it provides.
 ## Writing and checking
 
 - The builds write their package's lines, and `update()` of buildid.py the `build`, `key` and `accepts` lines, from the
-  file as read, under the lock of the project; `prepare()` drops the packages and binary packages gone.
+  file as read, holding the project exclusively; `prepare()` drops the packages and binary packages gone.
 - A merge conflict of the file, git's or jj's, drops the lines of the packages it touches when read: `update()` gives
   their build IDs again, and their builds record again.
 - `--locked` forbids any change of either lock.

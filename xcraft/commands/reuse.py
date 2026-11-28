@@ -53,7 +53,7 @@ def reuse(packages: Packages = None, built_against: BuiltAgainst = None) -> None
         raise typer.BadParameter(msg)
     packages = packages or []
     project = prepared_project(packages)
-    with project.lock():
+    with project.exclusive():
         ours = _ours(project, built_against or [])
         # first, as it may lock them
         upstream = [d for d in built_against or [] if d not in ours]

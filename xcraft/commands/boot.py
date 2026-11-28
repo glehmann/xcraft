@@ -260,7 +260,7 @@ def boot(
         project.frozen = locked
         iso = made_iso(project, ident, key, local=local, nocheck=nocheck, only=packages)
         console.print(f"[bold green]✓[/] {iso}")
-    with project.lock():
+    with project.exclusive():
         vm.check_stopped(vm_dir)
         ssh_port = vm.free_port() if ssh_port is None else ssh_port
         vm_dir.mkdir(parents=True, exist_ok=True)

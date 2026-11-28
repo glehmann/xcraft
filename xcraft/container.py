@@ -515,7 +515,7 @@ def built_image(project: Project) -> str:
     if _exists(tag):
         return tag
     try:
-        with project.lock():
+        with project.exclusive():
             tools = _tools_project(project)
             if not _exists(tools_tag := (definition := _tools_definition(tools))[0]):
                 _build_image(tools, tools_tag, *definition[1:], root=False)

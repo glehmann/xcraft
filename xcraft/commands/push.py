@@ -171,8 +171,8 @@ def _push_resolutions(project: Project, storage: Remote, *, signer: Signer | Non
 
 
 def _push_upstream(project: Project, storage: Remote) -> list[str]:
-    """Copy the pinned upstream packages the upstream copy of `storage` misses, and return the problems: without the
-    lock of the project, like during a build, as it only reads the lock, and writes its own files.
+    """Copy the pinned upstream packages the upstream copy of `storage` misses, and return the problems: without holding
+    the project exclusively, like during a build, as it only reads the lock, and writes its own files.
     """
     problems = upstream_copy.push(project, storage)
     for problem in problems:
@@ -273,7 +273,7 @@ def builds(packages: Packages = None, final: Final = False, arch: Arch = None, k
 def isos(arch: Arch = None, key: Key = None, to: To = "dev") -> None:
     """Upload cached full and netinstall ISOs matching the checkout, without building them."""
     project = Project.find(arch)
-    with project.lock():
+    with project.exclusive():
         push_isos(project, remote_storage(project, to), signer=key_signer(project, key))
 
 

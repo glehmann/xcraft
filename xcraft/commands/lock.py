@@ -93,7 +93,7 @@ def lock(
     project = Project.find()
     if update or outdated:
         project.frozen = not update  # --outdated only reads the lock, like for CI
-        with project.lock():
+        with project.exclusive():
             changed = _update(project, packages or [], write=update)
         if outdated:
             raise typer.Exit(1 if changed else 0)

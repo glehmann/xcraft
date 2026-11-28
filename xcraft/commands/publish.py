@@ -268,7 +268,7 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
         msg = "no release to publish: see [publish] in xcraft.toml"
         raise typer.BadParameter(msg)
     with_isos = _iso_platforms(project, platforms, only)
-    with project.lock():
+    with project.exclusive():
         update_build_ids(project)  # the final builds are numbered by them
         _check_emulated_isos(
             with_isos, storage, signer=signer, dev=dev

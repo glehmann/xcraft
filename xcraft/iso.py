@@ -473,7 +473,7 @@ def _snapshot_iso(
     Raise when the checkout is not the snapshot's anymore, or when the key changed while assembling it, like the lock
     by a git checkout: the ISO would be of the one before.
     """
-    with project.lock():
+    with project.exclusive():
         publish.check_checkout(project, checkout)
         modes = {"netinstall": netinstall, "volid": volid, "signer": signer, "dev": dev, "nocheck": nocheck}
         key = iso_key(project, **modes, keep=keep, partial=partial)
@@ -609,7 +609,7 @@ def checkout_iso(
     With `only`, a partial ISO, to iterate quickly: only these packages are built, and the others are their latest
     builds, see publish.partial_keys(), with a key and a name of its own, which tell it apart from the checkout's.
     """
-    with project.lock():
+    with project.exclusive():
         dev, nocheck, keep = _modes(project, dev, nocheck=nocheck)
         key = iso_key(project, netinstall=netinstall, volid=volid, signer=signer, dev=dev, nocheck=nocheck, keep=keep)
         if only is not None:  # by the keys of the builds it would have, like once made on a builder

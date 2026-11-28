@@ -93,7 +93,7 @@ def push(project: Project, storage: Remote, name: str, *, signer: Signer | None)
     since = int(float(last.read_text())) if (last := cache / _LAST_BUILD).exists() else 0
     prefix = remote_path(project, name)
     stored = remote.read_manifest(storage, prefix, trusted=signer)
-    with project.lock():  # the builds use the cache, which this changes
+    with project.exclusive():  # the builds use the cache, which this changes
         used = sorted(
             path.relative_to(cache).as_posix()
             for path in cache.rglob("*")

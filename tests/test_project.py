@@ -28,14 +28,14 @@ def project(tmp_path: Path) -> Project:
 
 def should_let_one_command_build_at_a_time(project: Project) -> None:
     # the command holding it can take it again, also through the project on another platform
-    with project.lock(), project.lock(), project.all_platforms()[1].lock():
+    with project.exclusive(), project.exclusive(), project.all_platforms()[1].exclusive():
         pass
     project.state.mkdir(exist_ok=True)
     with (project.state / "lock").open("w") as f:
         fcntl.flock(f, fcntl.LOCK_EX)  # as another command does
-        with pytest.raises(ProjectLockedError, match="another xcraft command is building"), project.lock():
+        with pytest.raises(ProjectLockedError, match="another xcraft command is building"), project.exclusive():
             pass
-    with project.lock():  # released
+    with project.exclusive():  # released
         pass
 
 

@@ -109,7 +109,7 @@ def record_dynamic(project: Project, name: str, tree: Path) -> bool:
     static = set(project.parsed[name].buildrequires)
     lines = path.read_text().splitlines() if path.exists() else []
     dynamic = sorted({r for r in lines if r not in static and not r.startswith("rpmlib(")})
-    with project.lock():
+    with project.exclusive():
         builds = load_builds(project)
         if dynamic == builds.buildrequires.of(project.arch).get(name, []):
             return False
@@ -337,8 +337,8 @@ def record_rpm_deps(
         _record_new_rpm_deps(project, new, supplied, context, quiet=quiet)
     if not quiet:
         _log_waiting([kept for build in builds.values() if (kept := found(build))])
-    # what dry runs do too, without the lock of the project otherwise
-    with project.lock():
+    # what dry runs do too, without holding the project otherwise
+    with project.exclusive():
         lock = load_builds(project)
         before = lock.model_dump()
         for name, build in builds.items():

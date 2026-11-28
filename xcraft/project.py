@@ -371,7 +371,7 @@ class Project:
     """Whether the lock cannot change, with --locked."""
     readonly: bool = False
     """Whether the command only reads the project, like xcraft status: the locks it updates are changed in memory only,
-    see write(), and it holds no lock of the project, which another command may hold meanwhile."""
+    see write(), and it never holds the project exclusively, which another command may do meanwhile."""
     written: dict[Path, str] = field(default_factory=dict, repr=False, compare=False)
     """The files changed in memory when `readonly`, by path: shared by the project on all its platforms."""
     signer: Signer | None = None
@@ -543,8 +543,8 @@ class Project:
         shutil.rmtree(tmp)
 
     def use(self) -> None:
-        """Hold the shared lock of the project until this process exits, as the commands do, see Project.find(): xcraft
-        clean, which removes what they may read, runs without another command, see sole_use().
+        """Use the project, along with the other commands, until this process exits, as they do, see Project.find():
+        xcraft clean, which removes what they may read, runs without another command, see sole_use().
         """
         if self.root in _users:
             return
@@ -560,9 +560,9 @@ class Project:
 
     @contextmanager
     def sole_use(self) -> Generator[None]:
-        """Hold the lock of the project, while no other xcraft command uses it, see use()."""
+        """Hold the project exclusively, while no other xcraft command uses it, see use()."""
         self.use()
-        with self.lock():
+        with self.exclusive():
             try:
                 fcntl.flock(_users[self.root], fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -587,10 +587,10 @@ class Project:
             write_atomically(path, text)
 
     @contextmanager
-    def lock(self) -> Generator[None]:
-        """Hold the lock of the project, for the commands changing its packages or what xcraft generates.
+    def exclusive(self) -> Generator[None]:
+        """Hold the project exclusively, for the commands changing its packages or what xcraft generates.
 
-        It can be taken again while held, also through the project on another platform. Not when `readonly`: it
+        It can be held again while held, also through the project on another platform. Not when `readonly`: it
         changes nothing.
         """
         if self.root in _held or self.readonly:

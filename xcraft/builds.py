@@ -212,12 +212,12 @@ def save_builds(project: Project, builds: Builds) -> None:
 
 
 def drop_gone(project: Project) -> None:
-    """Drop from the lock of the builds what the builds of packages and binary packages gone recorded, holding the lock
-    of the project only then, for the commands only reading the project, like xcraft status during a build.
+    """Drop from the lock of the builds what the builds of packages and binary packages gone recorded, holding the
+    project exclusively only then, for the commands only reading the project, like xcraft status during a build.
     """
     current = project.read(builds_path(project)) or ""
     if render(project, parse_builds(current)) != (current or _HEADER):
-        with project.lock():
+        with project.exclusive():
             save_builds(project, load_builds(project))
 
 

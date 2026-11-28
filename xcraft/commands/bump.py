@@ -149,7 +149,7 @@ def bump(
     before = project.parsed
     name, email = (git("-C", str(project.root), "config", key) for key in ("user.name", "user.email"))
     author = f"{name} <{email}>"
-    with project.lock():
+    with project.exclusive():
         if version:
             names = same_version(project.config.same_version, packages[0])
             _check_version(before, names, version)

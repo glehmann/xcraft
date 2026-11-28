@@ -383,7 +383,7 @@ def latest_versions(project: Project, sources: list[str]) -> tuple[dict[str, str
 def lock_sources(project: Project, sources: list[str]) -> None:
     """Lock the upstream source packages `sources`, in the latest version all the architectures have.
 
-    It holds the lock of the project to change the lock file, which commands only reading the project, like xcraft
+    It holds the project exclusively to change the lock file, which commands only reading the project, like xcraft
     status, may need to do.
     """
     if project.frozen:
@@ -396,7 +396,7 @@ def lock_sources(project: Project, sources: list[str]) -> None:
     if missing := sorted(set(sources) - chosen.keys()):
         msg = f"upstream source packages found on no architecture: {', '.join(missing)}"
         raise ResolutionError(msg)
-    with project.lock():
+    with project.exclusive():
         lock = load_lock(project)
         # those locked meanwhile, by another command, keep their versions
         lock.sources |= {source: version for source, version in chosen.items() if source not in lock.sources}
@@ -578,7 +578,7 @@ def _saved(project: Project, record: Callable[[Lock, Lock], None]) -> None:
         record(recorded, lock)
         if lock == recorded:
             return
-        with project.lock():
+        with project.exclusive():
             if load_lock(project) == recorded:
                 save_lock(project, lock)
                 return

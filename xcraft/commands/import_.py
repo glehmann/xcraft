@@ -86,7 +86,7 @@ def import_(
         msg = "no package given"
         raise typer.BadParameter(msg)
     names = _names(project, sources, repo, url)
-    with project.lock():
+    with project.exclusive():
         if any(source.endswith(".src.rpm") for source in sources):
             resolution.prepare(project, roots=False)  # for the build environment, which unpacks them
         for i, (source, name) in enumerate(zip(sources, names, strict=True), 1):

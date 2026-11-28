@@ -67,7 +67,7 @@ def reproduce(
         raise typer.Exit(code)
     project = prepared_project(packages, locked=locked, arch=arch)
     sign_builds(project, key, final=ident is None)
-    with project.lock():
+    with project.exclusive():
         found = reproduced(
             project,
             list(packages or sorted(project.packages)),

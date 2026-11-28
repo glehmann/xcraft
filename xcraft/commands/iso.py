@@ -54,7 +54,7 @@ def made_iso(
                 project, netinstall=netinstall, volid=volid, signer=signer, dev=ident, nocheck=nocheck, only=only
             )
 
-        with project.lock():
+        with project.exclusive():
             if code := builders.iso(project, host, args, made, ident):
                 raise typer.Exit(code)
     return checkout_iso(

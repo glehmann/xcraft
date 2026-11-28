@@ -55,5 +55,5 @@ def shell(
             raise typer.Exit(code)
         return
     project = prepared_project([name], arch=arch)
-    with project.lock():
+    with project.exclusive():
         rpmbuild.shell(project, name)

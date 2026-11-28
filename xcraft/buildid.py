@@ -333,7 +333,7 @@ def update(project: Project, reuse: Callable[[str, dict[str, BuildId]], bool] | 
             raise BuildIdError(msg)
         check_first_parent(project, ids)
     if changed:
-        with project.lock():
+        with project.exclusive():
             builds = load_builds(project)
             builds.ids = ids
             save_builds(project, builds)

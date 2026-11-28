@@ -184,7 +184,7 @@ def repo(
     names = list(packages or sorted(project.packages))
     if with_dependents:
         names += sorted(dependents(project.deps, names) - set(names))
-    with project.lock():
+    with project.exclusive():
         results, keys, autorev = builder.build(project, names, dev=ident, nocheck=nocheck, jobs=jobs)
         if failed := [r.name for r in results if r.failed]:
             msg = f"not built: {', '.join(failed)}"
