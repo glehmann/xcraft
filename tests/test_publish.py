@@ -84,7 +84,7 @@ def should_copy_pushed_isos_to_snapshots_rather_than_upload_them(
     shutil.copy2(image, published)
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
         stored = push_isos(project, storage, signer=signer)
-        upload.Uploader(project, storage, signer, build=False).upload_isos(snapshot, "cache-reuse", stored=stored)
+        upload.Uploader(project, storage, signer, build=False).upload_isos(snapshot, "cache-reuse", stored=stored)()
     assert any(m.startswith("copying ") and "/image.iso to " in m for m in caplog.messages)
     assert not any(m.startswith(f"uploading {published} ") for m in caplog.messages)
     assert not any(m.startswith("downloading ") and f"/{published.name} to " in m for m in caplog.messages)
@@ -875,7 +875,7 @@ def should_publish_pushed_isos_and_their_signatures_by_copy_without_downloading_
     snapshot = tmp_path / "snapshot"
     project.config.publish.stage = f"pushed-{secrets.token_hex(4)}"
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
-        upload.Uploader(project, storage, signer, build=False).upload_isos(snapshot, "pushed", stored=pushed)
+        upload.Uploader(project, storage, signer, build=False).upload_isos(snapshot, "pushed", stored=pushed)()
     assert not any(m.startswith("uploading ") and ".iso" in m for m in caplog.messages)
     tree = f"isos/9.0/{project.config.publish.stage}/pushed"
     manifest = trees.read_manifest(storage, tree, trusted=signer)
@@ -906,7 +906,7 @@ def should_publish_the_inputs_of_netinstall_isos_without_the_others(root: Path, 
     shutil.copy2(image, netinstall)
     storage = project.config.remote["main"]
     project.config.publish.stage = f"netinstall-{secrets.token_hex(4)}"
-    upload.Uploader(project, storage, signer, build=False).upload_isos(snapshot, "netinstall")
+    upload.Uploader(project, storage, signer, build=False).upload_isos(snapshot, "netinstall")()
     inputs = upload.inputs_tree(f"isos/9.0/{project.config.publish.stage}/latest")
     assert trees.download_tree(storage, inputs, tmp_path / "inputs")
     assert upload.SnapshotInputs.model_validate_json((tmp_path / "inputs" / upload.INPUTS).read_bytes()).keys
@@ -927,13 +927,37 @@ def should_number_iso_snapshots_by_stage(root: Path, tmp_path: Path) -> None:
         project.config.publish.stage = stage
         assert upload.Uploader(project, storage, None, build=False).snapshot_name() == day
         image.write_text(stage)
-        upload.Uploader(project, storage, signer, build=False).upload_isos(tmp_path, day)
+        upload.Uploader(project, storage, signer, build=False).upload_isos(tmp_path, day)()
         assert upload.Uploader(project, storage, None, build=False).snapshot_name() == f"{day}.2"
     for stage in stages:
         for name in (day, "latest"):
             prefix = f"isos/9.0/{stage}/{name}"
             assert trees.download_tree(storage, prefix, tmp_path / stage / name)
             assert (tmp_path / stage / name / ARCH / "install.iso").read_text() == stage
+
+
+def should_make_a_snapshot_the_latest_one_only_once_all_are_published(root: Path, tmp_path: Path) -> None:
+    project = Project.find()
+    storage = project.config.remote["main"]
+    signer = release_signer(project)
+    assert signer
+    project.config.publish.stage = f"{STAGE}-two-steps"
+    isos = tmp_path / "iso" / ARCH
+    isos.mkdir(parents=True)
+    image = isos / "install.iso"
+    image.write_text("first")
+    upload.Uploader(project, storage, signer, build=False).upload_isos(tmp_path, "first")()
+    latest = f"isos/9.0/{project.config.publish.stage}/latest"
+    # the next one, published, but not the latest one yet, like when the publication of another kind fails
+    image.write_text("second")
+    make_latest = upload.Uploader(project, storage, signer, build=False).upload_isos(tmp_path, "second")
+    assert trees.download_tree(storage, f"isos/9.0/{project.config.publish.stage}/second", tmp_path / "second")
+    assert (tmp_path / "second" / ARCH / "install.iso").read_text() == "second"
+    assert trees.download_tree(storage, latest, tmp_path / "before")
+    assert (tmp_path / "before" / ARCH / "install.iso").read_text() == "first"
+    make_latest()
+    assert trees.download_tree(storage, latest, tmp_path / "after")
+    assert (tmp_path / "after" / ARCH / "install.iso").read_text() == "second"
 
 
 def should_not_reuse_snapshot_names_taken_by_another_signer(root: Path) -> None:

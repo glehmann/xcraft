@@ -271,17 +271,21 @@ class Uploader:
         sources = {kind: found for kind, keys in wanted.items() if (found := self._republishable(kind, keys))}
         if not wanted or len(sources) != len(wanted):
             return None
-        name = self.snapshot_name()
+        name, latest = self.snapshot_name(), []
         for i, (kind, (source, manifest)) in enumerate(sources.items()):
             own = (
                 _repo_files(platforms, self.storage, name, _key_files(list(manifest)), keep=False)
                 if kind == "repos"
                 else {}
             )
-            if not self._copy(kind, source, name, manifest, wanted[kind], own):  # all assembled again, as `name`
+            # all assembled again, as `name`
+            if not (made := self._copy(kind, source, name, manifest, wanted[kind], own)):
                 for copied in list(sources)[: i + 1]:
                     _delete_stale(self.storage, snapshot_tree(self.project, copied, name), set())
                 return None
+            latest.append(made)
+        for make in latest:  # once all are: the latest ones stay as they were otherwise
+            make()
         return name
 
     def _inputs(self, platforms: list[Project], only: str | None, isos: list[Project]) -> dict[str, dict[str, str]]:
@@ -347,10 +351,10 @@ class Uploader:
 
     def _copy(
         self, kind: str, source: str, name: str, manifest: dict[str, str], keys: dict[str, str], own: dict[str, str]
-    ) -> bool:
+    ) -> Callable[[], None] | None:
         """Copy the snapshot `source` of `kind`, with its `manifest`, made from the input `keys`, as `name`, with the
-        commit of this publication, but its files of `own`, by path, written with their texts, in the latest snapshot
-        too, which is the new one, and return whether it could.
+        commit of this publication, but its files of `own`, by path, written with their texts, and return what makes it
+        the latest one too, if it could.
         """
         latest, target = snapshot_tree(self.project, kind, "latest"), snapshot_tree(self.project, kind, name)
         with (
@@ -362,7 +366,7 @@ class Uploader:
                     own = own | self._metalinks(target, self._repomds(source, manifest), {})
             except BuildError as e:  # a file missing in the latest snapshot
                 console.print(f"[yellow]the published {kind} cannot be republished[/]: {escape(str(e))}")
-                return False
+                return None
             for f, text in own.items():
                 (work / f).parent.mkdir(parents=True, exist_ok=True)
                 (work / f).write_text(text)
@@ -373,16 +377,34 @@ class Uploader:
                     remote.transfer(self.storage, sources, on_line)
             except remote.RemoteError as e:  # a file missing in the latest snapshot
                 console.print(f"[yellow]the published {kind} cannot be republished[/]: {escape(str(e))}")
-                return False
+                return None
             trees.write_manifest(self.storage, target, files, signer=self._signing)
             _delete_stale(self.storage, target, {*files, trees.MANIFEST})
-            if retention := self._retention(kind):
-                self._update_cumulative(target, name, files, keys, retention, on_line)
-            else:
-                self._update_latest(kind, target, files, keys, on_line)
-            pages.update_pages(self.project, self.storage, [f"{target}/", f"{latest}/"])
-        console.print(f"[bold green]✓[/] published {target}, and as {latest} (republished the matching snapshot)")
-        return True
+
+        def make_latest() -> None:
+            with activity(f"making {target} the latest {kind}", log=True) as on_line:
+                self._make_latest(kind, target, name, files, keys, on_line)
+                pages.update_pages(self.project, self.storage, [f"{target}/", f"{latest}/"])
+            console.print(f"[bold green]✓[/] published {target}, and as {latest} (republished the matching snapshot)")
+
+        return make_latest
+
+    def _make_latest(
+        self,
+        kind: str,
+        tree: str,
+        name: str,
+        manifest: dict[str, str],
+        keys: dict[str, str],
+        on_line: Callable[[str], None],
+    ) -> None:
+        """Make the snapshot `tree` of `kind`, `name`, the latest one, with its `manifest`, made from the input `keys`:
+        all its files, the cumulative ones of a stage with a retention too, then the metadata dnf switches on.
+        """
+        if retention := self._retention(kind):
+            self._update_cumulative(tree, name, manifest, keys, retention, on_line)
+        else:
+            self._update_latest(kind, tree, manifest, keys, on_line)
 
     def _repomds(self, tree: str, manifest: dict[str, str]) -> dict[str, bytes]:
         """Return the repomd.xml of the repositories of the snapshot `tree`, with its `manifest`, by repository."""
@@ -533,16 +555,16 @@ class Uploader:
         name: str,
         *,
         stored: dict[str, StoredFile],
-    ) -> None:
+    ) -> Callable[[], None]:
         """Upload the repositories of the snapshot in `src` of the `platforms`, with the keys of their packages, as
-        `name`, and make them the latest ones.
+        `name`, and return what makes them the latest ones, see _upload().
 
         The packages already in the storage, in the latest snapshot or the builds with the keys of the platforms, are
         copied there, and so are those of `stored`, which are not in `src`, by path in the snapshot, with their paths in
         the storage and SHA-256.
         """
         signed = [f"{BUILDS}/{self.signer.key}/{p.arch}/" for p, _ in platforms if not self.dev and self.signer]
-        self._upload(
+        return self._upload(
             src,
             "repos",
             name,
@@ -573,10 +595,10 @@ class Uploader:
                 } | stored
         return stored
 
-    def upload_isos(self, src: Path, name: str, *, stored: dict[str, StoredFile] | None = None) -> None:
+    def upload_isos(self, src: Path, name: str, *, stored: dict[str, StoredFile] | None = None) -> Callable[[], None]:
         """Upload the ISOs of the snapshot in `src`, in ISO_DIR, of all the architectures, as `name`, and those of
-        `stored`, copied in the storage, with their checksums, in SHA256SUMS, signed by `signer`, if any, and make them
-        the latest ones.
+        `stored`, copied in the storage, with their checksums, in SHA256SUMS, signed by `signer`, if any, and return
+        what makes them the latest ones, see _upload().
         """
         isos = src / ISO_DIR
         isos.mkdir(parents=True, exist_ok=True)
@@ -593,7 +615,7 @@ class Uploader:
             if any(iso.endswith((f"-{p.arch}.iso", f"-{p.arch}-netinstall.iso")) for iso in made)
             for name, key in iso_inputs(p, signer=self.signer).items()
         }
-        self._upload(isos, "isos", name, inputs=inputs, stored=stored or {})
+        return self._upload(isos, "isos", name, inputs=inputs, stored=stored or {})
 
     def _upload(
         self,
@@ -604,9 +626,10 @@ class Uploader:
         inputs: dict[str, str],
         stored: dict[str, StoredFile],
         dirs: list[str] | None = None,
-    ) -> None:
-        """Upload the files of `src` as the snapshot `name` of `kind`, and as the latest one too, made from the input
-        keys `inputs`, and write the pages of their directories and of the directories `dirs`.
+    ) -> Callable[[], None]:
+        """Upload the files of `src` as the snapshot `name` of `kind`, made from the input keys `inputs`, and return
+        what makes it the latest one too, and writes the pages of their directories and of the directories `dirs`: to
+        call once all the kinds published are uploaded, for a failure of any to leave all the latest ones as they were.
 
         The files the storage has already, in the latest snapshot, or in `stored`, as path and SHA-256 by file, are
         copied there, with those of `stored` not in `src`.
@@ -625,14 +648,17 @@ class Uploader:
         copies = {f: s.path for f, s in candidates.items() if manifest.get(f) == s.digest}
         with activity(f"publishing {tree}", log=True) as on_line:
             self._write(tree, manifest, {f: copies.get(f, src / f) for f in manifest}, on_line)
-            if retention := self._retention(kind):
-                self._update_cumulative(tree, name, manifest, inputs, retention, on_line)
-            else:
-                self._update_latest(kind, tree, manifest, inputs, on_line)
-            on_line("the pages of the directories")
-            dirs = [f"{tree}/", f"{latest}/", f"{inputs_tree(latest)}/", *(dirs or [])]
-            pages.update_pages(self.project, self.storage, dirs)
-        console.print(f"[bold green]✓[/] published {tree}, and as {latest}")
+
+        def make_latest() -> None:
+            with activity(f"making {tree} the latest {kind}", log=True) as on_line:
+                self._make_latest(kind, tree, name, manifest, inputs, on_line)
+                on_line("the pages of the directories")
+                pages.update_pages(
+                    self.project, self.storage, [f"{tree}/", f"{latest}/", f"{inputs_tree(latest)}/", *(dirs or [])]
+                )
+            console.print(f"[bold green]✓[/] published {tree}, and as {latest}")
+
+        return make_latest
 
     def _write(
         self,

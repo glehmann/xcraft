@@ -228,12 +228,15 @@ def _publish(  # noqa: C901, PLR0912
         )
         if uploader:
             publisher.check_checkout(project, checkout)  # which the keys of what is uploaded are computed from
-            name = uploader.snapshot_name()
+            name, latest = uploader.snapshot_name(), []
             if only != "isos":
                 write_snapshot_files(built, dest, uploader.storage, name, keep=dev is not None)
-                uploader.upload_snapshot(built, dest, name, stored=stored)
+                latest.append(uploader.upload_snapshot(built, dest, name, stored=stored))
             if with_isos:
-                uploader.upload_isos(dest, name, stored=isos)
+                latest.append(uploader.upload_isos(dest, name, stored=isos))
+            # once all the dated snapshots are: a failure before leaves all the latest ones as they were
+            for make in latest:
+                make()
             if summary:
                 _write_summary(
                     Path(summary),

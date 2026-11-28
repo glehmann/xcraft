@@ -19,7 +19,10 @@ isos/<release>/<stage>/latest/...                  a copy of this stage's latest
 `<release>` is `[publish] release` of `xcraft.toml`, like `9.0`.
 `--stage` selects the stage subdirectory for both repositories and ISOs. It defaults to the current OS user name,
 keeping developer publications separate, and can also be set as `[publish] stage`. Each stage has its own dated
-snapshots and `latest`; publishing one stage does not replace another. For example:
+snapshots and `latest`; publishing one stage does not replace another. A publication writes all its dated snapshots,
+of the repositories and of the ISOs, before making them the latest ones: when any fails, all the `latest` stay as they
+were, consistent, and the dated ones written are left to the next publication or to `xcraft prune`. In a `latest`, the
+packages come first, then the metadata, and `repomd.xml` last, which dnf switches on. For example:
 
 ```sh
 xcraft publish --to main --stage incoming --arch x86_64_v2 --key <fingerprint>
