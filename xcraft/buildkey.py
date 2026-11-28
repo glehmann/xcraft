@@ -10,7 +10,7 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from xcraft import develop
+from xcraft import links
 from xcraft.builds import load_builds, locked_packages
 from xcraft.container import BUILDENV
 from xcraft.graph import build_deps, reachable
@@ -53,8 +53,12 @@ _SAME_BUILDS: dict[str, str] = {
     "237cf1c277ddacde33ac98ea4bc6d5590549287df6e26c8b140491ec0c45da38": (
         "6bec4158f5303f57a1b4996c6901e214bf126dff1755fa651a643659f4221144"
     ),
-    # the directories of the packages developed from trees as the root parses their specs, the others untouched
+    # the directories of the packages linked to their source trees as the root parses their specs, the others untouched
     "67f03f3b9b6db2b8f5a09b573efebe0f90bc1fb23a9149a59aae954b4be4edca": (
+        "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
+    ),
+    # the mark of the packages linked to their source trees renamed, the packages not linked untouched
+    "db8df4afcf8074a2e110b21a79fff0cc4d0873b10fa47dfcea6dd73f63a4b839": (
         "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
     ),
 }
@@ -72,17 +76,17 @@ def _sha256(text: str) -> str:
 
 
 def directory(project: Project, name: str) -> str:
-    """Return the hash of the directory of the package `name`, with the tree it is developed from, if any: see The
-    package directory, and xcraft.develop.
+    """Return the hash of the directory of the package `name`, with its source tree, if any: see The package
+    directory, and xcraft.links.
     """
-    return develop.directory_hash(hash_dir(project.package_dirs[name], project.root), develop.tree(project, name))
+    return links.directory_hash(hash_dir(project.package_dirs[name], project.root), links.source_tree(project, name))
 
 
-def directories(project: Project, *, trees: bool = True) -> dict[str, str]:
-    """Return the hash of the directory of each package: see The package directory. With the trees they are developed
-    from, see directory(), unless not `trees`, for the build IDs, which they never change.
+def directories(project: Project, *, source_trees: bool = True) -> dict[str, str]:
+    """Return the hash of the directory of each package: see The package directory. With the source trees they are
+    linked to, see directory(), unless not `source_trees`, for the build IDs, which they never change.
     """
-    if trees:
+    if source_trees:
         return {name: directory(project, name) for name in project.package_dirs}
     return {name: hash_dir(path, project.root) for name, path in project.package_dirs.items()}
 

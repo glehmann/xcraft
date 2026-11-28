@@ -9,7 +9,7 @@ import shutil
 import threading
 from typing import TYPE_CHECKING
 
-from xcraft import ccache, develop, localrepo, resolution
+from xcraft import ccache, links, localrepo, resolution
 from xcraft.cache import BuildError, cache_keys, deps_repo
 from xcraft.container import DNF_LOCK, ROOT, local_repos, repo_file, run_container
 from xcraft.sources import fetch_sources, parse_manifest
@@ -25,11 +25,11 @@ if TYPE_CHECKING:
 
 
 def remove_tree(project: Project, name: str) -> None:
-    """Remove the build tree of `name`, but the BUILD/ of a package developed from a tree, which its next build
-    continues, see xcraft.develop.
+    """Remove the build tree of `name`, but the BUILD/ of a package linked to its source tree, which its next build
+    continues, see xcraft.links.
     """
     tree = project.state / "build" / name
-    if name not in develop.trees(project):
+    if name not in links.links(project):
         shutil.rmtree(tree, ignore_errors=True)
         return
     for path in tree.iterdir() if tree.is_dir() else []:
@@ -50,13 +50,13 @@ def prepare_tree(project: Project, name: str, expected: str | None = None) -> Pa
     files have the modes 0644, or 0755 for those their owners may run, and
     0444 for the archives, the directories 0755, whatever the umask, and all
     of them have the time STAGED_TIME: the same trees for the same hash. A package
-    developed from a tree has its spec and its archive, and keeps the BUILD/ of the
-    previous build tree, as it was, see xcraft.develop.
+    linked to its source tree has its spec and its archive, and keeps the BUILD/ of
+    the previous build tree, as it was, see xcraft.links.
     """
     pkg_dir = project.package_dirs[name]
     spec = main_spec(pkg_dir)
     tree = project.state / "build" / name
-    developed = develop.tree(project, name)
+    source_tree = links.source_tree(project, name)
     remove_tree(project, name)
     for directory in ("SPECS", "SOURCES"):
         (tree / directory).mkdir(parents=True)
@@ -72,7 +72,7 @@ def prepare_tree(project: Project, name: str, expected: str | None = None) -> Pa
         dest.write_bytes(data)
         dest.chmod(0o755 if executable else 0o644)
 
-    staged = develop.directory_hash(hash_dir(pkg_dir, project.root, stage), developed)
+    staged = links.directory_hash(hash_dir(pkg_dir, project.root, stage), source_tree)
     if expected is not None and staged != expected:
         msg = f"{pkg_dir.relative_to(project.root)} changed since the builds started, build it again"
         raise BuildError(msg)
@@ -84,8 +84,8 @@ def prepare_tree(project: Project, name: str, expected: str | None = None) -> Pa
         # read-only: the build tree has it hard-linked, and could change it
         archive.chmod(0o444)
         localrepo.link(archive, tree / "SOURCES" / filename)
-    if developed:
-        develop.stage(developed, tree / "SPECS" / spec.name, tree / "SOURCES")
+    if source_tree:
+        links.stage(source_tree, tree / "SPECS" / spec.name, tree / "SOURCES")
     for path in [tree, *(p for d in ("SPECS", "SOURCES") for p in [tree / d, *(tree / d).rglob("*")])]:
         if path.is_dir():
             path.chmod(0o755)
@@ -148,10 +148,10 @@ def run_build(
         "autorev": suffix,
         "replace": " ".join(replace),
         # the options of rpmbuild of build.sh, whose changes would build everything again: with --noclean, the
-        # directory of the sources of a package developed from a tree is kept, which rpmbuild -ba removes at its end
+        # directory of the sources of a package linked to its source tree is kept, which rpmbuild -ba removes
         "arch": project.arch,
         "nocheck": " ".join(
-            filter(None, ["--nocheck" if nocheck else "", "--noclean" if name in develop.trees(project) else ""])
+            filter(None, ["--nocheck" if nocheck else "", "--noclean" if name in links.links(project) else ""])
         ),
     }
     script = "".join(f"{p}={shlex.quote(value)}\n" for p, value in parameters.items()) + f". /xcraft/build.sh\n{after}"
@@ -188,8 +188,8 @@ def root_replacements(resolved: Resolved, name: str) -> list[str]:
 
 
 REFRESH = ".xcraft-refresh"
-"""The file of the build tree of a package developed from a tree, see xcraft.develop, by which its shell asks for its
-archive again, see _refreshing(), and the host tells its error, in REFRESH.error, if any."""
+"""The file of the build tree of a package linked to its source tree, see xcraft.links, by which its shell asks for
+its archive again, see _refreshing(), and the host tells its error, in REFRESH.error, if any."""
 REFRESHED_RPMBUILD = f"""
 rpmbuild() {{{{
     : > /build/{REFRESH}
@@ -206,16 +206,16 @@ rpmbuild() {{{{
     local undefined parsed
     undefined=$(sed 's/^/--undefine /' /etc/xcraft/undefined.list)
     parsed=$(python3 /xcraft/chroot.py rpmspec -P $undefined /build/SPECS/{{spec}} </dev/null) \\
-        && printf '%s\\n' "$parsed" | python3 /xcraft/{develop.SYNC} && command rpmbuild "$@"
+        && printf '%s\\n' "$parsed" | python3 /xcraft/{links.SYNC} && command rpmbuild "$@"
 }}}}
 """
-"""The rpmbuild of the shell of a package developed from a tree, with its `{spec}`: with the archive of the tree as it
-is then, its directories synchronized with it, like a build."""
+"""The rpmbuild of the shell of a package linked to its source tree, with its `{spec}`: with the archive of the tree as
+it is then, its directories synchronized with it, like a build."""
 
 
 @contextlib.contextmanager
 def _refreshing(project: Project, name: str, tree: Path) -> Generator[None]:
-    """Make the archive of the tree `name` is developed from in its build tree `tree` again, whenever its shell asks,
+    """Make the archive of the source tree of `name` in its build tree `tree` again, whenever its shell asks,
     meanwhile, see REFRESH: with the files of the tree as they are then, like a build, rather than as they were when
     the shell opened.
     """
@@ -226,9 +226,9 @@ def _refreshing(project: Project, name: str, tree: Path) -> Generator[None]:
             if not request.exists():
                 continue
             try:
-                if developed := develop.tree(project, name):
-                    develop.archive(developed, tree / "SOURCES")
-            except develop.DevelopError as e:
+                if source_tree := links.source_tree(project, name):
+                    links.archive(source_tree, tree / "SOURCES")
+            except links.LinkError as e:
                 request.with_name(f"{REFRESH}.error").write_text(f"{e}\n")
             request.unlink(missing_ok=True)
 
@@ -260,7 +260,7 @@ def shell(project: Project, name: str) -> None:
     in the root. The build tree is the one of the host, in .xcraft/build/, where its files can be edited, and its
     packages are. Its dependencies are their development builds, as last built, if any. dnf has the upstream
     repositories too, disabled, to try the packages not pinned yet: dnf --enablerepo='*' install <package>. For a
-    package developed from a tree, rpmbuild unpacks the tree as it is when it runs, see _refreshing() and
+    package linked to its source tree, rpmbuild unpacks the tree as it is when it runs, see _refreshing() and
     REFRESHED_RPMBUILD.
     """
     from xcraft.devbuilds import built_dev_suffixes  # noqa: PLC0415, which imports the builds
@@ -278,7 +278,7 @@ def shell(project: Project, name: str) -> None:
         ("in the root", "root, a shell where the builds run", "cyan"),
     ]
     upstream = repo_file(project, enabled=False)
-    developed = name in develop.trees(project)
+    linked = name in links.links(project)
     after = (
         f"printf %s {shlex.quote(upstream)} | sudo tee /etc/yum.repos.d/upstream.repo >/dev/null"
         f" && echo '%_topdir /build' > {ROOT}$HOME/.rpmmacros && mkdir -p ~/bin"
@@ -288,7 +288,7 @@ def shell(project: Project, name: str) -> None:
             for name, command in SHELL_COMMANDS.items()
         )
         + """ && echo 'PATH=~/bin:$PATH' >> ~/.bashrc"""
-        + (f" && printf %s {shlex.quote(REFRESHED_RPMBUILD.format(spec=spec))} >> ~/.bashrc" if developed else "")
+        + (f" && printf %s {shlex.quote(REFRESHED_RPMBUILD.format(spec=spec))} >> ~/.bashrc" if linked else "")
         + " && cd /build"
         ' && dim= bold= cyan= off= && if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then'
         " dim=$'\\e[2m' bold=$'\\e[0;1m' cyan=$'\\e[0;1;36m' off=$'\\e[0m'; fi"
@@ -298,5 +298,5 @@ def shell(project: Project, name: str) -> None:
         )
         + " && exec bash -l"
     )
-    with _refreshing(project, name, tree) if developed else contextlib.nullcontext():
+    with _refreshing(project, name, tree) if linked else contextlib.nullcontext():
         run_build(project, name, repo, "p", replace=replace, after=after, network=True, volumes=local_repos(project))

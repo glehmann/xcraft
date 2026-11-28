@@ -24,7 +24,7 @@ import watchfiles
 from pydantic import BaseModel, ConfigDict
 
 import xcraft
-from xcraft import buildid, buildkey, develop, process, remote
+from xcraft import buildid, buildkey, links, process, remote
 from xcraft.cache import cached_builds, release_suffix
 from xcraft.display import activity, console
 from xcraft.hosts import Host, connected, ssh_host
@@ -163,30 +163,30 @@ def provision(name: str) -> None:
         )
 
 
-def _copy_tree(host: Host, tree: Path, path: str) -> None:
-    """Copy the tree `tree` to `path` on `host`, like the checkout: its files git has and those it does not ignore,
-    with .git, for the commit of its files, see xcraft.develop.tree().
+def _copy_source_tree(host: Host, tree: Path, path: str) -> None:
+    """Copy the source tree `tree` to `path` on `host`, like the checkout: its files git has and those it does not
+    ignore, with .git, for the commit of its files, see xcraft.links.source_tree().
     """
     _rsync(host, "--delete", "--exclude=/.jj/", "--filter=:- .gitignore", f"{tree}/", f"{host.destination}:{path}/")
 
 
-def _copy_trees(project: Project, host: Host, remote: str) -> dict[str, str]:
-    """Copy the trees the packages of `project` are developed from, see xcraft.develop, to `host`, in the state of its
-    copy of the checkout, `remote`, which it keeps, and point its develop.json to them, or remove it without any, and
+def _copy_source_trees(project: Project, host: Host, remote: str) -> dict[str, str]:
+    """Copy the source trees the packages of `project` are linked to, see xcraft.links, to `host`, in the state of its
+    copy of the checkout, `remote`, which it keeps, and point its links.json to them, or remove it without any, and
     return where they are there, by package: with the same files and HEAD, the trees are the same commits there, and
     their builds have the same keys.
     """
-    if not (developed := develop.trees(project)):
-        process.run(host.ssh(f"rm -f {remote}/.xcraft/develop.json"), capture=True)
+    if not (linked := links.links(project)):
+        process.run(host.ssh(f"rm -f {remote}/.xcraft/links.json"), capture=True)
         return {}
     there = process.run(host.ssh(f"cd {remote} && pwd"), capture=True).stdout.strip()
-    paths = {name: f"{there}/.xcraft/trees/{name}" for name in developed}
+    paths = {name: f"{there}/.xcraft/source-trees/{name}" for name in linked}
     process.run(host.ssh(shlex.join(["mkdir", "-p", *paths.values()])), capture=True)
-    for name, tree in developed.items():
-        _copy_tree(host, tree, paths[name])
-    with tempfile.TemporaryDirectory(prefix="xcraft-develop-") as tmp:
-        (Path(tmp) / "develop.json").write_text(json.dumps(paths, indent=1, sort_keys=True))
-        _rsync(host, f"{tmp}/develop.json", f"{host.destination}:{there}/.xcraft/develop.json")
+    for name, tree in linked.items():
+        _copy_source_tree(host, tree, paths[name])
+    with tempfile.TemporaryDirectory(prefix="xcraft-link-") as tmp:
+        (Path(tmp) / "links.json").write_text(json.dumps(paths, indent=1, sort_keys=True))
+        _rsync(host, f"{tmp}/links.json", f"{host.destination}:{there}/.xcraft/links.json")
     return paths
 
 
@@ -205,19 +205,19 @@ def _copy_changed(
     """Copy the trees of `changes` to `host`, see _syncing(), warning about those that cannot be."""
     for tree in {t for _, path in changes for t in trees if Path(path).is_relative_to(t)}:
         try:
-            _copy_tree(host, tree, paths[trees[tree]])
+            _copy_source_tree(host, tree, paths[trees[tree]])
         except (OSError, subprocess.CalledProcessError) as e:
             console.print(f"[yellow]warning[/]: {tree} not copied to the builder: {e}")
 
 
 @contextmanager
 def _syncing(project: Project, host: Host, paths: dict[str, str]) -> Generator[None]:
-    """Copy each tree a package is developed from to its copy on `host`, at `paths`, see _copy_tree(), whenever its
-    files change, meanwhile: for the shell of the builder, which archives it again for each rpmbuild, see
+    """Copy the source tree of each linked package to its copy on `host`, at `paths`, see _copy_source_tree(), whenever
+    its files change, meanwhile: for the shell of the builder, which archives it again for each rpmbuild, see
     xcraft.rpmbuild.REFRESH. The changes are polled when inotify cannot watch them, like with too many of its
     instances.
     """
-    trees, stop = {Path(t).resolve(): name for name, t in develop.trees(project).items() if name in paths}, Event()
+    trees, stop = {Path(t).resolve(): name for name, t in links.links(project).items() if name in paths}, Event()
 
     def sync() -> None:
         try:
@@ -267,8 +267,8 @@ class _Copy(NamedTuple):
     """Where the copy is, relative to the home of the user of the builder."""
     prefix: list[str]
     """The command of the xcraft of the builder, with the options of the checkout."""
-    trees: dict[str, str]
-    """Where the trees the packages are developed from are copied there, by package, see _copy_trees()."""
+    source_trees: dict[str, str]
+    """Where the source trees the packages are linked to are copied there, by package, see _copy_source_trees()."""
 
     @property
     def destination(self) -> str:
@@ -308,8 +308,8 @@ def _copied(project: Project, name: str) -> Generator[_Copy]:
 
     The copy is the working tree, the files git has and those it does not ignore, with .git, for the build IDs, its
     repository for a worktree, see _copy_git(), but not .xcraft/, which the builder keeps, with its caches, and the
-    trees the packages are developed from, see _copy_trees(). Its builds are numbered against the branch of this
-    checkout, when one is named, see xcraft.buildid.named(), which the copy may not tell, like a bookmark of jj.
+    source trees the packages are linked to, see _copy_source_trees(). Its builds are numbered against the branch of
+    this checkout, when one is named, see xcraft.buildid.named(), which the copy may not tell, like a bookmark of jj.
     """
     remote = f"{ROOT}/{project.id}"
     with tempfile.TemporaryDirectory(prefix="xcraft-builder-") as tmp, connected(ssh_host(name)) as host:
@@ -324,10 +324,10 @@ def _copied(project: Project, name: str) -> Generator[_Copy]:
             _rsync(host, *filters, f"{project.root}/", f"{destination}/")
             if state := [p for p in ("dev-builds.json", "key") if (project.state / p).exists()]:
                 _rsync(host, "--relative", *(f"{project.root}/./.xcraft/{p}" for p in state), f"{destination}/")
-            trees = _copy_trees(project, host, remote)
+            source_trees = _copy_source_trees(project, host, remote)
             xcraft_command = _xcraft(host, Path(tmp))
         branch = buildid.named(project)
-        copy = _Copy(host, remote, [*xcraft_command, *(["--maintenance", branch] if branch else [])], trees)
+        copy = _Copy(host, remote, [*xcraft_command, *(["--maintenance", branch] if branch else [])], source_trees)
         with activity(f"checking the xcraft of {name}"):
             if (there := copy.keys("--recipe")["recipe"]) != (here := buildkey.recipe(project)):
                 msg = f"{name} runs another xcraft, of the recipe {there[:12]}, rather than {here[:12]}: the same one"
@@ -559,9 +559,9 @@ def reproduce(project: Project, name: str, args: list[str], dev: str | None) -> 
 def shell(project: Project, name: str, package: str) -> int:
     """Open xcraft shell for `package` on the builder `name` of the architecture of `project`, in a copy of the
     checkout, see _copied(), with the source archives here, see _send_sources(), and return its exit code: its build
-    tree is the one of the builder, which keeps it. The trees the packages are developed from are copied there again
+    tree is the one of the builder, which keeps it. The source trees the packages are linked to are copied there again
     whenever they change, see _syncing().
     """
-    with _copied(project, name) as copy, _syncing(project, copy.host, copy.trees):
+    with _copied(project, name) as copy, _syncing(project, copy.host, copy.source_trees):
         _send_sources(project, name, copy)
         return copy.run("shell", package, "--arch", project.arch, "--local")

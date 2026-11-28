@@ -1,8 +1,9 @@
-"""Synchronize the directories of the sources of a package developed from a tree with its archive, before rpmbuild.
+"""Synchronize the directories of the sources of a package linked to its source tree with its archive, before
+rpmbuild.
 
 Run in the build environment, out of the root, before each rpmbuild of a build tree, with the spec on its input as
-rpmspec -P parses it in the root, with the macros of its packages, like rpmbuild: ``develop.py < <parsed spec>``. The
-directories are those of the %setup of the %prep xcraft.develop rewrote, of the branches of its %if taken, which its
+rpmspec -P parses it in the root, with the macros of its packages, like rpmbuild: ``sync.py < <parsed spec>``. The
+directories are those of the %setup of the %prep xcraft.links rewrote, of the branches of its %if taken, which its
 MARK lines name, with the archive. The files of the archive a directory has with other contents, or other modes, or
 misses, are written; the others keep their times, so that the build in the directory, kept from the previous one, makes
 only what changed, like a build in the tree. The files of the previous archive it does not have anymore are removed, as
@@ -16,8 +17,8 @@ import sys
 import tarfile
 from pathlib import Path
 
-MARK = ": xcraft develop "
-"""The start of the line of %prep naming the archive and the directory to synchronize with it, see xcraft.develop."""
+MARK = ": xcraft sync "
+"""The start of the line of %prep naming the archive and the directory to synchronize with it, see xcraft.links."""
 
 
 def _remove(path: Path) -> None:
@@ -50,7 +51,7 @@ def _synced(archive: tarfile.TarFile, member: tarfile.TarInfo, path: Path) -> bo
 
 def _sync(archive_path: str) -> None:
     """Synchronize the current directory with the archive `archive_path`."""
-    listing = Path("..") / f".xcraft-develop-{Path.cwd().name}.json"
+    listing = Path("..") / f".xcraft-sync-{Path.cwd().name}.json"
     previous = set(json.loads(listing.read_text())) if listing.exists() else set()
     files, written = set(), 0
     with tarfile.open(archive_path) as archive:
@@ -67,7 +68,7 @@ def _sync(archive_path: str) -> None:
     for name in sorted(previous - files):
         _remove(Path(name))
     listing.write_text(json.dumps(sorted(files)))
-    sys.stdout.write(f"xcraft develop: {written} files written, {len(previous - files)} removed, of {len(files)}\n")
+    sys.stdout.write(f"xcraft sync: {written} files written, {len(previous - files)} removed, of {len(files)}\n")
 
 
 def main() -> None:

@@ -20,10 +20,10 @@ writing of the packages; *after* is what xcraft does once rpmbuild is done.
 | ocaml | 478 | 6 | 70 | 1 | 4 | 296 | 97 | 2 |
 | openvswitch | 812 | 10 | 541 | 5 | 12 | 213 | 28 | 2 |
 
-xapi and ocaml were compiled without the cache of dune, which an iteration gets with `--dune-cache`: with it, a build of xapi compiles in
-4 s, and runs its tests in 2 s. The kernel was not measured there: its compiler cache and its build tree do not fit
-in the 16 GB of `/tmp` the measurements used. It was later, with blktap, built from their trees: see
-[Incremental builds](#incremental-builds-xcraft-develop).
+xapi and ocaml were compiled without the cache of dune, which an iteration gets with `--dune-cache`: with it, a build of
+xapi compiles in 4 s, and runs its tests in 2 s. The kernel was not measured there: its compiler cache and its build
+tree do not fit in the 16 GB of `/tmp` the measurements used. It was later, with blktap, built from their trees: see
+[Incremental builds](#incremental-builds-xcraft-link).
 
 Besides the builds, xcraft resolved the build roots and recorded what rpm generated for the builds before and after
 them, which, for a small package, took several times as long as its build: see below.
@@ -96,27 +96,27 @@ parsing the specs.
 `xcraft boot` and `xcraft iso` also take the ISO CI published, signed with a key of the builds of the storage, rather
 than making one signed with the developer's key, when they are not given `--key`.
 
-### Incremental builds: `xcraft develop`
+### Incremental builds: `xcraft link`
 
 Compiling dominates the builds above, even with the compiler cache: 115 s for xen, 136 s for qemu, 541 s for
-openvswitch, while a change of a developer recompiles a few files. `xcraft develop <tree>` builds a package from the git
-tree of its project, as it is, and keeps the directory of its sources from one build to the next, for `make`, or dune,
-to make only what changed, like a build in the tree. The development builds of the checkout only: the builds are not
-reproducible anymore, and the final builds, `publish` and `push` refuse the packages developed from trees. See
-[Builds](builds.md#developing-from-a-projects-tree) for what it does, and [Iterating on a package](iterating.md) for
-how to use it.
+openvswitch, while a change of a developer recompiles a few files. `xcraft link <tree>` links a package to the git
+tree of its project, its source tree, to build it as it is, and keeps the directory of its sources from one build to
+the next, for `make`, or dune, to make only what changed, like a build in the tree. The development builds of the
+checkout only: the builds are not reproducible anymore, and the final builds, `publish` and `push` refuse the linked
+packages. See [Builds](builds.md#linking-a-package-to-its-source-tree) for what it does, and
+[Iterating on a package](iterating.md) for how to use it.
 
 **Keeping the directory of the sources.** rpmbuild removes it after a successful build, and xcraft makes a new build
-tree for each build, `.xcraft/build/<pkg>/`. For a package developed from a tree:
+tree for each build, `.xcraft/build/<pkg>/`. For a package linked to its source tree:
 
 - rpmbuild runs with `--noclean`, which skips that removal;
 - xcraft removes and stages the build tree as usual, but keeps its `BUILD/`;
-- the spec's main archive is the tree, `xcraft-develop.tar`, as `git archive` makes it of a commit of its files,
+- the spec's main archive is the tree, `xcraft-tree.tar`, as `git archive` makes it of a commit of its files,
   untracked ones too, but those git ignores, the same commit for the same files; its patches are dropped, as the tree
   has them, as commits;
 - each `%setup` or `%autosetup` of `%prep` unpacking it, without `-T`, becomes `%setup -q -T -D -n <dir>`, with the
   other archives it unpacks, `-a` and `-b`, which neither unpacks the main archive nor removes the directory; before
-  `rpmbuild`, `develop.py` of the build environment, out of the root of the builds, synchronizes the directory, which a
+  `rpmbuild`, `sync.py` of the build environment, out of the root of the builds, synchronizes the directory, which a
   line of `%prep` names, with the archive: it writes the files whose contents differ, removes those the tree no longer
   has, and leaves the others as they are, with their times. The rest of `%prep` runs as usual.
 
@@ -212,7 +212,7 @@ only when `configure.ac` or a `Makefile.am` changed is up to the spec, or would 
 ### Synchronizing only what git changed
 
 The kernel's tree is archived whole, 2.5 s, then compared whole with the directory of the sources, 7.5 s: 4 % of an
-iteration. Giving `develop.py` the files changed since the commit of the previous build, as `git diff` lists them,
+iteration. Giving `sync.py` the files changed since the commit of the previous build, as `git diff` lists them,
 would save most of it.
 
 ### Directories of the sources without their versions

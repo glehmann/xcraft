@@ -1,4 +1,4 @@
-"""Packages built from the git trees of their projects: xcraft develop."""
+"""Packages linked to their source trees, the git trees of their projects: xcraft link and xcraft unlink."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import pytest
 
 from tests import commit_base, copy_project, git, xcraft
 from xcraft import builders
-from xcraft.develop import ARCHIVE, DevelopError, spec_text
+from xcraft.links import ARCHIVE, LinkError, spec_text
 from xcraft.project import Project
 
 SPEC = """\
@@ -58,9 +58,7 @@ def should_unpack_the_tree_instead_of_the_sources_and_patches() -> None:
     assert "Patch" not in spec
     assert "%patch" not in spec
     assert "%autopatch" not in spec
-    assert (
-        ": xcraft develop %{SOURCE0} %{_builddir}/%{name}-%{version}\n%setup -q -T -D -n %{name}-%{version}\n" in spec
-    )
+    assert ": xcraft sync %{SOURCE0} %{_builddir}/%{name}-%{version}\n%setup -q -T -D -n %{name}-%{version}\n" in spec
     assert "cp hello.in hello.txt" in spec  # the rest as it is
     # in the directory of the builds of the package, for the cache of the compilers
     assert "%setup -q -T -D -n linux-%{usver}\n" in spec_text(SPEC.replace("-p1", "-p1 -n linux-%{usver}"))
@@ -71,11 +69,11 @@ def should_unpack_the_tree_instead_of_the_sources_and_patches() -> None:
     assert "%setup -q -T -D -n a -a 1\n" in spec
     assert "%setup -q -T -D -n b -a 1\n" in spec
     assert "%setup -q -D -T -n b -a 2\n" in spec
-    assert spec.count(": xcraft develop %{SOURCE0}") == 2
+    assert spec.count(": xcraft sync %{SOURCE0}") == 2
     # the old syntax of %patch too
     assert "%patch" not in spec_text(SPEC.replace("%autosetup -p1", "%setup -q\n%patch0 -p1"))
     # without %setup: nothing to replace with the tree
-    with pytest.raises(DevelopError, match="no %setup nor %autosetup in its %prep"):
+    with pytest.raises(LinkError, match="no %setup nor %autosetup in its %prep"):
         spec_text(SPEC.replace("%autosetup -p1\n", ""))
 
 
@@ -108,10 +106,10 @@ def should_build_from_the_tree_as_it_is(root: Path, tree: Path) -> None:
     sources = root / ".xcraft/build/trivial/BUILD/trivial-1.0"
     sources.mkdir(parents=True)
     (sources / "configure").write_text("left by a failed build\n")
-    code, output = xcraft("develop", str(tree))
+    code, output = xcraft("link", str(tree))
     assert code == 0, output
-    assert f"trivial: developed from {tree}" in output
-    code, output = xcraft("develop")
+    assert f"trivial: linked to {tree}" in output
+    code, output = xcraft("link")
     assert code == 0, output
     assert f"trivial ← {tree} v1.0" in output
     code, output = xcraft("build", "trivial")
@@ -150,7 +148,7 @@ def should_build_from_the_tree_on_a_builder(root: Path, tree: Path, builder: Pat
     copy = builder / builders.ROOT / Project.find().id
     copy_project(copy, build_environment)
     sources = copy / ".xcraft/build/trivial/BUILD/trivial-1.0"
-    assert xcraft("develop", str(tree))[0] == 0
+    assert xcraft("link", str(tree))[0] == 0
     code, output = xcraft("build", "trivial")
     assert code == 0, output
     assert (sources / "hello.txt").read_text() == "hello from the tree\n"
@@ -162,10 +160,10 @@ def should_build_from_the_tree_on_a_builder(root: Path, tree: Path, builder: Pat
     assert code == 0, output
     assert (sources / "hello.txt").read_text() == "hello, edited\n"
     assert " ready" in xcraft("status", "--full", "trivial")[1]
-    # developing nothing anymore there either
-    assert xcraft("develop", "--stop")[0] == 0
+    # linked to nothing anymore there either
+    assert xcraft("unlink")[0] == 0
     xcraft("build", "trivial")  # from the sources of the spec, which the project lacks
-    assert not (copy / ".xcraft/develop.json").exists()
+    assert not (copy / ".xcraft/links.json").exists()
 
 
 def _wait_for(path: Path) -> None:
@@ -217,7 +215,7 @@ def _shell(typed: str) -> tuple[int, str]:
 
 
 def should_unpack_the_tree_as_it_is_for_each_rpmbuild_of_the_shell(root: Path, tree: Path) -> None:
-    assert xcraft("develop", str(tree))[0] == 0
+    assert xcraft("link", str(tree))[0] == 0
     build = root / ".xcraft/build/trivial"
     edit = _edited_once(build / "opened", tree)
     # edited once the shell is open, then unpacked by its rpmbuild, on one line
@@ -234,8 +232,8 @@ def should_unpack_the_tree_as_it_is_for_each_rpmbuild_of_the_shell(root: Path, t
 def should_copy_the_tree_to_the_builder_as_it_changes_during_its_shell(
     root: Path, tree: Path, builder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert xcraft("develop", str(tree))[0] == 0
-    copy = builder / builders.ROOT / Project.find().id / ".xcraft/trees/trivial"
+    assert xcraft("link", str(tree))[0] == 0
+    copy = builder / builders.ROOT / Project.find().id / ".xcraft/source-trees/trivial"
     # the xcraft of the builder waiting, in its shell, for the copy of the tree edited here meanwhile
     fake = tmp_path / "xcraft-there"
     fake.write_text(
@@ -252,29 +250,29 @@ def should_copy_the_tree_to_the_builder_as_it_changes_during_its_shell(
     assert (copy / "hello.in").read_text() == "hello, edited in the shell\n"
 
 
-def should_refuse_final_builds_until_developing_stops(root: Path, tree: Path) -> None:
+def should_refuse_final_builds_until_unlinked(root: Path, tree: Path) -> None:
     # which the development builds make, to sign the final ones with
     assert xcraft("key", "create", "--name", "test")[0] == 0
-    assert xcraft("develop", str(tree))[0] == 0
+    assert xcraft("link", str(tree))[0] == 0
     code, output = xcraft("build", "--final", "trivial")
     assert code == 1, output
-    assert "final builds with packages developed from trees, trivial: xcraft develop --stop first" in output
-    code, output = xcraft("develop", "--stop")
+    assert "final builds with packages linked to their source trees, trivial: xcraft unlink first" in output
+    code, output = xcraft("unlink")
     assert code == 0, output
-    assert "stopped developing trivial" in output
-    assert xcraft("develop")[1].endswith("no package developed from a tree\n")
+    assert "unlinked trivial" in output
+    assert xcraft("link")[1].endswith("no package linked\n")
 
 
-def should_reject_trees_and_packages_it_cannot_develop(root: Path, tmp_path: Path) -> None:
-    code, output = xcraft("develop", str(tmp_path))
+def should_reject_trees_and_packages_it_cannot_link(root: Path, tmp_path: Path) -> None:
+    code, output = xcraft("link", str(tmp_path))
     assert code == 2
     assert "is not a git tree" in re.sub(r"[│\s]+", " ", output)
     other = tmp_path / "other"
     other.mkdir()
     git(other, "init", "-q")
-    code, output = xcraft("develop", str(other))
+    code, output = xcraft("link", str(other))
     assert code == 2
     assert "no package matches the repository other, give it with --package" in re.sub(r"[│\s]+", " ", output)
-    code, output = xcraft("develop", "--stop", "trivial")
+    code, output = xcraft("unlink", "trivial")
     assert code == 2
-    assert "not developed from a tree: trivial" in re.sub(r"[│\s]+", " ", output)
+    assert "not linked to a source tree: trivial" in re.sub(r"[│\s]+", " ", output)

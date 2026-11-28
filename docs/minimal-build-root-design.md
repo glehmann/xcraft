@@ -64,7 +64,7 @@ Only in xcraft's image, 57:
 Only in mock's root, 10: the full `coreutils` rather than `coreutils-single`, and the libraries of the full `curl`.
 
 xcraft also runs Python in the builds themselves: `macros.archives` runs `/usr/bin/python3 /xcraft/archives.py` at
-the end of every `%install`, and the `%prep` of a development build from a tree runs `python3 /xcraft/develop.py`.
+the end of every `%install`, and the `%prep` of a package linked to its source tree runs `python3 /xcraft/sync.py`.
 
 ## How small the root can be
 
@@ -172,8 +172,8 @@ podman masks some of its files, so `/proc` is bound from the container's. The ro
 - `archives.py` becomes a Lua macro in `macros.archives`: rpm's Lua has `io` and `posix`, enough to rewrite the
   member headers of the archives, as `archives.py` does without `ar` or `objcopy`, which fail on the archives of
   objects that are not ELF.
-- `develop.py` runs from the tools before `rpmbuild`, on the directory of the sources kept from the previous build,
-  in `/build`; the `%prep` of the development tree no longer runs it.
+- `sync.py` runs from the tools before `rpmbuild`, on the directory of the sources kept from the previous build, in
+  `/build`; the `%prep` of a package linked to its source tree no longer runs it.
 
 ### Spec parsing
 
@@ -266,7 +266,7 @@ could not canonicalize the host name: `/etc/hosts` of the root needs the name of
 - Two configurations of rpm: the tools parse the specs with the macro files of the root, where one rpm does both
   today. Both are pinned at the same versions, but the macros running commands or Lua run them in the tools.
 - A boundary to keep: the tools are out of the keys only while nothing of theirs changes what a build makes. It holds,
-  `record.py` records, `parse.py` makes the graph of the dependencies, and `develop.py` runs for the development builds
+  `record.py` records, `parse.py` makes the graph of the dependencies, and `sync.py` runs for the linked packages
   only, but a later step on what the builds make, run from the tools, would need the recipe again.
 - The specs lose what they used without requiring it: `tzdata`, among the packages leaving, for a test formatting
   dates in a time zone. That is the goal, but work on the specs inherited from upstream.
@@ -294,7 +294,7 @@ all the packages of xcp-ng-dist, with their tests, before that change is pushed:
 ## Plan
 
 1. The root in the image and the chroot of the helper, for the native architecture, with `archives.py` in Lua and
-   `develop.py` outside the root.
+   `sync.py` outside the root.
 2. The parsing of the specs with the root's macros.
 3. The split of the lock and of the keys.
 4. The emulated architectures, from native tools.

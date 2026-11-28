@@ -216,19 +216,19 @@ Without `--host`, `--baseurl` gives where the hosts find the repository, for ins
 directory, to copy at the same place on the hosts. Bringing a host back to an earlier state, like after a change is
 dropped, is up to the developer, like restoring a btrfs snapshot.
 
-## Developing from a project's tree
+## Linking a package to its source tree
 
 A patchset applies to the version the package has. To build a package from the tree of its project as it is, like a
-branch of xapi on master, ahead of the packaged version, or of xs-opam-repo with it, `xcraft develop` takes the trees,
-for the development builds of the checkout, until `--stop`:
+branch of xapi on master, ahead of the packaged version, or of xs-opam-repo with it, `xcraft link` links the package
+to the tree, its source tree, for the development builds of the checkout, until `xcraft unlink`:
 
 ```
-xcraft develop ../xs-opam-repo ../xen-api   # the packages named after their repositories, like patchset
-xcraft develop ../xen-api --package xapi    # or named
-xcraft develop                              # those developed from trees
-xcraft build xapi                           # xs-opam-repo from its tree, then xapi against it
+xcraft link ../xs-opam-repo ../xen-api   # the packages named after their repositories, like patchset
+xcraft link ../xen-api --package xapi    # or named
+xcraft link                              # the packages linked
+xcraft build xapi                        # xs-opam-repo from its tree, then xapi against it
 xcraft repo xapi --host root@testhost --upgrade
-xcraft develop --stop                       # or --stop xapi
+xcraft unlink                            # or xcraft unlink xapi
 ```
 
 The build of such a package takes the files of the tree, committed or not, untracked ones too, but those git ignores:
@@ -247,12 +247,12 @@ it is then, before running: the edits of the tree during the shell are unpacked 
 changes, while the shell runs.
 
 The tree is an input of the cache key of the builds of the package, but not of its build ID, which never changes
-`xcraft.builds`: they are development builds, and so are those of the packages built against it. The trees are a
-setting of the checkout, in `.xcraft/develop.json`, which every command shows; the final builds, `publish` and `push`
+`xcraft.builds`: they are development builds, and so are those of the packages built against it. The links are a
+setting of the checkout, in `.xcraft/links.json`, which every command shows; the final builds, `publish` and `push`
 refuse them.
 
 See [Iterating on a package](iterating.md) for how to use it, and
-[faster development iterations](dev-iteration.md#incremental-builds-xcraft-develop) for its design and measurements.
+[faster development iterations](dev-iteration.md#incremental-builds-xcraft-link) for its design and measurements.
 
 ## Remote builders
 
@@ -273,10 +273,10 @@ cache, with their logs and `xcraft.builds`: the same builds as local ones, of th
 use as they are. The development builds here the builder lacks, of the keys the packages have there, are sent to it
 first, rather than made again there, like those of the dependencies built here: the remote storage never has them. So
 are the source archives here it lacks that the remote storage does not have either, like those of the packages
-imported here, from git LFS, not pushed yet. The trees the packages are developed from, see
-[Developing from a project's tree](#developing-from-a-projects-tree), are copied too, the same way, in the state of the
-copy there, which their builds use: the same files and HEAD make the same commits there, and so the same keys. The
-builder keeps its caches, and needs podman, rootless, gpg, git, uv, rsync and flock only, which
+imported here, from git LFS, not pushed yet. The source trees the packages are linked to, see
+[Linking a package to its source tree](#linking-a-package-to-its-source-tree), are copied too, the same way, in the
+state of the copy there, which their builds use: the same files and HEAD make the same commits there, and so the same
+keys. The builder keeps its caches, and needs podman, rootless, gpg, git, uv, rsync and flock only, which
 xcraft checks first, and `xcraft doctor` too. `xcraft doctor --fix` provisions the builders that lack them, from an
 SSH account with sudo only: it installs uv for the account, with the installer of uv, then runs the same xcraft there,
 `xcraft doctor --fix --builder`, which installs the rest with the package manager of the builder, asking for the

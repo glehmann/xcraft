@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Literal
 from rich.markup import escape
 from rich.text import Text
 
-from xcraft import buildid, buildkey, ccache, container, develop, lint, pinned, remote, resolution
+from xcraft import buildid, buildkey, ccache, container, links, lint, pinned, remote, resolution
 from xcraft.builds import load_builds
 from xcraft.cache import (
     NOCHECK,
@@ -978,7 +978,7 @@ def build(
     `jobs` packages build at once, default_jobs() by default, those independent of each other, see _Run.build().
     """
     if dev is None:
-        develop.check_none(project, "final builds")
+        links.check_none(project, "final builds")
     if not dry_run:
         update_build_ids(project)
     for attempt in (0, 1):
