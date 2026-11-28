@@ -88,7 +88,7 @@ Paths below are relative to `xcraft/`.
 | Build scheduling, execution, validation | `build.py`, `progress.py`, `rpmbuild.py`, `checks.py`, `lint.py`, `container.py`; in `buildenv/`, `build.sh` and the recording scripts `record.py`, `made.py`, `rpmdeps.py`, `requires.py` |
 | Source downloads, imports, version bumps, patches | `sources.py`, `importer.py`, `commands/bump.py`, `release.py`, `patchset.py` |
 | Local RPM repositories or metadata | `localrepo.py`, `repodata.py`, `commands/repo.py` |
-| Snapshot assembly or publication | `publish.py` and `_Assembler`, `upload.py` and `Uploader`; orchestration in `commands/publish.py`, its ISOs in `iso.pushed_snapshot_isos()` |
+| Snapshot assembly or publication | `publish.py` and `_Assembler`, `upload.py` and `Uploader`, with the snapshot files like the .repo ones; orchestration in `commands/publish.py`, its ISOs in `iso.pushed_snapshot_isos()` and `iso.check_emulated_isos()` |
 | Remote transfers, verified trees, upstream mirror | `remote.py`, `trees.py`, `upstream_copy.py`, `pushing.py`, `commands/push.py`; directory HTML in `remote_pages.py` |
 | Signing or compiler-cache sharing | `signing.py`, `ccache.py` |
 | Installer images or local VMs | `iso.py`, `buildenv/iso.py`, `vm.py`, `commands/boot.py` |

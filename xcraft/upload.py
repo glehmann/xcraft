@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 from rich.markup import escape
 
-from xcraft import branches, metalink, remote, remote_pages, repodata, trees
+from xcraft import branches, contents, metalink, remote, remote_pages, repodata, trees
 from xcraft.cache import BUILDS, BuildError, build_path, cache_keys
 from xcraft.display import activity, console
 from xcraft.iso import iso_inputs
@@ -23,7 +23,7 @@ from xcraft.localrepo import OUTPUT_MARKER
 from xcraft.process import sha256_of
 from xcraft.project import INTERNAL
 from xcraft.publish import ISO_DIR, REPO, StoredFile, published_packages, snapshot_key, snapshot_tree, trusted_key
-from xcraft.signing import Signer, key_signer
+from xcraft.signing import KEY_FILE, Signer, key_signer, repo_keys
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -57,6 +57,36 @@ class SnapshotInputs(BaseModel):
 def inputs_tree(latest: str) -> str:
     """Return the tree of what the latest snapshot `latest` was made from, out of it, in the storage."""
     return f"{INTERNAL}/inputs/{latest}"
+
+
+def repo_file(project: Project) -> str:
+    """Return the name of the .repo file of the platform `project`, in its snapshots."""
+    return f"xcraft-{project.config.publish.stage}-{project.arch}.repo"
+
+
+def _key_files(files: list[str]) -> list[str]:
+    """Return the public keys of a snapshot of `files`, by path in it."""
+    return sorted(f for f in files if "/" not in f and f.startswith(KEY_FILE))
+
+
+def _repo_files(
+    platforms: list[Project], storage: Remote, name: str, key_files: list[str], *, keep: bool
+) -> dict[str, str]:
+    """Return the .repo file of each of the `platforms` of the snapshot `name`, by file name, for the hosts: its
+    repository, trusting the keys of `key_files`, in it, and with `keep`, those of the repositories of xcraft.toml,
+    whose packages keep their signatures.
+    """
+    project = platforms[0]
+    tree = f"{storage.url.rstrip('/')}/{snapshot_tree(project, 'repos', name)}"
+    keys = [f"{tree}/{f}" for f in key_files] + (repo_keys(project) if keep else [])
+    release, stage = project.config.publish.release, project.config.publish.stage
+    return {
+        repo_file(platform): (
+            f"[xcraft-{stage}]\nname={release} {stage} {name}\nbaseurl={tree}/{REPO}/{platform.arch}/\nenabled=1\n"
+            f"gpgcheck=1\nrepo_gpgcheck=1\ngpgkey={' '.join(keys)}\nmetadata_expire=0\n"
+        )
+        for platform in platforms
+    }
 
 
 def _delete_stale(storage: Remote, prefix: str, keep: set[str]) -> None:
@@ -220,18 +250,10 @@ class Uploader:
                 remove_trees(self.project, self.storage, snapshots)
             console.print(f"removed {', '.join(snapshots)}, published more than {days} days ago")
 
-    def republish(
-        self,
-        platforms: list[Project],
-        *,
-        only: str | None,
-        isos: list[Project],
-        repo_files: Callable[[str, dict[str, str]], dict[str, str]] | None = None,
-    ) -> str | None:
+    def republish(self, platforms: list[Project], *, only: str | None, isos: list[Project]) -> str | None:
         """Publish the latest snapshot of the `platforms` again, as a new one, by copies in the storage, when it is
-        trusted and made of the same, and return its name, if it was: its repositories with their own files of
-        `repo_files`, by path, given the name and the manifest, like the .repo files, rather than those of the latest
-        one.
+        trusted and made of the same, and return its name, if it was: its repositories with their own .repo files,
+        rather than those of the latest one.
         """
         wanted = self._inputs(platforms, only, isos)
         sources = {kind: found for kind, keys in wanted.items() if (found := self._republishable(kind, keys))}
@@ -239,7 +261,11 @@ class Uploader:
             return None
         name = self.snapshot_name()
         for i, (kind, (source, manifest)) in enumerate(sources.items()):
-            own = repo_files(name, manifest) if repo_files and kind == "repos" else {}
+            own = (
+                _repo_files(platforms, self.storage, name, _key_files(list(manifest)), keep=False)
+                if kind == "repos"
+                else {}
+            )
             if not self._copy(kind, source, name, manifest, wanted[kind], own):  # all assembled again, as `name`
                 for copied in list(sources)[: i + 1]:
                     _delete_stale(self.storage, snapshot_tree(self.project, copied, name), set())
@@ -612,3 +638,17 @@ class Uploader:
             remote.transfer(self.storage, {f"{tree}/{f}": files[f] for f in batch}, on_line)
         trees.write_manifest(self.storage, tree, manifest, signer=self._signing)
         _delete_stale(self.storage, tree, {*manifest, *(lingering or ()), trees.MANIFEST})
+
+
+def write_snapshot_files(
+    built: list[tuple[Project, dict[str, str]]], dest: Path, storage: Remote, name: str, *, keep: bool
+) -> None:
+    """Write in the snapshot `dest`, to publish as `name`, its contents, of the platforms `built`, with the keys of
+    their builds, see xcraft contents, and the .repo file of each platform, see _repo_files(). The latest snapshot of
+    the stage has the copy of those of the last one.
+    """
+    published = contents.Published(arches={p.arch: contents.contents(p, keys) for p, keys in built})
+    (dest / contents.FILE).write_text(published.model_dump_json())
+    keys = _key_files([f.name for f in dest.iterdir()])
+    for file, text in _repo_files([p for p, _ in built], storage, name, keys, keep=keep).items():
+        (dest / file).write_text(text)

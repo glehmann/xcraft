@@ -11,18 +11,18 @@ from urllib.parse import quote
 import typer
 from pydantic import ValidationError
 
-from xcraft import contents, links, trees
+from xcraft import links, trees
 from xcraft import publish as publisher
 from xcraft.build import update_build_ids
 from xcraft.cache import cache_keys, cached_build, release_suffix
 from xcraft.commands import Key, To, choose_signer, complete_arch, prepared_project, remote_storage, sign_builds
 from xcraft.display import console
-from xcraft.iso import check_iso_config, fetch_isos, pushed_isos, pushed_snapshot_isos
+from xcraft.iso import check_emulated_isos, check_iso_config, pushed_snapshot_isos
 from xcraft.project import Project, Publish, Remote, StorageName
 from xcraft.publish import ISO_DIR, REPO, snapshot, snapshot_tree
 from xcraft.resolution import ISO_ARCHES
-from xcraft.signing import KEY_FILE, Signer, dev_signer, new_dev_key, repo_keys
-from xcraft.upload import Uploader
+from xcraft.signing import dev_signer, new_dev_key
+from xcraft.upload import Uploader, repo_file, write_snapshot_files
 
 app = typer.Typer()
 
@@ -91,49 +91,6 @@ def _iso_platforms(project: Project, platforms: list[Project], only: str | None)
     return found
 
 
-def _repo_file(project: Project) -> str:
-    return f"xcraft-{project.config.publish.stage}-{project.arch}.repo"
-
-
-def _repo_files(
-    platforms: list[Project], storage: Remote, name: str, key_files: list[str], *, keep: bool
-) -> dict[str, str]:
-    """Return the .repo file of each of the `platforms` of the snapshot `name`, by file name, for the hosts: its
-    repository, trusting the keys of `key_files`, in it, and with `keep`, those of the repositories of xcraft.toml,
-    whose packages keep their signatures.
-    """
-    project = platforms[0]
-    tree = f"{storage.url.rstrip('/')}/{snapshot_tree(project, 'repos', name)}"
-    keys = [f"{tree}/{f}" for f in key_files] + (repo_keys(project) if keep else [])
-    release, stage = project.config.publish.release, project.config.publish.stage
-    return {
-        _repo_file(platform): (
-            f"[xcraft-{stage}]\nname={release} {stage} {name}\nbaseurl={tree}/{REPO}/{platform.arch}/\nenabled=1\n"
-            f"gpgcheck=1\nrepo_gpgcheck=1\ngpgkey={' '.join(keys)}\nmetadata_expire=0\n"
-        )
-        for platform in platforms
-    }
-
-
-def _key_files(files: list[str]) -> list[str]:
-    """Return the public keys of a snapshot of `files`, by path in it."""
-    return sorted(f for f in files if "/" not in f and f.startswith(KEY_FILE))
-
-
-def _write_snapshot_files(
-    built: list[tuple[Project, dict[str, str]]], dest: Path, storage: Remote, name: str, *, keep: bool
-) -> None:
-    """Write in the snapshot `dest`, to publish as `name`, its contents, of the platforms `built`, with the keys of
-    their builds, see xcraft contents, and the .repo file of each platform, see _repo_files(). The latest snapshot of
-    the stage has the copy of those of the last one.
-    """
-    published = contents.Published(arches={p.arch: contents.contents(p, keys) for p, keys in built})
-    (dest / contents.FILE).write_text(published.model_dump_json())
-    keys = _key_files([f.name for f in dest.iterdir()])
-    for file, text in _repo_files([p for p, _ in built], storage, name, keys, keep=keep).items():
-        (dest / file).write_text(text)
-
-
 def _write_summary(
     path: Path,
     project: Project,
@@ -163,7 +120,7 @@ def _write_summary(
             "",
             f"On the {platform.arch} hosts, to install its packages:",
             "```sh",
-            f"dnf config-manager --add-repo {url}/{tree}/{_repo_file(platform)}",
+            f"dnf config-manager --add-repo {url}/{tree}/{repo_file(platform)}",
             "dnf upgrade --refresh",
             "```",
         ]
@@ -176,26 +133,6 @@ def _write_summary(
     path.write_text("\n".join(lines) + "\n")
 
 
-def _check_emulated_isos(
-    platforms: list[Project], storage: Remote | None, *, signer: Signer | None, dev: str | None
-) -> None:
-    """Raise unless the ISOs of the `platforms` the host emulates are in `storage`, if any, cached, or in the remote
-    storage: they are made natively only, as the programs of their packages run to make them, like their builds.
-    """
-    for platform in platforms:
-        if (
-            not platform.native
-            and not (storage and dev is None and pushed_isos(platform, storage, signer=signer))
-            and not fetch_isos(platform, signer=signer, dev=dev)
-        ):
-            msg = (
-                f"the ISOs of {platform.arch} are made natively, not here: xcraft iso --arch {platform.arch}, with and "
-                f"without --netinstall, on a host of the architecture, then xcraft push isos, or its "
-                f".xcraft/cache/isos/{platform.arch}/ copied here, in dev mode"
-            )
-            raise RuntimeError(msg)
-
-
 def _republished(
     uploader: Uploader, platforms: list[Project], only: str | None, isos: list[Project], summary: Path | None
 ) -> bool:
@@ -203,11 +140,7 @@ def _republished(
     Uploader.republish(), and return whether it was.
     """
     project, storage = platforms[0], uploader.storage
-
-    def files(name: str, manifest: dict[str, str]) -> dict[str, str]:
-        return _repo_files(platforms, storage, name, _key_files(list(manifest)), keep=False)
-
-    if not (name := uploader.republish(platforms, only=only, isos=isos, repo_files=files)):
+    if not (name := uploader.republish(platforms, only=only, isos=isos)):
         return False
     if summary:
         trusted = publisher.trusted_key(project, uploader.signer)
@@ -270,9 +203,7 @@ def _publish(  # noqa: C901, PLR0912
     with_isos = _iso_platforms(project, platforms, only)
     with project.exclusive():
         update_build_ids(project)  # the final builds are numbered by them
-        _check_emulated_isos(
-            with_isos, storage, signer=signer, dev=dev
-        )  # before the snapshot, long to make for nothing
+        check_emulated_isos(with_isos, storage, signer=signer, dev=dev)  # before the snapshot, long to make for nothing
         # of ctx.params, which typer does not convert
         dest = (Path(output) if output else project.state / "publish").absolute()
         build = only != "isos" and project.config.publish.build
@@ -303,7 +234,7 @@ def _publish(  # noqa: C901, PLR0912
             publisher.check_checkout(project, checkout)  # which the keys of what is uploaded are computed from
             name = uploader.snapshot_name()
             if only != "isos":
-                _write_snapshot_files(built, dest, uploader.storage, name, keep=dev is not None)
+                write_snapshot_files(built, dest, uploader.storage, name, keep=dev is not None)
                 uploader.upload_snapshot(built, dest, name, stored=stored)
             if with_isos:
                 uploader.upload_isos(dest, name, stored=isos)

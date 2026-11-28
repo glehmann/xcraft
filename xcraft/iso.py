@@ -357,6 +357,26 @@ def pushed_isos(project: Project, storage: Remote, *, signer: Signer | None) -> 
         return {}
 
 
+def check_emulated_isos(
+    platforms: list[Project], storage: Remote | None, *, signer: Signer | None, dev: str | None
+) -> None:
+    """Raise unless the ISOs of the `platforms` the host emulates are in `storage`, if any, cached, or in the remote
+    storage: they are made natively only, as the programs of their packages run to make them, like their builds.
+    """
+    for platform in platforms:
+        if (
+            not platform.native
+            and not (storage and dev is None and pushed_isos(platform, storage, signer=signer))
+            and not fetch_isos(platform, signer=signer, dev=dev)
+        ):
+            msg = (
+                f"the ISOs of {platform.arch} are made natively, not here: xcraft iso --arch {platform.arch}, with and "
+                f"without --netinstall, on a host of the architecture, then xcraft push isos, or its "
+                f".xcraft/cache/isos/{platform.arch}/ copied here, in dev mode"
+            )
+            raise RuntimeError(msg)
+
+
 def _check_installed_tools(project: Project, recorded: Path) -> None:
     """Raise when the tools making the ISO, `recorded` by record.py, are not those pinned in the lock, besides the
     image's.
