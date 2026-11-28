@@ -92,13 +92,16 @@ def _push_builds(
     return not_built
 
 
-def _copy(project: Project, source: Remote, storage: Remote, packages: list[str] | None = None) -> None:
+def _copy(
+    project: Project, source: Remote, storage: Remote, packages: list[str] | None = None, *, builds: bool = True
+) -> None:
     """Copy from `source` to `storage`, server-side, the source archives and the final builds of `packages`, all those
     of the checkout by default, `storage` does not have, those signed by a key it trusts: the builds of a maintenance
     branch, made in private, released as they are, or those of the release it starts from, which its private bucket
-    has as well, see docs/embargo-design.md.
+    has as well, see docs/embargo-design.md. Without `builds`, the source archives only, of the packages of all the
+    architectures by default, without preparing the project.
     """
-    names = packages or sorted(project.packages)
+    names = packages or sorted(project.packages if builds else project.package_dirs)
     archives = sorted(
         source_path(filename, digest)
         for directory in (project.package_dirs[name] for name in names)
@@ -110,10 +113,11 @@ def _copy(project: Project, source: Remote, storage: Remote, packages: list[str]
     if archives:
         with activity(f"copying {len(archives)} source archives"):
             remote.transfer(storage, {path: remote.Located(source, path) for path in archives})
-    keys, trusted = build_keys(project), source.model_copy(update={"build_keys": storage.build_keys})
+    keys, trusted = build_keys(project) if builds else {}, source.model_copy(update={"build_keys": storage.build_keys})
     paths = {
         (name, fingerprint): build_path(project, name, keys[name], fingerprint)
         for name in names
+        if name in keys
         for fingerprint in storage.build_keys
     }
     with activity("checking the remote storages"), thread_pool(remote.REQUESTS) as pool:
@@ -133,13 +137,15 @@ def _copy(project: Project, source: Remote, storage: Remote, packages: list[str]
     console.print(f"{len(archives)} source archives and {len(copied)} builds copied")
 
 
-def _copy_to_private(project: Project, to: Destination, packages: list[str] | None = None) -> None:
+def _copy_to_private(
+    project: Project, to: Destination, packages: list[str] | None = None, *, builds: bool = True
+) -> None:
     """Copy to the private bucket, `to`, what the main one has of `packages`, all by default, which it does not: the
     sources and builds of the release an embargo branch starts from, for it to have all those of its checkout, like the
-    others, rather than only those of the packages the branch changed.
+    others, rather than only those of the packages the branch changed. The sources only without `builds`, see _copy().
     """
     if to == "private" and (main := project.config.remote.get("main")):
-        _copy(project, main, remote_storage(project, to), packages)
+        _copy(project, main, remote_storage(project, to), packages, builds=builds)
 
 
 def _push_resolutions(project: Project, storage: Remote, *, signer: Signer | None) -> None:
@@ -242,7 +248,7 @@ def sources(
     """Upload cached sources to the selected bucket, or only check it with --check."""
     project = unprepared_project(packages, arch=arch)
     if not check:
-        _copy_to_private(project, to, packages)
+        _copy_to_private(project, to, packages, builds=False)
     if absent := _push_sources(project, remote_storage(project, to, write=not check), packages, check=check):
         msg = f"not in the source cache: {', '.join(absent)}"
         raise RuntimeError(msg)

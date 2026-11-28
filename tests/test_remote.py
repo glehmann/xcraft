@@ -499,6 +499,10 @@ def should_copy_to_the_private_storage_what_the_main_one_has(
     assert xcraft("build", "with-deps", "--final", "--key", build_signer[0])[0] == 0
     for build in root.glob(f".xcraft/cache/builds/*/{ARCH}/trivial"):
         shutil.rmtree(build)
+    # the sources only, without the builds
+    code, output = xcraft("push", "sources", "--to", "private")
+    assert code == 0, output
+    assert "source archives and 0 builds copied" in output, output
     code, output = xcraft("push", "builds", "--final", "--key", build_signer[0], "--to", "private")
     assert code == 0, output
     # trivial copied from the main bucket, server-side, then with-deps uploaded
