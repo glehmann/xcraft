@@ -88,7 +88,7 @@ Paths below are relative to `xcraft/`.
 | Source downloads, imports, version bumps, patches | `sources.py`, `importer.py`, `commands/bump.py`, `release.py`, `patchset.py` |
 | Local RPM repositories or metadata | `localrepo.py`, `repodata.py`, `commands/repo.py` |
 | Snapshot assembly or publication | `publish.py` and `_Assembler`, `upload.py` and `Uploader`; orchestration in `commands/publish.py` |
-| Remote transfers, verified trees, upstream mirror | `remote.py`, `upstream_copy.py`, `commands/push.py`; directory HTML in `remote_pages.py` |
+| Remote transfers, verified trees, upstream mirror | `remote.py`, `upstream_copy.py`, `pushing.py`, `commands/push.py`; directory HTML in `remote_pages.py` |
 | Signing or compiler-cache sharing | `signing.py`, `ccache.py` |
 | Installer images or local VMs | `iso.py`, `buildenv/iso.py`, `vm.py`, `commands/boot.py` |
 | Host prerequisites, subprocesses, cleanup | `host.py`, `process.py`, `clean.py` |

@@ -18,13 +18,15 @@ from typing import TYPE_CHECKING, Annotated
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from xcraft import process, remote
-from xcraft.display import activity, download_progress
+from xcraft import process, remote, remote_pages
+from xcraft.display import activity, console, download_progress
 from xcraft.process import sha256_of
 from xcraft.project import INTERNAL, write_atomically
 
 if TYPE_CHECKING:
-    from xcraft.project import Project
+    from collections.abc import Iterable
+
+    from xcraft.project import Project, Remote
 
 
 class SourceError(RuntimeError):
@@ -95,6 +97,16 @@ def source_path(filename: str, digest: str) -> str:
     return f"{INTERNAL}/sources/{digest}/{filename}"
 
 
+def package_archives(project: Project, names: Iterable[str]) -> list[tuple[str, str]]:
+    """Return the file names and SHA-256 of the archives of the ``sources`` manifests of the packages `names`."""
+    return [
+        (filename, digest)
+        for name in names
+        if (manifest := project.package_dirs[name] / "sources").exists()
+        for filename, digest in sorted(read_manifest(manifest).items())
+    ]
+
+
 def _fetch_source(project: Project, name: str, filename: str, digest: str) -> bool:
     """Download an archive of `name` into the source cache, and return whether it was found.
 
@@ -162,3 +174,31 @@ def fetch_sources(project: Project, name: str, manifest: dict[str, str] | None =
         for filename, digest in manifest.items()
         if not has_cached_source(project, filename, digest) and not _fetch_source(project, name, filename, digest)
     ]
+
+
+def push_sources(project: Project, storage: Remote, packages: list[str] | None, *, check: bool = False) -> list[str]:
+    """Upload the cached archives of `packages`, all by default, which `storage` misses, and return those missing from
+    the source cache; with `check`, only check `storage`, and return those it misses.
+    """
+    archives = {
+        source_path(*archive): archive for archive in package_archives(project, packages or project.package_dirs)
+    }
+    with activity("checking the remote storage"):
+        present = remote.existing(storage, list(archives))
+    missing = [archive for path, archive in sorted(archives.items()) if path not in present]
+    if check:
+        for filename, _ in missing:
+            console.print(f"[red]✗[/] {filename} is not in the remote storage")
+        console.print(f"{len(archives) - len(missing)} archives in the remote storage, {len(missing)} missing")
+        return [filename for filename, _ in missing]
+    absent = [archive for archive in missing if not has_cached_source(project, *archive)]
+    missing = [archive for archive in missing if archive not in absent]
+    for filename, digest in missing:
+        with activity(f"uploading {filename}"):
+            remote.upload(storage, source_path(filename, digest), project.source_cache / digest / filename)
+        console.print(f"[green]↑[/] {filename}")
+    if missing:
+        with activity("making the pages of the directories"):
+            remote_pages.update_pages(project, storage, [f"{source_path(f, d).rsplit('/', 1)[0]}/" for f, d in missing])
+    console.print(f"{len(missing)} pushed, {len(archives) - len(missing) - len(absent)} already in the remote storage")
+    return [filename for filename, _ in absent]

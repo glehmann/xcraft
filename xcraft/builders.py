@@ -29,7 +29,7 @@ from xcraft.cache import cached_builds, release_suffix
 from xcraft.display import activity, console
 from xcraft.hosts import Host, connected, ssh_host
 from xcraft.iso import cached_iso
-from xcraft.sources import read_manifest, source_path
+from xcraft.sources import package_archives, source_path
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
@@ -477,9 +477,7 @@ def _send_sources(project: Project, name: str, copy: _Copy) -> None:
     # by their paths in the cache, and in the remote storage
     archives = {
         f"{digest}/{filename}": source_path(filename, digest)
-        for directory in project.package_dirs.values()
-        if (manifest := directory / "sources").exists()
-        for filename, digest in read_manifest(manifest).items()
+        for filename, digest in package_archives(project, project.package_dirs)
         if (project.source_cache / digest / filename).exists()
     }
     if not archives or not (lacking := _lacking(copy, "sources", sorted(archives))):
