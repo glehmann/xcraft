@@ -14,10 +14,10 @@ from pydantic import ValidationError
 from xcraft import contents, links, remote
 from xcraft import publish as publisher
 from xcraft.build import update_build_ids
-from xcraft.cache import BuildError, cache_keys, cached_build, release_suffix
+from xcraft.cache import cache_keys, cached_build, release_suffix
 from xcraft.commands import Key, To, choose_signer, complete_arch, prepared_project, remote_storage, sign_builds
 from xcraft.display import console
-from xcraft.iso import check_iso_config, fetch_isos, push_isos, pushed_isos, snapshot_isos
+from xcraft.iso import check_iso_config, fetch_isos, pushed_isos, pushed_snapshot_isos
 from xcraft.project import Project, Publish, Remote, StorageName
 from xcraft.publish import ISO_DIR, REPO, snapshot, snapshot_tree
 from xcraft.resolution import ISO_ARCHES
@@ -217,7 +217,7 @@ def _republished(
     return True
 
 
-def _publish(  # noqa: C901, PLR0912, PLR0915
+def _publish(  # noqa: C901, PLR0912
     only: str | None,
     *,
     locked: bool,
@@ -295,34 +295,12 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
         if storage and output is not None:  # all of it, in the directory asked
             for repo in sorted({path.rsplit("/", 1)[0] for path in stored}):
                 publisher.materialize(storage, dest, stored, repo)
-        # those pushed, signed, copied in the storage rather than downloaded, by their keys, once the snapshot is made
-        pushed = {p.arch: pushed_isos(p, storage, signer=signer) for p in with_isos} if storage and dev is None else {}
-        for platform in with_isos:
-            if pushed.get(platform.arch):
-                console.print(
-                    f"[bold green]✓[/] the ISOs of {platform.arch}, pushed: {', '.join(sorted(pushed[platform.arch]))}"
-                )
-                continue
-            if fetch_only:
-                msg = f"the ISOs of {platform.arch} are not in the remote storage: see xcraft push isos"
-                raise BuildError(msg)
-            console.print(f"getting the ISOs for {platform.arch}")
-            # made from its packages, unless made already
-            if storage and stored and not fetch_isos(platform, signer=signer, dev=dev):
-                publisher.materialize(storage, dest, stored, f"{REPO}/{platform.arch}")
-            repo = dest / REPO / platform.arch
-            for iso in snapshot_isos(platform, repo, checkout, dest / ISO_DIR, signer=signer, dev=dev):
-                console.print(f"[bold green]✓[/] {iso}")
+        # copied in the storage rather than uploaded, by their keys, once the snapshot is made
+        isos = pushed_snapshot_isos(
+            with_isos, dest, checkout, storage, stored, signer=signer, dev=dev, fetch_only=fetch_only
+        )
         if uploader:
             publisher.check_checkout(project, checkout)  # which the keys of what is uploaded are computed from
-            isos = {
-                file: source
-                for platform in with_isos
-                if dev is None  # those of the checkout: of final builds
-                for file, source in (
-                    pushed.get(platform.arch) or push_isos(platform, uploader.storage, signer=signer)
-                ).items()
-            }
             name = uploader.snapshot_name()
             if only != "isos":
                 _write_snapshot_files(built, dest, uploader.storage, name, keep=dev is not None)
