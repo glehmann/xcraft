@@ -132,7 +132,7 @@ caches, for `xcraft push index` too.
 ### What changes
 
 - `xcraft/ccache.py`: `push()` and `fetch()` as above; the archive and `archive_name()` go.
-- `xcraft/remote.py`: `update_tree()`, a download of the entries of a tree a local directory misses, adding to it,
+- `xcraft/trees.py`: `update_tree()`, a download of the entries of a tree a local directory misses, adding to it,
   and no pages below the trees of the caches.
 - The README and the docstring of `xcraft/ccache.py`, for the new layout.
 - The trees of the caches with an archive are not read anymore: a fetch leaves out the files at the top of a tree,

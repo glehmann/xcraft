@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 from rich.markup import escape
 
-from xcraft import remote, remote_pages, upstream_copy
+from xcraft import remote, remote_pages, trees, upstream_copy
 from xcraft.buildenv.resolve import canonical, evrs_of, follows
 from xcraft.builds import drop_gone
 from xcraft.container import BUILDENV, PACKAGES, SIDE_IMAGES, base_packages, repo_file, run_natively, source_repos
@@ -220,7 +220,7 @@ def _fetched(project: Project, cache: Path) -> bool:
         return False
     tree = cache.parent / f".{cache.stem}-{os.getpid()}"
     try:
-        if found := remote.fetch_tree(project, remote_tree(cache), tree):
+        if found := trees.fetch_tree(project, remote_tree(cache), tree):
             (tree / cache.name).rename(cache)
     except (remote.RemoteError, OSError) as e:
         _unreachable.add(project.root)
@@ -237,20 +237,26 @@ def push_resolutions(project: Project, storage: Remote, *, signer: Signer | None
     which the storage gets in their place, a new generation of their tree.
     """
     caches = project.state / "cache/resolved"
-    trees = {remote_tree(cache): cache for cache in sorted(resolutions_read()) if cache.is_relative_to(caches)}
+    cache_files = {remote_tree(cache): cache for cache in sorted(resolutions_read()) if cache.is_relative_to(caches)}
 
     def stored(tree: str) -> str | None:
-        return remote.read_manifest(storage, tree, trusted=signer).get(trees[tree].name)
+        return trees.read_manifest(storage, tree, trusted=signer).get(cache_files[tree].name)
 
     with activity("checking the remote storage"), thread_pool(remote.REQUESTS) as pool:
-        missing = [t for t, sha in zip(trees, pool.map(stored, trees), strict=True) if sha != sha256_of(trees[t])]
+        missing = [
+            t
+            for t, sha in zip(cache_files, pool.map(stored, cache_files), strict=True)
+            if sha != sha256_of(cache_files[t])
+        ]
     for tree in missing:
         with activity("uploading the resolutions"):
-            remote.upload_tree(storage, tree, trees[tree].parent, [trees[tree].name], signer=signer)
+            trees.upload_tree(storage, tree, cache_files[tree].parent, [cache_files[tree].name], signer=signer)
     if missing:
         with activity("making the pages of the directories"):
             remote_pages.update_pages(project, storage, [f"{tree}/" for tree in missing])
-    console.print(f"resolutions: {len(missing)} pushed, {len(trees) - len(missing)} already in the remote storage")
+    console.print(
+        f"resolutions: {len(missing)} pushed, {len(cache_files) - len(missing)} already in the remote storage"
+    )
 
 
 def _cached(project: Project, data: dict, *, show: str, quiet: bool = False, key: dict | None = None) -> Resolved:

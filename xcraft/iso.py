@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field
 from rich.markup import escape
 
-from xcraft import buildid, buildkey, container, devbuilds, publish, remote, remote_pages, resolution
+from xcraft import buildid, buildkey, container, devbuilds, publish, remote, remote_pages, resolution, trees
 from xcraft.builds import load_builds
 from xcraft.cache import BuildError
 from xcraft.display import activity, changes, console
@@ -255,7 +255,7 @@ def _existing_iso(
         return None
     try:
         with activity("looking for the ISO in the remote storage") as on_line:
-            if remote.fetch_tree(project, iso_path(project, key), tree, on_line):
+            if trees.fetch_tree(project, iso_path(project, key), tree, on_line):
                 return _copy_iso(project, tree, output, netinstall=netinstall, signer=signer, dev=None)
     except remote.RemoteError as e:
         console.print(f"[yellow]remote storage unavailable, making the ISO locally[/]: {escape(str(e))}")
@@ -284,7 +284,7 @@ def fetch_isos(project: Project, *, signer: Signer | None, dev: str | None = Non
     try:
         with activity("looking for the ISOs in the remote storage"):
             return all(
-                (tree := cached_iso(project, key)).exists() or remote.fetch_tree(project, iso_path(project, key), tree)
+                (tree := cached_iso(project, key)).exists() or trees.fetch_tree(project, iso_path(project, key), tree)
                 for key in keys
             )
     except remote.RemoteError:
@@ -304,12 +304,12 @@ def push_isos(project: Project, storage: Remote, *, signer: Signer | None) -> di
             continue
         _verified_image(tree)
         trusted = signer or key_signer(project)
-        if remote.tree_exists(storage, path, trusted=trusted):
+        if trees.tree_exists(storage, path, trusted=trusted):
             present += 1
         else:
             files = ["image.iso", "image.json", *([SIGNATURE] if (tree / SIGNATURE).exists() else [])]
             with activity("uploading the ISO", log=True):
-                remote.upload_tree(storage, path, tree, files, signer=trusted)
+                trees.upload_tree(storage, path, tree, files, signer=trusted)
             remote_pages.update_pages(project, storage, [f"{path}/"])
             count += 1
         # as the manifest found or written has it, which may be of another machine's image
@@ -324,7 +324,7 @@ def _stored(
     """Return the ISO of the tree `path` of `storage` and its signature, if any, as the manifest found has them, which
     may be of another machine's image, by their file names in a snapshot.
     """
-    root, files = remote.read_tree(storage, path, trusted=trusted)
+    root, files = trees.read_tree(storage, path, trusted=trusted)
     name = iso_name(project, netinstall=netinstall, signer=signer)
     stored = {name: publish.StoredFile(f"{root}/image.iso", files["image.iso"])}
     if SIGNATURE in files:
@@ -344,7 +344,7 @@ def pushed_isos(project: Project, storage: Remote, *, signer: Signer | None) -> 
     }
     try:
         with activity("looking for the ISOs in the remote storage"):
-            if not all(remote.tree_exists(storage, path, trusted=trusted) for path in paths.values()):
+            if not all(trees.tree_exists(storage, path, trusted=trusted) for path in paths.values()):
                 return {}
             return {
                 f: stored

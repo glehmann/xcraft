@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 
-from xcraft import remote, remote_pages, upload
+from xcraft import remote, remote_pages, trees, upload
 from xcraft.cache import BUILDS
 from xcraft.iso import ISOS
 from xcraft.process import thread_pool
@@ -49,7 +49,7 @@ def _listing(storage: Remote, prefix: str) -> dict[str, remote.Entry]:
 
 def _manifests(files: dict[str, remote.Entry]) -> list[str]:
     """Return the trees of `files`, those with a manifest."""
-    return sorted(f.removesuffix(f"/{remote.MANIFEST}") for f in files if f.endswith(f"/{remote.MANIFEST}"))
+    return sorted(f.removesuffix(f"/{trees.MANIFEST}") for f in files if f.endswith(f"/{trees.MANIFEST}"))
 
 
 def _packages(files: dict[str, str], suffix: str) -> set[str]:
@@ -63,7 +63,7 @@ def _inputs(storage: Remote, tree: str) -> dict[str, str]:
     """Return the files of what the latest snapshot of the tree of inputs `tree` was made from, without checking its
     signature, or none.
     """
-    if not (found := remote.unverified_manifest(storage, tree)):
+    if not (found := trees.unverified_manifest(storage, tree)):
         return {}
     with tempfile.TemporaryDirectory(prefix="xcraft-inputs-") as tmp:
         try:
@@ -78,11 +78,11 @@ def _published(storage: Remote, published: str, suffix: str) -> set[str]:
     """Return the SHA-256 of the packages, or ISOs, by their `suffix`, of the publications of the storage, `published`
     below, and of what their latest snapshots were made from.
     """
-    trees = _manifests(_listing(storage, f"{published}/"))
+    tree_paths = _manifests(_listing(storage, f"{published}/"))
     inputs = _manifests(_listing(storage, f"{upload.inputs_tree(published)}/"))
     with thread_pool(remote.REQUESTS) as pool:
         manifests = [
-            found[1] for found in pool.map(lambda tree: remote.unverified_manifest(storage, tree), trees) if found
+            found[1] for found in pool.map(lambda tree: trees.unverified_manifest(storage, tree), tree_paths) if found
         ]
         made = list(pool.map(lambda tree: _inputs(storage, tree), inputs))
     return {digest for files in [*manifests, *made] for digest in _packages(files, suffix)}
@@ -110,19 +110,19 @@ def _pruned(storage: Remote, prefix: str, published_in: str, suffix: str, since:
     `published_in` has, and the garbage, older than `since`, see pruned().
     """
     files, published = _listing(storage, f"{prefix}/"), _published(storage, published_in, suffix)
-    trees = _manifests(files)
+    tree_paths = _manifests(files)
     with thread_pool(remote.REQUESTS) as pool:
         manifests = dict(
-            zip(trees, pool.map(lambda tree: remote.unverified_manifest(storage, tree), trees), strict=True)
+            zip(tree_paths, pool.map(lambda tree: trees.unverified_manifest(storage, tree), tree_paths), strict=True)
         )
     below: dict[str | None, list[str]] = {}
     for f in files:
         below.setdefault(next((d for d in _ancestors(f) if d in manifests), None), []).append(f)
     removed, garbage = [], [f for f in below.get(None, []) if files[f][1] < since]
     for tree, found in manifests.items():
-        if files[f"{tree}/{remote.MANIFEST}"][1] >= since or (found and published & _packages(found[1], suffix)):
+        if files[f"{tree}/{trees.MANIFEST}"][1] >= since or (found and published & _packages(found[1], suffix)):
             root, kept = found or (tree, {})
-            used = {f"{root}/{f}" for f in kept} | {f"{tree}/{remote.MANIFEST}"}
+            used = {f"{root}/{f}" for f in kept} | {f"{tree}/{trees.MANIFEST}"}
             garbage += [f for f in below[tree] if f not in used and files[f][1] < since]
         else:
             removed.append(tree)
@@ -134,7 +134,7 @@ def prune(project: Project, storage: Remote, pruning: Pruned) -> None:
     """Remove from the storage what `pruning` has, the manifests first: an interrupted pruning must not leave a tree
     trusted without all its files; with the pages of the directories emptied, and those of their parents updated.
     """
-    manifests = [f for f in pruning.files if f.endswith(f"/{remote.MANIFEST}")]
+    manifests = [f for f in pruning.files if f.endswith(f"/{trees.MANIFEST}")]
     remote.delete(storage, manifests)
     remote.delete(storage, [f for f in pruning.files if f not in manifests])
     prefixes = tuple(f"{prefix}/" for prefix in _KINDS)

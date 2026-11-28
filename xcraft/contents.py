@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
-from xcraft import buildkey, process, remote, resolution
+from xcraft import buildkey, process, remote, resolution, trees
 from xcraft.cache import release_suffix
 from xcraft.devbuilds import dev_keys
 from xcraft.lock import cached_lock
@@ -185,7 +185,7 @@ def published(project: Project, storage: remote.Remote, stage: str, snapshot: st
     contents.json, trusted like its manifest, downloaded in `work`.
     """
     tree = f"repos/{project.config.publish.release}/{stage}/{snapshot}"
-    manifest = remote.read_manifest(storage, tree, trusted=project.signer or dev_signer(project))
+    manifest = trees.read_manifest(storage, tree, trusted=project.signer or dev_signer(project))
     if FILE not in manifest:
         msg = f"no {FILE} in {storage.url}/{tree}: not published, untrusted, or published before xcraft contents"
         raise RuntimeError(msg)

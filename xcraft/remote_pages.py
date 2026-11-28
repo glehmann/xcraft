@@ -10,9 +10,9 @@ from html import escape
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
-from xcraft import remote
+from xcraft import remote, trees
 from xcraft.process import log, thread_pool
-from xcraft.remote import CCACHE, INDEX, KEYS, REQUESTS, Entry
+from xcraft.remote import CCACHE, INDEX, REQUESTS, Entry
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -156,8 +156,8 @@ def update_pages(project: Project, storage: Remote, prefixes: list[str]) -> int:
     pages: _Pages = {}
     parents: set[str] = set()
     with remote.writing(storage, "make the directory pages") as s3:
-        if remote.objects(s3, storage.bucket, f"{KEYS}/", below=True)[1]:
-            prefixes = [*prefixes, f"{KEYS}/"]
+        if remote.objects(s3, storage.bucket, f"{trees.KEYS}/", below=True)[1]:
+            prefixes = [*prefixes, f"{trees.KEYS}/"]
         # those under another one are in its listing
         for prefix in sorted(p for p in set(prefixes) if not any(p != q and p.startswith(q) for q in prefixes)):
             _add_listing(pages, prefix, remote.objects(s3, storage.bucket, prefix, below=True)[1])

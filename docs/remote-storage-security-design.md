@@ -175,7 +175,7 @@ or invalid signature must not trigger any build-file or compiler-cache payload d
 
 - **The signature** is in clear, in the manifest, `manifest.asc`: its signed text is the path of the tree's files,
   then a `<sha256>  <file>` line by file, sorted, like `sha256sum`'s. The path is the tree's, or its generation's,
-  `<tree>/<sha256>`, the SHA-256 of the tree path and the file lines, for the trees made once: see `remote.MANIFEST`.
+  `<tree>/<sha256>`, the SHA-256 of the tree path and the file lines, for the trees made once: see `trees.MANIFEST`.
   A signed manifest moved under another path, like the key of another build, does not verify.
 - **The verification keys** are trusted public keys in `xcraft.toml`, by fingerprint:
 

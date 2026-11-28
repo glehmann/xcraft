@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 from rich.markup import escape
 
-from xcraft import container, pinned, remote
+from xcraft import container, pinned, remote, trees
 from xcraft.container import DNF_LOCK
 from xcraft.display import activity, console
 from xcraft.lock import cached_lock
@@ -89,10 +89,10 @@ def push(project: Project, storage: Remote, name: str, *, signer: Signer | None)
     """
     if not (cache := local_path(project, name)).is_dir():
         return False
-    signer = remote.required_signer(signer)  # before uploading anything
+    signer = trees.required_signer(signer)  # before uploading anything
     since = int(float(last.read_text())) if (last := cache / _LAST_BUILD).exists() else 0
     prefix = remote_path(project, name)
-    stored = remote.read_manifest(storage, prefix, trusted=signer)
+    stored = trees.read_manifest(storage, prefix, trusted=signer)
     with project.exclusive():  # the builds use the cache, which this changes
         used = sorted(
             path.relative_to(cache).as_posix()
@@ -121,8 +121,8 @@ def push(project: Project, storage: Remote, name: str, *, signer: Signer | None)
             )
             if manifest != stored:
                 sizes = {entry: (cache / entry).stat().st_size for entry in manifest}
-                remote.write_manifest(storage, prefix, manifest, signer=signer, sizes=sizes)
-            stale = [f for f in remote.listing(storage, f"{prefix}/") if f not in manifest and f != remote.MANIFEST]
+                trees.write_manifest(storage, prefix, manifest, signer=signer, sizes=sizes)
+            stale = [f for f in remote.listing(storage, f"{prefix}/") if f not in manifest and f != trees.MANIFEST]
             remote.delete(storage, [f"{prefix}/{f}" for f in stale])
     return True
 
@@ -141,7 +141,7 @@ def fetch(project: Project, name: str) -> bool:
 
     start = time.time()
     with activity(f"downloading the ccache of {name}") as on_line:
-        found = remote.update_tree(project, remote_path(project, name), cache, wanted, on_line)
+        found = trees.update_tree(project, remote_path(project, name), cache, wanted, on_line)
     # dated before the last build, which did not use them, to push those it used only
     if (last := cache / _LAST_BUILD).exists():
         before = float(last.read_text()) - 1

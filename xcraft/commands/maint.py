@@ -7,7 +7,7 @@ from typing import Annotated
 
 import typer
 
-from xcraft import remote
+from xcraft import trees
 from xcraft.branches import maintenance
 from xcraft.commands import remote_storage
 from xcraft.display import console
@@ -24,7 +24,7 @@ def _released(project: Project, release: str, stage: str) -> str:
     """
     storage, latest = remote_storage(project, "main", write=False), f"repos/{release}/{stage}/latest"
     with project.tmp_dir("maint-inputs") as work:
-        if not remote.download_tree(storage, inputs_tree(latest), work / "inputs"):
+        if not trees.download_tree(storage, inputs_tree(latest), work / "inputs"):
             msg = f"no published snapshot in {latest}, signed by a key of remote.main"
             raise RuntimeError(msg)
         if not (commit := SnapshotInputs.model_validate_json((work / "inputs" / INPUTS).read_bytes()).commit):

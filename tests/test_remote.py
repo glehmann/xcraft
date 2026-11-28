@@ -47,7 +47,7 @@ from tests import (
     write_spec,
     xcraft,
 )  # fmt: skip
-from xcraft import ccache, container, pinned, remote, remote_pages, repodata, resolution, upstream_copy
+from xcraft import ccache, container, pinned, remote, remote_pages, repodata, resolution, trees, upstream_copy
 from xcraft.__main__ import app
 from xcraft.cache import build_path, cache_keys
 from xcraft.iso import checkout_iso, fetch_isos, iso_key, iso_path
@@ -217,53 +217,53 @@ def should_trust_only_trees_signed_by_a_build_key(root: Path, tmp_path: Path) ->
     signer = release_signer(Project.find())
     assert signer
     # Verification keys neither select the signer nor need to be configured for uploads.
-    remote.upload_tree(storage.model_copy(update={"trusted_keys": []}), prefix, src, ["file"], signer=signer)
-    assert remote.download_tree(storage, prefix, tmp_path / "valid")
+    trees.upload_tree(storage.model_copy(update={"trusted_keys": []}), prefix, src, ["file"], signer=signer)
+    assert trees.download_tree(storage, prefix, tmp_path / "valid")
     assert (tmp_path / "valid/file").read_text() == "trusted"
-    assert remote.tree_exists(storage.model_copy(update={"trusted_keys": ["0" * 40, *storage.trusted_keys]}), prefix)
-    assert not remote.tree_exists(storage.model_copy(update={"trusted_keys": []}), prefix)
+    assert trees.tree_exists(storage.model_copy(update={"trusted_keys": ["0" * 40, *storage.trusted_keys]}), prefix)
+    assert not trees.tree_exists(storage.model_copy(update={"trusted_keys": []}), prefix)
     key = tmp_path / "key.asc"
     key.write_text(signer.public_key())
-    remote.upload(storage, f"{remote.KEYS}/{'0' * 40}.asc", key)
-    assert not remote.tree_exists(storage.model_copy(update={"trusted_keys": ["0" * 40]}), prefix)
+    remote.upload(storage, f"{trees.KEYS}/{'0' * 40}.asc", key)
+    assert not trees.tree_exists(storage.model_copy(update={"trusted_keys": ["0" * 40]}), prefix)
     # A signed manifest cannot be transplanted to another build key.
-    generation = remote.read_tree(storage, prefix)[0]
+    generation = trees.read_tree(storage, prefix)[0]
     remote.transfer(
         storage,
         {
-            f"{prefix}-other/{remote.MANIFEST}": f"{prefix}/{remote.MANIFEST}",
+            f"{prefix}-other/{trees.MANIFEST}": f"{prefix}/{trees.MANIFEST}",
             f"{prefix}-other/{generation.rsplit('/')[-1]}/file": f"{generation}/file",
         },
     )
-    assert not remote.download_tree(storage, f"{prefix}-other", tmp_path / "wrong-path")
+    assert not trees.download_tree(storage, f"{prefix}-other", tmp_path / "wrong-path")
     # Changed bytes fail even when the manifest is authentic.
     (src / "file").write_text("tampered")
     remote.upload(storage, f"{generation}/file", src / "file")
     with pytest.raises(remote.RemoteError, match="corrupted"):
-        remote.download_tree(storage, prefix, tmp_path / "corrupt")
+        trees.download_tree(storage, prefix, tmp_path / "corrupt")
     assert not (tmp_path / "corrupt").exists()
     # The manifest is signed in clear: the path of the files of the tree, then its files, with their sizes.
-    signed = urllib.request.urlopen(f"{storage.url}/{prefix}/{remote.MANIFEST}").read().decode()  # noqa: S310
+    signed = urllib.request.urlopen(f"{storage.url}/{prefix}/{trees.MANIFEST}").read().decode()  # noqa: S310
     valid = tmp_path / "valid/file"
     text = f"{generation}\n{sha256_of(valid)} {valid.stat().st_size} file\n"
     assert signed.startswith("-----BEGIN PGP SIGNED MESSAGE-----\nHash: ")
     assert text in signed
     # Only its signed part is read: lines around it do not add files.
     tampered = f"{sha256_of(src / 'file')}  file"
-    (src / remote.MANIFEST).write_text(f"{signed}{tampered}\n")
-    remote.upload(storage, f"{prefix}/{remote.MANIFEST}", src / remote.MANIFEST)
-    assert remote.read_manifest(storage, prefix) == {"file": sha256_of(tmp_path / "valid/file")}
+    (src / trees.MANIFEST).write_text(f"{signed}{tampered}\n")
+    remote.upload(storage, f"{prefix}/{trees.MANIFEST}", src / trees.MANIFEST)
+    assert trees.read_manifest(storage, prefix) == {"file": sha256_of(tmp_path / "valid/file")}
     # Replacing both bytes and manifest still cannot forge the signature, nor remove it.
     for forged in (signed.replace(text, f"{generation}\n{tampered}\n"), f"{generation}\n{tampered}\n"):
-        (src / remote.MANIFEST).write_text(forged)
-        remote.upload(storage, f"{prefix}/{remote.MANIFEST}", src / remote.MANIFEST)
-        assert not remote.tree_exists(storage, prefix)
+        (src / trees.MANIFEST).write_text(forged)
+        remote.upload(storage, f"{prefix}/{trees.MANIFEST}", src / trees.MANIFEST)
+        assert not trees.tree_exists(storage, prefix)
     # nor is a signed one with a size that is not a number
     (src / "malformed").write_text(f"{generation}\n{sha256_of(valid)} x file\n")
-    signer.clearsign(src / "malformed", src / remote.MANIFEST)
-    remote.upload(storage, f"{prefix}/{remote.MANIFEST}", src / remote.MANIFEST)
-    remote.forget()
-    assert not remote.tree_exists(storage, prefix)
+    signer.clearsign(src / "malformed", src / trees.MANIFEST)
+    remote.upload(storage, f"{prefix}/{trees.MANIFEST}", src / trees.MANIFEST)
+    trees.forget()
+    assert not trees.tree_exists(storage, prefix)
 
 
 def should_update_a_tree_when_some_of_its_files_fail_to_download(
@@ -273,7 +273,7 @@ def should_update_a_tree_when_some_of_its_files_fail_to_download(
     for name in ("good", "failing"):
         (tmp_path / name).write_text(name)
     prefix = f"trees/{secrets.token_hex(4)}"
-    remote.upload_tree(storage, prefix, tmp_path, ["good", "failing"], signer=release_signer(Project.find()))
+    trees.upload_tree(storage, prefix, tmp_path, ["good", "failing"], signer=release_signer(Project.find()))
     download = remote.download
 
     def failing(storage: Remote, path: str, dest: Path, **kwargs: Callable[..., None]) -> bool:
@@ -282,7 +282,7 @@ def should_update_a_tree_when_some_of_its_files_fail_to_download(
         return download(storage, path, dest, **kwargs)
 
     monkeypatch.setattr(remote, "download", failing)
-    assert remote.update_tree(Project.find(), prefix, root / "dest", lambda *_: True)
+    assert trees.update_tree(Project.find(), prefix, root / "dest", lambda *_: True)
     assert [p.name for p in (root / "dest").iterdir()] == ["good"]
 
 
@@ -297,32 +297,32 @@ def should_fetch_trees_from_dev_when_the_main_copy_is_untrusted_or_corrupted(
     src.mkdir()
     (src / "file").write_text("trusted payload")
     prefix = f"builds/security/{secrets.token_hex(4)}"
-    manifest = remote.upload_tree(dev, prefix, src, ["file"], signer=signer)
+    manifest = trees.upload_tree(dev, prefix, src, ["file"], signer=signer)
     # Main has an unsigned tree. Only its metadata may be downloaded before trying dev.
     remote.upload(main, f"{prefix}/file", src / "file")
-    (src / remote.MANIFEST).write_text(remote.manifest_text(prefix, manifest))
-    remote.upload(main, f"{prefix}/{remote.MANIFEST}", src / remote.MANIFEST)
+    (src / trees.MANIFEST).write_text(trees.manifest_text(prefix, manifest))
+    remote.upload(main, f"{prefix}/{trees.MANIFEST}", src / trees.MANIFEST)
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
-        assert remote.tree_available(project, prefix)
-        assert remote.fetch_tree(project, prefix, tmp_path / "valid")
+        assert trees.tree_available(project, prefix)
+        assert trees.fetch_tree(project, prefix, tmp_path / "valid")
     assert (tmp_path / "valid/file").read_text() == "trusted payload"
     assert not any(f"downloading {main.url}/{prefix}/file " in line for line in caplog.messages)
-    generation = remote.generation(prefix, manifest)
+    generation = trees.generation(prefix, manifest)
     assert any(f"downloading {dev.url}/{generation}/file " in line for line in caplog.messages)
     # The bucket does not grant trust. An unknown signer must not trigger payload downloads in either bucket.
     project.config.remote["main"] = main.model_copy(update={"trusted_keys": ["0" * 40]})
     caplog.clear()
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
-        assert not remote.tree_available(project, prefix)
-        assert not remote.fetch_tree(project, prefix, tmp_path / "untrusted")
+        assert not trees.tree_available(project, prefix)
+        assert not trees.fetch_tree(project, prefix, tmp_path / "untrusted")
     assert not any(f"/{prefix}/file " in line for line in caplog.messages)
     assert not (tmp_path / "untrusted").exists()
     # A signed but corrupt main payload can fall back to a valid dev copy too.
     project.config.remote["main"] = main
-    remote.upload_tree(main, prefix, src, ["file"], signer=signer)
+    trees.upload_tree(main, prefix, src, ["file"], signer=signer)
     (src / "file").write_text("corrupted main payload")
     remote.upload(main, f"{prefix}/file", src / "file")
-    assert remote.fetch_tree(project, prefix, tmp_path / "fallback")
+    assert trees.fetch_tree(project, prefix, tmp_path / "fallback")
     assert (tmp_path / "fallback/file").read_text() == "trusted payload"
 
 
@@ -397,9 +397,9 @@ def should_push_and_fetch_builds_with_the_dev_bucket_only(root: Path) -> None:
     assert xcraft("build", "trivial", "--fetch=none")[0] == 0
     assert xcraft("push", "builds", "trivial")[0] == 0
     storage = Project.find().config.remote["dev"]
-    trees = remote.listing(storage, f".xcraft/builds/{signer.key}/{ARCH}/trivial/")
-    assert any(path.endswith(remote.MANIFEST) for path in trees)
-    assert not any(path.endswith(".asc") for path in trees if not path.endswith(remote.MANIFEST))
+    paths = remote.listing(storage, f".xcraft/builds/{signer.key}/{ARCH}/trivial/")
+    assert any(path.endswith(trees.MANIFEST) for path in paths)
+    assert not any(path.endswith(".asc") for path in paths if not path.endswith(trees.MANIFEST))
     assert signer.key not in storage.trusted_keys
     shutil.rmtree(root / ".xcraft/cache/builds")
     code, output = xcraft("fetch", "builds", "trivial")
@@ -444,7 +444,7 @@ def should_keep_embargoed_builds_in_the_private_storage(
     # not used off the embargo branches
     assert [s.bucket for s in remote.storages(Project.find())] == ["xcraft", "xcraft-dev"]
     git(root, "checkout", "-qb", "embargo/xsa-123")
-    remote.forget()  # for a new command
+    trees.forget()  # for a new command
     assert [s.bucket for s in remote.storages(Project.find())] == ["xcraft", "xcraft-dev", bucket]
     assert xcraft("build", "trivial")[0] == 0
     # nothing goes to the public buckets
@@ -466,12 +466,12 @@ def should_keep_embargoed_builds_in_the_private_storage(
     # released: copied to the main bucket, server-side, as it is
     project = Project.find()
     path = build_path(project, "trivial", cache_keys(project)["trivial"], build_signer[0])
-    assert not remote.tree_exists(project.config.remote["main"], path)
+    assert not trees.tree_exists(project.config.remote["main"], path)
     assert xcraft("push", "--from", "private", "--to", "main", "builds")[0] == 2
     code, output = xcraft("push", "--from", "private", "--to", "main")
     assert code == 0, output
     assert output.splitlines()[-1] == "0 source archives and 1 builds copied"
-    assert remote.tree_exists(project.config.remote["main"], path)
+    assert trees.tree_exists(project.config.remote["main"], path)
     assert (
         xcraft("push", "--from", "private", "--to", "main")[1].splitlines()[-1]
         == "0 source archives and 0 builds copied"
@@ -496,7 +496,7 @@ def should_copy_to_the_private_storage_what_the_main_one_has(
     git(root, "checkout", "-qb", "embargo/xsa-123")
     edit(root, "fixed", name="with-deps")
     git(root, "commit", "-qam", "Fix with-deps")
-    remote.forget()  # for a new command
+    trees.forget()  # for a new command
     assert xcraft("build", "with-deps", "--final", "--key", build_signer[0])[0] == 0
     for build in root.glob(f".xcraft/cache/builds/*/{ARCH}/trivial"):
         shutil.rmtree(build)
@@ -513,7 +513,7 @@ def should_copy_to_the_private_storage_what_the_main_one_has(
     keys = cache_keys(project)
     private_storage = project.config.remote["private"]
     for name in ("trivial", "with-deps"):  # all those of the checkout, like any storage
-        assert remote.tree_exists(private_storage, build_path(project, name, keys[name], build_signer[0]))
+        assert trees.tree_exists(private_storage, build_path(project, name, keys[name], build_signer[0]))
     # nothing more the next time
     code, output = xcraft("push", "builds", "--final", "--key", build_signer[0], "--to", "private")
     assert "0 source archives and 0 builds copied" in output, output
@@ -665,7 +665,7 @@ def should_fetch_resolutions_rather_than_resolving_again(root: Path, monkeypatch
     project = Project.find()
     (tampered := root / "tampered.json").write_text("{}")
     storage, tree = remote.storages(project)[0], resolution.remote_tree(changed)
-    remote.upload(storage, f"{remote.read_tree(storage, tree)[0]}/{changed.name}", tampered)
+    remote.upload(storage, f"{trees.read_tree(storage, tree)[0]}/{changed.name}", tampered)
     assert "no resolutions from the remote storage" in new_checkout()
     assert log.exists()
     assert sorted(resolved.rglob("*.json")) == caches
@@ -842,9 +842,9 @@ def should_share_compiler_caches_through_the_storage(
     assert levels() == {ccache.LEVEL}
     assert {p: p.stat().st_mtime for p in dates} == dates
     # an object by entry, in a signed tree, with a page, but not its directories, too many
-    stored = remote.read_manifest(storage, tree, trusted=dev_signer(Project.find()))
+    stored = trees.read_manifest(storage, tree, trusted=dev_signer(Project.find()))
     assert set(entries) <= stored.keys()
-    assert sorted(remote.listing(storage, f"{tree}/")) == sorted([*stored, remote.MANIFEST])
+    assert sorted(remote.listing(storage, f"{tree}/")) == sorted([*stored, trees.MANIFEST])
     assert 'href="manifest.asc"' in page(f"{tree}/")
     assert 'href="compiled/"' in page(f".xcraft/ccache/{ARCH}/")
     with pytest.raises(urllib.error.HTTPError):
@@ -923,12 +923,12 @@ def should_push_only_the_compiler_cache_entries_of_the_last_build(root: Path, tm
     assert xcraft("fetch", "ccache", "compiled") == (0, "↓ compiled\n1 fetched\n")
     assert second.exists()
     assert xcraft("push", "ccache", "compiled", "--to", "main") == (0, "↑ compiled\n1 pushed\n")
-    stored = remote.read_manifest(storage, tree, trusted=dev_signer(Project.find()))
+    stored = trees.read_manifest(storage, tree, trusted=dev_signer(Project.find()))
     assert second.relative_to(cache).as_posix() not in stored
-    assert sorted(remote.listing(storage, f"{tree}/")) == sorted([*stored, remote.MANIFEST])
+    assert sorted(remote.listing(storage, f"{tree}/")) == sorted([*stored, trees.MANIFEST])
     # the archive of a cache of an older xcraft is not an entry
     (tmp_path / "compiled.ccache").write_text("archive")
-    remote.upload_tree(storage, tree, tmp_path, ["compiled.ccache"], signer=release_signer(Project.find()))
+    trees.upload_tree(storage, tree, tmp_path, ["compiled.ccache"], signer=release_signer(Project.find()))
     shutil.rmtree(cache)
     assert xcraft("fetch", "ccache", "compiled") == (0, "↓ compiled\n1 fetched\n")
     assert not (cache / "compiled.ccache").exists()
@@ -1053,11 +1053,11 @@ def should_keep_trees_complete_when_uploaded_concurrently(
         (tmp_path / host / "build.log").write_text(f"built on {host}\n")
 
     def read(dest: str) -> str:
-        remote.forget()  # as another command
-        assert remote.download_tree(storage, prefix, tmp_path / dest)
+        trees.forget()  # as another command
+        assert trees.download_tree(storage, prefix, tmp_path / dest)
         return (tmp_path / dest / "build.log").read_text()
 
-    write = remote.write_manifest
+    write = trees.write_manifest
 
     # a, its files uploaded, waits for b to complete the tree
     def raced(
@@ -1069,33 +1069,33 @@ def should_keep_trees_complete_when_uploaded_concurrently(
         root: str | None = None,
         sizes: dict[str, int] | None = None,
     ) -> None:
-        monkeypatch.setattr(remote, "write_manifest", write)
-        remote.upload_tree(storage, prefix, tmp_path / "b", ["build.log"], signer=signer)
+        monkeypatch.setattr(trees, "write_manifest", write)
+        trees.upload_tree(storage, prefix, tmp_path / "b", ["build.log"], signer=signer)
         assert read("read-b") == "built on b\n"
         write(target, path, manifest, signer=signer, root=root, sizes=sizes)
 
-    monkeypatch.setattr(remote, "write_manifest", raced)
-    remote.upload_tree(storage, prefix, tmp_path / "a", ["build.log"], signer=signer)
+    monkeypatch.setattr(trees, "write_manifest", raced)
+    trees.upload_tree(storage, prefix, tmp_path / "a", ["build.log"], signer=signer)
     assert read("read-a") == "built on a\n"
 
     # one interrupted before its manifest leaves the tree as it was
     def interrupted(*_: object, **__: object) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(remote, "write_manifest", interrupted)
+    monkeypatch.setattr(trees, "write_manifest", interrupted)
     with pytest.raises(KeyboardInterrupt):
-        remote.upload_tree(storage, prefix, tmp_path / "c", ["build.log"], signer=signer)
-    monkeypatch.setattr(remote, "write_manifest", write)
+        trees.upload_tree(storage, prefix, tmp_path / "c", ["build.log"], signer=signer)
+    monkeypatch.setattr(trees, "write_manifest", write)
     assert read("read-after") == "built on a\n"
 
     # the trees of older versions, with their files in them, and not a generation of other files
     remote.upload(storage, f"{prefix}/build.log", tmp_path / "c" / "build.log")
     digest = sha256_of(tmp_path / "c" / "build.log")
-    remote.write_manifest(storage, prefix, {"build.log": digest}, signer=signer)
+    trees.write_manifest(storage, prefix, {"build.log": digest}, signer=signer)
     assert read("read-old") == "built on c\n"
-    remote.write_manifest(storage, prefix, {"build.log": digest}, signer=signer, root=f"{prefix}/{'0' * 64}")
-    remote.forget()
-    assert not remote.tree_exists(storage, prefix)
+    trees.write_manifest(storage, prefix, {"build.log": digest}, signer=signer, root=f"{prefix}/{'0' * 64}")
+    trees.forget()
+    assert not trees.tree_exists(storage, prefix)
 
 
 @pytest.mark.parametrize("href", ["{outside}", "repodata/../../outside", "../outside", "repodata/sub/../../../x"])
@@ -1267,25 +1267,25 @@ def should_fetch_the_isos_of_a_publication_but_the_corrupted_ones(root: Path, tm
     assert signer
     image = tmp_path / "test.iso"
     image.write_bytes(secrets.token_bytes(2048))
-    trees = [cache_image(project, image, signer=signer, netinstall=netinstall) for netinstall in (False, True)]
+    cached = [cache_image(project, image, signer=signer, netinstall=netinstall) for netinstall in (False, True)]
     assert xcraft("push", "isos")[0] == 0
-    for tree in trees:
+    for tree in cached:
         shutil.rmtree(tree)
     assert fetch_isos(project, signer=signer)
-    assert [tree for tree in trees if not tree.exists()] == []
+    assert [tree for tree in cached if not tree.exists()] == []
     # one corrupted: not there, for the publish to get the packages it is made from, but the others
-    for tree in trees:
+    for tree in cached:
         shutil.rmtree(tree)
     key = iso_key(project, netinstall=True, volid=None, signer=signer)
     storage = project.config.remote["dev"]
     remote.upload(
         storage,
-        f"{remote.read_tree(storage, iso_path(project, key), trusted=signer)[0]}/image.iso",
+        f"{trees.read_tree(storage, iso_path(project, key), trusted=signer)[0]}/image.iso",
         root / "xcraft.toml",
     )
     assert not fetch_isos(project, signer=signer)
-    assert trees[0].exists()
-    assert not trees[1].exists()
+    assert cached[0].exists()
+    assert not cached[1].exists()
 
 
 def should_reject_manifest_paths_out_of_their_tree(root: Path, tmp_path: Path) -> None:
@@ -1295,16 +1295,16 @@ def should_reject_manifest_paths_out_of_their_tree(root: Path, tmp_path: Path) -
     assert signer
     key = tmp_path / "key.asc"
     key.write_text(signer.public_key())
-    remote.upload(storage, f"{remote.KEYS}/{signer.key}.asc", key)
+    remote.upload(storage, f"{trees.KEYS}/{signer.key}.asc", key)
     payload = tmp_path / "payload"
     # nor be changed by the signature in clear, which drops the spaces ending its lines
     with pytest.raises(ValueError, match="invalid tree path"):
-        remote.write_manifest(storage, "trees/bad", {"escaped ": "0" * 64}, signer=signer)
+        trees.write_manifest(storage, "trees/bad", {"escaped ": "0" * 64}, signer=signer)
     for name in ("../escaped", "/var/escaped", "a/../../escaped"):
         payload.write_text(f"trees/bad\n{'0' * 64}  {name}\n")
-        signer.clearsign(payload, tmp_path / remote.MANIFEST)
-        remote.upload(storage, f"trees/bad/{remote.MANIFEST}", tmp_path / remote.MANIFEST)
-        assert not remote.download_tree(storage, "trees/bad", tmp_path / "tree")
+        signer.clearsign(payload, tmp_path / trees.MANIFEST)
+        remote.upload(storage, f"trees/bad/{trees.MANIFEST}", tmp_path / trees.MANIFEST)
+        assert not trees.download_tree(storage, "trees/bad", tmp_path / "tree")
     assert not list(tmp_path.glob("**/escaped"))
 
 
@@ -1316,12 +1316,12 @@ def should_reject_key_files_with_another_key(root: Path, tmp_path: Path) -> None
     other = create_dev_key(Project.find(), "intruder")
     key = tmp_path / "key.asc"
     key.write_text(signer.public_key() + other.public_key())
-    remote.upload(storage, f"{remote.KEYS}/{signer.key}.asc", key)
-    assert remote.public_key(storage, signer.key) is None
+    remote.upload(storage, f"{trees.KEYS}/{signer.key}.asc", key)
+    assert trees.public_key(storage, signer.key) is None
     key.write_text(signer.public_key())
-    remote.upload(storage, f"{remote.KEYS}/{signer.key}.asc", key)
-    remote.forget()
-    assert remote.public_key(storage, signer.key) == signer.public_key()
+    remote.upload(storage, f"{trees.KEYS}/{signer.key}.asc", key)
+    trees.forget()
+    assert trees.public_key(storage, signer.key) == signer.public_key()
 
 
 def should_show_the_sizes_of_nested_directories_in_their_pages(root: Path, tmp_path: Path) -> None:
@@ -1400,7 +1400,7 @@ def should_list_the_signing_keys_in_a_page(root: Path, tmp_path: Path) -> None:
     assert signer
     file = tmp_path / "file"
     file.write_text("signed tree")
-    remote.upload_tree(storage, "pages-with-key", tmp_path, ["file"], signer=signer)
+    trees.upload_tree(storage, "pages-with-key", tmp_path, ["file"], signer=signer)
     remote_pages.update_pages(project, storage, ["pages-with-key/"])
     assert f'href="{signer.key}.asc"' in page(".xcraft/keys/")
     internal = page(".xcraft/")

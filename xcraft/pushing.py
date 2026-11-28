@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from xcraft import links, remote, remote_pages
+from xcraft import links, remote, remote_pages, trees
 from xcraft.cache import BUILD_FILES, build_path, cache_keys, cached_build, signed_build, untested
 from xcraft.devbuilds import developed
 from xcraft.display import activity, console
@@ -24,7 +24,7 @@ def push_builds(
     builds without the tests of their specs, see xcraft.cache.untested(), are not built for it.
     """
     links.check_none(project, "pushing builds")
-    signer = remote.required_signer(signer)
+    signer = trees.required_signer(signer)
     keys, skipped = cache_keys(project), set() if final else developed(project)
     if shown := sorted(skipped & {*(packages or project.packages)}):
         console.print(f"development builds, not pushed: {', '.join(shown)}")
@@ -34,7 +34,7 @@ def push_builds(
     # first: a build of xcraft build --fetch=needed may be in the storage only
     with activity("checking the remote storage"), thread_pool(remote.REQUESTS) as pool:
         found = pool.map(
-            lambda path: remote.tree_exists(storage, path, trusted=signer, signer=signer.key), paths.values()
+            lambda path: trees.tree_exists(storage, path, trusted=signer, signer=signer.key), paths.values()
         )
         present = [name for name, exists in zip(paths, found, strict=True) if exists]
     if without_tests := [n for n in paths if n not in present and untested(project, n, keys[n])]:
@@ -46,7 +46,7 @@ def push_builds(
     for name in pushed:
         with activity(f"uploading the build of {name}"):
             build = signed_build(project, name, keys[name], signer)
-            remote.upload_tree(storage, paths[name], build, BUILD_FILES, signer=signer)
+            trees.upload_tree(storage, paths[name], build, BUILD_FILES, signer=signer)
         console.print(f"[green]↑[/] {name}")
     if pushed:
         with activity("making the pages of the directories"):
@@ -82,12 +82,12 @@ def copy_packages(
         for fingerprint in storage.trusted_keys
     }
     with activity("checking the remote storages"), thread_pool(remote.REQUESTS) as pool:
-        present = set(pool.map(lambda p: p if remote.tree_exists(storage, p) else None, paths.values()))
+        present = set(pool.map(lambda p: p if trees.tree_exists(storage, p) else None, paths.values()))
     copied = []
     for (name, fingerprint), path in paths.items():
         if path not in present:
             with activity(f"copying the build of {name}"):
-                if remote.copy_tree(trusted, storage, path, signer=fingerprint):
+                if trees.copy_tree(trusted, storage, path, signer=fingerprint):
                     copied.append(path)
                     console.print(f"[green]↑[/] {name}")
     if archives or copied:

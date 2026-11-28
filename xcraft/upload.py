@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 from rich.markup import escape
 
-from xcraft import branches, metalink, remote, remote_pages, repodata
+from xcraft import branches, metalink, remote, remote_pages, repodata, trees
 from xcraft.cache import BUILDS, BuildError, build_path, cache_keys
 from xcraft.display import activity, console
 from xcraft.iso import iso_inputs
@@ -74,7 +74,7 @@ def remove_trees(project: Project, storage: Remote, prefixes: list[str]) -> int:
     directories = {
         str(d) for f in files for d in PurePosixPath(f).parents if any(f"{d}/".startswith(f"{p}/") for p in prefixes)
     }
-    manifests = [f for f in files if f.endswith(f"/{remote.MANIFEST}")]
+    manifests = [f for f in files if f.endswith(f"/{trees.MANIFEST}")]
     remote.delete(storage, manifests)
     remote.delete(
         storage, [f for f in files if f not in manifests] + [f"{d}/{remote.INDEX}" for d in sorted(directories)]
@@ -195,7 +195,7 @@ class Uploader:
                 remote.exists(
                     self.storage, f"{snapshot_tree(self.project, 'repos', name)}/{REPO}/Source/repodata/repomd.xml"
                 )
-                or remote.exists(self.storage, f"{snapshot_tree(self.project, 'isos', name)}/{remote.MANIFEST}")
+                or remote.exists(self.storage, f"{snapshot_tree(self.project, 'isos', name)}/{trees.MANIFEST}")
             ):
                 return name
         msg = f"too many snapshots on {day}"
@@ -208,17 +208,17 @@ class Uploader:
         if not (days := self.project.config.publish.current().snapshot_days):
             return
         today = datetime.now(UTC).date()
-        trees = [
+        snapshots = [
             snapshot_tree(self.project, kind, name)
             for kind in ("repos", "isos")
             for name in expired_snapshots(
                 remote.subdirectories(self.storage, snapshot_tree(self.project, kind, "")), days, today
             )
         ]
-        if trees:
-            with activity(f"removing the {len(trees)} snapshots published more than {days} days ago", log=True):
-                remove_trees(self.project, self.storage, trees)
-            console.print(f"removed {', '.join(trees)}, published more than {days} days ago")
+        if snapshots:
+            with activity(f"removing the {len(snapshots)} snapshots published more than {days} days ago", log=True):
+                remove_trees(self.project, self.storage, snapshots)
+            console.print(f"removed {', '.join(snapshots)}, published more than {days} days ago")
 
     def republish(
         self,
@@ -264,7 +264,7 @@ class Uploader:
         """Return what the latest snapshot `latest` was made from, if it is trusted."""
         with self.project.tmp_dir("snapshot-inputs") as work:
             try:
-                if not remote.download_tree(self.storage, inputs_tree(latest), work / "inputs", trusted=self._trusted):
+                if not trees.download_tree(self.storage, inputs_tree(latest), work / "inputs", trusted=self._trusted):
                     return None
                 return SnapshotInputs.model_validate_json((work / "inputs" / INPUTS).read_bytes())
             except (OSError, ValueError, remote.RemoteError):
@@ -277,13 +277,13 @@ class Uploader:
         latest = snapshot_tree(self.project, kind, "latest")
         if not (inputs := self._read_inputs(latest)):
             return None
-        manifest = remote.read_manifest(self.storage, latest, trusted=self._trusted)
+        manifest = trees.read_manifest(self.storage, latest, trusted=self._trusted)
         if not manifest or inputs.keys != keys or inputs.files != manifest:
             return None
         if not inputs.snapshot:
             return latest, manifest
         tree = snapshot_tree(self.project, kind, inputs.snapshot)
-        return (tree, dated) if (dated := remote.read_manifest(self.storage, tree, trusted=self._trusted)) else None
+        return (tree, dated) if (dated := trees.read_manifest(self.storage, tree, trusted=self._trusted)) else None
 
     def _write_inputs(
         self,
@@ -301,7 +301,7 @@ class Uploader:
                 keys=keys, files=manifest, commit=branches.commit(self.project), snapshot=snapshot, left=left or {}
             )
             (work / INPUTS).write_text(inputs.model_dump_json())
-            remote.upload_tree(self.storage, inputs_tree(latest), work, [INPUTS], signer=self._signing)
+            trees.upload_tree(self.storage, inputs_tree(latest), work, [INPUTS], signer=self._signing)
 
     def _retention(self, kind: str) -> Retention | None:
         """Return the retention of the stage, for the repositories of a cumulative one: none otherwise."""
@@ -336,8 +336,8 @@ class Uploader:
             except remote.RemoteError as e:  # a file missing in the latest snapshot
                 console.print(f"[yellow]the published {kind} cannot be republished[/]: {escape(str(e))}")
                 return False
-            remote.write_manifest(self.storage, target, files, signer=self._signing)
-            _delete_stale(self.storage, target, {*files, remote.MANIFEST})
+            trees.write_manifest(self.storage, target, files, signer=self._signing)
+            _delete_stale(self.storage, target, {*files, trees.MANIFEST})
             if retention := self._retention(kind):
                 self._update_cumulative(target, name, files, keys, retention, on_line)
             else:
@@ -389,7 +389,7 @@ class Uploader:
         It is without its manifest while it changes: a latest snapshot left incomplete is copied entirely next time.
         """
         latest = snapshot_tree(self.project, kind, "latest")
-        previous = remote.read_manifest(self.storage, latest, trusted=self._trusted)
+        previous = trees.read_manifest(self.storage, latest, trusted=self._trusted)
         with self.project.tmp_dir("latest") as work:
             links = self._metalinks(latest, self._repomds(tree, manifest), previous) if kind == "repos" else {}
             for path, text in links.items():
@@ -398,7 +398,7 @@ class Uploader:
             files = manifest | {path: sha256_of(work / path) for path in links}
             changed = {f: work / f if f in links else f"{tree}/{f}" for f in files if previous.get(f) != files[f]}
             if files != previous:
-                remote.delete(self.storage, [f"{latest}/{remote.MANIFEST}"])
+                remote.delete(self.storage, [f"{latest}/{trees.MANIFEST}"])
                 self._write(latest, files, changed, on_line, lingering=_metadata(previous))
         self._write_inputs(latest, keys, files)
 
@@ -463,7 +463,7 @@ class Uploader:
                     files[f"{repo}/repodata/{path.name}"] = sha256_of(path)
                     sources[f"{repo}/repodata/{path.name}"] = path
             # without its manifest while it changes, see _upload()
-            remote.delete(self.storage, [f"{latest}/{remote.MANIFEST}"])
+            remote.delete(self.storage, [f"{latest}/{trees.MANIFEST}"])
             # all of them, after a publication interrupted, which may have written some already
             changed = {f: sources[f] for f in files if previous.get(f) != files[f] or (f in sources and not complete)}
             self._write(latest, files, changed, on_line, lingering=_metadata(previous))
@@ -478,12 +478,12 @@ class Uploader:
         lost.
         """
         inputs = self._read_inputs(latest)
-        if manifest := remote.read_manifest(self.storage, latest, trusted=self._trusted):
+        if manifest := trees.read_manifest(self.storage, latest, trusted=self._trusted):
             return manifest, inputs.left if inputs else {}, True
         if inputs:
             return inputs.files, inputs.left, False
         for tree in (latest, inputs_tree(latest)):
-            if remote.exists(self.storage, f"{tree}/{remote.MANIFEST}"):
+            if remote.exists(self.storage, f"{tree}/{trees.MANIFEST}"):
                 msg = f"{tree} has a manifest no trusted key signs: the older versions of {latest} would be lost"
                 raise BuildError(msg)
         return {}, {}, True
@@ -527,7 +527,7 @@ class Uploader:
             repos = {"RPMS": f"{REPO}/{platform.arch}", "SRPMS": f"{REPO}/Source"}
             for package, key in keys.items():
                 tree = build_path(platform, package, key, signer.key)
-                root, found = remote.read_tree(self.storage, tree, trusted=self._trusted, signer=signer.key)
+                root, found = trees.read_tree(self.storage, tree, trusted=self._trusted, signer=signer.key)
                 stored = {
                     f"{repo}/{Path(path).name}": StoredFile(f"{root}/{path}", digest)
                     for path, digest in found.items()
@@ -582,7 +582,7 @@ class Uploader:
             for path, text in self._metalinks(tree, repomds, {}).items():
                 (src / path).write_text(text)
         manifest = _manifest(src, stored)
-        previous = remote.read_manifest(self.storage, latest, trusted=self._trusted)
+        previous = trees.read_manifest(self.storage, latest, trusted=self._trusted)
         candidates = {f: StoredFile(f"{latest}/{f}", digest) for f, digest in previous.items()} | stored
         copies = {f: s.path for f, s in candidates.items() if manifest.get(f) == s.digest}
         with activity(f"publishing {tree}", log=True) as on_line:
@@ -610,5 +610,5 @@ class Uploader:
         """
         for batch in _batches(sorted(files)):
             remote.transfer(self.storage, {f"{tree}/{f}": files[f] for f in batch}, on_line)
-        remote.write_manifest(self.storage, tree, manifest, signer=self._signing)
-        _delete_stale(self.storage, tree, {*manifest, *(lingering or ()), remote.MANIFEST})
+        trees.write_manifest(self.storage, tree, manifest, signer=self._signing)
+        _delete_stale(self.storage, tree, {*manifest, *(lingering or ()), trees.MANIFEST})

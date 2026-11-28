@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Literal
 from rich.markup import escape
 from rich.text import Text
 
-from xcraft import buildid, buildkey, ccache, container, links, lint, pinned, progress, remote, resolution
+from xcraft import buildid, buildkey, ccache, container, links, lint, pinned, progress, remote, resolution, trees
 from xcraft.builds import load_builds
 from xcraft.cache import (
     NOCHECK,
@@ -127,7 +127,7 @@ def fetch_build(project: Project, name: str, key: str, on_line: Callable[[str], 
     """
     with activity(f"downloading the build of {name}") if on_line is None else nullcontext(on_line) as shown:
         return any(
-            remote.fetch_tree(
+            trees.fetch_tree(
                 project, build_path(project, name, key, f), signed_build_dir(project, f, name, key), shown, f
             )
             for f in build_signers(project)
@@ -175,7 +175,7 @@ def compare(project: Project, name: str, build: tuple[Path, str], other: tuple[P
 
 def _stored_build(project: Project, name: str, key: str) -> bool:
     """Return whether the remote storage has the build of `name` with `key`, signed by a key of build_signers()."""
-    return any(remote.tree_available(project, build_path(project, name, key, f), f) for f in build_signers(project))
+    return any(trees.tree_available(project, build_path(project, name, key, f), f) for f in build_signers(project))
 
 
 def _split_plan(

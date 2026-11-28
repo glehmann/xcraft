@@ -31,6 +31,7 @@ from xcraft import (
     remote,
     repodata,
     resolution,
+    trees,
     upstream_copy,
     upstream_signed,
 )
@@ -237,8 +238,8 @@ def _signed_build(project: Project, signer: Signer, name: str, key: str, *, stor
     """
     signed = signed_build(project, name, key, signer)
     path = build_path(project, name, key, signer.key)
-    if storage and not remote.tree_exists(storage, path, trusted=signer, signer=signer.key):
-        remote.upload_tree(storage, path, signed, BUILD_FILES, signer=signer)
+    if storage and not trees.tree_exists(storage, path, trusted=signer, signer=signer.key):
+        trees.upload_tree(storage, path, signed, BUILD_FILES, signer=signer)
     return signed
 
 
@@ -509,9 +510,9 @@ class _Assembler:
         ) as on_line:
             if (storage := self.storage) and (signer := self.signer) and signing:  # their manifests, checked once
                 trusted = trusted_key(project, signer)
-                trees = [build_path(project, n, k, signer.key) for n, k in keys.items()]
+                builds = [build_path(project, n, k, signer.key) for n, k in keys.items()]
                 with thread_pool(remote.REQUESTS) as pool:
-                    list(pool.map(lambda tree: remote.read_manifest(storage, tree, trusted=trusted), trees))
+                    list(pool.map(lambda tree: trees.read_manifest(storage, tree, trusted=trusted), builds))
             for name in sorted(keys):
                 on_line(name)
                 public_key, files = self._add_build(project, name, keys[name])
@@ -547,7 +548,7 @@ class _Assembler:
         if self.signer and not self.keep:
             return self.signer.public_key(), local
         if isinstance(tree, remote.Located) and fingerprint:
-            public_key = self.signers.get(fingerprint) or remote.public_key(tree.storage, fingerprint)
+            public_key = self.signers.get(fingerprint) or trees.public_key(tree.storage, fingerprint)
         elif isinstance(tree, Path) and (tree / KEY_FILE).exists():
             fingerprint, public_key = tree.parents[2].name, (tree / KEY_FILE).read_text()
         else:  # a build of before the signed builds
@@ -568,14 +569,14 @@ class _Assembler:
         if self.keep and (main := self.main) and "~" not in release_suffix(key):
             trusted = trusted_key(project, self.signer)
             for fingerprint in build_signers(project):
-                root, files = remote.read_tree(
+                root, files = trees.read_tree(
                     main, build_path(project, name, key, fingerprint), trusted=trusted, signer=fingerprint
                 )
                 if files:
                     return remote.Located(main, root), files, fingerprint
         if self.storage and self.signer and not self.keep:
             path, trusted = build_path(project, name, key, self.signer.key), trusted_key(project, self.signer)
-            root, files = remote.read_tree(self.storage, path, trusted=trusted, signer=self.signer.key)
+            root, files = trees.read_tree(self.storage, path, trusted=trusted, signer=self.signer.key)
             if files:
                 return root, files, None
         if not cached_build(project, name, key).exists() and not building.fetch_build(project, name, key):
@@ -712,7 +713,7 @@ def published_packages(
     """
     latest = tree or snapshot_tree(project, "repos", "latest")
     if manifest is None:
-        manifest = remote.read_manifest(storage, latest, trusted=trusted_key(project, signer))
+        manifest = trees.read_manifest(storage, latest, trusted=trusted_key(project, signer))
     known = {}
     with project.tmp_dir("previous") as work, activity(f"reading the metadata of {latest}", log=True):
 

@@ -11,7 +11,7 @@ from urllib.parse import quote
 import typer
 from pydantic import ValidationError
 
-from xcraft import contents, links, remote
+from xcraft import contents, links, trees
 from xcraft import publish as publisher
 from xcraft.build import update_build_ids
 from xcraft.cache import cache_keys, cached_build, release_suffix
@@ -211,7 +211,7 @@ def _republished(
         return False
     if summary:
         trusted = publisher.trusted_key(project, uploader.signer)
-        manifest = remote.read_manifest(storage, snapshot_tree(project, "isos", name), trusted=trusted) if isos else {}
+        manifest = trees.read_manifest(storage, snapshot_tree(project, "isos", name), trusted=trusted) if isos else {}
         built = [] if only == "isos" else [(p, cache_keys(p)) for p in platforms]
         _write_summary(Path(summary), project, built, [f for f in manifest if f.endswith(".iso")], storage, name)
     return True

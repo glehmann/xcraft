@@ -14,7 +14,7 @@ import os
 import shutil
 from typing import TYPE_CHECKING, NoReturn
 
-from xcraft import remote
+from xcraft import remote, trees
 from xcraft.cache import BuildError
 from xcraft.process import sha256_of, thread_pool
 from xcraft.publish import snapshot_tree
@@ -36,9 +36,9 @@ def _local(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> tu
     """Return the version of the copy of `tree`, at `link`, with the SHA-256 of its files, when its manifest is
     signed by a key the storage trusts.
     """
-    if not (link.is_symlink() and (link / remote.MANIFEST).exists()):
+    if not (link.is_symlink() and (link / trees.MANIFEST).exists()):
         return None
-    checked = remote.checked_manifest(storage, tree, (link / remote.MANIFEST).read_bytes(), trusted=trusted)
+    checked = trees.checked_manifest(storage, tree, (link / trees.MANIFEST).read_bytes(), trusted=trusted)
     return (link.resolve(), checked[1]) if checked else None
 
 
@@ -67,11 +67,11 @@ def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> boo
     It raises when a publication changed the snapshot meanwhile, its manifest dated otherwise after the copy than
     before, to the second: the copy is not switched to, and the next run makes it again.
     """
-    dated = remote.modified(storage, f"{tree}/{remote.MANIFEST}")
-    root, files = remote.read_tree(storage, tree, trusted=trusted)
+    dated = remote.modified(storage, f"{tree}/{trees.MANIFEST}")
+    root, files = trees.read_tree(storage, tree, trusted=trusted)
     if not files:
         return False
-    version = link.parent / f"{_VERSION}{remote.generation(tree, files).rsplit('/', 1)[1]}"
+    version = link.parent / f"{_VERSION}{trees.generation(tree, files).rsplit('/', 1)[1]}"
     if link.is_symlink() and link.resolve() == version.resolve() and version.exists():
         return False
     previous = _local(storage, tree, link, trusted)
@@ -94,11 +94,11 @@ def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> boo
     with thread_pool(remote.REQUESTS) as pool:
         list(pool.map(copy, files))
     # the manifest checked, not downloaded again: a publication finished meanwhile would give one of other files
-    if (text := remote.manifest_bytes(storage, tree)) is None:
-        _missing(tree, remote.MANIFEST)
-    (part / remote.MANIFEST).write_bytes(text)
-    _date(part / remote.MANIFEST, dated or _missing(tree, remote.MANIFEST))
-    if remote.modified(storage, f"{tree}/{remote.MANIFEST}") != dated:
+    if (text := trees.manifest_bytes(storage, tree)) is None:
+        _missing(tree, trees.MANIFEST)
+    (part / trees.MANIFEST).write_bytes(text)
+    _date(part / trees.MANIFEST, dated or _missing(tree, trees.MANIFEST))
+    if remote.modified(storage, f"{tree}/{trees.MANIFEST}") != dated:
         shutil.rmtree(part)
         msg = f"{tree} was published again while it was copied: run again"
         raise BuildError(msg)
@@ -125,8 +125,8 @@ def _switch(link: Path, part: Path, version: Path, previous: Path | None) -> Non
 
 def mirrored(project: Project, storage: Remote, dest: Path, trusted: Signer | None) -> list[str]:
     """Make the copy of the latest snapshots of the stage of `project` in `dest`, and return those that changed."""
-    trees = [snapshot_tree(project, kind, "latest") for kind in KINDS]
-    return [tree for tree in trees if _copy(storage, tree, dest / tree, trusted)]
+    snapshots = [snapshot_tree(project, kind, "latest") for kind in KINDS]
+    return [tree for tree in snapshots if _copy(storage, tree, dest / tree, trusted)]
 
 
 def checked(project: Project, storage: Remote, dest: Path, trusted: Signer | None, *, repair: bool = True) -> list[str]:
@@ -140,7 +140,7 @@ def checked(project: Project, storage: Remote, dest: Path, trusted: Signer | Non
         if not (link := dest / tree).is_symlink():
             continue
         if not (local := _local(storage, tree, link, trusted)):
-            problems.append(f"{tree}/{remote.MANIFEST}: not signed by a trusted key")
+            problems.append(f"{tree}/{trees.MANIFEST}: not signed by a trusted key")
             continue
         version, files = local
         for f, digest in sorted(files.items()):
@@ -159,7 +159,7 @@ def checked(project: Project, storage: Remote, dest: Path, trusted: Signer | Non
                 problems.append(f"{tree}/{f}: not repaired, {e}: the copy is to make again")
         extra = {p.relative_to(version).as_posix() for p in version.rglob("*") if p.is_file()} - {
             *files,
-            remote.MANIFEST,
+            trees.MANIFEST,
         }
         problems += [f"{tree}/{f}: not in the manifest" for f in sorted(extra)]
     return problems

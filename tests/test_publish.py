@@ -49,6 +49,7 @@ from xcraft import (
     remote,
     remote_pages,
     repodata,
+    trees,
     upload,
     upstream_copy,
     upstream_signed,
@@ -97,7 +98,7 @@ def should_copy_pushed_isos_to_snapshots_rather_than_upload_them(
     assert not any(m.startswith(f"uploading {published} ") for m in caplog.messages)
     assert not any(m.startswith("downloading ") and f"/{published.name} to " in m for m in caplog.messages)
     # with the checksums of the ISOs of all the architectures, signed
-    manifest = remote.read_manifest(storage, f"isos/9.0/{STAGE}/cache-reuse", trusted=signer)
+    manifest = trees.read_manifest(storage, f"isos/9.0/{STAGE}/cache-reuse", trusted=signer)
     assert {published.name, upload.SUMS, f"{upload.SUMS}.asc"} <= manifest.keys()
     sums = tmp_path / upload.SUMS
     assert remote.download(storage, f"isos/9.0/{STAGE}/cache-reuse/{upload.SUMS}", sums)
@@ -118,7 +119,7 @@ def should_index_the_source_packages_copied_from_the_latest_snapshot(root: Path,
     spec = root / "base/with-deps/with-deps.spec"
     spec.write_text(spec.read_text().replace('echo "with-deps"', 'echo "with-deps, changed"'))
     assert xcraft("publish", "repos", "--to", "main", "--stage", stage)[0] == 0
-    assert remote.download_tree(storage, f"repos/9.0/{stage}/latest", tmp_path / "latest")
+    assert trees.download_tree(storage, f"repos/9.0/{stage}/latest", tmp_path / "latest")
     sources = tmp_path / "latest/base/Source"
     srpms = {sha256_of(srpm) for srpm in sources.glob("*.src.rpm")}
     assert srpms
@@ -151,14 +152,14 @@ def should_publish_dated_and_latest_snapshots_of_all_architectures(root: Path) -
     code, output = xcraft("publish", "repos", "--to", "main", "--locked")
     assert code == 0, output
     assert f"published repos/9.0/{STAGE}/{day}.2, and as repos/9.0/{STAGE}/latest" in output
-    assert not remote.tree_exists(storage, f"isos/9.0/{STAGE}/latest")
+    assert not trees.tree_exists(storage, f"isos/9.0/{STAGE}/latest")
     # An explicit stage has an independent snapshot sequence and latest tree.
     incoming = f"{STAGE}-incoming"
     code, output = xcraft("publish", "--to", "main", "--stage", incoming, "repos", "--locked")
     assert code == 0, output
     assert f"published repos/9.0/{incoming}/{day}, and as repos/9.0/{incoming}/latest" in output
-    assert remote.tree_exists(storage, f"repos/9.0/{STAGE}/latest")
-    assert remote.tree_exists(storage, f"repos/9.0/{incoming}/latest")
+    assert trees.tree_exists(storage, f"repos/9.0/{STAGE}/latest")
+    assert trees.tree_exists(storage, f"repos/9.0/{incoming}/latest")
     code, output = xcraft("publish", "isos", "--to", "main")
     assert code == 2
     assert "no ISO to publish: see [iso] in xcraft.toml" in output
@@ -217,7 +218,7 @@ def should_publish_releases_with_the_builds_of_main_signed_again_by_the_release_
         code, output = xcraft("publish", "repos", "--to", "release-9", "--dev-key", "--stage", stage, "--fetch-only")
         assert code == 0, output
         storage = Project.find().config.remote["release-9"]
-        assert remote.tree_exists(storage, f"repos/9.0/{stage}/latest", trusted=release)
+        assert trees.tree_exists(storage, f"repos/9.0/{stage}/latest", trusted=release)
         # the release bucket has the builds and the upstream packages signed by the release key only
         assert {f.split("/")[0] for f in remote.listing(storage, ".xcraft/builds/")} == {release.key}
         assert {f.split("/")[0] for f in remote.listing(storage, ".xcraft/upstream-signed/")} <= {release.key}
@@ -293,8 +294,8 @@ def should_sign_published_packages_and_metadata(root: Path) -> None:  # noqa: PL
         assert code == 0, output
         storage = Project.find().config.remote.get("main")
         assert storage
-        assert remote.tree_exists(storage, f"repos/9.0/{STAGE}/latest", trusted=signer)
-        assert not remote.tree_exists(storage, f"repos/9.0/{STAGE}/latest")
+        assert trees.tree_exists(storage, f"repos/9.0/{STAGE}/latest", trusted=signer)
+        assert not trees.tree_exists(storage, f"repos/9.0/{STAGE}/latest")
         # again, on that latest snapshot, which the configuration does not trust
         assert xcraft("publish", "--to", "main")[0] == 0
         (root / "xcraft.toml").write_text(
@@ -313,7 +314,7 @@ def should_sign_published_packages_and_metadata(root: Path) -> None:  # noqa: PL
         assert storage
         assert remote.exists(storage, f"repos/9.0/{STAGE}/latest/base/{ARCH}/repodata/repomd.xml.asc")
         signed = list((root / ".xcraft/cache/builds" / signer.key / ARCH / "trivial").iterdir())
-        assert remote.tree_exists(storage, f".xcraft/builds/{signer.key}/{ARCH}/trivial/{signed[0].name}")
+        assert trees.tree_exists(storage, f".xcraft/builds/{signer.key}/{ARCH}/trivial/{signed[0].name}")
         # signed once: the next snapshots have the same files
         rpm = signed[0] / "RPMS/noarch/trivial-1.0-1+b1.xcpng8.99.noarch.rpm"
         before = rpm.read_bytes()
@@ -327,9 +328,9 @@ def should_sign_published_packages_and_metadata(root: Path) -> None:  # noqa: PL
         code, output = xcraft("publish", "repos", "--locked")
         assert code == 0, output
         dev_storage = Project.find().config.remote["dev"]
-        assert remote.tree_exists(dev_storage, f"repos/9.0/{STAGE}/latest", trusted=signer)
-        assert not remote.tree_exists(dev_storage, f"repos/9.0/{STAGE}/latest")
-        assert remote.tree_exists(
+        assert trees.tree_exists(dev_storage, f"repos/9.0/{STAGE}/latest", trusted=signer)
+        assert not trees.tree_exists(dev_storage, f"repos/9.0/{STAGE}/latest")
+        assert trees.tree_exists(
             dev_storage, f".xcraft/builds/{signer.key}/{ARCH}/trivial/{signed[0].name}", trusted=signer
         )
     finally:
@@ -386,7 +387,7 @@ def should_copy_the_metadata_of_the_latest_snapshot(
     assert not [m for m in caplog.messages if "downloading " in m and ".rpm to " in m]
     # each manifest checked once
     manifests = [
-        m.split()[1] for m in caplog.messages if m.startswith("downloading ") and f"/{remote.MANIFEST} to " in m
+        m.split()[1] for m in caplog.messages if m.startswith("downloading ") and f"/{trees.MANIFEST} to " in m
     ]
     assert len(manifests) == len(set(manifests))
     # the unchanged packages are already in latest
@@ -400,13 +401,13 @@ def should_copy_the_metadata_of_the_latest_snapshot(
     assert [name for name in local if not name.startswith(("trivial-", "with-deps-"))] == []
     storage = Project.find().config.remote["main"]
     latest = f"repos/9.0/{stage}/latest"
-    manifest = remote.read_manifest(storage, latest)
+    manifest = trees.read_manifest(storage, latest)
     # trivial rebuilt, keeping its version-release: published rather than the previous build of the storage
     rpm = f"base/{ARCH}/trivial-1.0-1+b1.xcpng8.99.noarch.rpm"
     published = re.search(r"published (repos/\S+),", output)
     assert published, output
     for name in (published[1], latest):
-        assert remote.read_manifest(storage, name)[rpm] == sha256_of(root / ".xcraft/publish" / rpm)
+        assert trees.read_manifest(storage, name)[rpm] == sha256_of(root / ".xcraft/publish" / rpm)
     assert remote.download(storage, f"{latest}/{rpm}", tmp_path / "rebuilt.rpm")
     assert sha256_of(tmp_path / "rebuilt.rpm") == sha256_of(root / ".xcraft/publish" / rpm)
     bc = resolve_image(Project.find()).packages["bc"]
@@ -455,13 +456,13 @@ def should_republish_the_latest_snapshot_only_when_nothing_changed(
     )
     storage = project.config.remote["main"]
     prefix = f"repos/9.0/{stage}"
-    manifest = remote.read_manifest(storage, target)
+    manifest = trees.read_manifest(storage, target)
     assert manifest
     # but their metalinks, of their own trees
     links = {f for f in manifest if f.endswith(f"/{metalink.FILE}")}
     assert links
     assert {f: d for f, d in manifest.items() if f not in links} == {
-        f: d for f, d in remote.read_manifest(storage, f"{prefix}/latest").items() if f not in links
+        f: d for f, d in trees.read_manifest(storage, f"{prefix}/latest").items() if f not in links
     }
     # with its own .repo file, of its tree, in the latest one too
     for tree in (target, f"{prefix}/latest"):
@@ -469,7 +470,7 @@ def should_republish_the_latest_snapshot_only_when_nothing_changed(
         assert f"/{target}/base/{ARCH}/" in (project.state / "republished.repo").read_text()
     # what it was made from is out of it
     assert not [f for f in manifest if "inputs" in f]
-    assert remote.read_manifest(storage, upload.inputs_tree(f"{prefix}/latest")).keys() == {upload.INPUTS}
+    assert trees.read_manifest(storage, upload.inputs_tree(f"{prefix}/latest")).keys() == {upload.INPUTS}
 
     project.config.publish.extra.append("bc")
     assert not upload.Uploader(project, storage, release_signer(project), build=False).republish(
@@ -484,10 +485,10 @@ def should_republish_the_latest_snapshot_only_when_nothing_changed(
     signer = release_signer(project)
     assert signer
     uploader = upload.Uploader(project, storage, signer, build=False)
-    latest = remote.read_manifest(storage, f"{prefix}/latest")
-    remote.write_manifest(storage, f"{prefix}/latest", {**latest, "other": "0" * 64}, signer=signer)
+    latest = trees.read_manifest(storage, f"{prefix}/latest")
+    trees.write_manifest(storage, f"{prefix}/latest", {**latest, "other": "0" * 64}, signer=signer)
     assert not uploader.republish([project], only="repos", isos=[])
-    remote.write_manifest(storage, f"{prefix}/latest", latest, signer=signer)
+    trees.write_manifest(storage, f"{prefix}/latest", latest, signer=signer)
     assert uploader.republish([project], only="repos", isos=[])
     # nor with a package missing in the latest snapshot: assembled again, as the name of the copy, deleted
     remote.delete(storage, [f"{prefix}/latest/{next(f for f in manifest if f.endswith('.rpm'))}"])
@@ -521,12 +522,12 @@ def should_remove_expired_snapshots_of_stages_with_snapshot_days(root: Path) -> 
     old = [f"{kind}/9.0/{stage}/{name}" for kind in ("repos", "isos") for name in ("2020-01-01", "2020-01-01.2")]
     for tree in old:
         remote.upload(storage, f"{tree}/file", root / "xcraft.toml")
-        remote.write_manifest(storage, tree, {"file": sha256_of(root / "xcraft.toml")}, signer=signer)
+        trees.write_manifest(storage, tree, {"file": sha256_of(root / "xcraft.toml")}, signer=signer)
     remote_pages.update_pages(project, storage, [f"{tree}/" for tree in old])
     # kept without snapshot_days, like the stages of the releases
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked")
     assert code == 0, output
-    assert [tree for tree in old if not remote.tree_exists(storage, tree)] == []
+    assert [tree for tree in old if not trees.tree_exists(storage, tree)] == []
     (root / "xcraft.toml").write_text(f"{REMOTE}\n[publish.stages.{stage}]\nsnapshot_days = 30\n")
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked")
     assert code == 0, output
@@ -535,10 +536,10 @@ def should_remove_expired_snapshots_of_stages_with_snapshot_days(root: Path) -> 
     for tree in old[:3]:
         assert not remote.listing(storage, f"{tree}/")
         assert f'href="{tree.rsplit("/", 1)[1]}/"' not in page(f"{tree.rsplit('/', 1)[0]}/")
-    assert remote.tree_exists(storage, old[3])
+    assert trees.tree_exists(storage, old[3])
     today = output.split(f"published repos/9.0/{stage}/")[1].split(",")[0]
-    assert remote.tree_exists(storage, f"repos/9.0/{stage}/{today}")
-    assert remote.tree_exists(storage, f"repos/9.0/{stage}/latest")
+    assert trees.tree_exists(storage, f"repos/9.0/{stage}/{today}")
+    assert trees.tree_exists(storage, f"repos/9.0/{stage}/latest")
 
 
 def should_keep_recent_versions_and_the_newest_older_ones() -> None:
@@ -563,7 +564,7 @@ def should_keep_recent_versions_and_the_newest_older_ones() -> None:
 
 def _versions(storage: Remote, tree: str) -> list[str]:
     """Return the versions of trivial in the snapshot `tree`, as its metadata lists them."""
-    manifest = remote.read_manifest(storage, tree)
+    manifest = trees.read_manifest(storage, tree)
     known, _ = publisher.published_packages(Project.find(), storage, None, tree)
     return sorted(
         repodata.nevra(known[digest][0])[1].split("-")[0]
@@ -588,14 +589,14 @@ def should_keep_older_versions_in_cumulative_stages(root: Path) -> None:  # noqa
         # the dated snapshot is exact, the latest one has the older versions too, in its metadata
         assert _versions(storage, f"repos/9.0/{stage}/{names[-1]}") == [version]
     assert _versions(storage, latest) == ["1.0", "1.1", "1.2"]
-    manifest = remote.read_manifest(storage, latest)
+    manifest = trees.read_manifest(storage, latest)
     sources = sorted(f for f in manifest if f.startswith("base/Source/trivial-"))
     assert [s.split("-")[1] for s in sources] == ["1.0", "1.1", "1.2"]
     # as if 1.0 and 1.1 left it long ago: 1.1 is kept, the newest older version of a package it has, 1.0 goes with
     # its source package, at the next publication, the latest snapshot republished
     signer = release_signer(project)
     assert signer
-    assert remote.download_tree(storage, upload.inputs_tree(latest), root / "inputs")
+    assert trees.download_tree(storage, upload.inputs_tree(latest), root / "inputs")
     inputs = upload.SnapshotInputs.model_validate_json((root / "inputs" / upload.INPUTS).read_bytes())
     assert sorted(inputs.left) == sorted(f for f in manifest if "trivial-1.0-" in f or "trivial-1.1-" in f)
     old = inputs.model_copy(
@@ -603,29 +604,29 @@ def should_keep_older_versions_in_cumulative_stages(root: Path) -> None:  # noqa
     )
     with project.tmp_dir("inputs") as work:
         (work / upload.INPUTS).write_text(old.model_dump_json())
-        remote.upload_tree(storage, upload.inputs_tree(latest), work, [upload.INPUTS], signer=signer)
+        trees.upload_tree(storage, upload.inputs_tree(latest), work, [upload.INPUTS], signer=signer)
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked")
     assert code == 0, output
     assert "republished the matching snapshot" in output
     assert _versions(storage, latest) == ["1.1", "1.2"]
-    manifest = remote.read_manifest(storage, latest)
+    manifest = trees.read_manifest(storage, latest)
     assert sorted(f.split("-")[1] for f in manifest if f.startswith("base/Source/trivial-")) == ["1.1", "1.2"]
     assert not any("trivial-1.0-" in f for f in remote.listing(storage, f"{latest}/"))
     # published again unchanged, its metadata are the same, rather than new ones the hosts would download
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked")
     assert code == 0, output
     metadata = {f: d for f, d in manifest.items() if "/repodata/" in f}
-    assert {f: d for f, d in remote.read_manifest(storage, latest).items() if "/repodata/" in f} == metadata
+    assert {f: d for f, d in trees.read_manifest(storage, latest).items() if "/repodata/" in f} == metadata
     # a publication interrupted, which left it without its manifest, loses none of its older versions: they are in
     # what it was made from; 1.2 is kept, the newest older one, 1.1 goes, which left it long ago
-    remote.delete(storage, [f"{latest}/{remote.MANIFEST}"])
+    remote.delete(storage, [f"{latest}/{trees.MANIFEST}"])
     spec.write_text(spec.read_text().replace("Version: 1.2", "Version: 1.3"))
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
     assert code == 0, output
     assert _versions(storage, latest) == ["1.2", "1.3"]
     # nor when the metadata of an older version cannot be read: the publication fails
     primary = next(
-        f for f in remote.read_manifest(storage, latest) if f.startswith(f"base/{ARCH}/repodata/") and "-primary." in f
+        f for f in trees.read_manifest(storage, latest) if f.startswith(f"base/{ARCH}/repodata/") and "-primary." in f
     )
     remote.delete(storage, [f"{latest}/{primary}"])
     spec.write_text(spec.read_text().replace("Version: 1.3", "Version: 1.4"))
@@ -633,14 +634,14 @@ def should_keep_older_versions_in_cumulative_stages(root: Path) -> None:  # noqa
     assert code == 1
     assert "whose older versions would be lost" in " ".join(output.split())
     # nor when, without its manifest, what it was made from is signed by a key no longer trusted
-    assert remote.download_tree(storage, upload.inputs_tree(latest), root / "failed")
+    assert trees.download_tree(storage, upload.inputs_tree(latest), root / "failed")
     inputs = upload.SnapshotInputs.model_validate_json((root / "failed" / upload.INPUTS).read_bytes())
-    remote.delete(storage, [f"{latest}/{remote.MANIFEST}"])
+    remote.delete(storage, [f"{latest}/{trees.MANIFEST}"])
     with project.tmp_dir("inputs") as work:
         (work / upload.INPUTS).write_text(inputs.model_dump_json())
         other = create_dev_key(project, "Other")
-        remote.upload_tree(storage, upload.inputs_tree(latest), work, [upload.INPUTS], signer=other)
-    remote.forget()
+        trees.upload_tree(storage, upload.inputs_tree(latest), work, [upload.INPUTS], signer=other)
+    trees.forget()
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
     assert code == 1
     assert "has a manifest no trusted key signs" in " ".join(output.split())
@@ -660,7 +661,7 @@ def should_publish_metalinks_with_mirrors_and_previous_metadata(
 
     def read(tree: str, file: str) -> bytes:
         assert remote.download(storage, f"{tree}/{repo}/{file}", tmp_path / file)
-        assert sha256_of(tmp_path / file) == remote.read_manifest(storage, tree)[f"{repo}/{file}"]
+        assert sha256_of(tmp_path / file) == trees.read_manifest(storage, tree)[f"{repo}/{file}"]
         return (tmp_path / file).read_bytes()
 
     hashes = []
@@ -701,8 +702,8 @@ def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> No
     project = Project.find()
     storage, signer = project.config.remote["main"], release_signer(project)
     assert signer
-    manifests = [f for f in remote.listing(storage, f"{prune.BUILDS}/") if f.endswith(f"/{remote.MANIFEST}")]
-    published = [f"{prune.BUILDS}/{f.removesuffix(f'/{remote.MANIFEST}')}" for f in manifests]
+    manifests = [f for f in remote.listing(storage, f"{prune.BUILDS}/") if f.endswith(f"/{trees.MANIFEST}")]
+    published = [f"{prune.BUILDS}/{f.removesuffix(f'/{trees.MANIFEST}')}" for f in manifests]
     assert published
     # a build no publication has, with the public key of its signer, like the publications, and one pushed again
     # with other files, whose previous generation is garbage
@@ -710,15 +711,15 @@ def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> No
     for name in ("a.rpm", "b.rpm"):
         (tmp_path / name).write_text(name)
     (tmp_path / KEY_FILE).write_text(signer.public_key())
-    remote.upload_tree(storage, unpublished, tmp_path, ["a.rpm", KEY_FILE], signer=signer)
-    remote.upload_tree(storage, again, tmp_path, ["a.rpm"], signer=signer)
-    first = remote.read_tree(storage, again, trusted=signer)[0]
-    written = remote.modified(storage, f"{again}/{remote.MANIFEST}")
+    trees.upload_tree(storage, unpublished, tmp_path, ["a.rpm", KEY_FILE], signer=signer)
+    trees.upload_tree(storage, again, tmp_path, ["a.rpm"], signer=signer)
+    first = trees.read_tree(storage, again, trusted=signer)[0]
+    written = remote.modified(storage, f"{again}/{trees.MANIFEST}")
     assert written
     between = written + timedelta(seconds=1)  # the dates of the storage are in seconds
     time.sleep(max(0, (between - datetime.now(UTC)).total_seconds()))
-    remote.forget()
-    remote.upload_tree(storage, again, tmp_path, ["b.rpm"], signer=signer)
+    trees.forget()
+    trees.upload_tree(storage, again, tmp_path, ["b.rpm"], signer=signer)
     found = prune.pruned(storage, 0, between)
     assert found.trees == [unpublished]
     assert sorted(found.files) == sorted(
@@ -733,14 +734,14 @@ def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> No
     # made from, its dated snapshot gone
     dated, latest = re.findall(r"published (repos/\S+), and as (repos/\S+)", published_output)[0]
     upload.remove_trees(project, storage, [dated])
-    remote.delete(storage, [f"{latest}/{remote.MANIFEST}"])
+    remote.delete(storage, [f"{latest}/{trees.MANIFEST}"])
     # without grace, what no publication has goes: the published builds stay
     code, output = xcraft("prune", "--to", "main", "--keep-days", "0")
     assert code == 0, output
     assert not remote.listing(storage, f"{unpublished}/")
     assert not remote.listing(storage, f"{again}/")
-    remote.forget()
-    assert [tree for tree in published if not remote.tree_exists(storage, tree, trusted=signer)] == []
+    trees.forget()
+    assert [tree for tree in published if not trees.tree_exists(storage, tree, trusted=signer)] == []
     with urllib.request.urlopen(f"{web}/{prune.BUILDS}/{signer.key}/{ARCH}/") as response:  # noqa: S310, the test garage
         assert 'href="unpublished/"' not in response.read().decode()
     # nothing more to prune
@@ -763,10 +764,10 @@ def should_prune_the_pushed_isos_no_snapshot_has(root: Path, tmp_path: Path) -> 
     published, unpublished = (f"{prune.ISOS}/{ARCH}/{name}" for name in ("published", "unpublished"))
     for tree, content in ((published, "first"), (unpublished, "second")):
         (tmp_path / "image.iso").write_text(content)
-        remote.upload_tree(storage, tree, tmp_path, ["image.iso"], signer=signer)
+        trees.upload_tree(storage, tree, tmp_path, ["image.iso"], signer=signer)
     (tmp_path / "xcp-ng.iso").write_text("first")
-    remote.upload_tree(storage, "isos/9.0/incoming/2026-01-01", tmp_path, ["xcp-ng.iso"], signer=signer)
-    written = remote.modified(storage, f"{unpublished}/{remote.MANIFEST}")
+    trees.upload_tree(storage, "isos/9.0/incoming/2026-01-01", tmp_path, ["xcp-ng.iso"], signer=signer)
+    written = remote.modified(storage, f"{unpublished}/{trees.MANIFEST}")
     assert written
     between = written + timedelta(seconds=1)  # the dates of the storage are in seconds
     # kept in the grace period, removed after it
@@ -777,8 +778,8 @@ def should_prune_the_pushed_isos_no_snapshot_has(root: Path, tmp_path: Path) -> 
     assert code == 0, output
     assert "removed 0 builds, 1 ISOs" in output
     assert not remote.listing(storage, f"{unpublished}/")
-    remote.forget()
-    assert remote.tree_exists(storage, published, trusted=signer)
+    trees.forget()
+    assert trees.tree_exists(storage, published, trusted=signer)
 
 
 def _stats(directory: Path) -> dict[str, tuple[int, float, int]]:
@@ -803,7 +804,7 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     assert f"copied {latest}" in output
     link = copy / latest
     assert link.is_symlink()
-    manifest = remote.read_manifest(storage, latest)
+    manifest = trees.read_manifest(storage, latest)
     assert {f: sha256_of(link / f) for f in manifest} == manifest
     # the dates of the storage, and fixed modes
     rpm = next(f for f in manifest if f.endswith(".rpm"))
@@ -823,7 +824,7 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     assert code == 0, output
     assert link.resolve() != first
     assert first.exists()
-    key = next(f for f in remote.read_manifest(storage, latest) if f.startswith("RPM-GPG-KEY"))
+    key = next(f for f in trees.read_manifest(storage, latest) if f.startswith("RPM-GPG-KEY"))
     assert (link / key).stat().st_ino == (first / key).stat().st_ino
     # made again from scratch, the copy is the same for rsync
     again = tmp_path / "again"
@@ -840,7 +841,7 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     assert code == 1
     assert f"✗ {latest}/{key}: damaged" in output
     assert f"✗ {latest}/extra: not in the manifest" in output
-    assert sha256_of(link / key) == remote.read_manifest(storage, latest)[key]
+    assert sha256_of(link / key) == trees.read_manifest(storage, latest)[key]
     (link / "extra").unlink()
     code, output = xcraft("mirror", str(copy), "--stage", stage, "--check")
     assert code == 0, output
@@ -850,7 +851,7 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
 
     def later(storage: Remote, path: str) -> datetime | None:
         date = real(storage, path)
-        return date + timedelta(seconds=next(dated)) if date and path.endswith(remote.MANIFEST) else date
+        return date + timedelta(seconds=next(dated)) if date and path.endswith(trees.MANIFEST) else date
 
     monkeypatch.setattr(remote, "modified", later)
     project = Project.find()
@@ -886,7 +887,7 @@ def should_publish_pushed_isos_and_their_signatures_by_copy_without_downloading_
         upload.Uploader(project, storage, signer, build=False).upload_isos(snapshot, "pushed", stored=pushed)
     assert not any(m.startswith("uploading ") and ".iso" in m for m in caplog.messages)
     tree = f"isos/9.0/{project.config.publish.stage}/pushed"
-    manifest = remote.read_manifest(storage, tree, trusted=signer)
+    manifest = trees.read_manifest(storage, tree, trusted=signer)
     assert {*pushed, upload.SUMS, f"{upload.SUMS}.asc"} <= manifest.keys()
     sums = tmp_path / upload.SUMS
     assert remote.download(storage, f"{tree}/{upload.SUMS}", sums)
@@ -916,7 +917,7 @@ def should_publish_the_inputs_of_netinstall_isos_without_the_others(root: Path, 
     project.config.publish.stage = f"netinstall-{secrets.token_hex(4)}"
     upload.Uploader(project, storage, signer, build=False).upload_isos(snapshot, "netinstall")
     inputs = upload.inputs_tree(f"isos/9.0/{project.config.publish.stage}/latest")
-    assert remote.download_tree(storage, inputs, tmp_path / "inputs")
+    assert trees.download_tree(storage, inputs, tmp_path / "inputs")
     assert upload.SnapshotInputs.model_validate_json((tmp_path / "inputs" / upload.INPUTS).read_bytes()).keys
 
 
@@ -940,7 +941,7 @@ def should_number_iso_snapshots_by_stage(root: Path, tmp_path: Path) -> None:
     for stage in stages:
         for name in (day, "latest"):
             prefix = f"isos/9.0/{stage}/{name}"
-            assert remote.download_tree(storage, prefix, tmp_path / stage / name)
+            assert trees.download_tree(storage, prefix, tmp_path / stage / name)
             assert (tmp_path / stage / name / ARCH / "install.iso").read_text() == stage
 
 
@@ -953,8 +954,8 @@ def should_not_reuse_snapshot_names_taken_by_another_signer(root: Path) -> None:
     assert not storage.trusted_keys
     day = upload.Uploader(project, storage, None, build=False).snapshot_name()
     prefix = f"isos/9.0/{project.config.publish.stage}/{day}"
-    remote.write_manifest(storage, prefix, {}, signer=signer)
-    assert not remote.tree_exists(storage, prefix)
+    trees.write_manifest(storage, prefix, {}, signer=signer)
+    assert not trees.tree_exists(storage, prefix)
     assert upload.Uploader(project, storage, None, build=False).snapshot_name() == f"{day}.2"
 
 
@@ -983,7 +984,7 @@ def should_publish_pull_requests_to_a_stage_of_their_own(
     assert developer
     dev = Project.find().config.remote["dev"]
     latest = f"repos/9.0/{stage}/latest"
-    manifest = remote.read_manifest(dev, latest, trusted=developer)
+    manifest = trees.read_manifest(dev, latest, trusted=developer)
     ours = sorted(f for f in manifest if f.startswith(f"base/{ARCH}/") and f.endswith(".noarch.rpm"))
     assert ours == [
         f"base/{ARCH}/trivial-1.0-1+b1.xcpng8.99.noarch.rpm",
@@ -1048,7 +1049,7 @@ def should_sign_upstream_packages_once_in_final_mode(root: Path, tmp_path: Path)
     storage = Project.find().config.remote["main"]
     # all the packages of the hosts signed by its key, the upstream ones too
     latest = f"repos/9.0/{stage}/latest"
-    binaries = [f for f in remote.read_manifest(storage, latest, trusted=signer) if f.startswith(f"base/{ARCH}/")]
+    binaries = [f for f in trees.read_manifest(storage, latest, trusted=signer) if f.startswith(f"base/{ARCH}/")]
     upstream = [f for f in binaries if f.endswith(".rpm") and not Path(f).name.startswith(("trivial-", "with-deps-"))]
     assert f"base/{ARCH}/{extra.name}" in upstream
     for f in upstream:
