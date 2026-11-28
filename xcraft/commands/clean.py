@@ -10,9 +10,9 @@ from typing import Annotated
 
 import typer
 
-from xcraft import clean as cleaner
 from xcraft.buildenv import pinned
 from xcraft.buildenv.container import checkout_images, checkout_repositories
+from xcraft.builds import clean as cleaner
 from xcraft.builds.cache import cache_keys
 from xcraft.builds.devbuilds import built_dev_suffixes
 from xcraft.commands import Arch, Packages, prepared_project

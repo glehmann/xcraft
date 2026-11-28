@@ -23,9 +23,9 @@ from xcraft.buildenv.resolution import Resolved
 from xcraft.builds import cache, lint, rpmbuild, scheduler
 from xcraft.builds.cache import BuildError, cache_keys, previous_duration
 from xcraft.builds.checks import check_made, record_rpm_deps
+from xcraft.builds.clean import caches_removal, freed, remove, repos_disk_usage, routine_removal, sources_removal
 from xcraft.builds.progress import queued
 from xcraft.builds.rpmbuild import prepare_tree
-from xcraft.clean import caches_removal, freed, remove, repos_disk_usage, routine_removal, sources_removal
 from xcraft.distribution.publish import build_dependencies
 from xcraft.packages import Binary, Package
 from xcraft.packaging import specs

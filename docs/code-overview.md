@@ -18,7 +18,7 @@ builds/         how our packages are built: their identity, scheduling, checks a
 packaging/      what we build: specs, sources, patches, releases, imports, linked source trees
 buildenv/       what we build against: the upstream lock, the image, the build roots, the containers
 storage/        where everything is shared and trusted: the remote storage and its signed trees
-core            project.py, packages.py, process.py, display.py, signing.py, branches.py, clean.py
+core            project.py, packages.py, process.py, display.py, signing.py, branches.py
 ```
 
 - `storage/` is the remote storage, knowing nothing of what it holds: `remote.py`, its transport by HTTP and S3, and
@@ -35,8 +35,8 @@ core            project.py, packages.py, process.py, display.py, signing.py, bra
   the source trees packages are linked to, `links.py`.
 - `builds/` is how our packages are built: the identity of a build, `buildkey.py`, `buildid.py`, `devbuilds.py`, its
   scheduling, `scheduler.py`, its build tree, `rpmbuild.py`, its checks, `checks.py`, `lint.py`, its cache,
-  `cache.py`, `ccache.py`, what a running build tells the other commands, `progress.py`, and its reproduction,
-  `reproduce.py`.
+  `cache.py`, `ccache.py`, what a running build tells the other commands, `progress.py`, its reproduction,
+  `reproduce.py`, and the removal of what xcraft caches, `clean.py`.
 - `distribution/` is what we deliver: the snapshots, `publish.py`, their upload, `upload.py`, contents, metalinks
   and mirrors, `contents.py`, `metalink.py`, `mirror.py`, the ISOs, `iso.py`, and what is pushed to the storage and
   pruned from it, `pushing.py`, `prune.py`.
@@ -50,9 +50,8 @@ Above the layers, `commands/` is the command line, a module by command, which pa
 and shows the outcome, without rules of its own; `__main__.py` registers them. `rpmlint/` holds the checks xcraft adds
 to rpmlint.
 
-Two core modules import from the layers: the properties of `Project`, like `packages` and `deps`, read the specs and
-the locks there, within functions, as the one object all the commands share; and `clean.py` removes what every layer
-caches.
+One core module imports from the layers: the properties of `Project`, like `packages` and `deps`, read the specs and
+the locks there, within functions, as the one object all the commands share.
 
 ## Core concepts
 
@@ -145,7 +144,7 @@ Paths below are relative to `xcraft/`.
 | Remote transfers, verified trees, upstream mirror | `storage/remote.py`, `storage/trees.py`, `buildenv/upstream_copy.py`, `distribution/pushing.py`, `commands/push.py`; directory HTML in `storage/pages.py` |
 | Signing or compiler-cache sharing | `signing.py`, `buildenv/rpmsign.py`, `builds/ccache.py` |
 | Installer images or local VMs | `distribution/iso.py`, `buildenv/scripts/iso.py`, `machines/vm.py`, `commands/boot.py` |
-| Host prerequisites, subprocesses, cleanup | `buildenv/host.py`, `process.py`, `clean.py` |
+| Host prerequisites, subprocesses, cleanup | `buildenv/host.py`, `process.py`, `builds/clean.py` |
 
 `buildenv/scripts/` contains scripts executed inside containers, with the container's RPM/DNF Python libraries. Do not
 assume host dependencies are installed there. Resolve foreign architectures natively with `run_natively()` or
