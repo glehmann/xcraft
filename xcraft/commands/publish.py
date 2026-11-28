@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from xcraft import contents, develop, remote
 from xcraft import publish as publisher
 from xcraft.build import update_build_ids
-from xcraft.cache import BuildError, build_keys, cached_build, release_suffix
+from xcraft.cache import BuildError, cache_keys, cached_build, release_suffix
 from xcraft.commands import Key, To, choose_signer, complete_arch, prepared_project, remote_storage, sign_builds
 from xcraft.display import console
 from xcraft.iso import check_iso_config, fetch_isos, push_isos, pushed_isos, snapshot_isos
@@ -212,7 +212,7 @@ def _republished(
     if summary:
         trusted = publisher.trusted_key(project, uploader.signer)
         manifest = remote.read_manifest(storage, snapshot_tree(project, "isos", name), trusted=trusted) if isos else {}
-        built = [] if only == "isos" else [(p, build_keys(p)) for p in platforms]
+        built = [] if only == "isos" else [(p, cache_keys(p)) for p in platforms]
         _write_summary(Path(summary), project, built, [f for f in manifest if f.endswith(".iso")], storage, name)
     return True
 

@@ -12,7 +12,7 @@ from pydantic import TypeAdapter
 from xcraft import buildid
 from xcraft.buildid import proposed
 from xcraft.buildkey import Inputs
-from xcraft.cache import BuildError, build_keys
+from xcraft.cache import BuildError, cache_keys
 from xcraft.graph import components
 from xcraft.project import write_atomically
 
@@ -41,7 +41,7 @@ def _current(
     """
     fork, inputs = buildid.base(project), Inputs(project, hashes)
     ids = buildid.compute(project, fork, inputs=inputs)
-    return inputs, ids, build_keys(project, ids=ids, inputs=inputs), proposed(fork, ids)
+    return inputs, ids, cache_keys(project, ids=ids, inputs=inputs), proposed(fork, ids)
 
 
 def developed(project: Project) -> set[str]:
@@ -65,7 +65,7 @@ def _suffixes(
     for component in components(inputs.deps):  # the dependencies first
         if not (members := {name: f"{name} {ids[name].build}" for name in sorted(component & developed)}):
             continue
-        keys = build_keys(project, suffixes, ids=ids, inputs=inputs)
+        keys = cache_keys(project, suffixes, ids=ids, inputs=inputs)
         outside = {dep: keys[dep] for name in component for dep in inputs.deps[name] - component}
         inside = [final[name] for name in sorted(component)]
         suffixes |= suffix(
@@ -87,7 +87,7 @@ def dev_counter() -> int | None:
 def dev_keys(
     project: Project, ident: str | None, hashes: dict[str, str] | None = None
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """Return the cache keys of the builds, see xcraft.cache.build_keys(), with the release suffixes of the
+    """Return the cache keys of the builds, see xcraft.cache.cache_keys(), with the release suffixes of the
     development builds, ``~<n>.<ident>``, and those suffixes: of the packages whose build ID is not the main branch's,
     see xcraft.buildid, or none for final builds, without `ident`.
 
@@ -102,7 +102,7 @@ def dev_keys(
     workflow, which only grows, as CI keeps nothing between its runs.
     """
     if ident is None:
-        return build_keys(project, {}, hashes), {}
+        return cache_keys(project, {}, hashes), {}
     current, counters, fixed = _current(project, hashes), _counters(project), dev_counter()
 
     def suffix(members: dict[str, str], fingerprint: str) -> dict[str, str]:
@@ -115,7 +115,7 @@ def dev_keys(
         return dict.fromkeys(members, f"~{counter}.{ident}")
 
     suffixes = _suffixes(project, current, suffix)
-    return build_keys(project, suffixes, ids=current[1], inputs=current[0]), suffixes
+    return cache_keys(project, suffixes, ids=current[1], inputs=current[0]), suffixes
 
 
 def keep_built(

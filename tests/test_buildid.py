@@ -17,7 +17,7 @@ from tests import ARCH, TOML, commit_base, config, edit, git, ours, xcraft
 from xcraft import build as builder
 from xcraft import buildid, buildkey, devbuilds
 from xcraft.builds import BuildId, builds_path, load_builds, save_builds
-from xcraft.cache import build_keys, cached_build
+from xcraft.cache import cache_keys, cached_build
 from xcraft.commands import reuse as reuse_command
 from xcraft.iso import checkout_iso, dev_suffixes, iso_key, iso_name
 from xcraft.lock import Lock, load_lock, save_lock
@@ -37,7 +37,7 @@ def should_give_the_same_build_ids_on_all_architectures(root: Path) -> None:
     assert (ids := buildid.compute(projects[0], None)) == buildid.compute(projects[1], None)
     # and the cache keys of their development builds, built against them on any architecture
     autorev = {"trivial": "~1.dev", "with-deps": "~1.dev"}
-    assert build_keys(projects[0], autorev, ids=ids) == build_keys(projects[1], autorev, ids=ids)
+    assert cache_keys(projects[0], autorev, ids=ids) == cache_keys(projects[1], autorev, ids=ids)
 
 
 def built_on_all_architectures() -> None:
@@ -45,7 +45,7 @@ def built_on_all_architectures() -> None:
     the main branch, which reusing them needs on all.
     """
     project = Project.find()
-    keys = build_keys(project)
+    keys = cache_keys(project)
     for other in (p for p in project.all_platforms() if p.arch != project.arch):
         for name in project.packages:
             if (build := cached_build(project, name, keys[name])).exists():
@@ -749,7 +749,7 @@ def should_reuse_the_builds_built_against_a_changed_package_of_ours(root: Path) 
     assert (deps.number, deps.key) == (1, base["with-deps"].key)
     assert deps.accepts
     # not once it has it, like built on a host of the architecture, and fetched
-    key = build_keys(project)["with-deps"]
+    key = cache_keys(project)["with-deps"]
     shutil.copytree(cached_build(project, "with-deps", key), cached_build(other, "with-deps", key))
     assert reuse_command._missing(project, ["with-deps"]) == {}
     # trivial itself is built again

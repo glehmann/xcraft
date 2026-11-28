@@ -18,7 +18,7 @@ from tests import TOML, config, ours
 from xcraft import build, cache, lint, localrepo, resolution, rpmbuild, specs
 from xcraft.build import queued
 from xcraft.builds import load_builds, save_builds
-from xcraft.cache import BuildError, build_keys, previous_duration
+from xcraft.cache import BuildError, cache_keys, previous_duration
 from xcraft.checks import check_made, record_rpm_deps
 from xcraft.clean import caches_removal, freed, remove, repos_disk_usage, routine_removal, sources_removal
 from xcraft.localrepo import OUTPUT_MARKER, RepoError, extra_rpms, fresh_dir
@@ -487,7 +487,7 @@ def ours_cached(
         return build.Result(name, "built")
 
     monkeypatch.setattr(build._Run, "_launch", built)
-    keys = build_keys(project)
+    keys = cache_keys(project)
     for name in cached:
         cache.cached_build(project, name, keys[name]).mkdir(parents=True)
     return keys

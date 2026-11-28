@@ -6,7 +6,7 @@ import typer
 
 from xcraft import build as builder
 from xcraft import buildid
-from xcraft.cache import build_keys, cached_build
+from xcraft.cache import cache_keys, cached_build
 from xcraft.commands import BuiltAgainst, Packages, prepared_project
 from xcraft.display import console
 from xcraft.project import Project
@@ -24,7 +24,7 @@ def _missing(project: Project, names: list[str]) -> dict[str, list[str]]:
     storage, by name: a reused build is never made again, and fails to build there, as the main branch never had it.
     Not those whose specs exclude an architecture.
     """
-    keys, missing = build_keys(project), dict[str, list[str]]()
+    keys, missing = cache_keys(project), dict[str, list[str]]()
     for platform in project.all_platforms():
         wanted = [
             n

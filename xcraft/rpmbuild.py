@@ -10,7 +10,7 @@ import threading
 from typing import TYPE_CHECKING
 
 from xcraft import ccache, develop, localrepo, resolution
-from xcraft.cache import BuildError, build_keys, deps_repo
+from xcraft.cache import BuildError, cache_keys, deps_repo
 from xcraft.container import DNF_LOCK, ROOT, local_repos, repo_file, run_container
 from xcraft.sources import fetch_sources, parse_manifest
 from xcraft.specs import STAGED_TIME, hash_dir, main_spec
@@ -265,7 +265,7 @@ def shell(project: Project, name: str) -> None:
     """
     from xcraft.devbuilds import built_dev_suffixes  # noqa: PLC0415, which imports the builds
 
-    repo = deps_repo(project, name, build_keys(project, built_dev_suffixes(project)))
+    repo = deps_repo(project, name, cache_keys(project, built_dev_suffixes(project)))
     tree = prepare_tree(project, name)
     replace = root_replacements(resolution.resolve(project), name)
     spec = main_spec(project.package_dirs[name]).name

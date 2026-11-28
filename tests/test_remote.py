@@ -49,7 +49,7 @@ from tests import (
 )  # fmt: skip
 from xcraft import ccache, container, pinned, remote, remote_pages, repodata, resolution, upstream_copy
 from xcraft.__main__ import app
-from xcraft.cache import build_keys, build_path
+from xcraft.cache import build_path, cache_keys
 from xcraft.iso import checkout_iso, fetch_isos, iso_key, iso_path
 from xcraft.lock import load_lock
 from xcraft.project import Project, Remote
@@ -464,7 +464,7 @@ def should_keep_embargoed_builds_in_the_private_storage(
     assert "↓ trivial fetched" in output.splitlines()
     # released: copied to the main bucket, server-side, as it is
     project = Project.find()
-    path = build_path(project, "trivial", build_keys(project)["trivial"], build_signer[0])
+    path = build_path(project, "trivial", cache_keys(project)["trivial"], build_signer[0])
     assert not remote.tree_exists(project.config.remote["main"], path)
     assert xcraft("push", "--from", "private", "--to", "main", "builds")[0] == 2
     code, output = xcraft("push", "--from", "private", "--to", "main")
@@ -509,7 +509,7 @@ def should_copy_to_the_private_storage_what_the_main_one_has(
     assert "0 source archives and 1 builds copied" in output, output
     assert output.splitlines()[-1] == "1 pushed, 1 already in the remote storage", output
     project = Project.find()
-    keys = build_keys(project)
+    keys = cache_keys(project)
     private_storage = project.config.remote["private"]
     for name in ("trivial", "with-deps"):  # all those of the checkout, like any storage
         assert remote.tree_exists(private_storage, build_path(project, name, keys[name], build_signer[0]))

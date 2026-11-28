@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from tests import commit_base, edit, git, xcraft
 from xcraft import build as builder
 from xcraft import buildid
-from xcraft.cache import build_keys, cached_build
+from xcraft.cache import cache_keys, cached_build
 from xcraft.project import Project
 
 if TYPE_CHECKING:
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 def built(name: str) -> Path:
     """Return the cached build of `name`, of the current key."""
     project = Project.find()
-    return cached_build(project, name, build_keys(project)[name])
+    return cached_build(project, name, cache_keys(project)[name])
 
 
 def should_build_the_packages_again_and_find_them_the_same(root: Path) -> None:

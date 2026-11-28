@@ -33,7 +33,7 @@ class BuildError(RuntimeError):
     """Raised when a package cannot be built."""
 
 
-def build_keys(
+def cache_keys(
     project: Project,
     autorev: dict[str, str] | None = None,
     hashes: dict[str, str] | None = None,

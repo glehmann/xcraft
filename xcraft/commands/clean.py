@@ -12,7 +12,7 @@ import typer
 
 from xcraft import clean as cleaner
 from xcraft import pinned
-from xcraft.cache import build_keys
+from xcraft.cache import cache_keys
 from xcraft.commands import Arch, Packages, prepared_project
 from xcraft.container import checkout_images, checkout_repositories
 from xcraft.devbuilds import built_dev_suffixes
@@ -95,7 +95,7 @@ def clean(
     """
     project = prepared_project(packages, arch=arch)
     names = packages or None
-    keys = [build_keys(project), build_keys(project, built_dev_suffixes(project))]  # the development ones as last built
+    keys = [cache_keys(project), cache_keys(project, built_dev_suffixes(project))]  # the development ones as last built
     isos = checkout_iso_keys(project, os.environ.get("XCRAFT_DEV") or "dev")
     used_since = math.inf if keep_days is None else time.time() - keep_days * 86400
     with nullcontext() if dry_run else project.sole_use(), activity("cleaning"):

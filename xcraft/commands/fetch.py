@@ -6,7 +6,7 @@ import typer
 
 from xcraft import build as builder
 from xcraft import ccache
-from xcraft.cache import build_keys, cached_build
+from xcraft.cache import cache_keys, cached_build
 from xcraft.commands import Arch, Final, Packages, prepared_project, unprepared_project
 from xcraft.devbuilds import developed
 from xcraft.display import console
@@ -81,7 +81,7 @@ def builds(packages: Packages = None, final: Final = False, arch: Arch = None) -
     if not project.config.remote:
         msg = "no remote storage: see [remote.main] and [remote.dev] in xcraft.toml"
         raise typer.BadParameter(msg)
-    keys, skipped = build_keys(project), set() if final else developed(project)
+    keys, skipped = cache_keys(project), set() if final else developed(project)
     if shown := sorted(skipped & {*(packages or project.packages)}):
         console.print(f"development builds, not fetched: {', '.join(shown)}")
     fetched, cached, absent = [], [], []

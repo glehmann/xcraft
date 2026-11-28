@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from rich.markup import escape
 
 from xcraft import buildid, metalink, remote, remote_pages, repodata
-from xcraft.cache import BuildError, build_keys, build_path
+from xcraft.cache import BuildError, build_path, cache_keys
 from xcraft.display import activity, console
 from xcraft.iso import iso_inputs
 from xcraft.localrepo import OUTPUT_MARKER
@@ -253,7 +253,7 @@ class Uploader:
         wanted = {}
         if only != "isos":
             wanted["repos"] = {
-                p.arch: snapshot_key(p, build_keys(p), signer=self.signer, build=self.build, dev=self.dev)
+                p.arch: snapshot_key(p, cache_keys(p), signer=self.signer, build=self.build, dev=self.dev)
                 for p in platforms
             }
         if isos:

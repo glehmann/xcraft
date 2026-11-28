@@ -201,7 +201,7 @@ A build is against development builds when a package it is built against does no
 build, `<build key>+b<number>`, even with a final suffix, like a final build against a development build. A
 development build depends on the development builds it is built against, which the build keys do not cover. A reused
 build keeps its build key, as the build of the main branch. See `buildkey.development_key()`, and
-`xcraft.cache.build_keys()`, which chooses between both.
+`xcraft.cache.cache_keys()`, which chooses between both.
 
 ## What the keys do not cover
 

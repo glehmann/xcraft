@@ -26,10 +26,10 @@ from xcraft.builds import load_builds
 from xcraft.cache import (
     NOCHECK,
     BuildError,
-    build_keys,
     build_path,
     build_signers,
     builds_repo,
+    cache_keys,
     cached_build,
     deps_repo,
     previous_duration,
@@ -873,7 +873,7 @@ class _Run:
         """
         project, keys = self.project, self.keys
         if record_build(project, name, tree, suffix=suffix):
-            keys = build_keys(project, self.autorev, self.hashes)  # covering what the build recorded
+            keys = cache_keys(project, self.autorev, self.hashes)  # covering what the build recorded
             if release_suffix(keys[name]) != suffix:
                 msg = (
                     "its dynamic BuildRequires, now in the lock, change its build number: built again with the new one"

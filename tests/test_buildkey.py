@@ -11,7 +11,7 @@ from tests import TOML, config, ours
 from xcraft import buildid, buildkey
 from xcraft.buildkey import recipe_key
 from xcraft.builds import BuildId, Builds, save_builds
-from xcraft.cache import build_keys
+from xcraft.cache import cache_keys
 from xcraft.lock import Lock, Pin, Recorded, save_lock
 from xcraft.project import Extra, Project
 from xcraft.specs import hash_dir
@@ -177,15 +177,15 @@ def should_give_cycles_the_same_keys_whatever_the_order(project: Project, monkey
         (project.root / "base" / name / f"{name}.spec").write_text(name)
     project.config.platforms = [project.platform]  # the one of the dependencies given
     ours(project, monkeypatch, {"a": {"b"}, "b": {"a"}, "0foo": set()})
-    keys = build_keys(project)
+    keys = cache_keys(project)
     # not the order the cycle is reached in: from a package depending on b, first in name order
     ours(project, monkeypatch, {"a": {"b"}, "b": {"a"}, "0foo": {"b"}})
-    more = build_keys(project)
+    more = cache_keys(project)
     assert (more["a"], more["b"]) == (keys["a"], keys["b"])
     assert keys["a"] != keys["b"]
     (project.root / "base/b/b.spec").write_text("b changed")
     ours(project, monkeypatch, {"a": {"b"}, "b": {"a"}, "0foo": set()})
-    assert build_keys(project)["a"] != keys["a"]
+    assert cache_keys(project)["a"] != keys["a"]
 
 
 def should_hash_the_package_files_as_builds_get_them(tmp_path: Path) -> None:
@@ -281,7 +281,7 @@ def should_give_new_keys_to_builds_against_development_ones(project: Project, mo
 
     def keys(deps: dict[str, set[str]], autorev: dict[str, str]) -> dict[str, str]:
         ours(project, monkeypatch, deps)
-        return build_keys(project, autorev, ids=ids)
+        return cache_keys(project, autorev, ids=ids)
 
     chain = {"a": set(), "b": {"a"}, "c": {"b"}}
     # final builds, against final builds: their build keys

@@ -16,7 +16,7 @@ import typer
 
 from tests import ARCH, PROJECT, TOYS, config, copy_project, git, needs_gpg, xcraft
 from xcraft import buildid, pinned, publish
-from xcraft.cache import build_keys, cached_build, signed_build
+from xcraft.cache import cache_keys, cached_build, signed_build
 from xcraft.commands import choose_signer
 from xcraft.container import ContainerError
 from xcraft.lock import cached_lock, load_lock, save_lock
@@ -264,7 +264,7 @@ def should_sign_the_build_of_each_architecture_apart(root: Path, build_environme
     signer = dev_signer(project)  # made by the build
     assert signer
     # the same build key on both: another build for the other architecture, told apart by a file
-    key = build_keys(project)["trivial"]
+    key = cache_keys(project)["trivial"]
     shutil.copytree(cached_build(project, "trivial", key), cached_build(other, "trivial", key))
     (cached_build(other, "trivial", key) / "RPMS/x86_64").write_text("the build of x86_64")
     signed = [signed_build(p, "trivial", key, signer) for p in (project, other)]

@@ -17,7 +17,7 @@ import pytest
 
 from tests import ARCH, cache_image, commit_base, copy_project, edit, git, needs_gpg, xcraft
 from xcraft import builders, buildid
-from xcraft.cache import build_keys, cached_build
+from xcraft.cache import cache_keys, cached_build
 from xcraft.iso import iso_name
 from xcraft.project import Project
 from xcraft.signing import create_dev_key
@@ -62,7 +62,7 @@ def should_build_on_the_builder_of_the_architecture_with_this_xcraft(
     assert "xcraft/buildenv/build.sh" in zipfile.ZipFile(wheels[0]).namelist()
     # built there, cached here, under its key, with its log
     project = Project.find()
-    assert cached_build(project, "trivial", build_keys(project)["trivial"]).exists()
+    assert cached_build(project, "trivial", cache_keys(project)["trivial"]).exists()
     assert (root / ".xcraft/logs/trivial.log").exists()
     code, output = xcraft("status", "--full", "trivial")
     assert code == 0, output

@@ -22,7 +22,7 @@ import pytest
 
 from tests import ARCH, GARAGE, PROJECT, REMOTE, S3_PORT, TOML, TOYS, UPSTREAM, WEB_PORT, config, copy_project, garage
 from xcraft import container, process, resolution, upstream_copy
-from xcraft.cache import build_keys
+from xcraft.cache import cache_keys
 from xcraft.container import BUILDENV, built_image, repo_file, run_natively
 from xcraft.localrepo import extra_rpms
 from xcraft.project import Project, write_atomically
@@ -217,7 +217,7 @@ def build_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path
                 native = Project(root, config()).on_host()
                 resolution.prepare(native)
                 built_image(native)
-                build_keys(native)
+                cache_keys(native)
         try:
             if xdist:
                 patch.setattr(container, "_dnf_cache", worker_cache)

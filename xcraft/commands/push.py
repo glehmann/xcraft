@@ -8,7 +8,7 @@ import typer
 from rich.markup import escape
 
 from xcraft import ccache, develop, remote, remote_pages, upstream_copy
-from xcraft.cache import BUILD_FILES, build_keys, build_path, cached_build, signed_build, untested
+from xcraft.cache import BUILD_FILES, build_path, cache_keys, cached_build, signed_build, untested
 from xcraft.commands import Arch, Final, Key, Packages, To, prepared_project, remote_storage, unprepared_project
 from xcraft.devbuilds import developed
 from xcraft.display import activity, console
@@ -62,7 +62,7 @@ def _push_builds(
     """
     develop.check_none(project, "pushing builds")
     signer = remote.required_signer(signer)
-    keys, skipped = build_keys(project), set() if final else developed(project)
+    keys, skipped = cache_keys(project), set() if final else developed(project)
     if shown := sorted(skipped & {*(packages or project.packages)}):
         console.print(f"development builds, not pushed: {', '.join(shown)}")
     names = [name for name in packages or sorted(project.packages) if name not in skipped]
@@ -113,7 +113,7 @@ def _copy(
     if archives:
         with activity(f"copying {len(archives)} source archives"):
             remote.transfer(storage, {path: remote.Located(source, path) for path in archives})
-    keys, trusted = build_keys(project) if builds else {}, source.model_copy(update={"build_keys": storage.build_keys})
+    keys, trusted = cache_keys(project) if builds else {}, source.model_copy(update={"build_keys": storage.build_keys})
     paths = {
         (name, fingerprint): build_path(project, name, keys[name], fingerprint)
         for name in names
