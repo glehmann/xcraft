@@ -133,11 +133,12 @@ def options(
 ) -> None:
     """Build the XCP-ng distribution."""
     # --trace and --debug are handled in main(), they are declared here for --help
-    from xcraft import branches, resolution, trees  # noqa: PLC0415, with urllib3: not for the completions
+    from xcraft import branches, pinned, resolution, trees  # noqa: PLC0415, with urllib3: not for the completions
 
     # what another command, in the same process like the tests, read
     trees.forget()
     resolution.forget()
+    pinned.forget()
     branches.target = maintenance
     ctx.call_on_close(_stop_agents)
 

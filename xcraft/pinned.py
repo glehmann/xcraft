@@ -59,6 +59,11 @@ _checked: set[Path] = set()
 """The repositories whose RPMs this process checked."""
 
 
+def forget() -> None:
+    """Forget the repositories checked, for a new command, which checks them again."""
+    _checked.clear()
+
+
 def _intact(path: Path, pin: Pin) -> bool:
     """Return whether the RPM `path` is there, with the SHA-256 of its `pin`."""
     return path.exists() and sha256_of(path) == pin.sha256

@@ -1340,7 +1340,7 @@ def should_download_again_pinned_packages_damaged_in_the_store() -> None:
         stored.chmod(0o644)
         with stored.open("ab") as f:
             f.write(b"damaged")
-        pinned._checked.clear()
+        pinned.forget()
         if remade:
             shutil.rmtree(repo)
         assert pinned.repository(project) == repo
@@ -1348,7 +1348,7 @@ def should_download_again_pinned_packages_damaged_in_the_store() -> None:
         assert hashlib.sha256(stored.read_bytes()).hexdigest() == pin.sha256
     # missing in the repository, which two commands check at once, one after the other
     (repo / pinned.file_name("bash", pin)).unlink()
-    pinned._checked.clear()
+    pinned.forget()
     with ThreadPoolExecutor(2) as pool:
         assert list(pool.map(lambda _: pinned.repository(project), range(2))) == [repo, repo]
     assert hashlib.sha256((repo / pinned.file_name("bash", pin)).read_bytes()).hexdigest() == pin.sha256
