@@ -286,7 +286,7 @@ def fetch_isos(project: Project, *, signer: Signer | None, dev: str | None = Non
         return False
 
 
-def push_isos(project: Project, storage: Remote, *, signer: Signer | None) -> dict[str, publish.Stored]:
+def push_isos(project: Project, storage: Remote, *, signer: Signer | None) -> dict[str, publish.StoredFile]:
     """Upload the cached ISOs of the checkout the storage misses, and return their paths there, with their SHA-256,
     by file name.
     """
@@ -315,19 +315,19 @@ def push_isos(project: Project, storage: Remote, *, signer: Signer | None) -> di
 
 def _stored(
     project: Project, storage: Remote, path: str, *, netinstall: bool, signer: Signer | None, trusted: Signer | None
-) -> dict[str, publish.Stored]:
+) -> dict[str, publish.StoredFile]:
     """Return the ISO of the tree `path` of `storage` and its signature, if any, as the manifest found has them, which
     may be of another machine's image, by their file names in a snapshot.
     """
     root, files = remote.read_tree(storage, path, trusted=trusted)
     name = iso_name(project, netinstall=netinstall, signer=signer)
-    stored = {name: publish.Stored(f"{root}/image.iso", files["image.iso"])}
+    stored = {name: publish.StoredFile(f"{root}/image.iso", files["image.iso"])}
     if SIGNATURE in files:
-        stored[f"{name}.asc"] = publish.Stored(f"{root}/{SIGNATURE}", files[SIGNATURE])
+        stored[f"{name}.asc"] = publish.StoredFile(f"{root}/{SIGNATURE}", files[SIGNATURE])
     return stored
 
 
-def pushed_isos(project: Project, storage: Remote, *, signer: Signer | None) -> dict[str, publish.Stored]:
+def pushed_isos(project: Project, storage: Remote, *, signer: Signer | None) -> dict[str, publish.StoredFile]:
     """Return the full and netinstall ISOs of a snapshot of the checkout in final mode, see snapshot_iso_keys(), with
     their signatures, if `storage` has them all, pushed by xcraft push isos, for a publication to copy them there
     rather than download them, by file name; none otherwise.

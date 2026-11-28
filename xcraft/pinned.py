@@ -252,7 +252,7 @@ def remove_repositories(names: list[str]) -> None:
                     rpm.parent.rmdir()
 
 
-def stored(name: str, pin: Pin) -> Path | None:
+def pinned_rpm(name: str, pin: Pin) -> Path | None:
     """Return the RPM of the pinned package `name` in the store, if it has it, of the SHA-256 of its `pin`."""
     return path if _intact(path := _store() / "rpms" / pin.sha256 / file_name(name, pin), pin) else None
 

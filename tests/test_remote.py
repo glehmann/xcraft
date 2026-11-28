@@ -1236,7 +1236,7 @@ def should_add_the_given_rpms_to_the_upstream_copy(root: Path, tmp_path: Path) -
         assert xcraft("build", "trivial")[0] == 0  # the lock, with bc, and a package of ours
         bc = pinned.pins(project := Project.find())["bc"]
         pinned.download(project, {"bc": bc})
-        rpm = pinned.stored("bc", bc)
+        rpm = pinned.pinned_rpm("bc", bc)
         assert rpm
         # signed with the keys of the repositories only
         ours = next(root.glob(f".xcraft/cache/builds/*/{ARCH}/trivial/*/RPMS/**/*.rpm"))

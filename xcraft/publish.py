@@ -412,7 +412,7 @@ def check_checkout(project: Project, checkout: Checkout) -> None:
         raise BuildError(msg)
 
 
-class Stored(NamedTuple):
+class StoredFile(NamedTuple):
     """A file of the remote storage: its path there, or in the main bucket, and its SHA-256."""
 
     path: str | remote.Located
@@ -453,9 +453,9 @@ class _Assembler:
     """The main bucket, which the snapshot of another one copies our final builds from, in dev mode."""
     signers: dict[str, str] = field(default_factory=dict)
     """The public keys of the signers of our packages, by fingerprint, when they keep their signatures."""
-    stored: dict[str, dict[str, Stored]] = field(default_factory=dict)
+    stored: dict[str, dict[str, StoredFile]] = field(default_factory=dict)
     """The packages the storage has, by repository and file name, with their paths there and SHA-256."""
-    copies: dict[str, Stored] = field(default_factory=dict)
+    copies: dict[str, StoredFile] = field(default_factory=dict)
     """Our packages of the main bucket, by path in the snapshot, put in its directory too, for their metadata."""
 
     def has(self, repo: str, name: str) -> bool:
@@ -468,7 +468,7 @@ class _Assembler:
         """
         if digest not in self.known:
             return False
-        self.stored.setdefault(repo, {})[name] = Stored(path or self.known[digest][1], digest)
+        self.stored.setdefault(repo, {})[name] = StoredFile(path or self.known[digest][1], digest)
         return True
 
     def index(self, repo: str) -> Path:
@@ -491,7 +491,7 @@ class _Assembler:
             self.signer.sign_file(path / "repodata/repomd.xml")
         return path
 
-    def files(self) -> dict[str, Stored]:
+    def files(self) -> dict[str, StoredFile]:
         """Return the packages the storage has, by path in the snapshot, with their paths there and SHA-256."""
         stored = {f"{repo}/{name}": stored for repo, files in self.stored.items() for name, stored in files.items()}
         return self.copies | stored
@@ -544,7 +544,7 @@ class _Assembler:
                 _put(self.storage, at, self.dest / repo / file, digest)
                 local.append(f"{repo}/{file}")
                 if isinstance(at, remote.Located):
-                    self.copies[f"{repo}/{file}"] = Stored(at, digest)
+                    self.copies[f"{repo}/{file}"] = StoredFile(at, digest)
         if self.signer and not self.keep:
             return self.signer.public_key(), local
         if isinstance(tree, remote.Located) and fingerprint:
@@ -786,7 +786,7 @@ def snapshot(
     only: list[str] | None = None,
     sources: bool = True,
     build_missing: bool = True,
-) -> tuple[list[tuple[Project, dict[str, str]]], dict[str, Stored], Checkout]:
+) -> tuple[list[tuple[Project, dict[str, str]]], dict[str, StoredFile], Checkout]:
     """Make the snapshot of the `platforms` in `dest`, and return them with the keys of their packages, the
     packages of `storage`, by path in the snapshot, with their paths there and SHA-256: they are not in `dest`, see
     materialize(), and the checkout it is made of, which must stay the same until what is keyed by it is made, see
@@ -852,7 +852,7 @@ def snapshot(
     return built, assembler.files(), checkout
 
 
-def materialize(storage: Remote, dest: Path, files: dict[str, Stored], repo: str) -> None:
+def materialize(storage: Remote, dest: Path, files: dict[str, StoredFile], repo: str) -> None:
     """Download to `dest` the packages of `repo` the storage has, `files`, as snapshot() returns them."""
     wanted = {f: stored for f, stored in files.items() if f.startswith(f"{repo}/") and not (dest / f).exists()}
 

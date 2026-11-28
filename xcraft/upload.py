@@ -21,7 +21,7 @@ from xcraft.display import activity, console
 from xcraft.iso import iso_inputs
 from xcraft.localrepo import OUTPUT_MARKER
 from xcraft.project import INTERNAL
-from xcraft.publish import ISO_DIR, REPO, Stored, published_packages, snapshot_key, snapshot_tree, trusted_key
+from xcraft.publish import ISO_DIR, REPO, StoredFile, published_packages, snapshot_key, snapshot_tree, trusted_key
 from xcraft.signing import Signer, key_signer
 from xcraft.sources import sha256_of
 
@@ -151,7 +151,7 @@ def _batches(files: list[str]) -> list[list[str]]:
     ]
 
 
-def _manifest(src: Path, stored: dict[str, Stored]) -> dict[str, str]:
+def _manifest(src: Path, stored: dict[str, StoredFile]) -> dict[str, str]:
     """Return the SHA-256 of the files of `src`, but the ISOs of a snapshot, and of those of `stored` not there, by
     path.
     """
@@ -494,7 +494,7 @@ class Uploader:
         src: Path,
         name: str,
         *,
-        stored: dict[str, Stored],
+        stored: dict[str, StoredFile],
     ) -> None:
         """Upload the repositories of the snapshot in `src` of the `platforms`, with the keys of their packages, as
         `name`, and make them the latest ones.
@@ -518,11 +518,11 @@ class Uploader:
             pages=signed,
         )
 
-    def _built(self, platforms: list[tuple[Project, dict[str, str]]]) -> dict[str, Stored]:
+    def _built(self, platforms: list[tuple[Project, dict[str, str]]]) -> dict[str, StoredFile]:
         """Return the packages of the trees of the builds of the `platforms` in the storage, by path in the snapshot,
         with their paths there and SHA-256: those of the first architecture, for the source packages.
         """
-        stored: dict[str, Stored] = {}
+        stored: dict[str, StoredFile] = {}
         if not (signer := self.signer) or self.dev:  # of other keys, in the snapshot's stored ones then
             return stored
         for platform, keys in platforms:
@@ -531,13 +531,13 @@ class Uploader:
                 tree = build_path(platform, package, key, signer.key)
                 root, found = remote.read_tree(self.storage, tree, trusted=self._trusted, signer=signer.key)
                 stored = {
-                    f"{repo}/{Path(path).name}": Stored(f"{root}/{path}", digest)
+                    f"{repo}/{Path(path).name}": StoredFile(f"{root}/{path}", digest)
                     for path, digest in found.items()
                     if (repo := repos.get(path.split("/")[0]))
                 } | stored
         return stored
 
-    def upload_isos(self, src: Path, name: str, *, stored: dict[str, Stored] | None = None) -> None:
+    def upload_isos(self, src: Path, name: str, *, stored: dict[str, StoredFile] | None = None) -> None:
         """Upload the ISOs of the snapshot in `src`, in ISO_DIR, of all the architectures, as `name`, and those of
         `stored`, copied in the storage, with their checksums, in SHA256SUMS, signed by `signer`, if any, and make them
         the latest ones.
@@ -566,7 +566,7 @@ class Uploader:
         name: str,
         *,
         inputs: dict[str, str],
-        stored: dict[str, Stored],
+        stored: dict[str, StoredFile],
         pages: list[str] | None = None,
     ) -> None:
         """Upload the files of `src` as the snapshot `name` of `kind`, and as the latest one too, made from the input
@@ -585,7 +585,7 @@ class Uploader:
                 (src / path).write_text(text)
         manifest = _manifest(src, stored)
         previous = remote.read_manifest(self.storage, latest, trusted=self._trusted)
-        candidates = {f: Stored(f"{latest}/{f}", digest) for f, digest in previous.items()} | stored
+        candidates = {f: StoredFile(f"{latest}/{f}", digest) for f, digest in previous.items()} | stored
         copies = {f: s.path for f, s in candidates.items() if manifest.get(f) == s.digest}
         with activity(f"publishing {tree}", log=True) as on_line:
             self._write(tree, manifest, {f: copies.get(f, src / f) for f in manifest}, on_line)

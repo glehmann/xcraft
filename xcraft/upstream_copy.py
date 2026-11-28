@@ -216,14 +216,14 @@ def push(project: Project, storage: Remote) -> list[str]:
     with project.tmp_dir("upstream") as work:
         entries, hrefs = read(storage, project.arch, work / "metadata")
         wanted, problems = _wanted(entries, {pinned.file_name(n, p): (n, p) for n, p in pins.items()})
-        copies: Copies = {f: (rpm, None) for f, (n, p) in wanted.items() if (rpm := pinned.stored(n, p))}
+        copies: Copies = {f: (rpm, None) for f, (n, p) in wanted.items() if (rpm := pinned.pinned_rpm(n, p))}
         if left := [f for f in wanted if f not in copies]:
             known = latest()[0]
             copies |= {f: (known[s][1], known[s][0]) for f in left if (s := wanted[f][1].sha256) in known}
         if left := {n: p for f, (n, p) in wanted.items() if f not in copies}:
             pinned.download(project, left)
             copies |= {
-                f: (rpm, None) for f, (n, p) in wanted.items() if f not in copies and (rpm := pinned.stored(n, p))
+                f: (rpm, None) for f, (n, p) in wanted.items() if f not in copies and (rpm := pinned.pinned_rpm(n, p))
             }
         problems += [f"{f}: in no repository, nor in the store of the pinned RPMs" for f in wanted if f not in copies]
         pinned.check_signed(project, {n: p for f, (n, p) in wanted.items() if f in copies and not copies[f][1]})

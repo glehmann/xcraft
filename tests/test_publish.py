@@ -421,7 +421,7 @@ def should_copy_the_metadata_of_the_latest_snapshot(
             f: digest for f, digest in manifest.items() if f.startswith(f"{repo}/") and f.endswith(".rpm")
         }
     # the packages of a repository, for its ISO
-    rpms = {f: publisher.Stored(f"{latest}/{f}", digest) for f, digest in manifest.items() if f.endswith(".rpm")}
+    rpms = {f: publisher.StoredFile(f"{latest}/{f}", digest) for f, digest in manifest.items() if f.endswith(".rpm")}
     publisher.materialize(storage, tmp_path / "packages", rpms, f"base/{ARCH}")
     assert {p.relative_to(tmp_path / "packages").as_posix() for p in (tmp_path / "packages").rglob("*.rpm")} == {
         f for f in rpms if f.startswith(f"base/{ARCH}/")

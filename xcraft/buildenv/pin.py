@@ -22,7 +22,7 @@ import dnf.rpm
 STORE = Path("/store")
 
 
-def stored(name: str, pin: dict) -> Path:
+def pinned_rpm(name: str, pin: dict) -> Path:
     """Return the path of the RPM of the pinned package `name` in the store."""
     return STORE / "rpms" / pin["sha256"] / f"{name}-{pin['evr'].split(':')[-1]}.{pin['arch']}.rpm"
 
@@ -69,7 +69,7 @@ def download(arch: str, pins: dict[str, dict], *, partial: bool = False) -> None
         path, pin = Path(package.localPkg()), pins[package.name]
         if sha256(path) != pin["sha256"]:
             sys.exit(f"{package}: downloaded with other contents than pinned, {pin['sha256']}")
-        rpm = stored(package.name, pin)
+        rpm = pinned_rpm(package.name, pin)
         rpm.parent.mkdir(parents=True, exist_ok=True)
         part = rpm.with_name(f".{rpm.name}.{os.getpid()}")
         part.write_bytes(path.read_bytes())
@@ -82,14 +82,14 @@ def main() -> None:
     data = json.loads(Path(sys.argv[1]).read_text())
     (STORE / "rpms").mkdir(parents=True, exist_ok=True)
     pins = data["pins"]
-    if missing := {n: p for n, p in pins.items() if not stored(n, p).exists()}:
+    if missing := {n: p for n, p in pins.items() if not pinned_rpm(n, p).exists()}:
         download(data["arch"], missing, partial=len(sys.argv) < 3)  # noqa: PLR2004
     if len(sys.argv) < 3:  # noqa: PLR2004
         return
     directory = STORE / sys.argv[2]
     directory.mkdir(parents=True)
     for name, pin in pins.items():
-        os.link(stored(name, pin), directory / stored(name, pin).name)
+        os.link(pinned_rpm(name, pin), directory / pinned_rpm(name, pin).name)
 
 
 if __name__ == "__main__":
