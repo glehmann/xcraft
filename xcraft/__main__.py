@@ -47,6 +47,7 @@ from xcraft.commands import (
     shell,
     status,
     unpublish,
+    verify,
     vm,
 )
 from xcraft.display import console, known_commands, messages
@@ -101,6 +102,7 @@ app.command("st", hidden=True)(status.status)
 app.command("keys", hidden=True)(build.keys)
 app.command("import", rich_help_panel="Packages")(import_.import_)
 app.add_typer(push.app, name="push", rich_help_panel="Sharing")
+app.command(rich_help_panel="Sharing")(verify.verify)
 app.command(rich_help_panel="Sharing")(login.login)
 app.command(rich_help_panel="Sharing")(login.logout)
 app.add_typer(fetch.app, name="fetch", rich_help_panel="Sharing")

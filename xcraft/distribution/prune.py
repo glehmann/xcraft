@@ -42,13 +42,13 @@ class Pruned(NamedTuple):
     size: int
 
 
-def _listing(storage: Remote, prefix: str) -> dict[str, remote.Entry]:
+def listing(storage: Remote, prefix: str) -> dict[str, remote.Entry]:
     """Return the files below `prefix`, by path in the storage, with their sizes and dates, but the pages."""
     with remote.writing(storage, f"list {prefix}") as s3:
         return {f"{prefix}{f}": entry for f, entry in remote.objects(s3, storage.bucket, prefix, below=True)[1].items()}
 
 
-def _manifests(files: dict[str, remote.Entry]) -> list[str]:
+def trees_of(files: dict[str, remote.Entry]) -> list[str]:
     """Return the trees of `files`, those with a manifest."""
     return sorted(f.removesuffix(f"/{trees.MANIFEST}") for f in files if f.endswith(f"/{trees.MANIFEST}"))
 
@@ -79,8 +79,8 @@ def _published(storage: Remote, published: str, suffix: str) -> set[str]:
     """Return the SHA-256 of the packages, or ISOs, by their `suffix`, of the publications of the storage, `published`
     below, and of what their latest snapshots were made from.
     """
-    tree_paths = _manifests(_listing(storage, f"{published}/"))
-    inputs = _manifests(_listing(storage, f"{upload.inputs_tree(published)}/"))
+    tree_paths = trees_of(listing(storage, f"{published}/"))
+    inputs = trees_of(listing(storage, f"{upload.inputs_tree(published)}/"))
     with thread_pool(remote.REQUESTS) as pool:
         manifests = [
             found[1] for found in pool.map(lambda tree: trees.unverified_manifest(storage, tree), tree_paths) if found
@@ -110,8 +110,8 @@ def _pruned(storage: Remote, prefix: str, published_in: str, suffix: str, since:
     """Return what pruning the trees below `prefix` removes, those whose files of `suffix` no publication of
     `published_in` has, and the garbage, older than `since`, see pruned().
     """
-    files, published = _listing(storage, f"{prefix}/"), _published(storage, published_in, suffix)
-    tree_paths = _manifests(files)
+    files, published = listing(storage, f"{prefix}/"), _published(storage, published_in, suffix)
+    tree_paths = trees_of(files)
     with thread_pool(remote.REQUESTS) as pool:
         manifests = dict(
             zip(tree_paths, pool.map(lambda tree: trees.unverified_manifest(storage, tree), tree_paths), strict=True)
@@ -139,7 +139,7 @@ def prune(project: Project, storage: Remote, pruning: Pruned) -> None:
     remote.delete(storage, manifests)
     remote.delete(storage, [f for f in pruning.files if f not in manifests])
     prefixes = tuple(f"{prefix}/" for prefix in _KINDS)
-    used = {d for prefix in prefixes for f in _listing(storage, prefix) for d in _ancestors(f)}
+    used = {d for prefix in prefixes for f in listing(storage, prefix) for d in _ancestors(f)}
     emptied = {d for f in pruning.files for d in _ancestors(f) if d.startswith(prefixes) and d not in used}
     remote.delete(storage, [f"{d}/{remote.INDEX}" for d in sorted(emptied)])
     parents = {_ancestors(f)[0] for f in [*pruning.files, *emptied]} - emptied

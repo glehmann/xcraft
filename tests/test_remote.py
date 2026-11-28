@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import hashlib
 import http.client
 import http.server
 import logging
@@ -252,6 +253,95 @@ def should_leave_no_part_of_a_tree_whose_upload_fails(
     monkeypatch.setattr(remote, "transfer", transfer)
     assert not trees.tree_exists(storage, prefix)
     assert remote.listing(storage, f"{prefix}/") == []
+
+
+def _check_storage(root: Path, build_signer: tuple[str, Path]) -> Remote:
+    """Configure a storage of its own, check, empty, trusting the key of the builds: not the shared bucket of the tests,
+    whose trees some of them break on purpose; and return it.
+    """
+    garage("bucket", "create", bucket := f"xcraft-check-{secrets.token_hex(4)}")
+    garage("bucket", "allow", "--read", "--write", bucket, "--key", "test")
+    garage("bucket", "website", "--allow", bucket)
+    with (root / "xcraft.toml").open("a") as config:
+        config.write(
+            f'\n[remote.check]\nurl = "http://{bucket}.web.garage.localhost:{WEB_PORT}"\n'
+            f's3_endpoint = "http://localhost:{S3_PORT}"\nbucket = "{bucket}"\nbuild_keys = ["{build_signer[0]}"]\n'
+        )
+    return Project.find().config.remote["check"]
+
+
+def should_verify_a_storage_and_repair_it_from_the_caches(
+    root: Path, tmp_path: Path, build_signer: tuple[str, Path]
+) -> None:
+    storage = _check_storage(root, build_signer)
+    project = Project.find()
+    signer = release_signer(project)
+    assert signer
+    # a tree, like a build, cached here under the same path, and a source archive
+    tree = f".xcraft/builds/{signer.key}/{ARCH}/checked/{secrets.token_hex(4)}"
+    cached = project.state / "cache" / tree.removeprefix(".xcraft/")
+    cached.mkdir(parents=True)
+    for name in ("a", "b"):
+        (cached / name).write_text(name)
+    trees.upload_tree(storage, tree, cached, ["a", "b"], signer=signer)
+    archive = tmp_path / "archive.tar.gz"
+    archive.write_text("archive")
+    source = f".xcraft/sources/{sha256_of(archive)}/{archive.name}"
+    remote.upload(storage, source, archive)
+    assert xcraft("verify", "--remote", "check") == (0, "✓ nothing broken\n")
+    # what the storage lost, or altered
+    root_of_tree = trees.read_tree(storage, tree)[0]
+    remote.delete(storage, [f"{root_of_tree}/a"])
+    (tmp_path / "other").write_text("altered")
+    remote.upload(storage, f"{root_of_tree}/b", tmp_path / "other")
+    remote.upload(storage, source, tmp_path / "other")
+    code, output = xcraft("verify", "--remote", "check")
+    assert code == 1, output
+    assert f"✗ {source}: not of its SHA-256" in output
+    assert f"✗ {tree}: a: missing, b: not of its SHA-256" in output
+    assert "2 broken: --fix repairs them" in output
+    # sent again from the caches, which have them, the archive too, as the source cache would
+    cache = project.source_cache / sha256_of(archive)
+    cache.mkdir(parents=True)
+    shutil.copy2(archive, cache / archive.name)
+    code, output = xcraft("verify", "--remote", "check", "--fix")
+    assert code == 0, output
+    assert f"↑ {tree} uploaded again from the caches" in output
+    assert f"↑ {source} uploaded again from the caches" in output
+    assert xcraft("verify", "--remote", "check")[0] == 0
+    # removed when the caches have them not, for the next push to send them again
+    remote.delete(storage, [f"{root_of_tree}/a"])
+    shutil.rmtree(cached)
+    code, output = xcraft("verify", "--remote", "check", "--fix")
+    assert code == 0, output
+    assert f"- {tree} deleted" in output
+    assert not trees.tree_exists(storage, tree)
+    assert remote.listing(storage, f"{tree}/") == []
+    assert xcraft("verify", "--remote", "check")[0] == 0
+
+
+def should_verify_the_caches_and_remove_what_fails(root: Path) -> None:
+    project = Project.find()
+    good = project.source_cache / hashlib.sha256(b"good").hexdigest() / "good.tar.gz"
+    bad = project.source_cache / ("0" * 64) / "bad.tar.gz"
+    for path, text in ((good, "good"), (bad, "bad")):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    iso = project.state / "cache/isos" / ARCH / ("1" * 64)
+    iso.mkdir(parents=True)
+    (iso / "image.iso").write_text("image")
+    (iso / "image.json").write_text('{"sha256": "' + "2" * 64 + '"}')
+    code, output = xcraft("verify")
+    assert code == 1, output
+    assert f"✗ {bad}: not of the SHA-256 it is named by" in output
+    assert f"✗ {iso}: image.iso not of the SHA-256 of its image.json" in output
+    assert str(good) not in output
+    code, output = xcraft("verify", "--fix")
+    assert code == 0, output
+    assert not bad.parent.exists()
+    assert not iso.exists()
+    assert good.exists()
+    assert xcraft("verify")[0] == 0
 
 
 def should_trust_only_trees_signed_by_a_build_key(root: Path, tmp_path: Path) -> None:
