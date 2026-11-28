@@ -101,7 +101,7 @@ def _stored(
     queue: list[str],
 ) -> set[str]:
     """Return those of the builds of `names` the remote storage has, asked for those neither here nor coming: not the
-    development builds, which it never has. None when it cannot be asked.
+    development builds, which it never has. Nothing when it cannot be asked.
     """
     asked = [
         n
@@ -170,7 +170,8 @@ def status(
     queue = [
         name
         for name in [*builder.queued(project), *there.queued]
-        if not cached_build(project, name, keys[name]).exists()
+        if name in keys  # not those of another checkout of the builder's, like of a package removed here
+        and not cached_build(project, name, keys[name]).exists()
     ]
     stored = _stored(project, shown, keys, builds, there, queue) if not local else set()
     table = Table(box=None, pad_edge=False, show_header=False)
