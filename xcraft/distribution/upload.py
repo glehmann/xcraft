@@ -1,4 +1,5 @@
-"""Publishing the snapshots made by xcraft.publish to the remote storage: uploaded, or the latest one republished.
+"""Publishing the snapshots made by xcraft.distribution.publish to the remote storage: uploaded, or the latest one
+republished.
 
 The repositories and the ISOs of a snapshot are published as ``<kind>/<release>/<stage>/<name>/``, with ``repos`` or
 ``isos`` as kind, and copied as ``<kind>/<release>/<stage>/latest/``.
@@ -15,15 +16,24 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 from rich.markup import escape
 
-from xcraft import branches, contents, metalink
+from xcraft import branches
 from xcraft.buildenv import repodata
 from xcraft.buildenv.localrepo import OUTPUT_MARKER
 from xcraft.builds.cache import BUILDS, BuildError, build_path, cache_keys
 from xcraft.display import activity, console
-from xcraft.iso import iso_inputs
+from xcraft.distribution import contents, metalink
+from xcraft.distribution.iso import iso_inputs
+from xcraft.distribution.publish import (
+    ISO_DIR,
+    REPO,
+    StoredFile,
+    published_packages,
+    snapshot_key,
+    snapshot_tree,
+    trusted_key,
+)
 from xcraft.process import sha256_of
 from xcraft.project import INTERNAL
-from xcraft.publish import ISO_DIR, REPO, StoredFile, published_packages, snapshot_key, snapshot_tree, trusted_key
 from xcraft.signing import KEY_FILE, Signer, key_signer, repo_keys
 from xcraft.storage import pages, remote, trees
 

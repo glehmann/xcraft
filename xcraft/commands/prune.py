@@ -7,9 +7,9 @@ from typing import Annotated
 
 import typer
 
-from xcraft import prune as pruner
 from xcraft.commands import To, remote_storage, unprepared_project
 from xcraft.display import activity, amount, console
+from xcraft.distribution import prune as pruner
 
 
 def prune(

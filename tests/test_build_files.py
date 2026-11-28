@@ -26,12 +26,12 @@ from xcraft.builds.checks import check_made, record_rpm_deps
 from xcraft.builds.progress import queued
 from xcraft.builds.rpmbuild import prepare_tree
 from xcraft.clean import caches_removal, freed, remove, repos_disk_usage, routine_removal, sources_removal
+from xcraft.distribution.publish import build_dependencies
 from xcraft.packages import Binary, Package
 from xcraft.packaging import specs
 from xcraft.packaging.sources import SourceError, cache_source, parse_manifest, write_manifest
 from xcraft.packaging.specs import STAGED_TIME, hash_dir, main_spec
 from xcraft.project import Extra, Project
-from xcraft.publish import build_dependencies
 
 
 @pytest.fixture

@@ -19,7 +19,7 @@ from xcraft.buildenv.buildlock import BuildId, builds_path, load_builds, save_bu
 from xcraft.buildenv.lock import Lock, load_lock, save_lock
 from xcraft.builds import buildid, buildkey, devbuilds, scheduler
 from xcraft.builds.cache import cache_keys, cached_build
-from xcraft.iso import checkout_iso, dev_suffixes, iso_key, iso_name
+from xcraft.distribution.iso import checkout_iso, dev_suffixes, iso_key, iso_name
 from xcraft.project import Project
 
 if TYPE_CHECKING:

@@ -10,44 +10,44 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from xcraft import contents as snapshot
 from xcraft.buildenv import resolution
 from xcraft.commands import Arch, prepared_project
 from xcraft.display import console, print_wide
+from xcraft.distribution import contents
 
 if TYPE_CHECKING:
-    from xcraft.contents import Change, Contents
+    from xcraft.distribution.contents import Change, Contents
     from xcraft.project import Project
 
 _BINARY_SETS = ("base", "build", "iso", "install.img")
 
 
-def _table(contents: Contents) -> Table:
+def _table(current: Contents) -> Table:
     """Return the table of the packages of all the sets, by source package, ours first, with the sets of each."""
-    kinds = [k for k in _BINARY_SETS if k in contents.sets]
-    binaries: dict[str, dict[str, snapshot.Entry]] = {}
+    kinds = [k for k in _BINARY_SETS if k in current.sets]
+    binaries: dict[str, dict[str, contents.Entry]] = {}
     for kind in kinds:
-        for name, entry in contents.sets[kind].items():
+        for name, entry in current.sets[kind].items():
             binaries.setdefault(entry.source, {})[name] = entry
-    sources = {n: e for k in ("base/Source", "build/Source") for n, e in contents.sets.get(k, {}).items()}
+    sources = {n: e for k in ("base/Source", "build/Source") for n, e in current.sets.get(k, {}).items()}
     table = Table("package", "version", *kinds, box=None, pad_edge=False, header_style="bold")
     for source in sorted(binaries, key=lambda s: (not next(iter(binaries[s].values())).ours, s)):
-        marks = ["✓" if source in contents.sets.get(f"{k}/Source", {}) else "" for k in kinds]
+        marks = ["✓" if source in current.sets.get(f"{k}/Source", {}) else "" for k in kinds]
         table.add_row(f"[bold]{source}[/] (source)", sources[source].evr if source in sources else "", *marks)
         for name, entry in sorted(binaries[source].items()):
-            table.add_row(f"  {name}", entry.evr, *("✓" if name in contents.sets[k] else "" for k in kinds))
+            table.add_row(f"  {name}", entry.evr, *("✓" if name in current.sets[k] else "" for k in kinds))
     return table
 
 
-def _show(contents: Contents) -> None:
-    print_wide(_table(contents))
-    for kind, packages in contents.sets.items():
+def _show(current: Contents) -> None:
+    print_wide(_table(current))
+    for kind, packages in current.sets.items():
         ours = sum(e.ours for e in packages.values())
         console.print(f"{kind}: {len(packages)} packages, {ours} ours, {len(packages) - ours} upstream")
 
 
-def _show_why(contents: Contents, name: str) -> None:
-    if not (paths := snapshot.why(contents, name)):
+def _show_why(current: Contents, name: str) -> None:
+    if not (paths := contents.why(current, name)):
         msg = f"{name} is in no set of binary packages of the snapshot"
         raise typer.BadParameter(msg)
     by_path: dict[tuple[str, ...], list[str]] = {}
@@ -57,12 +57,12 @@ def _show_why(contents: Contents, name: str) -> None:
         console.print(escape(f"{', '.join(kinds)}: {', '.join([name, *steps]) if steps else f'{name}, not known'}"))
 
 
-def _change(contents: Contents, kind: str, change: Change, *, markdown: bool) -> str:
-    """Return the line of a `change` of the set `kind`, of the new `contents`."""
+def _change(new: Contents, kind: str, change: Change, *, markdown: bool) -> str:
+    """Return the line of a `change` of the set `kind`, of the `new` contents."""
     name = f"`{change.name}`" if markdown else change.name
     source = f" (source {change.entry.source})" if change.entry.source != change.name else ""
     if change.old is None:
-        why = f", {why}" if (why := snapshot.reason(contents, kind, change.name)) else ""
+        why = f", {why}" if (why := contents.reason(new, kind, change.name)) else ""
         return f"{'- added' if markdown else '  +'} {name} {change.entry.evr}{source}{why}"
     if change.new is None:
         return f"{'- removed' if markdown else '  -'} {name} {change.old.evr}{source}"
@@ -79,7 +79,7 @@ _COUNTS = {
 def _show_diff(old: Contents, new: Contents, only: str | None, *, markdown: bool) -> None:
     """Show what changed from `old` to `new`, by set: of the binary sets, or `only` one, as Markdown with `markdown`."""
     lines = []
-    for kind, changed in snapshot.changes(old, new).items():
+    for kind, changed in contents.changes(old, new).items():
         if (only or kind) != kind or (not only and kind.endswith("/Source")):
             continue
         counts = {what: sum(test(c) for c in changed) for what, test in _COUNTS.items()}
@@ -103,15 +103,15 @@ def _published(project: Project, stage: str) -> Contents:
         msg = f"no {name} remote storage: see [remote.{name}] in xcraft.toml"
         raise typer.BadParameter(msg, param_hint="--diff-stage")
     with project.tmp_dir("contents") as work:
-        return snapshot.published(project, storage, stage, name_of_snapshot or "latest", work)
+        return contents.published(project, storage, stage, name_of_snapshot or "latest", work)
 
 
-def contents(
+def contents_(
     only: Annotated[
         str | None,
         typer.Option(
             "--set",
-            help=f"Show only this set, as a list of NEVRAs: {', '.join(snapshot.SETS)}.",
+            help=f"Show only this set, as a list of NEVRAs: {', '.join(contents.SETS)}.",
             show_default=False,
         ),
     ] = None,
@@ -140,19 +140,19 @@ def contents(
     Our packages have their final versions, as once on the main branch. The debuginfo and debugsource packages are not
     shown.
     """
-    if only and only not in snapshot.SETS:
-        msg = f"unknown set: {only}, not one of {', '.join(snapshot.SETS)}"
+    if only and only not in contents.SETS:
+        msg = f"unknown set: {only}, not one of {', '.join(contents.SETS)}"
         raise typer.BadParameter(msg, param_hint="--set")
     if diff and diff_stage:
         msg = "--diff and --diff-stage compare with one snapshot only"
         raise typer.BadParameter(msg)
     project = prepared_project(arch=arch)
-    current = snapshot.contents(project)
+    current = contents.contents(project)
     if diff or diff_stage:
         if diff:
-            with snapshot.worktree(project, diff) as other:
+            with contents.worktree(project, diff) as other:
                 resolution.prepare(other)
-                old = snapshot.contents(other)
+                old = contents.contents(other)
         else:
             old = _published(project, diff_stage or "")
         _show_diff(old, current, only, markdown=markdown)

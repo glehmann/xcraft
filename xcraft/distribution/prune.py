@@ -17,9 +17,9 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 
-from xcraft import upload
 from xcraft.builds.cache import BUILDS
-from xcraft.iso import ISOS
+from xcraft.distribution import upload
+from xcraft.distribution.iso import ISOS
 from xcraft.process import thread_pool
 from xcraft.storage import pages, remote, trees
 

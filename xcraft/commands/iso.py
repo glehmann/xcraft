@@ -10,7 +10,7 @@ import typer
 from xcraft import builders
 from xcraft.commands import Arch, Dev, Final, Key, NoCheck, Packages, dev_ident, iso_signer, sign_builds
 from xcraft.display import console
-from xcraft.iso import checkout_iso, checkout_iso_key
+from xcraft.distribution.iso import checkout_iso, checkout_iso_key
 from xcraft.project import Project
 
 Local = Annotated[

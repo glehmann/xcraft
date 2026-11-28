@@ -374,8 +374,8 @@ commit. Three ways, together:
 | The numbers `+b<n>.<m>`, and `+b<n>.<m>~<c>.<ident>`, in `xcraft.builds`, `%{autorev}` and the build paths | `buildenv/buildlock.py`, `builds/buildid.py` | done |
 | Master keeping the build IDs of other parents with the same key, and `--locked` checking them and the merge commits | `builds/buildid.py` | done |
 | `embargo_branches`, `[remote.private]` read through S3 on them only, the other remotes not written there | `project.py`, `branches.py`, `storage/remote.py`, `commands/__init__.py` | done |
-| `xcraft push --from private`: server-side copies of the builds and sources of the commit | `pushing.py`, `commands/push.py`, `storage/remote.py`, `storage/trees.py` | done |
-| The commit of a snapshot in its inputs | `upload.py` | done |
+| `xcraft push --from private`: server-side copies of the builds and sources of the commit | `distribution/pushing.py`, `commands/push.py`, `storage/remote.py`, `storage/trees.py` | done |
+| The commit of a snapshot in its inputs | `distribution/upload.py` | done |
 | `xcraft maint start [<release>]`: the branch at the commit of the latest stable snapshot | `commands/maint.py` | done |
 | `xcraft --maintenance <branch>`, `$XCRAFT_MAINTENANCE`: the builds numbered against the target of the branch | `branches.py`, `__main__.py` | done |
 | The release tags of CI, the workflows of the maintenance branches, fetching master and the maintenance branches | xcp-ng-dist's workflows | to do |

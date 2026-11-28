@@ -5,8 +5,8 @@ A flat repository by architecture, in ``.xcraft/upstream/<arch>/``, and one of t
 ``.xcraft/upstream/Source/``, append-only: every package copied stays, the lock deciding which versions are used, as
 with the upstream repositories. Their metadata is updated with xcraft.buildenv.repodata, from its own entries and those
 of the packages copied, without downloading the packages it has. The commands getting the pins, the resolution and the
-pin downloads, have it as a repository, see container.run_natively(); xcraft.pushing.push_upstream() fills it, xcraft
-publish copies from it.
+pin downloads, have it as a repository, see container.run_natively(); xcraft.distribution.pushing.push_upstream()
+fills it, xcraft publish copies from it.
 """
 
 from __future__ import annotations

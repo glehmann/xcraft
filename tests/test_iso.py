@@ -12,13 +12,13 @@ from pathlib import Path
 import pytest
 
 from tests import TOML, cache_image, needs_gpg, xcraft
-from xcraft import iso, publish
 from xcraft.buildenv import container
 from xcraft.buildenv.buildlock import BuildId, load_builds, save_builds
 from xcraft.buildenv.lock import Pin, load_lock, save_lock
 from xcraft.builds import buildkey
 from xcraft.builds.cache import BuildError
-from xcraft.iso import cached_iso, checkout_iso, iso_id, iso_key, iso_name, snapshot_isos
+from xcraft.distribution import iso, publish
+from xcraft.distribution.iso import cached_iso, checkout_iso, iso_id, iso_key, iso_name, snapshot_isos
 from xcraft.project import Iso, Project, Remote
 from xcraft.signing import Signer, create_dev_key
 
@@ -70,8 +70,8 @@ def should_change_the_iso_key_only_with_what_the_iso_contains(
     assert key() == before
     # of a copy of xcraft, which the other tests do not read: not the bytecode Python leaves next to the scripts of
     # the build environment, which differs by checkout
-    code = shutil.copytree(Path(iso.__file__).parent, project.root.parent / "xcraft")
-    monkeypatch.setattr(iso, "__file__", str(code / "iso.py"))
+    code = shutil.copytree(Path(iso.__file__).parent.parent, project.root.parent / "xcraft")
+    monkeypatch.setattr(iso, "__file__", str(code / "distribution/iso.py"))
     monkeypatch.setattr(container, "BUILDENV", code / "buildenv/scripts")
     before = key()
     (code / "buildenv/scripts/__pycache__").mkdir(exist_ok=True)

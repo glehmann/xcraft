@@ -85,7 +85,7 @@ for panel, commands in {
         lint.lint,
         lsp.lsp,
         graph.graph,
-        contents.contents,
+        contents.contents_,
         status.status,
         reproduce.reproduce,
         clean.clean,
@@ -96,7 +96,7 @@ for panel, commands in {
     "Host": [doctor.doctor],
 }.items():
     for command in commands:
-        app.command(rich_help_panel=panel)(command)
+        app.command(command.__name__.removesuffix("_"), rich_help_panel=panel)(command)
 app.command("st", hidden=True)(status.status)
 app.command("keys", hidden=True)(build.keys)
 app.command("import", rich_help_panel="Packages")(import_.import_)

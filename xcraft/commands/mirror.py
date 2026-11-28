@@ -9,9 +9,9 @@ from typing import Annotated
 import typer
 from pydantic import ValidationError
 
-from xcraft import mirror as mirrors
 from xcraft.commands import remote_storage, unprepared_project
 from xcraft.display import activity, console
+from xcraft.distribution import mirror as mirrors
 from xcraft.project import Publish, StorageName
 from xcraft.signing import key_signer
 

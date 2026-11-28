@@ -16,9 +16,9 @@ from xcraft.buildenv.lock import cached_lock
 from xcraft.builds import buildkey
 from xcraft.builds.cache import release_suffix
 from xcraft.builds.devbuilds import dev_keys
+from xcraft.distribution.publish import build_dependencies
 from xcraft.process import sha256_of
 from xcraft.project import Project
-from xcraft.publish import build_dependencies
 from xcraft.signing import dev_signer
 from xcraft.storage import remote, trees
 

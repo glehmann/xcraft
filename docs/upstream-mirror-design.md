@@ -1,8 +1,8 @@
 # Design: our own copy of the upstream packages we lock
 
 Status: implemented with the main and dev buckets, see xcraft/buildenv/upstream_copy.py and push_upstream() of
-xcraft/pushing.py; the check of the releases waits for their bucket. The pull requests have no copy of their own, see
-pr-ci-design.md.
+xcraft/distribution/pushing.py; the check of the releases waits for their bucket. The pull requests have no copy of
+their own, see pr-ci-design.md.
 
 ## The problem
 

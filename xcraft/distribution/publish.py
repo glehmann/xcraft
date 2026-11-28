@@ -3,8 +3,8 @@
 A snapshot covers all the architectures, like the repositories of XCP-ng 8.3: its repository ``base/`` has the
 binaries of each architecture, self-contained, in ``base/<arch>/``, and the sources of all of them in
 ``base/Source/``. It is published as ``repos/<release>/<stage>/<date>[.<n>]/`` in the remote storage, and copied as
-``repos/<release>/<stage>/latest/``, see xcraft.upload. All snapshots are kept: the storage stores identical files
-once, and files already in the storage are copied there rather than uploaded.
+``repos/<release>/<stage>/latest/``, see xcraft.distribution.upload. All snapshots are kept: the storage stores
+identical files once, and files already in the storage are copied there rather than uploaded.
 """
 
 from __future__ import annotations
@@ -58,8 +58,8 @@ ISO_DIR = "iso"
 
 
 _MODULES = (
-    "publish.py", "buildenv/localrepo.py", "buildenv/repodata.py", "buildenv/upstream_signed.py", "contents.py",
-    "commands/publish.py",
+    "distribution/publish.py", "buildenv/localrepo.py", "buildenv/repodata.py", "buildenv/upstream_signed.py",
+    "distribution/contents.py", "commands/publish.py",
 )  # fmt: skip
 """The modules making the snapshots, their .repo and contents files: whole, rather than a list of what they use, easy
 to get incomplete."""
@@ -78,7 +78,7 @@ def snapshot_key(project: Project, keys: dict[str, str], *, signer: Signer | Non
         {n: repo.model_dump() for n, repo in project.repos.items()},
         {n: p.text() for n, p in lock.binaries.get(project.arch, {}).items()},
         signer.key if signer else None, build, dev, buildenv_hash(),
-        [(Path(__file__).parent / module).read_text() for module in _MODULES],
+        [(Path(__file__).parent.parent / module).read_text() for module in _MODULES],
     ]  # fmt: skip
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 

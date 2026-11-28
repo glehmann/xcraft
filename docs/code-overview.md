@@ -25,9 +25,9 @@ want to change in `xcraft/commands/`, then follow its calls into the modules bel
   `builds/devbuilds.py` adds development-build identities. `builds/cache.py` locates cached outputs using keys that also
   account for release suffixes.
 - A **snapshot** contains distribution repositories, with optional build repositories and installer ISOs.
-  `publish.py` assembles repositories; `upload.py` publishes or republishes snapshots in remote storage. Package
-  signatures protect whoever installs the distribution; signed tree manifests protect what xcraft reads back from
-  the remote storage, like the builds CI pushed. See `signing.py` and `storage/trees.py`.
+  `distribution/publish.py` assembles repositories; `distribution/upload.py` publishes or republishes snapshots in
+  remote storage. Package signatures protect whoever installs the distribution; signed tree manifests protect what
+  xcraft reads back from the remote storage, like the builds CI pushed. See `signing.py` and `storage/trees.py`.
 
 ## Vocabulary
 
@@ -91,10 +91,10 @@ Paths below are relative to `xcraft/`.
 | Build scheduling, execution, validation | `builds/scheduler.py`, `builds/progress.py`, `builds/rpmbuild.py`, `builds/checks.py`, `builds/lint.py`, `buildenv/container.py`; in `buildenv/scripts/`, `build.sh` and the recording scripts `record.py`, `made.py`, `rpmdeps.py`, `requires.py` |
 | Source downloads, imports, version bumps, patches | `packaging/sources.py`, `packaging/importer.py`, `commands/bump.py`, `packaging/release.py`, `packaging/patchset.py` |
 | Local RPM repositories or metadata | `buildenv/localrepo.py`, `buildenv/repodata.py`, `commands/repo.py` |
-| Snapshot assembly or publication | `publish.py` and `_Assembler`, `upload.py` and `Uploader`, with the snapshot files like the .repo ones; orchestration in `commands/publish.py`, its ISOs in `iso.pushed_snapshot_isos()` and `iso.check_emulated_isos()` |
-| Remote transfers, verified trees, upstream mirror | `storage/remote.py`, `storage/trees.py`, `buildenv/upstream_copy.py`, `pushing.py`, `commands/push.py`; directory HTML in `storage/pages.py` |
+| Snapshot assembly or publication | `distribution/publish.py` and `_Assembler`, `distribution/upload.py` and `Uploader`, with the snapshot files like the .repo ones; orchestration in `commands/publish.py`, its ISOs in `iso.pushed_snapshot_isos()` and `iso.check_emulated_isos()` |
+| Remote transfers, verified trees, upstream mirror | `storage/remote.py`, `storage/trees.py`, `buildenv/upstream_copy.py`, `distribution/pushing.py`, `commands/push.py`; directory HTML in `storage/pages.py` |
 | Signing or compiler-cache sharing | `signing.py`, `builds/ccache.py` |
-| Installer images or local VMs | `iso.py`, `buildenv/scripts/iso.py`, `vm.py`, `commands/boot.py` |
+| Installer images or local VMs | `distribution/iso.py`, `buildenv/scripts/iso.py`, `vm.py`, `commands/boot.py` |
 | Host prerequisites, subprocesses, cleanup | `buildenv/host.py`, `process.py`, `clean.py` |
 
 `buildenv/scripts/` contains scripts executed inside containers, with the container's RPM/DNF Python libraries. Do not

@@ -53,7 +53,7 @@ from xcraft.buildenv.lock import load_lock
 from xcraft.builds import ccache
 from xcraft.builds.cache import build_path, cache_keys
 from xcraft.builds.rpmbuild import prepare_tree
-from xcraft.iso import checkout_iso, fetch_isos, iso_key, iso_path
+from xcraft.distribution.iso import checkout_iso, fetch_isos, iso_key, iso_path
 from xcraft.packaging.sources import SourceError, cache_source, source_path, write_manifest
 from xcraft.process import sha256_of
 from xcraft.project import Project, Remote

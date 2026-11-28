@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from tests import ARCH, TOML, TOYS, copy_project, edit, git, results, runner, write_spec, xcraft
-from xcraft import clean, process, publish
+from xcraft import clean, process
 from xcraft.__main__ import app
 from xcraft.buildenv import container, localrepo, pinned, resolution
 from xcraft.buildenv.buildlock import builds_path, load_builds, save_builds
@@ -31,10 +31,11 @@ from xcraft.buildenv.lock import Recorded, load_lock, lock_path, save_lock
 from xcraft.buildenv.resolution import ISO_TOOLS, ResolutionError, iso_tools
 from xcraft.builds import buildid, progress, scheduler
 from xcraft.builds.cache import BuildError
-from xcraft.iso import _check_installed_tools, install_tools
+from xcraft.distribution import publish
+from xcraft.distribution.iso import _check_installed_tools, install_tools
+from xcraft.distribution.publish import _check_installable
 from xcraft.packaging.sources import write_manifest
 from xcraft.project import Project
-from xcraft.publish import _check_installable
 
 
 def states() -> dict[str, str]:

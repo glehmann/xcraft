@@ -19,7 +19,6 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field
 from rich.markup import escape
 
-from xcraft import publish
 from xcraft.buildenv import container, resolution
 from xcraft.buildenv.buildlock import load_builds
 from xcraft.buildenv.lock import load_lock
@@ -27,6 +26,7 @@ from xcraft.buildenv.pinned import REPO_ID
 from xcraft.builds import buildid, buildkey, devbuilds
 from xcraft.builds.cache import BuildError
 from xcraft.display import activity, console
+from xcraft.distribution import publish
 from xcraft.process import changes, sha256_of
 from xcraft.project import INTERNAL
 from xcraft.signing import Signer, key_paths, key_signer, signer_key_file
@@ -76,7 +76,7 @@ def _code_hash() -> str:
     """Return the hash of the files of xcraft, but the bytecode Python leaves there, which differs by checkout: all of
     them, rather than a list of those making the ISOs, easy to get incomplete.
     """
-    root = Path(__file__).parent
+    root = Path(__file__).parent.parent
     digest = hashlib.sha256()
     for path in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
         digest.update(f"{path.relative_to(root)}\0".encode())

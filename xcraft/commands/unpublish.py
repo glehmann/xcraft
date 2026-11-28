@@ -7,9 +7,9 @@ from typing import Annotated
 import typer
 from pydantic import ValidationError
 
-from xcraft import upload
 from xcraft.commands import To, remote_storage, unprepared_project
 from xcraft.display import activity, console
+from xcraft.distribution import upload
 from xcraft.project import INTERNAL, Publish
 
 

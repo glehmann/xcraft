@@ -17,7 +17,7 @@ from xcraft.builds.cache import cache_keys
 from xcraft.builds.devbuilds import built_dev_suffixes
 from xcraft.commands import Arch, Packages, prepared_project
 from xcraft.display import activity, amount, console
-from xcraft.iso import checkout_iso_keys
+from xcraft.distribution.iso import checkout_iso_keys
 from xcraft.project import Project
 
 _ALSO, _RETENTION = "Additional cleanup", "Retention"

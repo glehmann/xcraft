@@ -90,7 +90,7 @@ def routine_removal(
     the temporary files, the metadata of the specs and the resolutions of the platform but those this process read,
     the results of the checks, the requirements of the upstream packages, the upstream packages downloaded, the ISOs of
     the platform but those of the keys `isos`, those in .xcraft/iso/ too, but the hard links to their cache, see
-    xcraft.iso, and the logs of the packages removed from the project.
+    xcraft.distribution.iso, and the logs of the packages removed from the project.
 
     The outdated builds, ISOs, specs and resolutions used since the time `used_since` are kept: those xcraft read last
     then, see the os.utime() of their uses.

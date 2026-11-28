@@ -129,7 +129,7 @@ class Resolved(BaseModel):
     why: dict[str, dict[str, list[str]]] = {}
     """By set, base, build, iso and install.img, why each package is there, by name: its kind, ours, extra, installer,
     iso or root for the roots, requires or recommends by the package of `by`, or buildrequires by the package of ours
-    of `by`, and the requirement, as [kind, by, requirement]; see xcraft.contents."""
+    of `by`, and the requirement, as [kind, by, requirement]; see xcraft.distribution.contents."""
 
     def image_packages(self) -> dict[str, Locked]:
         """Return the upstream packages of the image."""

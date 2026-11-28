@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-from xcraft import metalink
+from xcraft.distribution import metalink
 
 
 def _repomd(revision: int) -> bytes:
