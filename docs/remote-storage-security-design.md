@@ -199,9 +199,9 @@ machines at once, each upload in a generation of its own. The snapshots of a rel
 ones, are written in place: their publishes must be serialized, one at a time by stage, as the public dnf layout keeps
 their files at their paths.
 
-Publication computes its signed manifest from the locally checked snapshot. A remote object is reused by S3 copy
-only when its trusted manifest has the same hash. Publication does not download the copied payload again; signed-tree
-downloads still verify payload hashes before accepting them.
+Publication computes its signed manifest from the locally checked snapshot. A remote object is copied server-side, by
+S3, only when its trusted manifest has the same hash. Publication does not download the copied payload again;
+signed-tree downloads still verify payload hashes before accepting them.
 
 ### The private key in CI
 

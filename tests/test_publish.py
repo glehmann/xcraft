@@ -104,12 +104,12 @@ def should_copy_pushed_isos_to_snapshots_rather_than_upload_them(
     assert sums.read_text() == f"{sha256_of(image)}  {published.name}\n"
 
 
-def should_index_the_source_packages_reused_from_the_latest_snapshot(root: Path, tmp_path: Path) -> None:
+def should_index_the_source_packages_copied_from_the_latest_snapshot(root: Path, tmp_path: Path) -> None:
     platforms = ", ".join(f'"{p}"' for p in ARCHES)
     (root / "xcraft.toml").write_text(REMOTE.replace(f'["{PLATFORM}"]', f"[{platforms}]"))
     storage = Project.find().config.remote["main"]
     # with the builds of all the architectures in the storage, like CI pushes them, and a change of with-deps only:
-    # the source package of trivial, reused from the latest snapshot, is the one of its metadata
+    # the source package of trivial, copied from the latest snapshot, is the one of its metadata
     for arch in ARCHES.values():
         assert xcraft("build", "--arch", arch)[0] == 0
         assert xcraft("push", "builds", "--to", "main", "--arch", arch)[0] == 0
@@ -342,10 +342,10 @@ def should_start_maintenance_branches_at_the_latest_published_commit(root: Path)
     assert code == 0, output
     commit_base(root)
     release = git(root, "rev-parse", "HEAD")
-    # published again, from the commit: the same snapshot, reused, with the commit
+    # published again, from the commit: the same snapshot, republished, with the commit
     code, output = xcraft("publish", "repos", "--to", "main", "--locked")
     assert code == 0, output
-    assert "(reused the matching snapshot)" in output
+    assert "(republished the matching snapshot)" in output
     edit(root, "after the release")
     git(root, "commit", "-qam", "after the release")
     # at the commit of its latest snapshot
@@ -368,7 +368,7 @@ def should_start_maintenance_branches_at_the_latest_published_commit(root: Path)
     assert "no published snapshot in repos/9.0/nothing/latest" in xcraft("maint", "start", "--stage", "nothing")[1]
 
 
-def should_reuse_the_metadata_of_the_latest_snapshot(
+def should_copy_the_metadata_of_the_latest_snapshot(
     root: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A snapshot has the metadata of the packages of the latest one, without downloading them, and the packages
@@ -428,8 +428,10 @@ def should_reuse_the_metadata_of_the_latest_snapshot(
     }
 
 
-def should_reuse_the_latest_snapshot_only_when_nothing_changed(root: Path, caplog: pytest.LogCaptureFixture) -> None:
-    stage = f"reuse-{secrets.token_hex(4)}"
+def should_republish_the_latest_snapshot_only_when_nothing_changed(
+    root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    stage = f"republish-{secrets.token_hex(4)}"
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
     assert code == 0, output
     project = Project.find()
@@ -442,7 +444,7 @@ def should_reuse_the_latest_snapshot_only_when_nothing_changed(root: Path, caplo
             "publish", "repos", "--to", "main", "--stage", stage, "--locked", "--summary", str(summary)
         )
     assert code == 0, output
-    assert "reused the matching snapshot" in output
+    assert "republished the matching snapshot" in output
     target = output.split("✓ published ")[1].split(",")[0]
     # its summary too, for CI
     assert f"/{target}/" in summary.read_text()
@@ -463,19 +465,19 @@ def should_reuse_the_latest_snapshot_only_when_nothing_changed(root: Path, caplo
     }
     # with its own .repo file, of its tree, in the latest one too
     for tree in (target, f"{prefix}/latest"):
-        assert remote.download(storage, f"{tree}/xcraft-{stage}-{ARCH}.repo", project.state / "reused.repo")
-        assert f"/{target}/base/{ARCH}/" in (project.state / "reused.repo").read_text()
+        assert remote.download(storage, f"{tree}/xcraft-{stage}-{ARCH}.repo", project.state / "republished.repo")
+        assert f"/{target}/base/{ARCH}/" in (project.state / "republished.repo").read_text()
     # what it was made from is out of it
     assert not [f for f in manifest if "inputs" in f]
     assert remote.read_manifest(storage, upload.inputs_tree(f"{prefix}/latest")).keys() == {upload.INPUTS}
 
     project.config.publish.extra.append("bc")
-    assert not upload.Uploader(project, storage, release_signer(project), build=False).reuse(
+    assert not upload.Uploader(project, storage, release_signer(project), build=False).republish(
         [project], only="repos", isos=[]
     )
     project.config.publish.extra.clear()
     # nor for dev mode, whose packages keep their signatures, even without development builds
-    assert not upload.Uploader(project, storage, release_signer(project), build=False, dev=True).reuse(
+    assert not upload.Uploader(project, storage, release_signer(project), build=False, dev=True).republish(
         [project], only="repos", isos=[]
     )
     # nor another latest snapshot than the one it was made from
@@ -484,17 +486,17 @@ def should_reuse_the_latest_snapshot_only_when_nothing_changed(root: Path, caplo
     uploader = upload.Uploader(project, storage, signer, build=False)
     latest = remote.read_manifest(storage, f"{prefix}/latest")
     remote.write_manifest(storage, f"{prefix}/latest", {**latest, "other": "0" * 64}, signer=signer)
-    assert not uploader.reuse([project], only="repos", isos=[])
+    assert not uploader.republish([project], only="repos", isos=[])
     remote.write_manifest(storage, f"{prefix}/latest", latest, signer=signer)
-    assert uploader.reuse([project], only="repos", isos=[])
+    assert uploader.republish([project], only="repos", isos=[])
     # nor with a package missing in the latest snapshot: assembled again, as the name of the copy, deleted
     remote.delete(storage, [f"{prefix}/latest/{next(f for f in manifest if f.endswith('.rpm'))}"])
     name = uploader.snapshot_name()
-    assert not uploader.reuse([project], only="repos", isos=[])
+    assert not uploader.republish([project], only="repos", isos=[])
     assert not remote.listing(storage, f"{prefix}/{name}/")
     # nor with what it was made from changed
     remote.upload(storage, f"{upload.inputs_tree(f'{prefix}/latest')}/{upload.INPUTS}", root / "xcraft.toml")
-    assert not uploader.reuse([project], only="repos", isos=[])
+    assert not uploader.republish([project], only="repos", isos=[])
 
 
 def should_select_the_dated_snapshots_past_their_days() -> None:
@@ -590,7 +592,7 @@ def should_keep_older_versions_in_cumulative_stages(root: Path) -> None:  # noqa
     sources = sorted(f for f in manifest if f.startswith("base/Source/trivial-"))
     assert [s.split("-")[1] for s in sources] == ["1.0", "1.1", "1.2"]
     # as if 1.0 and 1.1 left it long ago: 1.1 is kept, the newest older version of a package it has, 1.0 goes with
-    # its source package, at the next publication, the latest snapshot reused
+    # its source package, at the next publication, the latest snapshot republished
     signer = release_signer(project)
     assert signer
     assert remote.download_tree(storage, upload.inputs_tree(latest), root / "inputs")
@@ -604,7 +606,7 @@ def should_keep_older_versions_in_cumulative_stages(root: Path) -> None:  # noqa
         remote.upload_tree(storage, upload.inputs_tree(latest), work, [upload.INPUTS], signer=signer)
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked")
     assert code == 0, output
-    assert "reused the matching snapshot" in output
+    assert "republished the matching snapshot" in output
     assert _versions(storage, latest) == ["1.1", "1.2"]
     manifest = remote.read_manifest(storage, latest)
     assert sorted(f.split("-")[1] for f in manifest if f.startswith("base/Source/trivial-")) == ["1.1", "1.2"]

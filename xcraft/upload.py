@@ -1,4 +1,4 @@
-"""Publishing the snapshots made by xcraft.publish to the remote storage: uploaded, or the latest one reused.
+"""Publishing the snapshots made by xcraft.publish to the remote storage: uploaded, or the latest one republished.
 
 The repositories and the ISOs of a snapshot are published as ``<kind>/<release>/<stage>/<name>/``, with ``repos`` or
 ``isos`` as kind, and copied as ``<kind>/<release>/<stage>/latest/``.
@@ -39,7 +39,7 @@ INPUTS = "inputs.json"
 
 class SnapshotInputs(BaseModel):
     """The input keys of the architectures or ISO variants of the latest snapshot, and its files, with their SHA-256:
-    it is reused while they are the same.
+    it is republished while they are the same.
     """
 
     keys: dict[str, str]
@@ -220,7 +220,7 @@ class Uploader:
                 remove_trees(self.project, self.storage, trees)
             console.print(f"removed {', '.join(trees)}, published more than {days} days ago")
 
-    def reuse(
+    def republish(
         self,
         platforms: list[Project],
         *,
@@ -234,7 +234,7 @@ class Uploader:
         one.
         """
         wanted = self._inputs(platforms, only, isos)
-        sources = {kind: found for kind, keys in wanted.items() if (found := self._reusable(kind, keys))}
+        sources = {kind: found for kind, keys in wanted.items() if (found := self._republishable(kind, keys))}
         if not wanted or len(sources) != len(wanted):
             return None
         name = self.snapshot_name()
@@ -270,7 +270,7 @@ class Uploader:
             except (OSError, ValueError, remote.RemoteError):
                 return None
 
-    def _reusable(self, kind: str, keys: dict[str, str]) -> tuple[str, dict[str, str]] | None:
+    def _republishable(self, kind: str, keys: dict[str, str]) -> tuple[str, dict[str, str]] | None:
         """Return the latest snapshot of `kind`, with its manifest, when it was made from the input `keys`: the latest
         tree, or the dated snapshot of a cumulative stage, whose latest tree has older versions too.
         """
@@ -317,13 +317,13 @@ class Uploader:
         latest, target = snapshot_tree(self.project, kind, "latest"), snapshot_tree(self.project, kind, name)
         with (
             self.project.tmp_dir("snapshot-files") as work,
-            activity(f"reusing the published {kind} as {target}", log=True) as on_line,
+            activity(f"republishing the latest {kind} as {target}", log=True) as on_line,
         ):
             try:
                 if kind == "repos":
                     own = own | self._metalinks(target, self._repomds(source, manifest), {})
             except BuildError as e:  # a file missing in the latest snapshot
-                console.print(f"[yellow]the published {kind} cannot be reused[/]: {escape(str(e))}")
+                console.print(f"[yellow]the published {kind} cannot be republished[/]: {escape(str(e))}")
                 return False
             for f, text in own.items():
                 (work / f).parent.mkdir(parents=True, exist_ok=True)
@@ -334,7 +334,7 @@ class Uploader:
                     sources = {f"{target}/{f}": work / f if f in own else f"{source}/{f}" for f in batch}
                     remote.transfer(self.storage, sources, on_line)
             except remote.RemoteError as e:  # a file missing in the latest snapshot
-                console.print(f"[yellow]the published {kind} cannot be reused[/]: {escape(str(e))}")
+                console.print(f"[yellow]the published {kind} cannot be republished[/]: {escape(str(e))}")
                 return False
             remote.write_manifest(self.storage, target, files, signer=self._signing)
             _delete_stale(self.storage, target, {*files, remote.MANIFEST})
@@ -343,7 +343,7 @@ class Uploader:
             else:
                 self._update_latest(kind, target, files, keys, on_line)
             remote_pages.update_pages(self.project, self.storage, [f"{target}/", f"{latest}/"])
-        console.print(f"[bold green]✓[/] published {target}, and as {latest} (reused the matching snapshot)")
+        console.print(f"[bold green]✓[/] published {target}, and as {latest} (republished the matching snapshot)")
         return True
 
     def _repomds(self, tree: str, manifest: dict[str, str]) -> dict[str, bytes]:

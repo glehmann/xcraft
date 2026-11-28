@@ -51,7 +51,7 @@ retention = { days = 90, keep = 2 }
 - A source package stays with the last binary built from it. A package of the snapshot replaces an older one of the
   same name with other contents, which publishing reports.
 - When each older version left the latest snapshot is in what the latest snapshot was made from, in `.xcraft/`:
-  the retention applies at each publication, the latest snapshot reused too. A publication interrupted, which left
+  the retention applies at each publication, the latest snapshot republished too. A publication interrupted, which left
   `latest` without its manifest, loses none of them, and one which cannot read the metadata of an older version
   fails, rather than dropping it. A repository whose packages did not change keeps its metadata.
 - The metadata files of the previous `latest` are deleted at the next publication, not at once: a host which has read
@@ -127,7 +127,7 @@ end.
 - All snapshots are kept. The storage stores identical files once: our packages are copies of the pushed builds, and
   the upstream ones and the sources of the previous snapshot, so a snapshot only costs what changed.
 
-Publication signs the hashes of the locally checked snapshot. Files are reused by server-side S3 copy only when a
+Publication signs the hashes of the locally checked snapshot. Files are copied server-side, by S3, only when a
 trusted remote manifest has hashes matching the local snapshot, or, for the upstream packages, when the metadata of the
 upstream copy, unsigned, has them with their pinned SHA-256, name, version, architecture and file name: forged, it can
 only make the publication copy other contents, which the hosts reject, as they check the packages against the
@@ -148,13 +148,13 @@ ISO must be made, neither cached nor in the storage.
 
 What the latest snapshot of a stage was made from is in a signed tree of its own,
 `.xcraft/inputs/<repos|isos>/<release>/<stage>/latest/inputs.json`, with the files of the snapshot. On a matching
-checkout, while the latest snapshot has these files still, `xcraft publish` reuses it by server-side copies into a new
-dated snapshot, without downloading RPMs, assembling repositories or rebuilding ISOs. Its input keys cover package
+checkout, while the latest snapshot has these files still, `xcraft publish` republishes it by server-side copies into a
+new dated snapshot, without downloading RPMs, assembling repositories or rebuilding ISOs. Its input keys cover package
 builds, locked upstream packages, assembly recipes, architecture, signing identity and relevant repository/ISO
 configuration. Changed inputs take the normal assembly path. Older snapshots need one full publication to acquire the
-input record. It has the commit of the publication too, a reused snapshot's as well: `<commit>-dirty` from a checkout
-with changes, and with jj, the commit of its working copy, which git sees as changes, or its parent's while it is
-empty. `xcraft maint start` makes the maintenance branch of a release from that of its latest stable snapshot, see
+input record. It has the commit of the publication too, a republished snapshot's as well: `<commit>-dirty` from a
+checkout with changes, and with jj, the commit of its working copy, which git sees as changes, or its parent's while it
+is empty. `xcraft maint start` makes the maintenance branch of a release from that of its latest stable snapshot, see
 [Maintenance branches](builds.md#maintenance-branches).
 `--local` and an explicit `--output` still materialize the snapshot locally.
 
@@ -186,7 +186,7 @@ pushed as builds, and the final builds and upstream packages the main bucket has
 publishing to another bucket on the same S3 service, like the dev one, rather than uploaded again. All of them keep
 the signatures of their builds, the development ones by the key of the command, like the PR key, master's by CI's:
 the stage has the public key of each signer, `RPM-GPG-KEY-<fingerprint>`, next to its own, `RPM-GPG-KEY`, and its ISOs
-import them all. Its snapshots are never reused, as each run builds its development builds again.
+import them all. Its snapshots are never republished, as each run builds its development builds again.
 Each snapshot published to the storage has a `.repo` file for the hosts of each architecture,
 `xcraft-<stage>-<arch>.repo`: its repository, with its keys, and in dev mode, those of the repositories of
 `xcraft.toml` too, whose packages keep their signatures; the latest snapshot of the stage has those of the last one;

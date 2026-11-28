@@ -266,12 +266,12 @@ so the bucket is to decide before the first host is installed from it.
 
 ### The stages in the release bucket
 
-The published paths keep their stage, `repos/<release>/<stage>/` and `isos/<release>/<stage>/`, with names reading
-well in the URLs, like `stable`, then `testing` or `updates` next to it. Without the stage, the bucket saying
-"released" already, the URLs are shorter, but a second channel, like release candidates next to the release, or
-updates apart from the base, would need a mixed layout or moving the first one, and reconfiguring the hosts. xcraft
-makes the same paths for all the stages, with the reuse of the previous snapshot, the pages and the cleanup built on
-them: an optional stage would touch all of them, and the tests of both layouts.
+The published paths keep their stage, `repos/<release>/<stage>/` and `isos/<release>/<stage>/`, with names reading well
+in the URLs, like `stable`, then `testing` or `updates` next to it. Without the stage, the bucket saying "released"
+already, the URLs are shorter, but a second channel, like release candidates next to the release, or updates apart from
+the base, would need a mixed layout or moving the first one, and reconfiguring the hosts. xcraft makes the same paths
+for all the stages, with the republication of the previous snapshot, the pages and the cleanup built on them: an
+optional stage would touch all of them, and the tests of both layouts.
 
 ### Mirrors and atomic publication
 

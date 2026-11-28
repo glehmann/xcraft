@@ -462,7 +462,7 @@ class _Assembler:
         """Return whether the repository `repo` of the snapshot has the package `name`."""
         return name in self.stored.get(repo, {}) or (self.dest / repo / name).exists()
 
-    def reuse(self, repo: str, name: str, digest: str, path: str | remote.Located | None = None) -> bool:
+    def copy_stored(self, repo: str, name: str, digest: str, path: str | remote.Located | None = None) -> bool:
         """Add the package `name` with `digest` to `repo`, and return whether the storage has it, as `path` or in the
         latest snapshot, with its metadata: otherwise, it must be put in the directory of the repository.
         """
@@ -540,7 +540,7 @@ class _Assembler:
                 if isinstance(tree, remote.Located)
                 else f"{tree}/{path}"
             )
-            if not self.reuse(repo, file, digest, None if isinstance(at, Path) else at):
+            if not self.copy_stored(repo, file, digest, None if isinstance(at, Path) else at):
                 _put(self.storage, at, self.dest / repo / file, digest)
                 local.append(f"{repo}/{file}")
                 if isinstance(at, remote.Located):
@@ -606,7 +606,7 @@ class _Assembler:
             self._add_signed_upstream(project, self.signer, names, repo, rpms, extras)
         else:
             for digest, rpm in extras.items():
-                if not self.reuse(repo, rpm.name, digest):
+                if not self.copy_stored(repo, rpm.name, digest):
                     localrepo.link(rpm, self.dest / repo / rpm.name)
             missing = [
                 name
@@ -614,7 +614,7 @@ class _Assembler:
                 if not (
                     (digest := locked[name].sha256) in self.known
                     and as_pinned(locked, name, self.known[digest][0])
-                    and self.reuse(repo, rpms[name], digest)
+                    and self.copy_stored(repo, rpms[name], digest)
                 )
             ]
             with activity(f"getting the upstream packages for {repo}", log=True) as on_line:
@@ -632,7 +632,7 @@ class _Assembler:
                 new = {
                     srpm: _nevra(locked, name)
                     for name, srpm in srpms.items()
-                    if not self.has(source, srpm) and not self.reuse(source, srpm, self.sources.get(srpm, ""))
+                    if not self.has(source, srpm) and not self.copy_stored(source, srpm, self.sources.get(srpm, ""))
                 }
                 cache = _download(project, new, on_line, source=True)
                 (self.dest / source).mkdir(parents=True, exist_ok=True)
@@ -685,7 +685,7 @@ class _Assembler:
             if original in copies:
                 entry, digest = copies[original]
                 self.known.setdefault(digest, (entry, upstream_signed.path(project, signer, repodata.location(entry))))
-                self.reuse(repo, file, digest)
+                self.copy_stored(repo, file, digest)
 
 
 def _fetch_metadata(work: Path, repo: str, fetch: Callable[[str], bool]) -> bool:

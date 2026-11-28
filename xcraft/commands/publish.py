@@ -196,18 +196,18 @@ def _check_emulated_isos(
             raise RuntimeError(msg)
 
 
-def _reused(
+def _republished(
     uploader: Uploader, platforms: list[Project], only: str | None, isos: list[Project], summary: Path | None
 ) -> bool:
     """Publish the latest snapshot again, with its own .repo files, with a `summary`, when it is made of the same, see
-    Uploader.reuse(), and return whether it was.
+    Uploader.republish(), and return whether it was.
     """
     project, storage = platforms[0], uploader.storage
 
     def files(name: str, manifest: dict[str, str]) -> dict[str, str]:
         return _repo_files(platforms, storage, name, _key_files(list(manifest)), keep=False)
 
-    if not (name := uploader.reuse(platforms, only=only, isos=isos, repo_files=files)):
+    if not (name := uploader.republish(platforms, only=only, isos=isos, repo_files=files)):
         return False
     if summary:
         trusted = publisher.trusted_key(project, uploader.signer)
@@ -277,8 +277,8 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
         dest = (Path(output) if output else project.state / "publish").absolute()
         build = only != "isos" and project.config.publish.build
         uploader = Uploader(project, storage, signer, build, dev=dev is not None) if storage else None
-        # the latest snapshot reused, but in dev mode: each run makes its development builds
-        if uploader and output is None and dev is None and _reused(uploader, platforms, only, with_isos, summary):
+        # the latest snapshot republished, but in dev mode: each run makes its development builds
+        if uploader and output is None and dev is None and _republished(uploader, platforms, only, with_isos, summary):
             uploader.expire()
             return
         console.print("assembling the snapshot")

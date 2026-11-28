@@ -353,7 +353,7 @@ inputs of a snapshot, `inputs.json`, have the build keys, the locked upstream pa
 commit. Three ways, together:
 
 - **The signed inputs.** `xcraft publish` records the commit in the inputs of the snapshot, signed with the rest: the
-  key of the stage vouches for it, for all the stages: that of the publication, a snapshot reused too,
+  key of the stage vouches for it, for all the stages: that of the publication, a snapshot republished too,
   `<commit>-dirty` with changes in the checkout, and with jj, the commit of its working copy, or its parent's while it
   is empty. The commit users have is then that of the latest snapshot of the stable stage, its
   signature checked: `xcraft maint start [9.0] [--stage stable]` creates the branch at it, or at the commit of `--at`,
@@ -362,7 +362,7 @@ commit. Three ways, together:
   git and people, to branch from, and to keep the commits of a maintenance branch reachable once it is removed. A tag
   can be moved or removed: it is a convenience, checked against the inputs, unless signed and protected.
 - **The contents.** A commit is the release when it makes the same snapshot: the same input key of `inputs.json`,
-  which `xcraft publish` already computes to reuse a snapshot. Computed for the commits of master, it finds those of
+  which `xcraft publish` already computes to republish a snapshot. Computed for the commits of master, it finds those of
   the snapshots published before, and checks the two above when creating a branch. Several commits can match, like
   those changing the documentation only: any of them makes the same packages, the first one is taken.
 
