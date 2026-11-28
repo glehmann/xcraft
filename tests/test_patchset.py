@@ -9,7 +9,7 @@ import pytest
 
 from tests import git
 from xcraft.packages import Binary, Package
-from xcraft.patchset import BEGIN, END, PatchsetError, guess_base, guess_package, repo_name, update_patchset
+from xcraft.packaging.patchset import BEGIN, END, PatchsetError, guess_base, guess_package, repo_name, update_patchset
 
 if TYPE_CHECKING:
     from pathlib import Path

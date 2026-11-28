@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from xcraft.packaging.sources import archive_name
 from xcraft.process import git
-from xcraft.sources import archive_name
 
 if TYPE_CHECKING:
     from xcraft.packages import Package

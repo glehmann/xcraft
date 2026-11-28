@@ -13,10 +13,10 @@ from xcraft.buildenv.resolution import push_resolutions
 from xcraft.commands import Arch, Final, Key, Packages, To, prepared_project, remote_storage, unprepared_project
 from xcraft.display import activity, console
 from xcraft.iso import push_isos
+from xcraft.packaging.sources import push_sources, stored_sources
 from xcraft.project import Project, Remote, StorageName
 from xcraft.pushing import copy_packages, push_builds, push_upstream
 from xcraft.signing import key_signer
-from xcraft.sources import push_sources, stored_sources
 from xcraft.storage import pages
 
 app = typer.Typer()

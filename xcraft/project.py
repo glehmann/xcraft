@@ -484,7 +484,7 @@ class Project:
     @property
     def parsed(self) -> dict[str, Package]:
         """The packages, by name, from their specs, as parsed for the platform, once."""
-        from xcraft.specs import load_packages  # noqa: PLC0415, which needs the project
+        from xcraft.packaging.specs import load_packages  # noqa: PLC0415, which needs the project
 
         if self.platform not in self.specs:
             self.specs[self.platform] = load_packages(self)

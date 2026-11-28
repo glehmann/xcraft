@@ -8,11 +8,11 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
-from xcraft import specs
 from xcraft.display import console
-from xcraft.patchset import guess_base, guess_package, repo_name, update_patchset
+from xcraft.packaging import specs
+from xcraft.packaging.patchset import guess_base, guess_package, repo_name, update_patchset
+from xcraft.packaging.specs import main_spec
 from xcraft.project import Project
-from xcraft.specs import main_spec
 
 
 def patchset(

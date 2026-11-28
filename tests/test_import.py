@@ -9,7 +9,7 @@ import pytest
 
 from tests import TOML, git, needs_git_lfs, xcraft
 from xcraft.buildenv import container, resolution
-from xcraft.importer import PackageImportError, import_history
+from xcraft.packaging.importer import PackageImportError, import_history
 from xcraft.project import Project
 
 if TYPE_CHECKING:

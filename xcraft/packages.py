@@ -1,4 +1,4 @@
-"""The packages of the project, as their specs define them, see xcraft.specs, and what their names say."""
+"""The packages of the project, as their specs define them, see xcraft.packaging.specs, and what their names say."""
 
 from __future__ import annotations
 

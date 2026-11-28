@@ -10,8 +10,8 @@ from xcraft.cache import cache_keys, cached_build
 from xcraft.commands import Arch, Final, Packages, prepared_project, unprepared_project
 from xcraft.devbuilds import developed
 from xcraft.display import console
+from xcraft.packaging.sources import SourceError, fetch_sources
 from xcraft.project import Project
-from xcraft.sources import SourceError, fetch_sources
 
 app = typer.Typer()
 

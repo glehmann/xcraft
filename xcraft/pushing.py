@@ -6,15 +6,16 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from xcraft import links, publish
+from xcraft import publish
 from xcraft.buildenv import pinned, repodata, upstream_copy
 from xcraft.buildenv.container import ContainerError
 from xcraft.buildenv.lock import load_lock
 from xcraft.cache import BUILD_FILES, build_path, cache_keys, cached_build, signed_build, untested
 from xcraft.devbuilds import developed
 from xcraft.display import activity, console
+from xcraft.packaging import links
+from xcraft.packaging.sources import package_archives, source_path
 from xcraft.process import thread_pool
-from xcraft.sources import package_archives, source_path
 from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:

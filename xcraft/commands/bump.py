@@ -7,9 +7,9 @@ from typing import Annotated
 
 import typer
 
-from xcraft import release
 from xcraft.commands import Packages, prepared_project
 from xcraft.display import console, hint
+from xcraft.packaging import release
 from xcraft.process import git
 
 

@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from tests import TOML, config, ours
-from xcraft import build, cache, lint, rpmbuild, specs
+from xcraft import build, cache, lint, rpmbuild
 from xcraft.buildenv import localrepo, resolution
 from xcraft.buildenv.buildlock import load_builds, save_builds
 from xcraft.buildenv.localrepo import OUTPUT_MARKER, RepoError, extra_rpms, fresh_dir
@@ -25,12 +25,13 @@ from xcraft.cache import BuildError, cache_keys, previous_duration
 from xcraft.checks import check_made, record_rpm_deps
 from xcraft.clean import caches_removal, freed, remove, repos_disk_usage, routine_removal, sources_removal
 from xcraft.packages import Binary, Package
+from xcraft.packaging import specs
+from xcraft.packaging.sources import SourceError, cache_source, parse_manifest, write_manifest
+from xcraft.packaging.specs import STAGED_TIME, hash_dir, main_spec
 from xcraft.progress import queued
 from xcraft.project import Extra, Project
 from xcraft.publish import build_dependencies
 from xcraft.rpmbuild import prepare_tree
-from xcraft.sources import SourceError, cache_source, parse_manifest, write_manifest
-from xcraft.specs import STAGED_TIME, hash_dir, main_spec
 
 
 @pytest.fixture

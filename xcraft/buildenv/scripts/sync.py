@@ -3,11 +3,11 @@ rpmbuild.
 
 Run in the build environment, out of the root, before each rpmbuild of a build tree, with the spec on its input as
 rpmspec -P parses it in the root, with the macros of its packages, like rpmbuild: ``sync.py < <parsed spec>``. The
-directories are those of the %setup of the %prep xcraft.links rewrote, of the branches of its %if taken, which its
-MARK lines name, with the archive. The files of the archive a directory has with other contents, or other modes, or
-misses, are written; the others keep their times, so that the build in the directory, kept from the previous one, makes
-only what changed, like a build in the tree. The files of the previous archive it does not have anymore are removed, as
-listed next to the directory: what the builds made stays.
+directories are those of the %setup of the %prep xcraft.packaging.links rewrote, of the branches of its %if taken,
+which its MARK lines name, with the archive. The files of the archive a directory has with other contents, or other
+modes, or misses, are written; the others keep their times, so that the build in the directory, kept from the previous
+one, makes only what changed, like a build in the tree. The files of the previous archive it does not have anymore are
+removed, as listed next to the directory: what the builds made stays.
 """
 
 import json
@@ -18,7 +18,8 @@ import tarfile
 from pathlib import Path
 
 MARK = ": xcraft sync "
-"""The start of the line of %prep naming the archive and the directory to synchronize with it, see xcraft.links."""
+"""The start of the line of %prep naming the archive and the directory to synchronize with it, see
+xcraft.packaging.links."""
 
 
 def _remove(path: Path) -> None:

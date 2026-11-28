@@ -13,7 +13,7 @@ from xcraft import process
 from xcraft.buildenv import resolution
 from xcraft.commands import All, complete_package
 from xcraft.display import COMMAND, activity, console, download_progress
-from xcraft.importer import DEFAULT_URL, import_history, import_srpm
+from xcraft.packaging.importer import DEFAULT_URL, import_history, import_srpm
 from xcraft.process import git
 from xcraft.project import Project
 

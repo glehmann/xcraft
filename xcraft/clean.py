@@ -16,8 +16,8 @@ from xcraft import process
 from xcraft.buildenv.container import BUILD_IMAGE, SIDE_IMAGES, side_name
 from xcraft.buildenv.localrepo import OUTPUT_MARKER
 from xcraft.buildenv.resolution import resolutions_read
-from xcraft.sources import read_manifest
-from xcraft.specs import specs_read
+from xcraft.packaging.sources import read_manifest
+from xcraft.packaging.specs import specs_read
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -53,11 +53,11 @@ from xcraft.buildenv import container, pinned, repodata, resolution, upstream_co
 from xcraft.buildenv.lock import load_lock
 from xcraft.cache import build_path, cache_keys
 from xcraft.iso import checkout_iso, fetch_isos, iso_key, iso_path
+from xcraft.packaging.sources import SourceError, cache_source, source_path, write_manifest
 from xcraft.process import sha256_of
 from xcraft.project import Project, Remote
 from xcraft.rpmbuild import prepare_tree
 from xcraft.signing import Signer, create_dev_key, dev_signer, key_signer, release_signer
-from xcraft.sources import SourceError, cache_source, source_path, write_manifest
 from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:

@@ -14,7 +14,7 @@ import pytest
 
 from tests import commit_base, copy_project, git, xcraft
 from xcraft import builders
-from xcraft.links import ARCHIVE, LinkError, spec_text
+from xcraft.packaging.links import ARCHIVE, LinkError, spec_text
 from xcraft.project import Project
 
 SPEC = """\

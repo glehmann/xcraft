@@ -13,8 +13,8 @@ from xcraft.buildenv.buildlock import BuildId, Builds, save_builds
 from xcraft.buildenv.lock import Lock, Pin, Recorded, save_lock
 from xcraft.buildkey import recipe_key
 from xcraft.cache import cache_keys
+from xcraft.packaging.specs import hash_dir
 from xcraft.project import Extra, Project
-from xcraft.specs import hash_dir
 
 if TYPE_CHECKING:
     from pathlib import Path

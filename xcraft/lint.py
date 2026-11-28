@@ -23,8 +23,8 @@ from xcraft.buildenv import container
 from xcraft.buildenv.container import side_image
 from xcraft.display import activity, console, messages, tagged
 from xcraft.packages import is_debug
+from xcraft.packaging.specs import main_spec
 from xcraft.project import write_atomically
-from xcraft.specs import main_spec
 
 if TYPE_CHECKING:
     from rich.console import Console

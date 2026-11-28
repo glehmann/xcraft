@@ -9,9 +9,9 @@ from rpm_version import evr_compare  # ty: ignore[unresolved-import]  # pyright:
 
 from xcraft import process
 from xcraft.display import activity, download_progress
+from xcraft.packaging.sources import archive_name, cache_source, read_manifest, write_manifest
+from xcraft.packaging.specs import load_packages, main_spec
 from xcraft.project import write_atomically
-from xcraft.sources import archive_name, cache_source, read_manifest, write_manifest
-from xcraft.specs import load_packages, main_spec
 
 if TYPE_CHECKING:
     from datetime import date

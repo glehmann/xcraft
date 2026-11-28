@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 from rich.markup import escape
 from rich.text import Text
 
-from xcraft import buildid, buildkey, ccache, links, lint, progress
+from xcraft import buildid, buildkey, ccache, lint, progress
 from xcraft.buildenv import container, pinned, resolution
 from xcraft.buildenv.buildlock import load_builds
 from xcraft.buildenv.container import ContainerError, built_image, run_dnf
@@ -59,6 +59,7 @@ from xcraft.display import (
     tagged,
 )
 from xcraft.packages import is_debug
+from xcraft.packaging import links
 from xcraft.process import read_tail, thread_pool
 from xcraft.rpmbuild import build_container, prepare_tree, remove_tree, root_replacements, run_build
 from xcraft.signing import KEY_FILE, check_signatures, run_signer

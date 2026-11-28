@@ -10,13 +10,13 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from xcraft import links
 from xcraft.buildenv.buildlock import load_builds, locked_packages
 from xcraft.buildenv.container import BUILDENV
 from xcraft.buildenv.graph import build_deps, reachable
 from xcraft.buildenv.localrepo import REPO_FILE
 from xcraft.buildenv.lock import cached_lock
-from xcraft.specs import hash_dir
+from xcraft.packaging import links
+from xcraft.packaging.specs import hash_dir
 
 if TYPE_CHECKING:
     from xcraft.buildenv.buildlock import BuildId, Builds
@@ -77,7 +77,7 @@ def _sha256(text: str) -> str:
 
 def directory(project: Project, name: str) -> str:
     """Return the hash of the directory of the package `name`, with its source tree, if any: see The package
-    directory, and xcraft.links.
+    directory, and xcraft.packaging.links.
     """
     return links.directory_hash(hash_dir(project.package_dirs[name], project.root), links.source_tree(project, name))
 

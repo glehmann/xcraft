@@ -30,8 +30,8 @@ from typing import TYPE_CHECKING
 
 from xcraft import process
 from xcraft.buildenv import container
+from xcraft.packaging.sources import cache_source, has_cached_source, parse_manifest, source_path, write_manifest
 from xcraft.process import git
-from xcraft.sources import cache_source, has_cached_source, parse_manifest, source_path, write_manifest
 from xcraft.storage import remote
 
 if TYPE_CHECKING:

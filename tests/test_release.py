@@ -10,9 +10,16 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import config, copy_project
+from xcraft.packaging.release import (
+    add_changelog_entry,
+    bump_release,
+    reset_release,
+    same_version,
+    set_version,
+    update_specs,
+)
+from xcraft.packaging.sources import archive_name
 from xcraft.project import Project
-from xcraft.release import add_changelog_entry, bump_release, reset_release, same_version, set_version, update_specs
-from xcraft.sources import archive_name
 
 if TYPE_CHECKING:
     from pathlib import Path

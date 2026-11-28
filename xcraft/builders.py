@@ -24,12 +24,13 @@ import watchfiles
 from pydantic import BaseModel, ConfigDict
 
 import xcraft
-from xcraft import branches, buildkey, links, process
+from xcraft import branches, buildkey, process
 from xcraft.cache import cached_builds, release_suffix
 from xcraft.display import activity, console
 from xcraft.hosts import Host, connected, ssh_host
 from xcraft.iso import cached_iso
-from xcraft.sources import package_archives, source_path
+from xcraft.packaging import links
+from xcraft.packaging.sources import package_archives, source_path
 from xcraft.storage import remote
 
 if TYPE_CHECKING:
@@ -165,16 +166,16 @@ def provision(name: str) -> None:
 
 def _copy_source_tree(host: Host, tree: Path, path: str) -> None:
     """Copy the source tree `tree` to `path` on `host`, like the checkout: its files git has and those it does not
-    ignore, with .git, for the commit of its files, see xcraft.links.source_tree().
+    ignore, with .git, for the commit of its files, see xcraft.packaging.links.source_tree().
     """
     _rsync(host, "--delete", "--exclude=/.jj/", "--filter=:- .gitignore", f"{tree}/", f"{host.destination}:{path}/")
 
 
 def _copy_source_trees(project: Project, host: Host, remote: str) -> dict[str, str]:
-    """Copy the source trees the packages of `project` are linked to, see xcraft.links, to `host`, in the state of its
-    copy of the checkout, `remote`, which it keeps, and point its links.json to them, or remove it without any, and
-    return where they are there, by package: with the same files and HEAD, the trees are the same commits there, and
-    their builds have the same keys.
+    """Copy the source trees the packages of `project` are linked to, see xcraft.packaging.links, to `host`, in the
+    state of its copy of the checkout, `remote`, which it keeps, and point its links.json to them, or remove it without
+    any, and return where they are there, by package: with the same files and HEAD, the trees are the same commits
+    there, and their builds have the same keys.
     """
     if not (linked := links.links(project)):
         process.run(host.ssh(f"rm -f {remote}/.xcraft/links.json"), capture=True)

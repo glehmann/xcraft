@@ -11,7 +11,6 @@ from urllib.parse import quote
 import typer
 from pydantic import ValidationError
 
-from xcraft import links
 from xcraft import publish as publisher
 from xcraft.build import update_build_ids
 from xcraft.buildenv.resolution import ISO_ARCHES
@@ -19,6 +18,7 @@ from xcraft.cache import cache_keys, cached_build, release_suffix
 from xcraft.commands import Key, To, choose_signer, complete_arch, prepared_project, remote_storage, sign_builds
 from xcraft.display import console
 from xcraft.iso import check_emulated_isos, check_iso_config, pushed_snapshot_isos
+from xcraft.packaging import links
 from xcraft.project import Project, Publish, Remote, StorageName
 from xcraft.publish import ISO_DIR, REPO, snapshot, snapshot_tree
 from xcraft.signing import dev_signer, new_dev_key

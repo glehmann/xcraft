@@ -9,12 +9,13 @@ import shutil
 import threading
 from typing import TYPE_CHECKING
 
-from xcraft import ccache, links
+from xcraft import ccache
 from xcraft.buildenv import localrepo, resolution
 from xcraft.buildenv.container import DNF_LOCK, ROOT, local_repos, repo_file, run_container
 from xcraft.cache import BuildError, cache_keys, deps_repo
-from xcraft.sources import fetch_sources, parse_manifest
-from xcraft.specs import STAGED_TIME, hash_dir, main_spec
+from xcraft.packaging import links
+from xcraft.packaging.sources import fetch_sources, parse_manifest
+from xcraft.packaging.specs import STAGED_TIME, hash_dir, main_spec
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
 
 def remove_tree(project: Project, name: str) -> None:
     """Remove the build tree of `name`, but the BUILD/ of a package linked to its source tree, which its next build
-    continues, see xcraft.links.
+    continues, see xcraft.packaging.links.
     """
     tree = project.state / "build" / name
     if name not in links.links(project):
@@ -52,7 +53,7 @@ def prepare_tree(project: Project, name: str, expected: str | None = None) -> Pa
     0444 for the archives, the directories 0755, whatever the umask, and all
     of them have the time STAGED_TIME: the same trees for the same hash. A package
     linked to its source tree has its spec and its archive, and keeps the BUILD/ of
-    the previous build tree, as it was, see xcraft.links.
+    the previous build tree, as it was, see xcraft.packaging.links.
     """
     pkg_dir = project.package_dirs[name]
     spec = main_spec(pkg_dir)
@@ -189,8 +190,8 @@ def root_replacements(resolved: Resolved, name: str) -> list[str]:
 
 
 REFRESH = ".xcraft-refresh"
-"""The file of the build tree of a package linked to its source tree, see xcraft.links, by which its shell asks for
-its archive again, see _refreshing(), and the host tells its error, in REFRESH.error, if any."""
+"""The file of the build tree of a package linked to its source tree, see xcraft.packaging.links, by which its shell
+asks for its archive again, see _refreshing(), and the host tells its error, in REFRESH.error, if any."""
 REFRESHED_RPMBUILD = f"""
 rpmbuild() {{{{
     : > /build/{REFRESH}

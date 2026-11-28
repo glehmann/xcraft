@@ -32,9 +32,9 @@ from xcraft.buildenv.lock import Recorded, load_lock, lock_path, save_lock
 from xcraft.buildenv.resolution import ISO_TOOLS, ResolutionError, iso_tools
 from xcraft.cache import BuildError
 from xcraft.iso import _check_installed_tools, install_tools
+from xcraft.packaging.sources import write_manifest
 from xcraft.project import Project
 from xcraft.publish import _check_installable
-from xcraft.sources import write_manifest
 
 
 def states() -> dict[str, str]:

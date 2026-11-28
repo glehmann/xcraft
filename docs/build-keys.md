@@ -55,8 +55,8 @@ paths:
 A symbolic link is the file it points to, which must be a file of the project: one out of it would make the key depend
 on the machine, and a link to a directory, or to nothing, is refused. The empty directories are not in it, nor in git.
 The spec, its patches, and its `sources` manifest, which has the SHA-256 of the archives, so the archives are covered
-without being in git. See `buildkey.directories()`, with `xcraft.specs.hash_dir()`, which the cache of the parsed specs
-uses too.
+without being in git. See `buildkey.directories()`, with `xcraft.packaging.specs.hash_dir()`, which the cache of the
+parsed specs uses too.
 
 The build tree has exactly what the hash covers, from the same reads of the files, and nothing more, see
 `rpmbuild.prepare_tree()`: the main spec in `SPECS/`, the other files in `SOURCES/`, but the `sources` manifest, whose
@@ -68,9 +68,10 @@ key, the same tree, whatever the checkout, its umask, its file times, and its em
 A package linked to its source tree, see
 [Linking a package to its source tree](builds.md#linking-a-package-to-its-source-tree), has the hash of its directory
 with the tree: the SHA-256 of the JSON of the array of the hash of the directory, the commit `git archive` makes its
-archive of, `xcraft.links.FORMAT`, and the SHA-256 of `buildenv/scripts/sync.py`, which synchronizes the directory of
-its sources with it. Its build ID is of its directory alone: a tree never changes `xcraft.builds`. Its build tree keeps
-the `BUILD/` of the previous one, which only the files of the tree change, see `xcraft.links`.
+archive of, `xcraft.packaging.links.FORMAT`, and the SHA-256 of `buildenv/scripts/sync.py`, which synchronizes the
+directory of its sources with it. Its build ID is of its directory alone: a tree never changes `xcraft.builds`. Its
+build tree keeps the `BUILD/` of the previous one, which only the files of the tree change, see
+`xcraft.packaging.links`.
 
 ## The recipe
 
@@ -155,9 +156,9 @@ each architecture, with what that lock recorded, rather than from what the proje
 another lock, and nothing is read after, from the project or the files. A lock of another commit gives its own
 dependencies and image, like for `xcraft reuse`. See `buildkey.Inputs`, with `buildkey.Platform`.
 
-The specs are parsed in the build environment image of the machine running xcraft, see `xcraft.specs`: the keys of a
-lock of another commit take them as parsed now, not as they were then, in its image. A spec whose meaning depends on
-the image, like on its macros, may then have another one.
+The specs are parsed in the build environment image of the machine running xcraft, see `xcraft.packaging.specs`: the
+keys of a lock of another commit take them as parsed now, not as they were then, in its image. A spec whose meaning
+depends on the image, like on its macros, may then have another one.
 
 ## Cycles
 
