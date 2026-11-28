@@ -7,11 +7,11 @@ from typing import Annotated
 import typer
 
 from xcraft import remote
-from xcraft.commands import Destination, remote_storage
+from xcraft.commands import StorageName, remote_storage
 from xcraft.display import console
 from xcraft.project import Project
 
-Storage = Annotated[Destination, typer.Argument(help="Remote storage of the S3 server.")]
+Storage = Annotated[StorageName, typer.Argument(help="Remote storage of the S3 server.")]
 
 
 def login(storage: Storage = "dev") -> None:

@@ -14,7 +14,7 @@ from xcraft.devbuilds import developed
 from xcraft.display import activity, console
 from xcraft.iso import push_isos
 from xcraft.process import thread_pool
-from xcraft.project import Destination, Project, Remote
+from xcraft.project import Project, Remote, StorageName
 from xcraft.resolution import remote_tree, resolutions_read
 from xcraft.signing import Signer, key_signer
 from xcraft.sources import has_cached_source, read_manifest, sha256_of, source_path
@@ -141,7 +141,7 @@ def _copy(
 
 
 def _copy_to_private(
-    project: Project, to: Destination, packages: list[str] | None = None, *, builds: bool = True
+    project: Project, to: StorageName, packages: list[str] | None = None, *, builds: bool = True
 ) -> None:
     """Copy to the private bucket, `to`, what the main one has of `packages`, all by default, which it does not: the
     sources and builds of the release an embargo branch starts from, for it to have all those of its checkout, like the
@@ -191,7 +191,7 @@ def everything(
     key: Key = None,
     to: To = "dev",
     from_: Annotated[
-        Destination | None,
+        StorageName | None,
         typer.Option(
             "--from",
             help="Copy from this bucket instead, server-side, the source archives and the final builds of the "

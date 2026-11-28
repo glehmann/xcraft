@@ -18,7 +18,7 @@ from xcraft.cache import BuildError, cache_keys, cached_build, release_suffix
 from xcraft.commands import Key, To, choose_signer, complete_arch, prepared_project, remote_storage, sign_builds
 from xcraft.display import console
 from xcraft.iso import check_iso_config, fetch_isos, push_isos, pushed_isos, snapshot_isos
-from xcraft.project import Destination, Project, Publish, Remote
+from xcraft.project import Project, Publish, Remote, StorageName
 from xcraft.publish import ISO_DIR, REPO, snapshot, snapshot_tree
 from xcraft.resolution import ISO_ARCHES
 from xcraft.signing import KEY_FILE, Signer, dev_signer, new_dev_key, repo_keys
@@ -225,7 +225,7 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
     output: Path | None,
     dev_key: bool,
     key: str | None,
-    to: Destination,
+    to: StorageName,
     stage: str | None,
     arch: str | None,
     dev: str | None,

@@ -10,7 +10,7 @@ import typer
 from xcraft import buildid, resolution
 from xcraft import develop as developer
 from xcraft.lock import cached_lock
-from xcraft.project import Destination, Project, Remote
+from xcraft.project import Project, Remote, StorageName
 from xcraft.signing import Signer, SigningError, build_signer, dev_signer, key_signer, new_dev_key
 
 
@@ -57,7 +57,9 @@ Key = Annotated[
 ]
 
 
-To = Annotated[Destination, typer.Option("--to", help="Bucket to upload to: a remote of xcraft.toml, [remote.<name>].")]
+To = Annotated[
+    StorageName, typer.Option("--to", help="Storage to upload to: a remote of xcraft.toml, [remote.<name>].")
+]
 
 
 def complete_arch(incomplete: str) -> list[str]:
@@ -114,7 +116,7 @@ def prepared_project(
     return project
 
 
-def remote_storage(project: Project, to: Destination = "main", *, write: bool = True) -> Remote:
+def remote_storage(project: Project, to: StorageName = "main", *, write: bool = True) -> Remote:
     """Return the remote storage of the project, which the command needs, to `write` to it: only the private one on an
     embargo branch, for nothing under embargo to go to the others.
     """

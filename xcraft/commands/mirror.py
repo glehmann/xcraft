@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from xcraft import mirror as mirrors
 from xcraft.commands import remote_storage, unprepared_project
 from xcraft.display import activity, console
-from xcraft.project import Destination, Publish
+from xcraft.project import Publish, StorageName
 from xcraft.signing import key_signer
 
 
@@ -22,7 +22,7 @@ def mirror(
     check: Annotated[
         bool, typer.Option("--check", help="Check the copy against its manifests, and download the damaged files.")
     ] = False,
-    source: Annotated[Destination, typer.Option("--from", help="Bucket to copy from.")] = "main",
+    source: Annotated[StorageName, typer.Option("--from", help="Bucket to copy from.")] = "main",
 ) -> None:
     """Copy the latest snapshots of a stage, its repositories and ISOs, for the mirrors to sync from, by rsync.
 

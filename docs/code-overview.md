@@ -49,8 +49,8 @@ Each word has one meaning in the code, the docs and the CLI:
   `develop.py`.
 - **Builder**: a remote host building for an architecture, see `builders.py`. The module of the builds, `build.py`,
   is imported as `building`.
-- **Storage**: a `[remote.<name>]` of `xcraft.toml`, by its `StorageName`, like main, dev or private; **bucket** is
-  for its S3 bucket only.
+- **Storage**: a `[remote.<name>]` of `xcraft.toml`, by its `StorageName`, like main, dev or private, each an S3
+  bucket: the main, dev or private **bucket** name the storage too.
 - **Development build**: a build with the suffix `~<counter>.<ident>`, of the identifier `ident`, from `--dev` or
   `$XCRAFT_DEV`; the others are **final builds**.
 
