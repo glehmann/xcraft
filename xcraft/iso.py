@@ -262,7 +262,7 @@ def _existing_iso(
     return None
 
 
-def snapshot_iso_keys(project: Project, *, signer: Signer | None, dev: str | None) -> list[str]:
+def _snapshot_iso_keys(project: Project, *, signer: Signer | None, dev: str | None) -> list[str]:
     """Return the keys of the full and netinstall ISOs of a snapshot of the checkout signed by `signer`, see
     snapshot_isos(), the same as xcraft iso makes: of dev mode with the development builds `dev`, keeping the
     signatures of our builds.
@@ -272,11 +272,11 @@ def snapshot_iso_keys(project: Project, *, signer: Signer | None, dev: str | Non
 
 
 def fetch_isos(project: Project, *, signer: Signer | None, dev: str | None = None) -> bool:
-    """Put the full and netinstall ISOs of a snapshot of the checkout in the cache, see snapshot_iso_keys(), fetched
+    """Put the full and netinstall ISOs of a snapshot of the checkout in the cache, see _snapshot_iso_keys(), fetched
     from the remote storage when missing, which has none of dev mode, and return whether they are all there: made
     by xcraft iso, like on a host of their architecture, which pushes them, or hands its cache over, in dev mode.
     """
-    keys = snapshot_iso_keys(project, signer=signer, dev=dev)
+    keys = _snapshot_iso_keys(project, signer=signer, dev=dev)
     if all(cached_iso(project, key).exists() for key in keys):
         return True
     if dev is not None or not project.config.remote:
@@ -333,14 +333,14 @@ def _stored(
 
 
 def pushed_isos(project: Project, storage: Remote, *, signer: Signer | None) -> dict[str, publish.StoredFile]:
-    """Return the full and netinstall ISOs of a snapshot of the checkout in final mode, see snapshot_iso_keys(), with
+    """Return the full and netinstall ISOs of a snapshot of the checkout in final mode, see _snapshot_iso_keys(), with
     their signatures, if `storage` has them all, pushed by xcraft push isos, for a publication to copy them there
     rather than download them, by file name; none otherwise.
     """
     trusted = signer or key_signer(project)
     paths = {
         n: iso_path(project, key)
-        for n, key in zip((False, True), snapshot_iso_keys(project, signer=signer, dev=None), strict=True)
+        for n, key in zip((False, True), _snapshot_iso_keys(project, signer=signer, dev=None), strict=True)
     }
     try:
         with activity("looking for the ISOs in the remote storage"):

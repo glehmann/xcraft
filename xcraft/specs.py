@@ -75,7 +75,7 @@ def hash_dir(path: Path, root: Path | None = None, stage: Callable[[str, bytes, 
     return h.hexdigest()
 
 
-def rpm_target(arch: str) -> str:
+def _rpm_target(arch: str) -> str:
     """Return the rpm target of an RPM architecture: our packages are built for x86_64 on x86_64_v2."""
     return f"{arch.removesuffix('_v2')}-linux"
 
@@ -92,7 +92,7 @@ def parse(project: Project, dirs: list[Path]) -> dict[str, Package]:
     native = project.on_host()
 
     def cached(arch: str) -> Path:
-        key = json.dumps([*_SCRIPTS, image_tag(native), rpm_target(arch), *hashes])
+        key = json.dumps([*_SCRIPTS, image_tag(native), _rpm_target(arch), *hashes])
         return project.state / "cache/specs" / arch / f"{hashlib.sha256(key.encode()).hexdigest()}.json"
 
     if not (cache := cached(project.arch)).exists():
@@ -107,7 +107,7 @@ def parse(project: Project, dirs: list[Path]) -> dict[str, Package]:
             container.run(
                 native,
                 "specs",
-                " && ".join(f"python3 /xcraft/parse.py /work/{a}.json {rpm_target(a)} {specs}" for a in arches),
+                " && ".join(f"python3 /xcraft/parse.py /work/{a}.json {_rpm_target(a)} {specs}" for a in arches),
                 volumes=[f"{project.root}:/project:ro", f"{work}:/work"],
                 show="parsing the specs",
             )

@@ -84,7 +84,7 @@ def _newer(evr: str | None, than: str | None) -> bool:
     return bool(evr and than) and evr_compare(evr, than) > 0
 
 
-def check_first_parent(project: Project, ids: dict[str, BuildId]) -> None:
+def _check_first_parent(project: Project, ids: dict[str, BuildId]) -> None:
     """On an official branch, check that the packages whose build key changed since the first parent of the current
     commit have greater numbers, or greater epoch-version-releases: one number is never given to two different builds
     of an EVR, even by a merge conflict resolved by keeping one side. On the main branch, check that the maintenance
@@ -142,7 +142,7 @@ def update(project: Project, reuse: Callable[[str, dict[str, BuildId]], bool] | 
         if changed:
             msg = f"the build IDs would change, which --locked forbids: {', '.join(changed)}"
             raise BuildIdError(msg)
-        check_first_parent(project, ids)
+        _check_first_parent(project, ids)
     if changed:
         with project.exclusive():
             builds = load_builds(project)

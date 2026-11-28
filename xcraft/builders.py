@@ -51,7 +51,7 @@ class UserConfig(BaseModel):
     """The builders, by RPM architecture: a host, as given to ssh, or as ssh://[user@]host[:port]."""
 
 
-def user_config_path() -> Path:
+def _user_config_path() -> Path:
     """Return the configuration of the user, see UserConfig."""
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "xcraft/config.toml"
 
@@ -60,7 +60,7 @@ def builders() -> dict[str, str]:
     """Return the builders, by architecture: those of the configuration of the user, overridden by $XCRAFT_BUILDERS,
     like aarch64=ssh://arm64.example,x86_64_v2=, an empty host for none.
     """
-    path = user_config_path()
+    path = _user_config_path()
     found = UserConfig.model_validate(tomllib.loads(path.read_text())).builders if path.exists() else {}
     for item in filter(None, os.environ.get("XCRAFT_BUILDERS", "").split(",")):
         arch, separator, host = item.partition("=")

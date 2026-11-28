@@ -68,7 +68,7 @@ def connect(path: Path) -> socket.socket:
 
 class Monitor:
     """A short-lived QMP connection, independent of the launching process: to the monitor of the commands, `qmp.sock`,
-    or to the one of the events, `events.sock`, see launch() and stop_reason().
+    or to the one of the events, `events.sock`, see launch() and _stop_reason().
     """
 
     def __init__(self, directory: Path, name: str = "qmp.sock") -> None:
@@ -440,14 +440,14 @@ def free_port(start: int = 2222) -> int:
 
 def wait(proc: subprocess.Popen[bytes], directory: Path, events: Monitor | None = None) -> str | None:
     """Wait for a foreground VM, stopping it on Ctrl-C, and return why it stopped, from the `events` of QEMU, if given:
-    see stop_reason(); guest-panic too when its serial console shows a panic, see _stop_on_panic().
+    see _stop_reason(); guest-panic too when its serial console shows a panic, see _stop_on_panic().
     """
     reason = None
     panicked, done = threading.Event(), threading.Event()
     threading.Thread(target=_stop_on_panic, args=(directory, panicked, done), daemon=True).start()
     try:
         if events:
-            reason = stop_reason(events)
+            reason = _stop_reason(events)
         if code := proc.wait():
             raise subprocess.CalledProcessError(code, proc.args)
     except KeyboardInterrupt:
@@ -483,7 +483,7 @@ def _stop_on_panic(directory: Path, panicked: threading.Event, done: threading.E
             seen = log.tell()
 
 
-def stop_reason(events: Monitor) -> str | None:
+def _stop_reason(events: Monitor) -> str | None:
     """Return why the guest stopped, from the events of QEMU until it exits: the reason of its SHUTDOWN event, like
     guest-reset, which -no-reboot turns into a stop, guest-shutdown, guest-panic or host-qmp-quit; None without one.
     """

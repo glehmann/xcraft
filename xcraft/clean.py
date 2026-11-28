@@ -86,7 +86,7 @@ def routine_removal(
     used_since: float = math.inf,
 ) -> dict[str, list[Path]]:
     """Return the routine cleanup: the build trees and the outdated builds of the platform, whatever their signers, or
-    all of them with `current`, see builds_removal(), of the packages `names`, or of all of them with what they share:
+    all of them with `current`, see _builds_removal(), of the packages `names`, or of all of them with what they share:
     the temporary files, the metadata of the specs and the resolutions of the platform but those this process read,
     the results of the checks, the requirements of the upstream packages, the upstream packages downloaded, the ISOs of
     the platform but those of the keys `isos`, those in .xcraft/iso/ too, but the hard links to their cache, see
@@ -96,7 +96,7 @@ def routine_removal(
     then, see the os.utime() of their uses.
     """
     state = project.state
-    removal = builds_removal(project, keys, names, current=current, used_since=used_since)
+    removal = _builds_removal(project, keys, names, current=current, used_since=used_since)
     if names is not None:
         return _existing({"build trees": [state / "build" / name for name in names], **removal})
     built = list((state / "build").glob("*"))
@@ -124,7 +124,7 @@ def routine_removal(
     })  # fmt: skip
 
 
-def builds_removal(
+def _builds_removal(
     project: Project,
     keys: list[dict[str, str]],
     names: list[str] | None = None,

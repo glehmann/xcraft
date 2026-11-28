@@ -74,7 +74,7 @@ _FILTERS = 'addFilter(": E: unknown-key ")\n'
 """The filters of all the packages: the signatures of the builds, which xcraft checks, by keys rpmlint does not have."""
 
 
-def config_dir(project: Project, directory: Path, *, linked: bool = False) -> None:
+def _config_dir(project: Project, directory: Path, *, linked: bool = False) -> None:
     """Write the configuration of all the packages into `directory`, xcraft's and the project's, in one directory, as
     rpmlint takes one -c: its files load in no given order, hence xcraft's ReleaseExtension only.
 
@@ -118,7 +118,7 @@ def findings(
     mounts = {d: f"/in/{i}" for i, d in enumerate(sorted({f.parent for paths in files.values() for f in paths}))}
     specs = {f.name: f for paths in files.values() for f in paths if f.suffix == ".spec"}
     with project.tmp_dir("lint") as work, activity(show) as progress:
-        config_dir(project, work / "config")
+        _config_dir(project, work / "config")
         script = []
         for i, (name, paths) in enumerate(files.items(), 1):
             (work / f"{name}.rpmlintrc").write_text(_rpmlintrc(project, name))
@@ -169,7 +169,7 @@ def serve(project: Project) -> int:
     native = project.on_host()
     with contextlib.redirect_stdout(sys.stderr):  # the protocol's: the progress of building the image goes to stderr
         image = side_image(native, "lint")
-    config_dir(project, (lsp := project.state / "lsp") / "config", linked=True)
+    _config_dir(project, (lsp := project.state / "lsp") / "config", linked=True)
     (macros := lsp / "macros").mkdir(parents=True, exist_ok=True)
     (lint := project.root / LINT_DIR).mkdir(exist_ok=True)
     args = ["--linter", "rpmlint", "--rpmlint-config", str(lsp / "config")]

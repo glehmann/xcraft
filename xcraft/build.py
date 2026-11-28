@@ -133,7 +133,7 @@ def fetch_build(project: Project, name: str, key: str, on_line: Callable[[str], 
         )
 
 
-def fetched_builds(project: Project, names: list[str], keys: dict[str, str]) -> set[str]:
+def _fetched_builds(project: Project, names: list[str], keys: dict[str, str]) -> set[str]:
     """Download the builds of `names` with `keys` from the remote storage into the cache, concurrently, and return
     those it had, by `<name>/<key>`: not those it failed to download, asked again one by one then.
     """
@@ -323,7 +323,7 @@ def _priorities(project: Project, plan: list[str]) -> dict[str, float]:
     return priorities
 
 
-def default_jobs() -> int:
+def _default_jobs() -> int:
     """Return how many packages build at once by default: a third of the processors, rounded, as a build alone keeps
     about 4 of them busy on average, its configure script, links, tests and packaging mostly on one, measured with 8
     processors; and one by 4 GiB of memory at most, as each one runs its compilers on all the processors, and links
@@ -452,7 +452,7 @@ class _Run:
         if self.fetch == "needed":
             self.stored = stored(self.project, missing, self.keys)
         elif missing := [name for name in missing if name not in self.autorev and not self._cached(name)]:
-            self.prefetched = fetched_builds(self.project, missing, self.keys)
+            self.prefetched = _fetched_builds(self.project, missing, self.keys)
 
     def _startable(self, pending: list[str], plan: set[str], running: dict[Future[None], _Started]) -> str | None:
         """Return the first package of `pending` whose packages of the `plan` it needs are done, if any, or the first
@@ -922,7 +922,7 @@ def build(
     `dune_cache`, the development builds have the cache of dune, which makes them faster, but never the same. The
     reused builds, which the main branch has, are never made again, but `again`, to compare them, see xcraft.reproduce.
 
-    `jobs` packages build at once, default_jobs() by default, those independent of each other, see _Run.build().
+    `jobs` packages build at once, _default_jobs() by default, those independent of each other, see _Run.build().
     """
     if dev is None:
         links.check_none(project, "final builds")
@@ -948,7 +948,7 @@ def build(
             reuse=reuse,
             dune_cache=dune_cache,
             again=again,
-            jobs=jobs or default_jobs(),
+            jobs=jobs or _default_jobs(),
         )
         with progress.queue(project):
             results = run.build(plan)

@@ -74,7 +74,7 @@ def _suffixes(
     return suffixes
 
 
-def dev_counter() -> int | None:
+def _dev_counter() -> int | None:
     """Return the counter of all the development builds, $XCRAFT_DEV_COUNTER, if any."""
     if not (counter := os.environ.get("XCRAFT_DEV_COUNTER")):
         return None
@@ -103,7 +103,7 @@ def dev_keys(
     """
     if ident is None:
         return cache_keys(project, {}, hashes), {}
-    current, counters, fixed = _current(project, hashes), _counters(project), dev_counter()
+    current, counters, fixed = _current(project, hashes), _counters(project), _dev_counter()
 
     def suffix(members: dict[str, str], fingerprint: str) -> dict[str, str]:
         if fixed is not None:
