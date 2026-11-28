@@ -12,11 +12,12 @@ from pathlib import Path
 import pytest
 
 from tests import TOML, cache_image, needs_gpg, xcraft
-from xcraft import buildkey, iso, publish
+from xcraft import iso, publish
 from xcraft.buildenv import container
 from xcraft.buildenv.buildlock import BuildId, load_builds, save_builds
 from xcraft.buildenv.lock import Pin, load_lock, save_lock
-from xcraft.cache import BuildError
+from xcraft.builds import buildkey
+from xcraft.builds.cache import BuildError
 from xcraft.iso import cached_iso, checkout_iso, iso_id, iso_key, iso_name, snapshot_isos
 from xcraft.project import Iso, Project, Remote
 from xcraft.signing import Signer, create_dev_key

@@ -1,4 +1,4 @@
-"""Building packages in the build environment, with a cache of the results (see xcraft.cache).
+"""Building packages in the build environment, with a cache of the results (see xcraft.builds.cache).
 
 The builds run against a local repository holding the cached results matching
 the current keys, with a priority taking over the build environment's
@@ -20,14 +20,14 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 from rich.markup import escape
 from rich.text import Text
 
-from xcraft import buildid, buildkey, ccache, lint, progress
 from xcraft.buildenv import container, pinned, resolution
 from xcraft.buildenv.buildlock import load_builds
 from xcraft.buildenv.container import ContainerError, built_image, run_dnf
 from xcraft.buildenv.graph import build_order, reachable
 from xcraft.buildenv.localrepo import REPO_FILE, LocalRepo, repo_id
 from xcraft.buildenv.lock import lock_path
-from xcraft.cache import (
+from xcraft.builds import buildid, buildkey, ccache, lint, progress
+from xcraft.builds.cache import (
     NOCHECK,
     BuildError,
     build_path,
@@ -41,8 +41,9 @@ from xcraft.cache import (
     signed_build_dir,
     untested,
 )
-from xcraft.checks import BuildRootChangedError, record_build, record_dynamic, record_rpm_deps, resolved_root
-from xcraft.devbuilds import dev_keys, keep_built
+from xcraft.builds.checks import BuildRootChangedError, record_build, record_dynamic, record_rpm_deps, resolved_root
+from xcraft.builds.devbuilds import dev_keys, keep_built
+from xcraft.builds.rpmbuild import build_container, prepare_tree, remove_tree, root_replacements, run_build
 from xcraft.display import (
     Board,
     activity,
@@ -61,7 +62,6 @@ from xcraft.display import (
 from xcraft.packages import is_debug
 from xcraft.packaging import links
 from xcraft.process import read_tail, thread_pool
-from xcraft.rpmbuild import build_container, prepare_tree, remove_tree, root_replacements, run_build
 from xcraft.signing import KEY_FILE, check_signatures, run_signer
 from xcraft.storage import remote, trees
 
@@ -188,7 +188,7 @@ def _stored_build(project: Project, name: str, key: str) -> bool:
 
 def update_build_ids(project: Project) -> list[str]:
     """Update the build IDs of the packages, showing the changed ones, and return them, or fail with --locked, see
-    xcraft.buildid.
+    xcraft.builds.buildid.
     """
     if changed := buildid.update(project):
         ids = buildid.read(project)
@@ -399,7 +399,7 @@ class _Run:
     """The packages of the plan each one is built against, at the start, for the time left, see _left()."""
 
     def build(self, plan: list[str]) -> list[Result]:
-        """Build the packages of `plan`, `jobs` at once, and return how it went, see xcraft.build.build().
+        """Build the packages of `plan`, `jobs` at once, and return how it went, see xcraft.builds.scheduler.build().
 
         A package starts once the packages of `plan` it needs are done, the one starting the longest chain of builds
         first. The builds only run their containers in threads: the main thread does the rest, one package at a time,
@@ -733,7 +733,7 @@ class _Run:
         what rpm generated for its binary packages. It is not cached when its spec
         directory changed during the build, when its build root is not the one
         resolved for it, or when it did not make the packages parsed from its
-        spec (see xcraft.checks). It is to build again when it found what changes
+        spec (see xcraft.builds.checks). It is to build again when it found what changes
         its build root, after the packages it needs, or its build number. The keys
         are those of the `hashes` of the package directories at the start of the
         builds, computed again with them when the build changes the lock.
@@ -909,9 +909,10 @@ def build(
     """Build `targets` and, unless `with_deps` is false, what they need, skipping what is cached, and return how
     it went, with the keys of all the packages, those of their builds, and the suffixes of the development builds.
 
-    `dev` is the identifier of the development builds, see xcraft.devbuilds, none for final builds. With `nocheck`,
-    the development builds skip the tests of their specs, see xcraft.cache.untested(): those cached without them are
-    built again otherwise; the final builds, like those of the dependencies the remote storage misses, run them.
+    `dev` is the identifier of the development builds, see xcraft.builds.devbuilds, none for final builds. With
+    `nocheck`, the development builds skip the tests of their specs, see xcraft.builds.cache.untested(): those cached
+    without them are built again otherwise; the final builds, like those of the dependencies the remote storage misses,
+    run them.
 
     What is not cached locally is fetched from the remote storage when it has it, but only the builds of the
     dependencies of the packages to build with `fetch` needed, or nothing with none: it is built then. Without
@@ -923,11 +924,12 @@ def build(
     builds are numbered by them. The lock must be prepared: see resolution.prepare().
 
     rpmlint lints the specs of the packages to build first, and the binary packages of the final builds, or of all
-    with `lint_dev`, see xcraft.lint: its errors fail the final builds, and only show for the development builds.
+    with `lint_dev`, see xcraft.builds.lint: its errors fail the final builds, and only show for the development builds.
 
     A rebuild the same as the build of the main branch reuses it, unless not `reuse`, see _Run._reproduced(). With
     `dune_cache`, the development builds have the cache of dune, which makes them faster, but never the same. The
-    reused builds, which the main branch has, are never made again, but `again`, to compare them, see xcraft.reproduce.
+    reused builds, which the main branch has, are never made again, but `again`, to compare them, see
+    xcraft.builds.reproduce.
 
     `jobs` packages build at once, _default_jobs() by default, those independent of each other, see _Run.build().
     """

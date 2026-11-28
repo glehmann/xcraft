@@ -9,10 +9,11 @@ from typing import Annotated
 
 import typer
 
-from xcraft import build as building
-from xcraft import builders, buildkey
+from xcraft import builders
 from xcraft.buildenv.graph import dependents
-from xcraft.cache import cached_build, previous_duration
+from xcraft.builds import buildkey, scheduler
+from xcraft.builds.cache import cached_build, previous_duration
+from xcraft.builds.devbuilds import dev_keys
 from xcraft.commands import (
     Arch,
     Dev,
@@ -26,7 +27,6 @@ from xcraft.commands import (
     sign_builds,
     unprepared_project,
 )
-from xcraft.devbuilds import dev_keys
 from xcraft.display import console, duration, hint
 from xcraft.project import Project
 
@@ -38,7 +38,7 @@ def _update_ids(packages: list[str] | None, *, dry_run: bool, locked: bool, arch
         raise typer.BadParameter(msg)
     project = prepared_project(locked=locked, arch=arch)
     with project.exclusive():
-        if not building.update_build_ids(project):
+        if not scheduler.update_build_ids(project):
             console.print("the build IDs are up to date")
 
 
@@ -47,7 +47,7 @@ def _estimate(project: Project, name: str) -> str:
     return f" [dim](~{duration(previous)})[/]" if previous else ""
 
 
-def _show_plan(project: Project, plan: building.Plan) -> None:
+def _show_plan(project: Project, plan: scheduler.Plan) -> None:
     """Show what is to build or fetch in `plan`, and how long it took last time, with how many are cached, or only
     in the remote storage.
     """
@@ -130,7 +130,7 @@ def build(
         ),
     ] = False,
     fetch: Annotated[
-        building.Fetch,
+        scheduler.Fetch,
         typer.Option(
             help="What not cached locally is fetched from the remote storage, rather than built: all it has, only the "
             "builds the packages to build need, like in CI, or none.",
@@ -210,11 +210,11 @@ def build(
     if with_dependents:
         names += sorted(dependents(project.deps, names) - set(names))
     if dry_run:
-        _show_plan(project, building.planned(project, names, with_deps=not no_deps, dev=ident, fetch=fetch))
+        _show_plan(project, scheduler.planned(project, names, with_deps=not no_deps, dev=ident, fetch=fetch))
         return
     sign_builds(project, key, final=ident is None)
     with project.exclusive():
-        results, keys, autorev = building.build(
+        results, keys, autorev = scheduler.build(
             project,
             names,
             with_deps=not no_deps,

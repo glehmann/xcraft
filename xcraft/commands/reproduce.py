@@ -8,6 +8,8 @@ import typer
 from rich.markup import escape
 
 from xcraft import builders
+from xcraft.builds.reproduce import DIR
+from xcraft.builds.reproduce import reproduce as reproduced
 from xcraft.commands import (
     Arch,
     Dev,
@@ -21,8 +23,6 @@ from xcraft.commands import (
     unprepared_project,
 )
 from xcraft.display import console
-from xcraft.reproduce import DIR
-from xcraft.reproduce import reproduce as reproduced
 
 
 def reproduce(

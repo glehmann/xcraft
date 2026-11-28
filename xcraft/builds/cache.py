@@ -1,6 +1,6 @@
 """The cache of the builds, under keys covering everything that goes into them, and their releases.
 
-The key of a build is its build key (see xcraft.buildid), with its release
+The key of a build is its build key (see xcraft.builds.buildid), with its release
 suffix, %autorev: the number of its build ID, and its development build
 suffix, if any.
 """
@@ -13,9 +13,9 @@ import re
 import shutil
 from typing import TYPE_CHECKING
 
-from xcraft import buildid, buildkey
 from xcraft.buildenv.graph import components, reachable
 from xcraft.buildenv.localrepo import LocalRepo
+from xcraft.builds import buildid, buildkey
 from xcraft.process import read_tail
 from xcraft.project import INTERNAL
 from xcraft.signing import KEY_FILE, dev_signer
@@ -43,9 +43,9 @@ def cache_keys(
     """Return the cache key of each package: its build key, the same on all the architectures, then its release
     suffix, %autorev: the number of its build ID, ``+b<n>``, and its development build suffix of `autorev`, if any.
 
-    See xcraft.buildid. A development build, or one built against development builds, has the hash of its build key
-    and of the cache keys of the builds of ours it is built against rather than its build key, but a reused build. The
-    `hashes` of the package directories are those of buildkey.directories(), computed now by default, and the build
+    See xcraft.builds.buildid. A development build, or one built against development builds, has the hash of its build
+    key and of the cache keys of the builds of ours it is built against rather than its build key, but a reused build.
+    The `hashes` of the package directories are those of buildkey.directories(), computed now by default, and the build
     `ids` are those computed then, unless given, both from the `inputs` of the keys, unless given. The lock must be
     prepared: see resolution.prepare().
     """

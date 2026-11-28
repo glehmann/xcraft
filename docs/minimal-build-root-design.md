@@ -188,7 +188,7 @@ root, which finds it all the same.
 - `[image]` of `xcraft.lock` splits: the packages of the root, which the resolution starts each build root from, and
   those of the tools, which it does not see.
 - The keys cover the packages of the root and of the build roots only, and no longer the base image, its digest, or
-  `container.PACKAGES`, see `recipe()` and `lock_inputs()` in `buildkey.py`: an update of dnf, Python or the base
+  `container.PACKAGES`, see `recipe()` and `lock_inputs()` in `builds/buildkey.py`: an update of dnf, Python or the base
   image builds nothing again.
 - `xcraft graph --upstream` shows the root rather than the image.
 

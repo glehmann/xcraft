@@ -10,11 +10,12 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
-from xcraft import buildkey, process
+from xcraft import process
 from xcraft.buildenv import resolution
 from xcraft.buildenv.lock import cached_lock
-from xcraft.cache import release_suffix
-from xcraft.devbuilds import dev_keys
+from xcraft.builds import buildkey
+from xcraft.builds.cache import release_suffix
+from xcraft.builds.devbuilds import dev_keys
 from xcraft.process import sha256_of
 from xcraft.project import Project
 from xcraft.publish import build_dependencies

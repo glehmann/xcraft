@@ -142,7 +142,7 @@ def should_make_partial_isos_of_the_given_packages_built_only(root: Path) -> Non
         "trivial-1.0-1+b2~1.dev.xcpng8.99.noarch.rpm", "with-deps-1.0-1+b1.xcpng8.99.noarch.rpm",
     ]  # fmt: skip
     # but the ISO of the checkout, with all its packages built: with-deps the same as the main branch's build, which it
-    # reuses, see xcraft.build._Run._reproduced()
+    # reuses, see xcraft.builds.scheduler._Run._reproduced()
     code, output = xcraft("iso", "--output", str(root / "toy.iso"))
     assert code == 0, output
     assert re.findall(r"^✓ (\S+) built", output, re.MULTILINE) == ["with-deps"], output

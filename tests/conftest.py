@@ -26,7 +26,7 @@ from xcraft.buildenv import container, resolution, upstream_copy
 from xcraft.buildenv.container import BUILDENV, built_image, repo_file, run_natively
 from xcraft.buildenv.localrepo import extra_rpms
 from xcraft.buildenv.resolution import Resolved
-from xcraft.cache import cache_keys
+from xcraft.builds.cache import cache_keys
 from xcraft.process import sha256_of
 from xcraft.project import Project, write_atomically
 from xcraft.signing import Signer

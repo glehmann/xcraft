@@ -13,9 +13,9 @@ import typer
 from xcraft import clean as cleaner
 from xcraft.buildenv import pinned
 from xcraft.buildenv.container import checkout_images, checkout_repositories
-from xcraft.cache import cache_keys
+from xcraft.builds.cache import cache_keys
+from xcraft.builds.devbuilds import built_dev_suffixes
 from xcraft.commands import Arch, Packages, prepared_project
-from xcraft.devbuilds import built_dev_suffixes
 from xcraft.display import activity, amount, console
 from xcraft.iso import checkout_iso_keys
 from xcraft.project import Project

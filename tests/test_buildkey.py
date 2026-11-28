@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import TOML, config, ours
-from xcraft import buildid, buildkey
 from xcraft.buildenv.buildlock import BuildId, Builds, save_builds
 from xcraft.buildenv.lock import Lock, Pin, Recorded, save_lock
-from xcraft.buildkey import recipe_key
-from xcraft.cache import cache_keys
+from xcraft.builds import buildid, buildkey
+from xcraft.builds.buildkey import recipe_key
+from xcraft.builds.cache import cache_keys
 from xcraft.packaging.specs import hash_dir
 from xcraft.project import Extra, Project
 

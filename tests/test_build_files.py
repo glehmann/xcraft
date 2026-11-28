@@ -15,23 +15,23 @@ from pathlib import Path
 import pytest
 
 from tests import TOML, config, ours
-from xcraft import build, cache, lint, rpmbuild
 from xcraft.buildenv import localrepo, resolution
 from xcraft.buildenv.buildlock import load_builds, save_builds
 from xcraft.buildenv.localrepo import OUTPUT_MARKER, RepoError, extra_rpms, fresh_dir
 from xcraft.buildenv.lock import Lock, Pin, save_lock
 from xcraft.buildenv.resolution import Resolved
-from xcraft.cache import BuildError, cache_keys, previous_duration
-from xcraft.checks import check_made, record_rpm_deps
+from xcraft.builds import cache, lint, rpmbuild, scheduler
+from xcraft.builds.cache import BuildError, cache_keys, previous_duration
+from xcraft.builds.checks import check_made, record_rpm_deps
+from xcraft.builds.progress import queued
+from xcraft.builds.rpmbuild import prepare_tree
 from xcraft.clean import caches_removal, freed, remove, repos_disk_usage, routine_removal, sources_removal
 from xcraft.packages import Binary, Package
 from xcraft.packaging import specs
 from xcraft.packaging.sources import SourceError, cache_source, parse_manifest, write_manifest
 from xcraft.packaging.specs import STAGED_TIME, hash_dir, main_spec
-from xcraft.progress import queued
 from xcraft.project import Extra, Project
 from xcraft.publish import build_dependencies
-from xcraft.rpmbuild import prepare_tree
 
 
 @pytest.fixture
@@ -422,13 +422,13 @@ def should_record_what_rpm_generated_once_resolvable(project: Project, monkeypat
     project.parsed = {"foo": Package(name="foo", binaries=[binary])}
     # what cannot be recorded yet is kept as unresolved, to record it again next time
     monkeypatch.setattr(
-        "xcraft.checks.resolve_rpm_deps", lambda *_: Resolved(errors={"foo": "nothing provides libbar.so.1"})
+        "xcraft.builds.checks.resolve_rpm_deps", lambda *_: Resolved(errors={"foo": "nothing provides libbar.so.1"})
     )
     assert not record_rpm_deps(project, ["foo"], {"foo": "key"})
     kept = json.loads((build / "rpm-deps.json").read_text())
     assert (kept["requires"], kept["provides"], kept["unresolved"]) == ({}, {}, ["foo"])
     generated = Resolved(requires={"foo": ["bar"]}, provides={"foo": ["foo = 1.0-1", "pkgconfig(foo) = 1.0"]})
-    monkeypatch.setattr("xcraft.checks.resolve_rpm_deps", lambda *_: generated)
+    monkeypatch.setattr("xcraft.builds.checks.resolve_rpm_deps", lambda *_: generated)
     assert record_rpm_deps(project, ["foo"], {"foo": "key"})
     builds = load_builds(project)
     # not what the spec declares, and the versions as placeholders
@@ -436,7 +436,7 @@ def should_record_what_rpm_generated_once_resolvable(project: Project, monkeypat
         {"foo": ["bar"]},
         {"foo": ["pkgconfig(foo) = %{version}"]},
     )
-    monkeypatch.setattr("xcraft.checks.resolve_rpm_deps", lambda *_: pytest.fail("recorded again"))
+    monkeypatch.setattr("xcraft.builds.checks.resolve_rpm_deps", lambda *_: pytest.fail("recorded again"))
     assert not record_rpm_deps(project, ["foo"], {"foo": "key"})
     # but with a build of ours, which it may resolve to instead: a new one, or another of the same package
     baz = Binary(name="baz", evr="1.0-1", arch="x86_64", provides=[], requires=[])
@@ -445,7 +445,8 @@ def should_record_what_rpm_generated_once_resolvable(project: Project, monkeypat
         (rpms := project.state / f"cache/builds/one/x86_64_v2/baz/{key}/RPMS/x86_64").mkdir(parents=True)
         (rpms / "baz-1.0-1.x86_64.rpm").touch()
         monkeypatch.setattr(
-            "xcraft.checks.resolve_rpm_deps", lambda *_, provider=provider: Resolved(requires={"foo": [provider]})
+            "xcraft.builds.checks.resolve_rpm_deps",
+            lambda *_, provider=provider: Resolved(requires={"foo": [provider]}),
         )
         assert record_rpm_deps(project, ["foo"], {"foo": "key", "baz": key})
         assert load_builds(project).requires.shared == {"foo": [provider]}
@@ -462,7 +463,9 @@ def should_record_providers_by_their_names_in_the_spec(project: Project, monkeyp
                 requires=[])  # fmt: skip
     project.config.platforms = [project.platform]  # the one of the specs given
     project.parsed = {"foo": Package(name="foo", binaries=[foo]), "baz": Package(name="baz", binaries=[named])}
-    monkeypatch.setattr("xcraft.checks.resolve_rpm_deps", lambda *_: Resolved(requires={"foo": ["baz-rel_1_1+b3"]}))
+    monkeypatch.setattr(
+        "xcraft.builds.checks.resolve_rpm_deps", lambda *_: Resolved(requires={"foo": ["baz-rel_1_1+b3"]})
+    )
     assert record_rpm_deps(project, ["foo"], keys)
     # by its name in the spec, whatever its build
     assert load_builds(project).requires.shared == {"foo": ["baz-rel_1_1"]}
@@ -482,13 +485,13 @@ def ours_cached(
     ours(project, monkeypatch, deps)
     monkeypatch.setattr(resolution, "prepare", lambda _: None)
     monkeypatch.setattr(lint, "findings", lambda *_, **__: {})
-    monkeypatch.setattr(build, "record_rpm_deps", lambda *_, **__: False)
+    monkeypatch.setattr(scheduler, "record_rpm_deps", lambda *_, **__: False)
 
-    def built(run: build._Run, name: str) -> build.Result:
+    def built(run: scheduler._Run, name: str) -> scheduler.Result:
         cache.cached_build(project, name, run.keys[name]).mkdir(parents=True)
-        return build.Result(name, "built")
+        return scheduler.Result(name, "built")
 
-    monkeypatch.setattr(build._Run, "_launch", built)
+    monkeypatch.setattr(scheduler._Run, "_launch", built)
     keys = cache_keys(project)
     for name in cached:
         cache.cached_build(project, name, keys[name]).mkdir(parents=True)
@@ -498,27 +501,27 @@ def ours_cached(
 def should_fail_what_is_still_to_build_after_planning_again(project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
     ours_cached(project, monkeypatch, {"a": set()}, [])
     # builds finding what changes their build roots each time, which the real ones settle in two plans
-    monkeypatch.setattr(build._Run, "build", lambda *_: [build.Result("a", "again")])
-    assert build.build(project, ["a"])[0] == [build.Result("a", "failed")]
+    monkeypatch.setattr(scheduler._Run, "build", lambda *_: [scheduler.Result("a", "again")])
+    assert scheduler.build(project, ["a"])[0] == [scheduler.Result("a", "failed")]
 
 
 def should_build_packages_as_they_were_when_the_builds_started(
     project: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ours_cached(project, monkeypatch, {"a": set(), "c": {"a"}, "b": {"a", "c"}}, ["b"])
-    fake = build._Run._launch
+    fake = scheduler._Run._launch
 
-    def editing(run: build._Run, name: str) -> build.Result | build._Started:
+    def editing(run: scheduler._Run, name: str) -> scheduler.Result | scheduler._Started:
         if name == "c":  # a, which b depends on, edited meanwhile
             (project.root / "base/a/a.spec").write_text("a edited")
         return fake(run, name)
 
-    monkeypatch.setattr(build._Run, "_launch", editing)
+    monkeypatch.setattr(scheduler._Run, "_launch", editing)
     # the builds work on the packages as they were at the start: b fails, rather than b cached with the old a
-    assert build.build(project, ["b"])[0] == [
-        build.Result("a", "built"),
-        build.Result("c", "built"),
-        build.Result("b", "failed"),
+    assert scheduler.build(project, ["b"])[0] == [
+        scheduler.Result("a", "built"),
+        scheduler.Result("c", "built"),
+        scheduler.Result("b", "failed"),
     ]
 
 
@@ -536,10 +539,10 @@ def should_build_again_when_the_recording_after_the_builds_changes_a_key(
         save_builds(project, builds)
         return True
 
-    monkeypatch.setattr(build, "record_rpm_deps", record)
-    results, after, _ = build.build(project, ["b"])
+    monkeypatch.setattr(scheduler, "record_rpm_deps", record)
+    results, after, _ = scheduler.build(project, ["b"])
     # b built again, with its new key, not cached
-    assert results == [build.Result("a", "cached"), build.Result("b", "built")]
+    assert results == [scheduler.Result("a", "cached"), scheduler.Result("b", "built")]
     assert after["a"] == keys["a"]
     assert after["b"] != keys["b"]
 
@@ -548,9 +551,9 @@ def should_build_again_when_a_recording_during_the_builds_changes_a_key(
     project: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     keys = ours_cached(project, monkeypatch, {"a": set(), "b": {"a"}, "c": {"b"}}, ["a", "b"])
-    fake = build._Run._launch
+    fake = scheduler._Run._launch
 
-    def recording(run: build._Run, name: str) -> build.Result | build._Started:
+    def recording(run: scheduler._Run, name: str) -> scheduler.Result | scheduler._Started:
         # what changes the build root of b, cached already, found during the build of c after it, like by another
         # command
         builds = load_builds(project)
@@ -558,25 +561,25 @@ def should_build_again_when_a_recording_during_the_builds_changes_a_key(
         save_builds(project, builds)
         return fake(run, name)
 
-    monkeypatch.setattr(build._Run, "_launch", recording)
-    results, after, _ = build.build(project, ["c"])
+    monkeypatch.setattr(scheduler._Run, "_launch", recording)
+    results, after, _ = scheduler.build(project, ["c"])
     # b built again, with its new key, not cached, and c against it
-    assert results == [build.Result("a", "cached"), build.Result("b", "built"), build.Result("c", "built")]
+    assert results == [scheduler.Result("a", "cached"), scheduler.Result("b", "built"), scheduler.Result("c", "built")]
     assert after["b"] != keys["b"]
 
 
 def should_build_again_when_stored_builds_have_former_keys(project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(build, "record_rpm_deps", lambda *_, **__: False)
+    monkeypatch.setattr(scheduler, "record_rpm_deps", lambda *_, **__: False)
     keys = {"a": "1" * 64, "b": "2" * 64}
     stored = {f"a/{keys['a']}": True, f"b/{'3' * 64}": True}
-    results = {name: build.Result(name, "stored") for name in keys}
+    results = {name: scheduler.Result(name, "stored") for name in keys}
     # b in the storage with the key it had then, not with the final one: fetched or built again
-    run = build._Run(project, hashes={}, keys=keys, autorev={}, results=results, stored=stored)
-    assert run._recorded_again() == [build.Result("a", "stored"), build.Result("b", "again")]
+    run = scheduler._Run(project, hashes={}, keys=keys, autorev={}, results=results, stored=stored)
+    assert run._recorded_again() == [scheduler.Result("a", "stored"), scheduler.Result("b", "again")]
 
 
 def should_fail_when_the_recordings_keep_changing_the_keys(project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
     ours_cached(project, monkeypatch, {"a": set()}, ["a"])
-    monkeypatch.setattr(build, "record_rpm_deps", lambda *_, **__: True)
+    monkeypatch.setattr(scheduler, "record_rpm_deps", lambda *_, **__: True)
     with pytest.raises(BuildError, match="keeps changing the keys"):
-        build.build(project, ["a"])
+        scheduler.build(project, ["a"])

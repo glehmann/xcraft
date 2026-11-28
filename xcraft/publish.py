@@ -20,14 +20,13 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from rich.markup import escape
 
-from xcraft import build as building
-from xcraft import buildid, buildkey, devbuilds
 from xcraft.buildenv import container, localrepo, pinned, repodata, resolution, upstream_copy, upstream_signed
 from xcraft.buildenv.buildlock import builds_path, load_builds
 from xcraft.buildenv.container import BUILDENV, buildenv_hash, run_natively, source_repos
 from xcraft.buildenv.localrepo import extra_rpms, fresh_dir
 from xcraft.buildenv.lock import load_lock, lock_path
-from xcraft.cache import (
+from xcraft.builds import buildid, buildkey, devbuilds, scheduler
+from xcraft.builds.cache import (
     BUILD_FILES,
     BuildError,
     build_path,
@@ -45,9 +44,9 @@ from xcraft.storage import remote, trees
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from xcraft.build import Fetch
     from xcraft.buildenv.lock import Pin
     from xcraft.buildenv.repodata import Entry
+    from xcraft.builds.scheduler import Fetch
     from xcraft.project import Project, Remote
 
 REPO = "base"
@@ -223,7 +222,7 @@ def _srpm_names(project: Project, names: list[str]) -> dict[str, str]:
 
 
 def _signed_build(project: Project, signer: Signer, name: str, key: str, *, storage: Remote | None) -> Path:
-    """Return the build of `name` with `key` signed by `signer`, see xcraft.cache.signed_build(): with `storage`,
+    """Return the build of `name` with `key` signed by `signer`, see xcraft.builds.cache.signed_build(): with `storage`,
     pushed there when it does not have it.
     """
     signed = signed_build(project, name, key, signer)
@@ -316,7 +315,7 @@ def _built(
     """
     resolution.prepare(project)
     names = sorted(project.packages) if only is None else partial_keys(project, only, dev)[1]
-    results, keys, _ = building.build(
+    results, keys, _ = scheduler.build(
         project,
         names,
         with_deps=only is None,
@@ -569,7 +568,7 @@ class _Assembler:
             root, files = trees.read_tree(self.storage, path, trusted=trusted, signer=self.signer.key)
             if files:
                 return root, files, None
-        if not cached_build(project, name, key).exists() and not building.fetch_build(project, name, key):
+        if not cached_build(project, name, key).exists() and not scheduler.fetch_build(project, name, key):
             msg = f"the build of {name} is neither cached nor in the remote storage"
             raise BuildError(msg)
         local = (

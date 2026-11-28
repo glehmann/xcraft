@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import TOML, config, xcraft
-from xcraft import build
+from xcraft.builds import scheduler
 from xcraft.display import TreeProgress, activity, console, diagnostics, for_package, print_message_line
 from xcraft.process import read_tail
 from xcraft.project import Project
@@ -244,7 +244,7 @@ def should_show_the_diagnostics_of_a_build_after_its_package(
     (tmp_path / "xcraft.toml").write_text(TOML)
     for ci, start in (("", ""), ("true", "trivial   | building\n")):  # its start in CI
         monkeypatch.setenv("CI", ci)
-        with build._shown(Project(tmp_path, config()), "trivial", 9) as on_line:
+        with scheduler._shown(Project(tmp_path, config()), "trivial", 9) as on_line:
             on_line("gcc -O2 -c foo.c")
             on_line("error: boom")
         assert capsys.readouterr().err == f"{start}trivial   | error: boom\n"
@@ -257,7 +257,7 @@ def should_show_a_build_still_running_after_its_package_in_ci(
     monkeypatch.setenv("CI", "true")
     (tmp_path / "xcraft.toml").write_text(TOML)
     output = ""
-    with build._shown(Project(tmp_path, config()), "trivial", 9) as on_line:
+    with scheduler._shown(Project(tmp_path, config()), "trivial", 9) as on_line:
         on_line("gcc -c foo.c")
         for _ in range(100):
             output += capsys.readouterr().err

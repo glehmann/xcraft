@@ -11,12 +11,12 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from xcraft import build as building
-from xcraft import builders, buildid, buildkey, progress
+from xcraft import builders
 from xcraft.buildenv.container import image_tag
-from xcraft.cache import cached_build, has_normal_build, release_suffix
+from xcraft.builds import buildid, buildkey, progress, scheduler
+from xcraft.builds.cache import cached_build, has_normal_build, release_suffix
+from xcraft.builds.devbuilds import dev_keys
 from xcraft.commands import Arch, Dev, Final, Packages, dev_ident, prepared_project
-from xcraft.devbuilds import dev_keys
 from xcraft.display import console, hint, messages, print_wide
 
 if TYPE_CHECKING:
@@ -114,7 +114,7 @@ def _stored(
     ]
     if not asked or not project.config.remote:
         return set()
-    found = building.stored(project, asked, keys)
+    found = scheduler.stored(project, asked, keys)
     return {n for n in asked if found.get(f"{n}/{keys[n]}")}
 
 

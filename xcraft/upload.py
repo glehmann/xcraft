@@ -18,7 +18,7 @@ from rich.markup import escape
 from xcraft import branches, contents, metalink
 from xcraft.buildenv import repodata
 from xcraft.buildenv.localrepo import OUTPUT_MARKER
-from xcraft.cache import BUILDS, BuildError, build_path, cache_keys
+from xcraft.builds.cache import BUILDS, BuildError, build_path, cache_keys
 from xcraft.display import activity, console
 from xcraft.iso import iso_inputs
 from xcraft.process import sha256_of

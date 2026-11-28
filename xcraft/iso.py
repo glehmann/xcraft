@@ -19,12 +19,13 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field
 from rich.markup import escape
 
-from xcraft import buildid, buildkey, devbuilds, publish
+from xcraft import publish
 from xcraft.buildenv import container, resolution
 from xcraft.buildenv.buildlock import load_builds
 from xcraft.buildenv.lock import load_lock
 from xcraft.buildenv.pinned import REPO_ID
-from xcraft.cache import BuildError
+from xcraft.builds import buildid, buildkey, devbuilds
+from xcraft.builds.cache import BuildError
 from xcraft.display import activity, console
 from xcraft.process import changes, sha256_of
 from xcraft.project import INTERNAL

@@ -12,9 +12,9 @@ import typer
 from pydantic import ValidationError
 
 from xcraft import publish as publisher
-from xcraft.build import update_build_ids
 from xcraft.buildenv.resolution import ISO_ARCHES
-from xcraft.cache import cache_keys, cached_build, release_suffix
+from xcraft.builds.cache import cache_keys, cached_build, release_suffix
+from xcraft.builds.scheduler import update_build_ids
 from xcraft.commands import Key, To, choose_signer, complete_arch, prepared_project, remote_storage, sign_builds
 from xcraft.display import console
 from xcraft.iso import check_emulated_isos, check_iso_config, pushed_snapshot_isos

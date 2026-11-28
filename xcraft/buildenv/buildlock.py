@@ -119,7 +119,7 @@ def _unconflicted(text: str) -> str:
 
 def parse_builds(text: str) -> Builds:
     """Return the lock of the builds of the content of its file, without the packages of its merge conflicts: update()
-    of xcraft.buildid gives their build IDs again, and their builds what they record.
+    of xcraft.builds.buildid gives their build IDs again, and their builds what they record.
     """
     builds = Builds()
     for package, entries in tomllib.loads(_unconflicted(text)).items():

@@ -9,12 +9,12 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
+from xcraft.builds.rpmbuild import remove_tree
 from xcraft.display import console
 from xcraft.packaging import links
 from xcraft.packaging.patchset import guess_package, repo_name
 from xcraft.process import git
 from xcraft.project import Project
-from xcraft.rpmbuild import remove_tree
 
 
 def _package(project: Project, tree: Path, package: str | None) -> str:

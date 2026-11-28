@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
 
-from xcraft import buildid
 from xcraft.buildenv.graph import components
-from xcraft.buildid import proposed
-from xcraft.buildkey import Inputs
-from xcraft.cache import BuildError, cache_keys
+from xcraft.builds import buildid
+from xcraft.builds.buildid import proposed
+from xcraft.builds.buildkey import Inputs
+from xcraft.builds.cache import BuildError, cache_keys
 from xcraft.project import write_atomically
 
 if TYPE_CHECKING:
@@ -87,9 +87,9 @@ def _dev_counter() -> int | None:
 def dev_keys(
     project: Project, ident: str | None, hashes: dict[str, str] | None = None
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """Return the cache keys of the builds, see xcraft.cache.cache_keys(), with the release suffixes of the
+    """Return the cache keys of the builds, see xcraft.builds.cache.cache_keys(), with the release suffixes of the
     development builds, ``~<n>.<ident>``, and those suffixes: of the packages whose build ID is not the main branch's,
-    see xcraft.buildid, or none for final builds, without `ident`.
+    see xcraft.builds.buildid, or none for final builds, without `ident`.
 
     The counter <n> of a package and build number goes up when the inputs of its build, those of the development builds
     it is built against included, or `ident` change, so that a development build upgrades the previous ones, whatever

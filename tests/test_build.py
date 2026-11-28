@@ -22,15 +22,15 @@ from pathlib import Path
 import pytest
 
 from tests import ARCH, TOML, TOYS, copy_project, edit, git, results, runner, write_spec, xcraft
-from xcraft import build as building
-from xcraft import buildid, clean, process, progress, publish
+from xcraft import clean, process, publish
 from xcraft.__main__ import app
 from xcraft.buildenv import container, localrepo, pinned, resolution
 from xcraft.buildenv.buildlock import builds_path, load_builds, save_builds
 from xcraft.buildenv.localrepo import LocalRepo
 from xcraft.buildenv.lock import Recorded, load_lock, lock_path, save_lock
 from xcraft.buildenv.resolution import ISO_TOOLS, ResolutionError, iso_tools
-from xcraft.cache import BuildError
+from xcraft.builds import buildid, progress, scheduler
+from xcraft.builds.cache import BuildError
 from xcraft.iso import _check_installed_tools, install_tools
 from xcraft.packaging.sources import write_manifest
 from xcraft.project import Project
@@ -157,13 +157,13 @@ def should_show_the_diagnostics_after_the_names_of_their_packages_in_ci(
 
 def should_not_cache_a_build_when_its_spec_changed_meanwhile(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     spec = root / "base/trivial/trivial.spec"
-    run_build = building.run_build
+    run_build = scheduler.run_build
 
     def changed(*args: object, **kwargs: object) -> None:
         run_build(*args, **kwargs)  # ty: ignore[invalid-argument-type]
         spec.write_text(f"{spec.read_text()}# changed\n")  # during the build, once staged
 
-    monkeypatch.setattr(building, "run_build", changed)
+    monkeypatch.setattr(scheduler, "run_build", changed)
     code, output = xcraft("build", "trivial")
     assert code == 1
     assert "base/trivial changed during the build, build it again" in output
@@ -174,14 +174,14 @@ def should_not_cache_a_build_when_its_spec_changed_since_the_builds_started(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     spec = root / "base/trivial/trivial.spec"
-    resolved_root = building.resolved_root
+    resolved_root = scheduler.resolved_root
 
     def changed(project: Project, name: str) -> object:
         # after the check of the directories of the keys, before the build tree has its files
         spec.write_text(f"{spec.read_text()}# changed\n")
         return resolved_root(project, name)
 
-    monkeypatch.setattr(building, "resolved_root", changed)
+    monkeypatch.setattr(scheduler, "resolved_root", changed)
     code, output = xcraft("build", "trivial")
     assert code == 1
     assert "base/trivial changed since the builds started, build it again" in output
@@ -1383,7 +1383,7 @@ def should_show_a_package_as_building_until_recorded(root: Path, monkeypatch: py
     # what rpm generated, recorded after the build container, still during the turn of the package, as xcraft status
     # shows it
     states = []
-    record = building.record_rpm_deps
+    record = scheduler.record_rpm_deps
 
     def recording(
         project: Project, names: list[str], keys: dict[str, str], *, quiet: bool = False, loose: bool = False
@@ -1391,7 +1391,7 @@ def should_show_a_package_as_building_until_recorded(root: Path, monkeypatch: py
         states.extend(progress.building(project, name) for name in names)
         return record(project, names, keys, quiet=quiet, loose=loose)
 
-    monkeypatch.setattr(building, "record_rpm_deps", recording)
+    monkeypatch.setattr(scheduler, "record_rpm_deps", recording)
     code, output = xcraft("build", "trivial")
     assert code == 0, output
     assert states == [True, False]

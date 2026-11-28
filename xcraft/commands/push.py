@@ -7,9 +7,9 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
-from xcraft import ccache
 from xcraft.buildenv import upstream_copy
 from xcraft.buildenv.resolution import push_resolutions
+from xcraft.builds import ccache
 from xcraft.commands import Arch, Final, Key, Packages, To, prepared_project, remote_storage, unprepared_project
 from xcraft.display import activity, console
 from xcraft.iso import push_isos

@@ -8,10 +8,10 @@ from typing import Annotated
 import typer
 from rich.text import Text
 
-from xcraft import build as building
 from xcraft import vm
 from xcraft.buildenv.graph import dependents
-from xcraft.cache import release_suffix
+from xcraft.builds import scheduler
+from xcraft.builds.cache import release_suffix
 from xcraft.commands import Arch, Dev, Final, Jobs, Key, NoCheck, Packages, dev_ident, prepared_project, sign_builds
 from xcraft.display import COMMAND, activity, console
 from xcraft.hosts import REMOTE, Host, connected, copy_repo, ssh_host, upgrade_packages
@@ -120,7 +120,7 @@ def repo(
     if with_dependents:
         names += sorted(dependents(project.deps, names) - set(names))
     with project.exclusive():
-        results, keys, autorev = building.build(project, names, dev=ident, nocheck=nocheck, jobs=jobs)
+        results, keys, autorev = scheduler.build(project, names, dev=ident, nocheck=nocheck, jobs=jobs)
         if failed := [r.name for r in results if r.failed]:
             msg = f"not built: {', '.join(failed)}"
             raise RuntimeError(msg)
@@ -131,12 +131,12 @@ def repo(
             console.print(f"[yellow]warning[/]: no development builds of {', '.join(main)}: the main branch's ones")
             developed = sorted(names)
         output = (output or project.root / (f"repo-{ident}" if developed else "repo")).absolute()
-        building.make_repo(project, developed or [r.name for r in results], output, keys, alone=bool(developed))
+        scheduler.make_repo(project, developed or [r.name for r in results], output, keys, alone=bool(developed))
     console.print(f"[bold green]✓[/] repository in {output}, with all dependencies satisfied")
     if developed and ident:
         url = baseurl or (f"file://{REMOTE}/{ident}" if targets else f"file://{output}")
         repo_file = output / f"xcraft-{ident}.repo"
-        gpgkey = " ".join(f"{url.rstrip('/')}/{file}" for file in building.sign_repo(project, output, developed, keys))
+        gpgkey = " ".join(f"{url.rstrip('/')}/{file}" for file in scheduler.sign_repo(project, output, developed, keys))
         repo_file.write_text(
             f"[xcraft-{ident}]\nname=xcraft development builds {ident}\nbaseurl={url}\n"
             f"enabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey={gpgkey}\nmetadata_expire=0\n"

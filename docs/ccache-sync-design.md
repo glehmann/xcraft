@@ -1,12 +1,12 @@
 # Design: syncing the compiler caches entry by entry
 
-Status: implemented, in `xcraft/ccache.py`.
+Status: implemented, in `xcraft/builds/ccache.py`.
 
 ## The problem
 
 Each package has its own ccache directory, which its builds fill. CI shares it through the remote storage, and a build
 without a local compiler cache fetches it first, for a rebuild of a modified package, like the kernel with a patch, to
-find most of its objects: see `xcraft/ccache.py`.
+find most of its objects: see `xcraft/builds/ccache.py`.
 
 It is shared whole, as one archive, `.xcraft/ccache/<arch>/<pkg>/<pkg>.ccache`, a tarball in a signed tree:
 
@@ -131,10 +131,10 @@ caches, for `xcraft push index` too.
 
 ### What changes
 
-- `xcraft/ccache.py`: `push()` and `fetch()` as above; the archive and `archive_name()` go.
+- `xcraft/builds/ccache.py`: `push()` and `fetch()` as above; the archive and `archive_name()` go.
 - `xcraft/storage/trees.py`: `update_tree()`, a download of the entries of a tree a local directory misses, adding to it,
   and no pages below the trees of the caches.
-- The README and the docstring of `xcraft/ccache.py`, for the new layout.
+- The README and the docstring of `xcraft/builds/ccache.py`, for the new layout.
 - The trees of the caches with an archive are not read anymore: a fetch leaves out the files at the top of a tree,
   where ccache has none, and the first push of each cache uploads it all, once, and deletes the archive.
 

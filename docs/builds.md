@@ -43,8 +43,8 @@ the dnf cache the containers share, but the recipe the key covers has a placehol
 - the configuration of the build environment, or a new version of xcraft changing the recipe: everything.
 
 **Same builds.** A change to the recipe which makes the same packages, like a fix of how it fails, can keep the
-builds: `_SAME_BUILDS` of `xcraft/buildkey.py` maps its hash to the one of the earliest recipe making the same packages,
-which stays in the keys.
+builds: `_SAME_BUILDS` of `xcraft/builds/buildkey.py` maps its hash to the one of the earliest recipe making the same
+packages, which stays in the keys.
 Not the packages, nor the image: what a package directory has goes in its source RPM, and what the image has can change
 the builds. `should_map_earlier_recipes_making_the_same_builds` fails on a change to the recipe in the keys, giving the
 new hash, to choose between both.

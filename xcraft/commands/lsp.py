@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import typer
 
-from xcraft import lint as linter
+from xcraft.builds import lint as linter
 from xcraft.project import Project
 
 

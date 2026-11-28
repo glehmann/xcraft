@@ -13,7 +13,7 @@ xcraft.buildenv.resolution), is in the lock of the builds, see xcraft.buildenv.b
 
 An update of upstream packages in the build root of one of our packages changes
 its build key, and so its build ID: it is built again, unless it reuses its
-build of the main branch, see xcraft.buildid.
+build of the main branch, see xcraft.builds.buildid.
 """
 
 from __future__ import annotations

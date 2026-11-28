@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import typer
 
-from xcraft import branches, buildid
-from xcraft import build as building
+from xcraft import branches
 from xcraft.buildenv.resolution import upstream_sources
+from xcraft.builds import buildid, scheduler
 from xcraft.commands import BuiltAgainst, Packages, prepared_project
 from xcraft.display import console
 from xcraft.project import Project
@@ -40,7 +40,7 @@ def reuse(packages: Packages = None, built_against: BuiltAgainst = None) -> None
         ids, branch = buildid.read(project), branches.fork_branch(project)
         forked = base.ids if (base := buildid.base(project)) else {}
         reused = sorted(n for n in {*changed, *packages} if (i := ids.get(n)) and i.accepts)
-        missing = building.missing_builds(project, reused) if reused else {}
+        missing = scheduler.missing_builds(project, reused) if reused else {}
         for name in sorted({*changed, *packages}):
             if not (i := ids.get(name)):
                 continue

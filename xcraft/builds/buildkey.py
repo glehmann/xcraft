@@ -1,6 +1,7 @@
 """Build keys: what the builds of our packages are made from, as docs/build-keys.md specifies, section by section.
 
-Nothing else computes them: xcraft.buildid numbers the builds by them, and xcraft.cache caches them by them.
+Nothing else computes them: xcraft.builds.buildid numbers the builds by them, and xcraft.builds.cache caches them by
+them.
 """
 
 from __future__ import annotations

@@ -2,7 +2,7 @@
 
 The official branches are the main one, the maintenance ones, of maintenance_branches in xcraft.toml, and their
 release tags; the embargo branches, of embargo_branches, are maintenance ones whose builds go to the private remote
-storage only. The current branch is numbered against its fork point with them, see xcraft.buildid and
+storage only. The current branch is numbered against its fork point with them, see xcraft.builds.buildid and
 docs/embargo-design.md.
 """
 

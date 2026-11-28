@@ -19,10 +19,11 @@ want to change in `xcraft/commands/`, then follow its calls into the modules bel
 - The **build lock**, `xcraft.builds`, records build IDs and facts discovered while building: dynamic
   BuildRequires and generated binary requirements/provides. `buildenv/buildlock.py` owns this file. These findings feed
   back into dependency resolution.
-- A **build key** identifies build inputs across configured architectures. `buildkey.py` computes it from package
-  contents, the recipe, locks, and dependency build IDs. `buildid.py` assigns build numbers and handles accepted
-  reuse, against the official branch the current one forks from, which `branches.py` tells; `devbuilds.py` adds
-  development-build identities. `cache.py` locates cached outputs using keys that also account for release suffixes.
+- A **build key** identifies build inputs across configured architectures. `builds/buildkey.py` computes it from
+  package contents, the recipe, locks, and dependency build IDs. `builds/buildid.py` assigns build numbers and handles
+  accepted reuse, against the official branch the current one forks from, which `branches.py` tells;
+  `builds/devbuilds.py` adds development-build identities. `builds/cache.py` locates cached outputs using keys that also
+  account for release suffixes.
 - A **snapshot** contains distribution repositories, with optional build repositories and installer ISOs.
   `publish.py` assembles repositories; `upload.py` publishes or republishes snapshots in remote storage. Package
   signatures protect whoever installs the distribution; signed tree manifests protect what xcraft reads back from
@@ -48,8 +49,8 @@ Each word has one meaning in the code, the docs and the CLI:
 - **Tree**: the **build tree** of a package, where rpmbuild runs, in `.xcraft/build/`; a **signed tree** of a storage,
   a directory with its signed manifest, see `storage/trees.py`; the **source tree** a package is linked to, see
   `packaging/links.py`.
-- **Builder**: a remote host building for an architecture, see `builders.py`. The module of the builds, `build.py`,
-  is imported as `building`.
+- **Builder**: a remote host building for an architecture, see `builders.py`. The scheduling of the builds is
+  `builds/scheduler.py`.
 - **Storage**: a `[remote.<name>]` of `xcraft.toml`, by its `StorageName`, like main, dev or private, each an S3
   bucket: the main, dev or private **bucket** name the storage too.
 - **Development build**: a build with the suffix `~<counter>.<ident>`, of the identifier `ident`, from `--dev` or
@@ -64,12 +65,12 @@ Each word has one meaning in the code, the docs and the CLI:
 2. Preparation resolves upstream packages and records the lock. `buildenv/graph.py` computes dependencies among project
    packages, including runtime dependencies of the binaries installed into build roots, and our packages replacing
    upstream ones of the image or of a build root, like `kernel-headers`, for the builds installing them.
-3. `build.py::build()` selects an order and runs `_Run`, which coordinates the cached builds, remote fetches,
-   execution, and results. `rpmbuild.py` stages inputs and invokes the build; `buildenv/container.py` owns image
-   construction and runs. `progress.py` marks the package being built and those still to build, which `xcraft status`
-   and `xcraft log` read.
-4. `checks.py` validates outputs and records findings. Changed findings can refresh dependencies and keys and cause
-   bounded replanning. Source-directory hashes stay fixed for the run; edits during execution fail the build.
+3. `builds/scheduler.py::build()` selects an order and runs `_Run`, which coordinates the cached builds, remote fetches,
+   execution, and results. `builds/rpmbuild.py` stages inputs and invokes the build; `buildenv/container.py` owns image
+   construction and runs. `builds/progress.py` marks the package being built and those still to build, which
+   `xcraft status` and `xcraft log` read.
+4. `builds/checks.py` validates outputs and records findings. Changed findings can refresh dependencies and keys and
+   cause bounded replanning. Source-directory hashes stay fixed for the run; edits during execution fail the build.
 
 `Project.parsed` caches specs by platform, shared across platform views. `Project.packages` enriches them with build
 findings; `spec_deps` and `deps` cache dependency maps. These properties can perform I/O. See
@@ -86,13 +87,13 @@ Paths below are relative to `xcraft/`.
 | Project setting or architecture selection | `project.py`; consumers of `Config` and platform views |
 | Package metadata or spec parsing | `packages.py`, `packaging/specs.py`, `buildenv/scripts/parse.py` |
 | Dependency rules, upstream versions, pins | `buildenv/graph.py`, `buildenv/resolution.py`, `buildenv/lock.py`, `buildenv/pinned.py`, `buildenv/upstream.py`, `commands/lock.py`; DNF logic in `buildenv/scripts/resolve.py` |
-| Build identity, invalidation, reuse | `buildkey.py`, `buildid.py`, `branches.py`, `devbuilds.py`, `cache.py`, `commands/reuse.py` |
-| Build scheduling, execution, validation | `build.py`, `progress.py`, `rpmbuild.py`, `checks.py`, `lint.py`, `buildenv/container.py`; in `buildenv/scripts/`, `build.sh` and the recording scripts `record.py`, `made.py`, `rpmdeps.py`, `requires.py` |
+| Build identity, invalidation, reuse | `builds/buildkey.py`, `builds/buildid.py`, `branches.py`, `builds/devbuilds.py`, `builds/cache.py`, `commands/reuse.py` |
+| Build scheduling, execution, validation | `builds/scheduler.py`, `builds/progress.py`, `builds/rpmbuild.py`, `builds/checks.py`, `builds/lint.py`, `buildenv/container.py`; in `buildenv/scripts/`, `build.sh` and the recording scripts `record.py`, `made.py`, `rpmdeps.py`, `requires.py` |
 | Source downloads, imports, version bumps, patches | `packaging/sources.py`, `packaging/importer.py`, `commands/bump.py`, `packaging/release.py`, `packaging/patchset.py` |
 | Local RPM repositories or metadata | `buildenv/localrepo.py`, `buildenv/repodata.py`, `commands/repo.py` |
 | Snapshot assembly or publication | `publish.py` and `_Assembler`, `upload.py` and `Uploader`, with the snapshot files like the .repo ones; orchestration in `commands/publish.py`, its ISOs in `iso.pushed_snapshot_isos()` and `iso.check_emulated_isos()` |
 | Remote transfers, verified trees, upstream mirror | `storage/remote.py`, `storage/trees.py`, `buildenv/upstream_copy.py`, `pushing.py`, `commands/push.py`; directory HTML in `storage/pages.py` |
-| Signing or compiler-cache sharing | `signing.py`, `ccache.py` |
+| Signing or compiler-cache sharing | `signing.py`, `builds/ccache.py` |
 | Installer images or local VMs | `iso.py`, `buildenv/scripts/iso.py`, `vm.py`, `commands/boot.py` |
 | Host prerequisites, subprocesses, cleanup | `buildenv/host.py`, `process.py`, `clean.py` |
 

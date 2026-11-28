@@ -135,7 +135,7 @@ What a build records can change its build root: it is then not cached, and built
 - **The builds** record what they found, in the lock of the builds, then `prepare()` again for what it needs.
 - **`xcraft lock --update [packages]`** locks the latest versions all the architectures have, and pins their binary
   packages again, even of the same versions; **`--outdated`**, for CI, says whether it would change versions.
-- **`--locked`**, for CI, forbids any change: of the lock, and of the build IDs, see buildid.py.
+- **`--locked`**, for CI, forbids any change: of the lock, and of the build IDs, see builds/buildid.py.
 
 The lock is changed from the lock as read, and saved only if it did not change meanwhile, by another command, holding
 the project exclusively: changed again from the new one otherwise, see `resolution._saved()`.
@@ -150,8 +150,8 @@ the project exclusively: changed again from the new one otherwise, see `resoluti
 - **The build keys** cover, for each architecture, the pins of the image and of the build root, and from the lock of
   the builds, the dynamic BuildRequires and the records of the binary packages of ours it is built against, see
   `buildkey.lock_inputs()`. So
-  an update changes the keys of the packages it reaches, and their build IDs, see buildid.py; `xcraft reuse --built-against`
-  keeps their builds instead, for an update like an ABI compatible fix.
+  an update changes the keys of the packages it reaches, and their build IDs, see builds/buildid.py;
+  `xcraft reuse --built-against` keeps their builds instead, for an update like an ABI compatible fix.
 - **Publishing and the ISOs** take `[runtime]` and `[iso]`, pinned, and check them installable.
 - **Our copy of the upstream packages** copies the pins, and their source packages.
 
@@ -161,14 +161,14 @@ What a command reads of the packages has two lifetimes:
 
 - **The specs**, as parsed, are read once by platform, in `Project.specs`, which the project on all its platforms
   shares, see `Project.parsed`: what the builds find does not change them. The builds take the hashes of the package
-  directories once too, at the start, see `buildkey.directories()` and `build._Run`: a package edited meanwhile, or
+  directories once too, at the start, see `buildkey.directories()` and `scheduler._Run`: a package edited meanwhile, or
   one of its dependencies, fails rather than being built from other files than its key covers.
 - **What the locks give**, `Project.packages`, `spec_deps` and `deps`, the specs with the records of the lock of the
   builds and the build roots of the lock, is computed once by `Project` object, and forgotten by `refresh()` after a
   change of the locks: by `checks.record_rpm_deps()`, `resolution.lock_sources()`, and `prepare()`, for the build roots
   it records, which `checks.record_dynamic()` runs. `all_platforms()` and `on_host()` give new objects, which compute it
   again.
-- **The keys** come from one read of both locks, see `buildkey.Inputs`. `build._Run` computes them again, after
+- **The keys** come from one read of both locks, see `buildkey.Inputs`. `scheduler._Run` computes them again, after
   `prepare()`, when the content of the locks changed, still with the hashes of the start, and `build()` plans the
   builds again, once, when the builds found what changes the build roots of others.
 
@@ -252,7 +252,7 @@ packages at once, and its review goes with the pins.
 ## Build IDs
 
 The key covers what makes the package, on all the architectures, see build-keys.md; the number goes in its release,
-`+b<number>`, see buildid.py:
+`+b<number>`, see builds/buildid.py:
 
 - a package keeps the build ID of the main branch where the current branch forks from it while its key is the same,
   and gets the next number of the fork's otherwise: the numbers the main branch gave since do not count;
@@ -320,8 +320,8 @@ requiring something it provides.
 
 ## Writing and checking
 
-- The builds write their package's lines, and `update()` of buildid.py the `build`, `key` and `accepts` lines, from the
-  file as read, holding the project exclusively; `prepare()` drops the packages and binary packages gone.
+- The builds write their package's lines, and `update()` of builds/buildid.py the `build`, `key` and `accepts` lines,
+  from the file as read, holding the project exclusively; `prepare()` drops the packages and binary packages gone.
 - A merge conflict of the file, git's or jj's, drops the lines of the packages it touches when read: `update()` gives
   their build IDs again, and their builds record again.
 - `--locked` forbids any change of either lock.

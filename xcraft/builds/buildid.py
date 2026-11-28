@@ -16,10 +16,11 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from rpm_version import evr_compare  # ty: ignore[unresolved-import]  # pyright: ignore[reportAttributeAccessIssue]
 
-from xcraft import branches, buildkey
+from xcraft import branches
 from xcraft.buildenv.buildlock import BuildId, builds_path, load_builds, parse_builds, save_builds
 from xcraft.buildenv.graph import components
 from xcraft.buildenv.lock import load_lock, lock_path, parse_lock
+from xcraft.builds import buildkey
 from xcraft.display import console
 
 if TYPE_CHECKING:
@@ -231,10 +232,10 @@ def compute(
 ) -> dict[str, BuildId]:
     """Return the build ID of each package, from those of the main branch where the current one forks from it, `fork`,
     see base(), from the `inputs` of the keys, read with the `hashes` of the package directories unless given (see
-    xcraft.buildkey.Inputs).
+    xcraft.builds.buildkey.Inputs).
 
-    The build keys are those of xcraft.buildkey, see docs/build-keys.md: their inputs are put in `shown`, by package,
-    if given.
+    The build keys are those of xcraft.builds.buildkey, see docs/build-keys.md: their inputs are put in `shown`, by
+    package, if given.
 
     A package with the key of the fork keeps its build ID, and so does one reusing a build for the key, there or in the
     working tree, while it is the fork's, or one with the key of a maintenance branch merged, and a greater number

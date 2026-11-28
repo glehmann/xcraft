@@ -18,7 +18,7 @@ from xcraft.buildenv.buildlock import load_builds, recordable, save_builds
 from xcraft.buildenv.graph import reachable
 from xcraft.buildenv.lock import Locked, load_lock
 from xcraft.buildenv.resolution import Resolved, resolve_rpm_deps, rpm_deps_context
-from xcraft.cache import BuildError, cached_build, release_suffix
+from xcraft.builds.cache import BuildError, cached_build, release_suffix
 from xcraft.display import console
 from xcraft.packages import dep_name, is_debug
 from xcraft.process import changes, log
@@ -318,7 +318,7 @@ def record_rpm_deps(
     With `loose`, what the builds kept is recorded while the base context alone is the same: to restore what they
     recorded before the build keys are computed, without resolving it again; only the builds without what they
     generated kept, or with packages unresolved, are resolved. The builds record it all again after them, see
-    xcraft.build.
+    xcraft.builds.scheduler.
     """
     # the builds the requirements may resolve to
     supplied = {n: k for n, k in keys.items() if cached_build(project, n, k).exists()}

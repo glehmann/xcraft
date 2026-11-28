@@ -7,7 +7,8 @@ from typing import Annotated
 
 import typer
 
-from xcraft import builders, rpmbuild
+from xcraft import builders
+from xcraft.builds import rpmbuild
 from xcraft.commands import Arch, complete_package, prepared_project, unprepared_project
 from xcraft.project import Project
 

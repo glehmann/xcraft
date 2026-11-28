@@ -9,10 +9,10 @@ import shutil
 import threading
 from typing import TYPE_CHECKING
 
-from xcraft import ccache
 from xcraft.buildenv import localrepo, resolution
 from xcraft.buildenv.container import DNF_LOCK, ROOT, local_repos, repo_file, run_container
-from xcraft.cache import BuildError, cache_keys, deps_repo
+from xcraft.builds import ccache
+from xcraft.builds.cache import BuildError, cache_keys, deps_repo
 from xcraft.packaging import links
 from xcraft.packaging.sources import fetch_sources, parse_manifest
 from xcraft.packaging.specs import STAGED_TIME, hash_dir, main_spec
@@ -265,7 +265,7 @@ def shell(project: Project, name: str) -> None:
     package linked to its source tree, rpmbuild unpacks the tree as it is when it runs, see _refreshing() and
     REFRESHED_RPMBUILD.
     """
-    from xcraft.devbuilds import built_dev_suffixes  # noqa: PLC0415, which imports the builds
+    from xcraft.builds.devbuilds import built_dev_suffixes  # noqa: PLC0415, which imports the builds
 
     repo = deps_repo(project, name, cache_keys(project, built_dev_suffixes(project)))
     tree = prepare_tree(project, name)

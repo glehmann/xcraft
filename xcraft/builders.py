@@ -24,8 +24,9 @@ import watchfiles
 from pydantic import BaseModel, ConfigDict
 
 import xcraft
-from xcraft import branches, buildkey, process
-from xcraft.cache import cached_builds, release_suffix
+from xcraft import branches, process
+from xcraft.builds import buildkey
+from xcraft.builds.cache import cached_builds, release_suffix
 from xcraft.display import activity, console
 from xcraft.hosts import Host, connected, ssh_host
 from xcraft.iso import cached_iso
@@ -215,7 +216,7 @@ def _copy_changed(
 def _syncing(project: Project, host: Host, paths: dict[str, str]) -> Generator[None]:
     """Copy the source tree of each linked package to its copy on `host`, at `paths`, see _copy_source_tree(), whenever
     its files change, meanwhile: for the shell of the builder, which archives it again for each rpmbuild, see
-    xcraft.rpmbuild.REFRESH. The changes are polled when inotify cannot watch them, like with too many of its
+    xcraft.builds.rpmbuild.REFRESH. The changes are polled when inotify cannot watch them, like with too many of its
     instances.
     """
     trees, stop = {Path(t).resolve(): name for name, t in links.links(project).items() if name in paths}, Event()
@@ -305,7 +306,7 @@ class _Copy(NamedTuple):
 def _copied(project: Project, name: str) -> Generator[_Copy]:
     """Yield a copy of the checkout of `project` on its builder `name`, with the counters of its development builds
     and the developer's key, once checked that it runs the same xcraft, the one of the same recipe of the builds, see
-    xcraft.buildkey.recipe(): another one would make builds of other keys.
+    xcraft.builds.buildkey.recipe(): another one would make builds of other keys.
 
     The copy is the working tree, the files git has and those it does not ignore, with .git, for the build IDs, its
     repository for a worktree, see _copy_git(), but not .xcraft/, which the builder keeps, with its caches, and the
@@ -346,9 +347,9 @@ while IFS= read -r build; do
 done
 exit 0
 """
-"""What a copy has of the builds: the markers of those running, see xcraft.progress.building() and queued(), those
-locked, read by flock, which builders have, with util-linux, and the builds given on its input, one path by line, which
-it has, named built."""
+"""What a copy has of the builds: the markers of those running, see xcraft.builds.progress.building() and queued(),
+those locked, read by flock, which builders have, with util-linux, and the builds given on its input, one path by line,
+which it has, named built."""
 
 
 class OnBuilder(NamedTuple):

@@ -6,11 +6,11 @@ from typing import Annotated
 
 import typer
 
-from xcraft.build import update_build_ids
 from xcraft.buildenv import resolution
 from xcraft.buildenv.buildlock import builds_path, load_builds
 from xcraft.buildenv.lock import load_lock, lock_path, save_lock
 from xcraft.buildenv.resolution import latest_versions, upstream_sources
+from xcraft.builds.scheduler import update_build_ids
 from xcraft.commands import complete_upstream
 from xcraft.display import console, hint
 from xcraft.project import Project

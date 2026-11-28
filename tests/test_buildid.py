@@ -14,11 +14,11 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import ARCH, TOML, commit_base, config, edit, git, ours, xcraft
-from xcraft import branches, buildid, buildkey, devbuilds
-from xcraft import build as building
+from xcraft import branches
 from xcraft.buildenv.buildlock import BuildId, builds_path, load_builds, save_builds
 from xcraft.buildenv.lock import Lock, load_lock, save_lock
-from xcraft.cache import cache_keys, cached_build
+from xcraft.builds import buildid, buildkey, devbuilds, scheduler
+from xcraft.builds.cache import cache_keys, cached_build
 from xcraft.iso import checkout_iso, dev_suffixes, iso_key, iso_name
 from xcraft.project import Project
 
@@ -582,19 +582,19 @@ def should_count_builds_with_the_inputs_they_had(root: Path, monkeypatch: pytest
     edit(root, "changed")
     spec = root / "base/trivial/trivial.spec"
     before = spec.read_text()
-    launch = building._Run._launch
+    launch = scheduler._Run._launch
 
-    def edited(run: building._Run, name: str) -> building.Result | building._Started:
+    def edited(run: scheduler._Run, name: str) -> scheduler.Result | scheduler._Started:
         if name == "with-deps":  # a dependency of the build edited during the build
             spec.write_text(f"{before}# edited meanwhile\n")
         return launch(run, name)
 
-    monkeypatch.setattr(building._Run, "_launch", edited)
+    monkeypatch.setattr(scheduler._Run, "_launch", edited)
     assert built() == [
         "trivial-1.0-1+b2~1.dev.xcpng8.99.noarch.rpm",
         "with-deps-1.0-1+b2~1.dev.xcpng8.99.noarch.rpm",
     ]
-    monkeypatch.setattr(building._Run, "_launch", launch)
+    monkeypatch.setattr(scheduler._Run, "_launch", launch)
     # the counters of the inputs the builds had
     spec.write_text(before)
     assert built() == []
@@ -750,7 +750,7 @@ def should_reuse_the_builds_built_against_a_changed_package_of_ours(root: Path) 
     # not once it has it, like built on a host of the architecture, and fetched
     key = cache_keys(project)["with-deps"]
     shutil.copytree(cached_build(project, "with-deps", key), cached_build(other, "with-deps", key))
-    assert building.missing_builds(project, ["with-deps"]) == {}
+    assert scheduler.missing_builds(project, ["with-deps"]) == {}
     # trivial itself is built again
     assert update() == {"trivial": 2, "with-deps": 1}
     # not a package changed otherwise

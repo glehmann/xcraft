@@ -16,9 +16,10 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from xcraft import branches, buildid
+from xcraft import branches
 from xcraft.__main__ import app
 from xcraft.buildenv.resolution import Resolved
+from xcraft.builds import buildid
 from xcraft.iso import Image, cached_iso, iso_key
 from xcraft.packages import Binary, Package
 from xcraft.process import sha256_of

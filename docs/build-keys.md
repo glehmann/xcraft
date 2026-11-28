@@ -5,17 +5,17 @@ inputs, so one can stand for the other: a build of CI is fetched rather than bui
 build is reused rather than built again. A build key that misses an input that changes what a build makes is a bug:
 it would reuse a build made from other inputs. An input it covers needlessly only costs builds.
 
-This document specifies them; `xcraft/buildkey.py` implements this specification, a function by section, and nothing
-else computes them: `xcraft.buildid` numbers the builds by them, and `xcraft.cache` caches the builds by them.
-`xcraft status --inputs <package>` shows the inputs of the key of a package, as hashed, see
+This document specifies them; `xcraft/builds/buildkey.py` implements this specification, a function by section, and
+nothing else computes them: `xcraft.builds.buildid` numbers the builds by them, and `xcraft.builds.cache` caches the
+builds by them. `xcraft status --inputs <package>` shows the inputs of the key of a package, as hashed, see
 [Checking a key](#checking-a-key).
 
 ## The build ID
 
 The build ID of a package is in `xcraft.builds`, committed: its build number and its build key, its `build` and `key`
 lines, and with a reused build, the key it accepts, its `accepts` line, see [Reuses](#reuses). The build number is in the
-releases of its builds, see [The cache key](#the-cache-key). How the numbers are given is in `xcraft/buildid.py`; this
-document is about the keys.
+releases of its builds, see [The cache key](#the-cache-key). How the numbers are given is in
+`xcraft/builds/buildid.py`; this document is about the keys.
 
 ## The build key
 
@@ -188,7 +188,7 @@ in `.xcraft/builds/<fingerprint>/<arch>/<package>/<cache key>/`, by the key sign
 
 - `+b<number>`, for a final build, the build of the main branch, made by CI;
 - `+b<number>~<counter>.<ID>`, for a development build, of a package whose build ID is not the one of the main branch
-  where the current branch forks from it, see `xcraft.devbuilds`.
+  where the current branch forks from it, see `xcraft.builds.devbuilds`.
 
 The cache key of a development build, or of a build against development builds, has another hash than its build key:
 the SHA-256, in hexadecimal, of `<hash> \0 <package name>`, where `<hash>` is the SHA-256, in hexadecimal, of the JSON
@@ -203,14 +203,14 @@ A build is against development builds when a package it is built against does no
 build, `<build key>+b<number>`, even with a final suffix, like a final build against a development build. A
 development build depends on the development builds it is built against, which the build keys do not cover. A reused
 build keeps its build key, as the build of the main branch. See `buildkey.development_key()`, and
-`xcraft.cache.cache_keys()`, which chooses between both.
+`xcraft.builds.cache.cache_keys()`, which chooses between both.
 
 ## What the keys do not cover
 
 On purpose:
 
 - **The architecture**: the builds of the architectures have the same keys, and are cached by architecture.
-- **Its own build number**: the key decides it, see `xcraft/buildid.py`.
+- **Its own build number**: the key decides it, see `xcraft/builds/buildid.py`.
 - **What its build records**: what rpm generated for its own binary packages, which the keys of the packages built
   against it cover.
 - **The compiler caches**: a build with or without one makes the same packages.

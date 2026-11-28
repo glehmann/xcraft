@@ -16,8 +16,9 @@ from pathlib import Path
 import pytest
 
 from tests import ARCH, cache_image, commit_base, copy_project, edit, git, needs_gpg, xcraft
-from xcraft import builders, buildid
-from xcraft.cache import cache_keys, cached_build
+from xcraft import builders
+from xcraft.builds import buildid
+from xcraft.builds.cache import cache_keys, cached_build
 from xcraft.iso import iso_name
 from xcraft.project import Project
 from xcraft.signing import create_dev_key
