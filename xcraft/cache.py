@@ -14,9 +14,9 @@ import shutil
 from typing import TYPE_CHECKING
 
 from xcraft import buildid, buildkey
-from xcraft.display import read_tail
 from xcraft.graph import components, reachable
 from xcraft.localrepo import LocalRepo
+from xcraft.process import read_tail
 from xcraft.project import INTERNAL
 from xcraft.signing import KEY_FILE, dev_signer
 

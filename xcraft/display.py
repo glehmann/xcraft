@@ -1,4 +1,4 @@
-"""Terminal output: colorized rpmbuild logs."""
+"""Terminal output: the activities of the commands, their messages, and the rpmbuild logs, colorized."""
 
 from __future__ import annotations
 
@@ -242,14 +242,6 @@ def follow_log(path: Path, running: Callable[[], bool], interval: float = 0.3) -
         yield from (line.decode(errors="replace") for line in lines)
 
 
-def read_tail(path: Path, size: int = 2**20) -> list[str]:
-    """Return the lines of the last `size` bytes of `path`, without the partial first one."""
-    with path.open("rb") as f:
-        f.seek(max(0, path.stat().st_size - size))
-        lines = f.read().decode(errors="replace").splitlines()
-    return lines[1:] if path.stat().st_size > size else lines
-
-
 def log_steps(lines: list[str]) -> list[str]:
     """Return the names of the rpmbuild steps in a log, in order."""
     return list(dict.fromkeys(m.group(1) for line in lines if (m := _STEP_RE.match(line))))
@@ -268,11 +260,6 @@ def log_step(lines: list[str], step: str = "last") -> list[str]:
         return []
     n = matching[-1]
     return lines[starts[n][0] : starts[n + 1][0] if n + 1 < len(starts) else None]
-
-
-def changes(before: set[str], after: set[str]) -> list[str]:
-    """Return what `after` has but not `before`, as ``+<it>``, then what it lost, as ``-<it>``."""
-    return [*(f"+{e}" for e in sorted(after - before)), *(f"-{e}" for e in sorted(before - after))]
 
 
 def amount(size: int) -> str:

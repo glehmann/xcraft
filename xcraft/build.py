@@ -52,14 +52,13 @@ from xcraft.display import (
     messages,
     print_log_line,
     print_log_lines,
-    read_tail,
     tagged,
 )
 from xcraft.graph import build_order, reachable
 from xcraft.localrepo import REPO_FILE, LocalRepo, repo_id
 from xcraft.lock import lock_path
 from xcraft.packages import is_debug
-from xcraft.process import thread_pool
+from xcraft.process import read_tail, thread_pool
 from xcraft.rpmbuild import build_container, prepare_tree, remove_tree, root_replacements, run_build
 from xcraft.signing import KEY_FILE, run_signer
 

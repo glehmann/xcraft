@@ -1,4 +1,5 @@
-"""Running commands and downloading files, logged at debug level, to follow what xcraft does: xcraft --debug shows them.
+"""Running commands and downloading files, logged at debug level, to follow what xcraft does: xcraft --debug shows
+them; and the hashes, tails and changes of files and sets, which the commands need without the terminal.
 
 The operations on the remote storage are logged there too, in xcraft.remote.
 """
@@ -68,6 +69,19 @@ def popen(
     """Start `cmd`, with the given standard streams, for its output as it comes, or to write to it."""
     log.debug("starting %s", shlex.join(cmd))
     return subprocess.Popen(cmd, stdin=stdin, stdout=stdout, stderr=stderr, text=True, errors="replace", env=env)
+
+
+def read_tail(path: Path, size: int = 2**20) -> list[str]:
+    """Return the lines of the last `size` bytes of `path`, without the partial first one."""
+    with path.open("rb") as f:
+        f.seek(max(0, path.stat().st_size - size))
+        lines = f.read().decode(errors="replace").splitlines()
+    return lines[1:] if path.stat().st_size > size else lines
+
+
+def changes(before: set[str], after: set[str]) -> list[str]:
+    """Return what `after` has but not `before`, as ``+<it>``, then what it lost, as ``-<it>``."""
+    return [*(f"+{e}" for e in sorted(after - before)), *(f"-{e}" for e in sorted(before - after))]
 
 
 def sha256_of(path: Path) -> str:

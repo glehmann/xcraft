@@ -25,9 +25,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from xcraft import host, pinned, process
-from xcraft.display import activity, changes, read_tail
+from xcraft.display import activity
 from xcraft.lock import Locked, cached_lock
-from xcraft.process import sha256_of
+from xcraft.process import changes, read_tail, sha256_of
 from xcraft.project import ProjectLockedError, own_id, write_atomically
 
 if TYPE_CHECKING:

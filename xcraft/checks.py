@@ -16,11 +16,11 @@ from rich.markup import escape
 from xcraft import resolution
 from xcraft.builds import load_builds, recordable, save_builds
 from xcraft.cache import BuildError, cached_build, release_suffix
-from xcraft.display import changes, console
+from xcraft.display import console
 from xcraft.graph import reachable
 from xcraft.lock import Locked, load_lock
 from xcraft.packages import dep_name, is_debug
-from xcraft.process import log
+from xcraft.process import changes, log
 from xcraft.project import write_atomically
 from xcraft.resolution import Resolved, resolve_rpm_deps, rpm_deps_context
 

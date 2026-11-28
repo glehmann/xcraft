@@ -14,7 +14,8 @@ import pytest
 
 from tests import TOML, config, xcraft
 from xcraft import build
-from xcraft.display import TreeProgress, activity, console, diagnostics, for_package, print_message_line, read_tail
+from xcraft.display import TreeProgress, activity, console, diagnostics, for_package, print_message_line
+from xcraft.process import read_tail
 from xcraft.project import Project
 
 if TYPE_CHECKING:

@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from xcraft.display import changes
 from xcraft.lock import Recorded
+from xcraft.process import changes
 
 if TYPE_CHECKING:
     from pathlib import Path

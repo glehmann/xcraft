@@ -22,10 +22,10 @@ from rich.markup import escape
 from xcraft import buildid, buildkey, container, devbuilds, publish, remote, remote_pages, resolution, trees
 from xcraft.builds import load_builds
 from xcraft.cache import BuildError
-from xcraft.display import activity, changes, console
+from xcraft.display import activity, console
 from xcraft.lock import load_lock
 from xcraft.pinned import REPO_ID
-from xcraft.process import sha256_of
+from xcraft.process import changes, sha256_of
 from xcraft.project import INTERNAL
 from xcraft.signing import Signer, key_paths, key_signer, signer_key_file
 
