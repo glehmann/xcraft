@@ -63,7 +63,7 @@ def reproduce(
         flags = [*(["--verbose"] if verbose else []), *(["--locked"] if locked else [])]
         flags += [*(["--nocheck"] if nocheck else []), *(["--dev", ident] if ident else ["--final"])]
         flags += ["--with-caches"] if with_caches else []
-        code = builders.reproduce(project, host, [*(packages or []), *flags, "--arch", project.arch, "--local"])
+        code = builders.reproduce(project, host, [*(packages or []), *flags, "--arch", project.arch, "--local"], ident)
         raise typer.Exit(code)
     project = prepared_project(packages, locked=locked, arch=arch)
     sign_builds(project, key, final=ident is None)

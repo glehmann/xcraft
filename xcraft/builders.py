@@ -537,12 +537,16 @@ def iso(project: Project, name: str, args: list[str], key: Callable[[], str], de
     return code
 
 
-def reproduce(project: Project, name: str, args: list[str]) -> int:
+def reproduce(project: Project, name: str, args: list[str], dev: str | None) -> int:
     """Build packages again with xcraft reproduce and its `args` on the builder `name` of the architecture of
-    `project`, from a copy of the checkout, see _copied(), and return its exit code: copy back the builds it made
-    first, see _copy_back(), not the rebuilds, which stay there.
+    `project`, from a copy of the checkout, see _copied(), with the development builds of `dev` here, if any, see
+    _send_builds(), and return its exit code: copy back the builds it made first, see _copy_back(), not the rebuilds,
+    which stay there.
     """
     with _copied(project, name) as copy:
+        _send_sources(project, name, copy)
+        if dev:
+            _send_builds(project, name, copy, dev)
         logs_there = _started(copy)
         code = copy.run("reproduce", *args)
         _copy_back(project, name, copy, logs_there)
@@ -551,8 +555,10 @@ def reproduce(project: Project, name: str, args: list[str]) -> int:
 
 def shell(project: Project, name: str, package: str) -> int:
     """Open xcraft shell for `package` on the builder `name` of the architecture of `project`, in a copy of the
-    checkout, see _copied(), and return its exit code: its build tree is the one of the builder, which keeps it. The
-    trees the packages are developed from are copied there again whenever they change, see _syncing().
+    checkout, see _copied(), with the source archives here, see _send_sources(), and return its exit code: its build
+    tree is the one of the builder, which keeps it. The trees the packages are developed from are copied there again
+    whenever they change, see _syncing().
     """
     with _copied(project, name) as copy, _syncing(project, copy.host, copy.trees):
+        _send_sources(project, name, copy)
         return copy.run("shell", package, "--arch", project.arch, "--local")
