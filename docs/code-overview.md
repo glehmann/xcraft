@@ -33,10 +33,11 @@ core            project.py, packages.py, process.py, display.py, signing.py, bra
 - `packaging/` is what we build: the specs, parsed in the build environment, `specs.py`, their source archives,
   `sources.py`, patches, `patchset.py`, versions and releases, `release.py`, imported histories, `importer.py`, and
   the source trees packages are linked to, `links.py`.
-- `builds/` is how our packages are built: the identity of a build, `buildkey.py`, `buildid.py`, `devbuilds.py`, its
-  scheduling, `scheduler.py`, its build tree, `rpmbuild.py`, its checks, `checks.py`, `lint.py`, its cache,
-  `cache.py`, `ccache.py`, what a running build tells the other commands, `progress.py`, its reproduction,
-  `reproduce.py`, and the removal of what xcraft caches, `clean.py`.
+- `builds/` is how our packages are built: the identity of a build, `buildkey.py`, `buildid.py`, and of the
+  development builds, with their repositories, `devbuilds.py`, its scheduling, `scheduler.py`, its build tree,
+  `rpmbuild.py`, its checks, and whether two builds are the same, `checks.py`, `lint.py`, its cache, `cache.py`,
+  `ccache.py`, what a running build tells the other commands, `progress.py`, its reproduction, `reproduce.py`, and the
+  removal of what xcraft caches, `clean.py`.
 - `distribution/` is what we deliver: the snapshots, `publish.py`, the upstream packages signed again for those of
   final mode, `upstream_signed.py`, their upload, `upload.py`, contents, metalinks and mirrors, `contents.py`,
   `metalink.py`, `mirror.py`, the ISOs, `iso.py`, and what is pushed to the storage and pruned from it, `pushing.py`,
@@ -72,8 +73,8 @@ the locks there, within functions, as the one object all the commands share.
 - A **build key** identifies build inputs across configured architectures. `builds/buildkey.py` computes it from
   package contents, the recipe, locks, and dependency build IDs. `builds/buildid.py` assigns build numbers and handles
   accepted reuse, against the official branch the current one forks from, which `branches.py` tells;
-  `builds/devbuilds.py` adds development-build identities. `builds/cache.py` locates cached outputs using keys that also
-  account for release suffixes.
+  `builds/devbuilds.py` adds development-build identities, and makes their repositories. `builds/cache.py` locates
+  cached outputs using keys that also account for release suffixes.
 - A **snapshot** contains distribution repositories, with optional build repositories and installer ISOs.
   `distribution/publish.py` assembles repositories; `distribution/upload.py` publishes or republishes snapshots in
   remote storage. Package signatures protect whoever installs the distribution; signed tree manifests protect what
@@ -140,7 +141,7 @@ Paths below are relative to `xcraft/`.
 | Build identity, invalidation, reuse | `builds/buildkey.py`, `builds/buildid.py`, `branches.py`, `builds/devbuilds.py`, `builds/cache.py`, `commands/reuse.py` |
 | Build scheduling, execution, validation | `builds/scheduler.py`, `builds/progress.py`, `builds/rpmbuild.py`, `builds/checks.py`, `builds/lint.py`, `buildenv/container.py`; in `buildenv/scripts/`, `build.sh` and the recording scripts `record.py`, `made.py`, `rpmdeps.py`, `requires.py` |
 | Source downloads, imports, version bumps, patches | `packaging/sources.py`, `packaging/importer.py`, `commands/bump.py`, `packaging/release.py`, `packaging/patchset.py` |
-| Local RPM repositories or metadata | `buildenv/localrepo.py`, `buildenv/repodata.py`, `commands/repo.py` |
+| Local RPM repositories or metadata | `buildenv/localrepo.py`, `buildenv/repodata.py`, `builds/devbuilds.py`, `commands/repo.py` |
 | Snapshot assembly or publication | `distribution/publish.py` and `_Assembler`, `distribution/upload.py` and `Uploader`, with the snapshot files like the .repo ones; orchestration in `commands/publish.py`, its ISOs in `iso.pushed_snapshot_isos()` and `iso.check_emulated_isos()` |
 | Remote transfers, verified trees, upstream mirror | `storage/remote.py`, `storage/trees.py`, `buildenv/upstream_copy.py`, `distribution/pushing.py`, `commands/push.py`; directory HTML in `storage/pages.py` |
 | Signing or compiler-cache sharing | `signing.py`, `buildenv/rpmsign.py`, `builds/ccache.py` |

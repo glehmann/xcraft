@@ -1,4 +1,6 @@
-"""Development builds: the release suffixes of the packages whose build ID is not the main branch's."""
+"""Development builds: the release suffixes of the packages whose build ID is not the main branch's, and the
+repositories of the builds, signed for those of development builds.
+"""
 
 from __future__ import annotations
 
@@ -9,15 +11,22 @@ from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
 
+from xcraft.buildenv.container import ContainerError, run_dnf
 from xcraft.buildenv.graph import components
+from xcraft.buildenv.localrepo import REPO_FILE, LocalRepo, repo_id
+from xcraft.buildenv.rpmsign import check_signatures
 from xcraft.builds import buildid
 from xcraft.builds.buildid import proposed
 from xcraft.builds.buildkey import Inputs
-from xcraft.builds.cache import BuildError, cache_keys
+from xcraft.builds.cache import BuildError, builds_repo, cache_keys, cached_build, release_suffix
+from xcraft.display import print_log_line
+from xcraft.packages import is_debug
 from xcraft.project import write_atomically
+from xcraft.signing import KEY_FILE, run_signer
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from xcraft.buildenv.buildlock import BuildId
     from xcraft.project import Project
@@ -157,3 +166,72 @@ def built_dev_suffixes(project: Project) -> dict[str, str]:
         }
 
     return _suffixes(project, _current(project), last)
+
+
+def make_repo(project: Project, names: list[str], dest: Path, keys: dict[str, str], *, alone: bool = False) -> None:
+    """Make `dest` a repository with the builds of `names`, with their `keys`, and the extra upstream RPMs.
+
+    Check that everything they require is available, from this repository or from the
+    build environment's ones. With `alone`, the repository only has them, to install over a host's packages, and
+    they are checked with our other builds.
+    """
+    if missing := [name for name in names if not cached_build(project, name, keys[name]).exists()]:
+        msg = f"not built: {', '.join(missing)}"
+        raise BuildError(msg)
+    repo = LocalRepo(project, dest)
+    repo.reset(extra_upstream=not alone)
+    for name in names:
+        repo.add(cached_build(project, name, keys[name]))
+    repo.index()
+    checked, check = repo, f"--check {repo_id(project)}"
+    if alone:
+        checked = builds_repo(project, keys)
+        check += "".join(
+            f" --pkg {n}"
+            for name in names
+            for n in project.packages[name].built_names(release_suffix(keys[name]))
+            if not is_debug(n)
+        )
+    # without best=False, repoclosure only considers the newest version of each package, even when the
+    # priority of our repository makes dnf install an older one
+    checked.index()
+    try:
+        run_dnf(
+            project,
+            "repoclosure",
+            f"--refresh repoclosure --setopt=best=False {check}",
+            volumes=[f"{checked.path}:/xcraft-repo:ro"],
+            show="checking dependencies",
+            repos={"xcraft.repo": REPO_FILE.format(repo=repo_id(project))},
+        )
+    except ContainerError:
+        for line in (project.state / "logs/_repoclosure.log").read_text().splitlines():
+            if line.startswith(("package:", "  unresolved deps", "    ")):
+                print_log_line(line)
+        msg = "some dependencies cannot be satisfied"
+        raise BuildError(msg) from None
+
+
+DEV_KEY_FILE = "RPM-GPG-KEY-xcraft-test"
+"""The developer's key, in the repositories of development builds."""
+
+
+def sign_repo(project: Project, output: Path, developed: list[str], keys: dict[str, str]) -> list[str]:
+    """Sign the metadata of the repository `output` of the development builds `developed`, with their `keys`, by the
+    key of the command, and return the files of the public keys of the repository and of the signers of its packages,
+    which keep the signatures of their builds: of the key of the command, or of a former one.
+    """
+    signer, signers = run_signer(project), {}
+    for name in developed:
+        build = cached_build(project, name, keys[name])
+        rpms = [rpm.name for rpm in (build / "RPMS").rglob("*.rpm")]
+        public_key = signers.setdefault(build.parents[2].name, (build / KEY_FILE).read_text())
+        check_signatures(project, output, rpms, what="development packages", public_key=public_key)
+    signer.sign_file(output / "repodata/repomd.xml")
+    (output / DEV_KEY_FILE).write_text(signer.public_key())
+    files = [DEV_KEY_FILE]
+    for fingerprint, public_key in signers.items():
+        if fingerprint != signer.key:
+            (output / (file := f"{DEV_KEY_FILE}-{fingerprint}")).write_text(public_key)
+            files.append(file)
+    return files

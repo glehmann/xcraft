@@ -1,4 +1,4 @@
-"""The checks of the builds, and what they found, recorded in the lock.
+"""The checks of the builds, and what they found, recorded in the lock; whether two builds are the same.
 
 A build is checked against what was resolved for it, and what was parsed from
 its spec.
@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, TypeAdapter
 from rich.markup import escape
 
-from xcraft.buildenv import resolution
+from xcraft.buildenv import container, resolution
 from xcraft.buildenv.buildlock import load_builds, recordable, save_builds
 from xcraft.buildenv.graph import reachable
 from xcraft.buildenv.lock import Locked, load_lock
@@ -373,3 +373,25 @@ def record_build(project: Project, name: str, tree: Path, *, suffix: str) -> boo
         raise
     check_made(project, name, tree, suffix=suffix)
     return changed
+
+
+def compare(project: Project, name: str, build: tuple[Path, str], other: tuple[Path, str]) -> list[str]:
+    """Return how the builds of `name` in the directories of `build` and `other`, each with its release suffix, differ,
+    see buildenv/scripts/same.py, nothing when they are the same: compared in the image of the host, as they do not
+    depend on the architecture.
+    """
+    with project.tmp_dir("same") as work:
+        container.run(
+            project.on_host(),
+            "same",
+            f"python3 /xcraft/same.py /work/same.json /a {build[1]} /b {other[1]}",
+            volumes=[f"{build[0]}:/a:ro", f"{other[0]}:/b:ro", f"{work}:/work"],
+            show=f"comparing {name} to its build {other[1]}",
+        )
+        return json.loads((work / "same.json").read_text())
+
+
+def differences(project: Project, name: str, key: str, other: str) -> list[str]:
+    """Return how the cached builds of `name` with the keys `key` and `other` differ, see compare()."""
+    builds = cached_build(project, name, key), cached_build(project, name, other)
+    return compare(project, name, (builds[0], release_suffix(key)), (builds[1], release_suffix(other)))

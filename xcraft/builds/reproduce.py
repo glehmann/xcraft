@@ -6,7 +6,7 @@ import shutil
 from typing import TYPE_CHECKING
 
 from xcraft.buildenv.graph import build_order
-from xcraft.builds import ccache, scheduler
+from xcraft.builds import ccache, checks, scheduler
 from xcraft.builds.cache import BuildError, cached_build, cached_builds, release_suffix
 
 if TYPE_CHECKING:
@@ -23,7 +23,7 @@ def reproduce(
 ) -> dict[str, list[str]]:
     """Build the packages `names` again, each alone, against the same builds of their dependencies, without their
     compiler caches, but `with_caches`, and return how the rebuild of each differs from its build, see
-    scheduler.compare(): nothing when the same. With the caches, what they cache is the same by construction, copied
+    checks.compare(): nothing when the same. With the caches, what they cache is the same by construction, copied
     from them: only the rest is checked, like the links and the packaging, quickly.
 
     Their builds, and those of what they need, are made or fetched first, like xcraft build makes them, with the
@@ -80,7 +80,7 @@ def _again(
         if keys[name] != key:
             return [f"what its build recorded in the lock changed, and its key: {release_suffix(keys[name])}"]
         again = cached_build(project, name, key)
-        if found := scheduler.compare(project, name, (built, release_suffix(key)), (again, release_suffix(key))):
+        if found := checks.compare(project, name, (built, release_suffix(key)), (again, release_suffix(key))):
             again.rename(work / "again")
         return found
     finally:

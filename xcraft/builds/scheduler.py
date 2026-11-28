@@ -22,18 +22,16 @@ from rich.text import Text
 
 from xcraft.buildenv import container, pinned, resolution
 from xcraft.buildenv.buildlock import load_builds
-from xcraft.buildenv.container import ContainerError, built_image, run_dnf
+from xcraft.buildenv.container import ContainerError, built_image
 from xcraft.buildenv.graph import build_order, reachable
-from xcraft.buildenv.localrepo import REPO_FILE, LocalRepo, repo_id
 from xcraft.buildenv.lock import lock_path
-from xcraft.buildenv.rpmsign import check_signatures, sign_rpms
-from xcraft.builds import buildid, buildkey, ccache, lint, progress
+from xcraft.buildenv.rpmsign import sign_rpms
+from xcraft.builds import buildid, buildkey, ccache, checks, lint, progress
 from xcraft.builds.cache import (
     NOCHECK,
     BuildError,
     build_path,
     build_signers,
-    builds_repo,
     cache_keys,
     cached_build,
     deps_repo,
@@ -56,11 +54,9 @@ from xcraft.display import (
     in_ci,
     log_step,
     messages,
-    print_log_line,
     print_log_lines,
     tagged,
 )
-from xcraft.packages import is_debug
 from xcraft.packaging import links
 from xcraft.process import read_tail, thread_pool
 from xcraft.signing import KEY_FILE, run_signer
@@ -70,6 +66,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator
     from pathlib import Path
 
+    from xcraft.buildenv.localrepo import LocalRepo
     from xcraft.project import Project
 
 Status = Literal["cached", "stored", "fetched", "built", "reused", "failed", "skipped", "again"]
@@ -158,28 +155,6 @@ def _fetched_builds(project: Project, names: list[str], keys: dict[str, str]) ->
     # 4 at once, each downloading its files concurrently too
     with activity(f"downloading the builds of {len(names)} packages", log=True) as on_line, thread_pool(4) as pool:
         return {f"{n}/{keys[n]}" for n, found in zip(names, pool.map(fetched, names), strict=True) if found}
-
-
-def differences(project: Project, name: str, key: str, other: str) -> list[str]:
-    """Return how the cached builds of `name` with the keys `key` and `other` differ, see compare()."""
-    builds = cached_build(project, name, key), cached_build(project, name, other)
-    return compare(project, name, (builds[0], release_suffix(key)), (builds[1], release_suffix(other)))
-
-
-def compare(project: Project, name: str, build: tuple[Path, str], other: tuple[Path, str]) -> list[str]:
-    """Return how the builds of `name` in the directories of `build` and `other`, each with its release suffix, differ,
-    see buildenv/scripts/same.py, nothing when they are the same: compared in the image of the host, as they do not
-    depend on the architecture.
-    """
-    with project.tmp_dir("same") as work:
-        container.run(
-            project.on_host(),
-            "same",
-            f"python3 /xcraft/same.py /work/same.json /a {build[1]} /b {other[1]}",
-            volumes=[f"{build[0]}:/a:ro", f"{other[0]}:/b:ro", f"{work}:/work"],
-            show=f"comparing {name} to its build {other[1]}",
-        )
-        return json.loads((work / "same.json").read_text())
 
 
 def _stored_build(project: Project, name: str, key: str) -> bool:
@@ -802,14 +777,14 @@ class _Run:
     def _reproduced(self, name: str, key: str) -> str | None:
         """Return the release suffix of the build of the main branch, see _forked(), which the build of `name` with
         `key` made again, when it reuses it now, as xcraft reuse would, see buildid.reuse(): with the same package
-        directory, and the builds the same, see differences(), on the architecture of the command. The keys of those
-        built against it follow, and its new build is dropped.
+        directory, and the builds the same, see checks.differences(), on the architecture of the command. The keys of
+        those built against it follow, and its new build is dropped.
         """
         project = self.project
         if not (forked := self._forked(name)):
             return None
         try:
-            found = differences(project, name, key, forked)
+            found = checks.differences(project, name, key, forked)
         except (OSError, RuntimeError, ValueError) as e:  # built all the same, only not reused
             console.print(f"[yellow]{name}: not compared to its build {release_suffix(forked)}[/]: {escape(str(e))}")
             return None
@@ -965,72 +940,3 @@ def build(
     update_build_ids(project)  # with what the builds found
     # those to build again still, after the second attempt
     return [Result(r.name, "failed") if r.status == "again" else r for r in results], keys, autorev
-
-
-def make_repo(project: Project, names: list[str], dest: Path, keys: dict[str, str], *, alone: bool = False) -> None:
-    """Make `dest` a repository with the builds of `names`, with their `keys`, and the extra upstream RPMs.
-
-    Check that everything they require is available, from this repository or from the
-    build environment's ones. With `alone`, the repository only has them, to install over a host's packages, and
-    they are checked with our other builds.
-    """
-    if missing := [name for name in names if not cached_build(project, name, keys[name]).exists()]:
-        msg = f"not built: {', '.join(missing)}"
-        raise BuildError(msg)
-    repo = LocalRepo(project, dest)
-    repo.reset(extra_upstream=not alone)
-    for name in names:
-        repo.add(cached_build(project, name, keys[name]))
-    repo.index()
-    checked, check = repo, f"--check {repo_id(project)}"
-    if alone:
-        checked = builds_repo(project, keys)
-        check += "".join(
-            f" --pkg {n}"
-            for name in names
-            for n in project.packages[name].built_names(release_suffix(keys[name]))
-            if not is_debug(n)
-        )
-    # without best=False, repoclosure only considers the newest version of each package, even when the
-    # priority of our repository makes dnf install an older one
-    checked.index()
-    try:
-        run_dnf(
-            project,
-            "repoclosure",
-            f"--refresh repoclosure --setopt=best=False {check}",
-            volumes=[f"{checked.path}:/xcraft-repo:ro"],
-            show="checking dependencies",
-            repos={"xcraft.repo": REPO_FILE.format(repo=repo_id(project))},
-        )
-    except ContainerError:
-        for line in (project.state / "logs/_repoclosure.log").read_text().splitlines():
-            if line.startswith(("package:", "  unresolved deps", "    ")):
-                print_log_line(line)
-        msg = "some dependencies cannot be satisfied"
-        raise BuildError(msg) from None
-
-
-DEV_KEY_FILE = "RPM-GPG-KEY-xcraft-test"
-"""The developer's key, in the repositories of development builds."""
-
-
-def sign_repo(project: Project, output: Path, developed: list[str], keys: dict[str, str]) -> list[str]:
-    """Sign the metadata of the repository `output` of the development builds `developed`, with their `keys`, by the
-    key of the command, and return the files of the public keys of the repository and of the signers of its packages,
-    which keep the signatures of their builds: of the key of the command, or of a former one.
-    """
-    signer, signers = run_signer(project), {}
-    for name in developed:
-        build = cached_build(project, name, keys[name])
-        rpms = [rpm.name for rpm in (build / "RPMS").rglob("*.rpm")]
-        public_key = signers.setdefault(build.parents[2].name, (build / KEY_FILE).read_text())
-        check_signatures(project, output, rpms, what="development packages", public_key=public_key)
-    signer.sign_file(output / "repodata/repomd.xml")
-    (output / DEV_KEY_FILE).write_text(signer.public_key())
-    files = [DEV_KEY_FILE]
-    for fingerprint, public_key in signers.items():
-        if fingerprint != signer.key:
-            (output / (file := f"{DEV_KEY_FILE}-{fingerprint}")).write_text(public_key)
-            files.append(file)
-    return files
