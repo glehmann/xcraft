@@ -18,7 +18,6 @@ from xcraft import branches, buildid, buildkey, devbuilds
 from xcraft import build as building
 from xcraft.builds import BuildId, builds_path, load_builds, save_builds
 from xcraft.cache import cache_keys, cached_build
-from xcraft.commands import reuse as reuse_command
 from xcraft.iso import checkout_iso, dev_suffixes, iso_key, iso_name
 from xcraft.lock import Lock, load_lock, save_lock
 from xcraft.project import Project
@@ -751,7 +750,7 @@ def should_reuse_the_builds_built_against_a_changed_package_of_ours(root: Path) 
     # not once it has it, like built on a host of the architecture, and fetched
     key = cache_keys(project)["with-deps"]
     shutil.copytree(cached_build(project, "with-deps", key), cached_build(other, "with-deps", key))
-    assert reuse_command._missing(project, ["with-deps"]) == {}
+    assert building.missing_builds(project, ["with-deps"]) == {}
     # trivial itself is built again
     assert update() == {"trivial": 2, "with-deps": 1}
     # not a package changed otherwise

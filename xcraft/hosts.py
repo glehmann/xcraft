@@ -1,7 +1,10 @@
-"""The hosts reached over SSH: the test hosts of xcraft repo --host, and the builders, see xcraft.builders."""
+"""The hosts reached over SSH: the test hosts of xcraft repo --host, with the repositories of development builds
+copied to them, and the builders, see xcraft.builders.
+"""
 
 from __future__ import annotations
 
+import shlex
 import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -12,6 +15,7 @@ from xcraft import process
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+    from pathlib import Path
 
 
 @dataclass
@@ -50,6 +54,24 @@ def ssh_host(name: str) -> Host:
     return Host(name, f"{user}{url.hostname}", ["-p", str(port)] if port else [])
 
 
+REMOTE = "/var/local/xcraft"
+"""Where the repositories of development builds go on the test hosts, one per ID."""
+
+
+def kept_packages(installed: list[str], rpms: list[str]) -> list[tuple[str, str]]:
+    """Return the `installed` packages, as rpm -q gives them, which are not the builds of the repository `rpms`, but
+    of the same names, with them: after an upgrade, those installed are newer, or held.
+    """
+    built = {rpm.removesuffix(".rpm").rsplit("-", 2)[0]: rpm.removesuffix(".rpm") for rpm in rpms}
+    return sorted(
+        (nevra, built[name])
+        for nevra in installed
+        if " " not in nevra  # not the packages not installed
+        and (name := nevra.rsplit("-", 2)[0]) in built
+        and nevra != built[name]
+    )
+
+
 @contextmanager
 def connected(host: Host) -> Generator[Host]:
     """Connect to `host` once, asking for its password, if any, before the activity of the copy, and yield it with
@@ -64,3 +86,41 @@ def connected(host: Host) -> Generator[Host]:
             yield shared
         finally:
             process.run(["ssh", *shared.options, "-O", "exit", host.destination], check=False, capture=True)
+
+
+def copy_repo(host: Host, output: Path, ident: str) -> str:
+    """Copy the repository of development builds `ident` in `output` to `host`, with its .repo file, and return where
+    it is on the host.
+    """
+    remote = f"{REMOTE}/{ident}"
+    process.run(host.ssh(f"mkdir -p {remote}"), capture=True)
+    rsh = ["-e", shlex.join(["ssh", *host.options])] if host.options else []
+    process.run(["rsync", "-a", "--delete", *rsh, f"{output}/", f"{host.destination}:{remote}/"], capture=True)
+    process.run(host.ssh(f"install -m 644 {remote}/xcraft-{ident}.repo /etc/yum.repos.d/"), capture=True)
+    return remote
+
+
+def upgrade_packages(host: Host, output: Path, ident: str, binaries: list[str]) -> list[tuple[str, str]]:
+    """Upgrade the `binaries` installed on `host` from the repository `ident` of copy_repo(), removing its .repo file
+    then, and return those it keeps, see kept_packages().
+    """
+    remote = f"{REMOTE}/{ident}"
+    # those installed, upgraded, dnf upgrade failing on the others, and those obsoleting installed packages,
+    # installed, replacing them, like openvswitch3.7 replacing openvswitch, which dnf upgrade does not; then the
+    # .repo file removed, whatever happened, for the host to keep its usual repositories only
+    ours = " ".join(f"-e {shlex.quote(b)}" for b in binaries)
+    script = (
+        f"trap 'rm -f /etc/yum.repos.d/xcraft-{ident}.repo' EXIT\n"
+        f"names=$(rpm -q --qf '%{{NAME}}\\n' {shlex.join(binaries)} | grep -v ' ' || true)\n"
+        f"new=$(for p in {remote}/*.rpm; do\n"
+        "  rpm -qp --qf '[%{OBSOLETENAME}\\n]' \"$p\" 2>/dev/null |\n"
+        "    xargs -r rpm -q --qf '%{NAME}\\n' | grep -qv ' ' && rpm -qp --qf '%{NAME}\\n' \"$p\" 2>/dev/null\n"
+        f"done | grep -xF {ours} || true)\n"
+        'if [ -z "$names$new" ]; then echo "none of them is installed, nor obsoletes an installed package"; fi\n'
+        'if [ -n "$names" ]; then dnf -y upgrade --refresh $names || exit; fi\n'
+        'if [ -n "$new" ]; then dnf -y install --refresh $new; fi\n'
+    )
+    process.run(host.ssh(script))
+    query = f"rpm -q --qf '%{{NAME}}-%{{VERSION}}-%{{RELEASE}}.%{{ARCH}}\\n' {shlex.join(binaries)} || true"
+    installed = process.run(host.ssh(query), capture=True).stdout.splitlines()
+    return kept_packages(installed, sorted(p.name for p in output.glob("*.rpm")))

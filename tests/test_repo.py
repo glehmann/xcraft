@@ -12,8 +12,7 @@ from pathlib import Path
 import pytest
 
 from tests import xcraft
-from xcraft.commands.repo import _kept
-from xcraft.hosts import Host, connected, ssh_host
+from xcraft.hosts import Host, connected, kept_packages, ssh_host
 
 
 def should_report_newer_packages_kept_by_test_hosts() -> None:
@@ -23,7 +22,7 @@ def should_report_newer_packages_kept_by_test_hosts() -> None:
         "xen-libs-4.17-1+b3~4.qcow2.x86_64",  # newer, from another identifier
         "package qemu is not installed",
     ]
-    assert _kept(installed, rpms) == [("xen-libs-4.17-1+b3~4.qcow2.x86_64", "xen-libs-4.17-1+b3~2.dev.x86_64")]
+    assert kept_packages(installed, rpms) == [("xen-libs-4.17-1+b3~4.qcow2.x86_64", "xen-libs-4.17-1+b3~2.dev.x86_64")]
 
 
 def should_accept_test_hosts_with_their_ports() -> None:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shlex
 from pathlib import Path
 from typing import Annotated
 
@@ -10,21 +9,14 @@ import typer
 from rich.text import Text
 
 from xcraft import build as building
-from xcraft import process, vm
-from xcraft.cache import cached_build, release_suffix
+from xcraft import vm
+from xcraft.cache import release_suffix
 from xcraft.commands import Arch, Dev, Final, Jobs, Key, NoCheck, Packages, dev_ident, prepared_project, sign_builds
 from xcraft.display import COMMAND, activity, console
 from xcraft.graph import dependents
-from xcraft.hosts import Host, connected, ssh_host
+from xcraft.hosts import REMOTE, Host, connected, copy_repo, ssh_host, upgrade_packages
 from xcraft.packages import is_debug
 from xcraft.project import Project
-from xcraft.signing import KEY_FILE as BUILD_KEY
-from xcraft.signing import check_signatures, run_signer
-
-REMOTE = "/var/local/xcraft"
-"""Where the repositories of development builds go on the hosts, one per ID."""
-KEY_FILE = "RPM-GPG-KEY-xcraft-test"
-"""The developer's key, in the repositories of development builds."""
 
 
 def _hosts(hosts: list[str] | None) -> list[str] | None:
@@ -48,73 +40,13 @@ def _vm_host(project: Project) -> Host:
     return Host(f"the VM, on port {port}", vm.SSH_DESTINATION, vm.ssh_options(port))
 
 
-def _kept(installed: list[str], rpms: list[str]) -> list[tuple[str, str]]:
-    """Return the `installed` packages, as rpm -q gives them, which are not the builds of the repository `rpms`, but
-    of the same names, with them: after an upgrade, those installed are newer, or held.
-    """
-    built = {rpm.removesuffix(".rpm").rsplit("-", 2)[0]: rpm.removesuffix(".rpm") for rpm in rpms}
-    return sorted(
-        (nevra, built[name])
-        for nevra in installed
-        if " " not in nevra  # not the packages not installed
-        and (name := nevra.rsplit("-", 2)[0]) in built
-        and nevra != built[name]
-    )
-
-
 def _copy_to_host(host: Host, output: Path, ident: str, binaries: list[str], *, upgrade: bool) -> None:
-    """Copy the repository of development builds in `output` to `host`, with its .repo file, and maybe upgrade
-    `binaries`, removing the .repo file then.
-    """
-    remote = f"{REMOTE}/{ident}"
+    """Copy the repository of development builds in `output` to `host`, and maybe upgrade `binaries`, showing it."""
     with activity(f"copying the repository to {host.name}"):
-        process.run(host.ssh(f"mkdir -p {remote}"), capture=True)
-        rsh = ["-e", shlex.join(["ssh", *host.options])] if host.options else []
-        process.run(["rsync", "-a", "--delete", *rsh, f"{output}/", f"{host.destination}:{remote}/"], capture=True)
-        process.run(host.ssh(f"install -m 644 {remote}/xcraft-{ident}.repo /etc/yum.repos.d/"), capture=True)
+        remote = copy_repo(host, output, ident)
     console.print(f"[bold green]✓[/] repository on {host.name}, in {remote}")
-    if upgrade:
-        # those installed, upgraded, dnf upgrade failing on the others, and those obsoleting installed packages,
-        # installed, replacing them, like openvswitch3.7 replacing openvswitch, which dnf upgrade does not; then the
-        # .repo file removed, whatever happened, for the host to keep its usual repositories only
-        ours = " ".join(f"-e {shlex.quote(b)}" for b in binaries)
-        script = (
-            f"trap 'rm -f /etc/yum.repos.d/xcraft-{ident}.repo' EXIT\n"
-            f"names=$(rpm -q --qf '%{{NAME}}\\n' {shlex.join(binaries)} | grep -v ' ' || true)\n"
-            f"new=$(for p in {remote}/*.rpm; do\n"
-            "  rpm -qp --qf '[%{OBSOLETENAME}\\n]' \"$p\" 2>/dev/null |\n"
-            "    xargs -r rpm -q --qf '%{NAME}\\n' | grep -qv ' ' && rpm -qp --qf '%{NAME}\\n' \"$p\" 2>/dev/null\n"
-            f"done | grep -xF {ours} || true)\n"
-            'if [ -z "$names$new" ]; then echo "none of them is installed, nor obsoletes an installed package"; fi\n'
-            'if [ -n "$names" ]; then dnf -y upgrade --refresh $names || exit; fi\n'
-            'if [ -n "$new" ]; then dnf -y install --refresh $new; fi\n'
-        )
-        process.run(host.ssh(script))
-        query = f"rpm -q --qf '%{{NAME}}-%{{VERSION}}-%{{RELEASE}}.%{{ARCH}}\\n' {shlex.join(binaries)} || true"
-        installed = process.run(host.ssh(query), capture=True).stdout.splitlines()
-        for kept, built in _kept(installed, sorted(p.name for p in output.glob("*.rpm"))):
-            console.print(f"[yellow]warning[/]: {host.name} keeps {kept}, not {built}: newer, or held")
-
-
-def _sign_repo(project: Project, output: Path, developed: list[str], keys: dict[str, str]) -> list[str]:
-    """Sign the metadata of the repository `output` of the development builds `developed`, with their `keys`, by the
-    key of the command, and return the files of the public keys of the repository and of the signers of its packages,
-    which keep the signatures of their builds: of the key of the command, or of a former one.
-    """
-    signer, signers = run_signer(project), {}
-    for name in developed:
-        build = cached_build(project, name, keys[name])
-        rpms = [rpm.name for rpm in (build / "RPMS").rglob("*.rpm")]
-        public_key = signers.setdefault(build.parents[2].name, (build / BUILD_KEY).read_text())
-        check_signatures(project, output, rpms, what="development packages", public_key=public_key)
-    signer.sign_file(output / "repodata/repomd.xml")
-    (output / KEY_FILE).write_text(signer.public_key())
-    files = [KEY_FILE]
-    for fingerprint, public_key in signers.items():
-        if fingerprint != signer.key:
-            (output / (file := f"{KEY_FILE}-{fingerprint}")).write_text(public_key)
-            files.append(file)
-    return files
+    for kept, built in upgrade_packages(host, output, ident, binaries) if upgrade else []:
+        console.print(f"[yellow]warning[/]: {host.name} keeps {kept}, not {built}: newer, or held")
 
 
 def repo(
@@ -204,7 +136,7 @@ def repo(
     if developed and ident:
         url = baseurl or (f"file://{REMOTE}/{ident}" if targets else f"file://{output}")
         repo_file = output / f"xcraft-{ident}.repo"
-        gpgkey = " ".join(f"{url.rstrip('/')}/{file}" for file in _sign_repo(project, output, developed, keys))
+        gpgkey = " ".join(f"{url.rstrip('/')}/{file}" for file in building.sign_repo(project, output, developed, keys))
         repo_file.write_text(
             f"[xcraft-{ident}]\nname=xcraft development builds {ident}\nbaseurl={url}\n"
             f"enabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey={gpgkey}\nmetadata_expire=0\n"

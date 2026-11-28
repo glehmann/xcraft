@@ -60,7 +60,7 @@ from xcraft.lock import lock_path
 from xcraft.packages import is_debug
 from xcraft.process import read_tail, thread_pool
 from xcraft.rpmbuild import build_container, prepare_tree, remove_tree, root_replacements, run_build
-from xcraft.signing import KEY_FILE, run_signer
+from xcraft.signing import KEY_FILE, check_signatures, run_signer
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -247,6 +247,27 @@ def stored(project: Project, names: list[str], keys: dict[str, str]) -> dict[str
             return {f"{name}/{keys[name]}": stored for name, stored in zip(names, found, strict=True)}
     except remote.RemoteError:
         return {}
+
+
+def missing_builds(project: Project, names: list[str]) -> dict[str, list[str]]:
+    """Return the architectures of the project whose builds of `names` are neither cached nor in the remote storage, by
+    name: a reused build is never made again, and fails to build there, as the main branch never had it. Not those
+    whose specs exclude an architecture.
+    """
+    keys, missing = cache_keys(project), dict[str, list[str]]()
+    for platform in project.all_platforms():
+        wanted = [
+            n
+            for n in names
+            if n in platform.parsed
+            and not platform.parsed[n].excluded
+            and not cached_build(platform, n, keys[n]).exists()
+        ]
+        found = stored(platform, wanted, keys) if wanted and project.config.remote else {}
+        for name in wanted:
+            if not found.get(f"{name}/{keys[name]}"):
+                missing.setdefault(name, []).append(platform.arch)
+    return missing
 
 
 def _lock_state(project: Project) -> bytes:
@@ -982,3 +1003,28 @@ def make_repo(project: Project, names: list[str], dest: Path, keys: dict[str, st
                 print_log_line(line)
         msg = "some dependencies cannot be satisfied"
         raise BuildError(msg) from None
+
+
+DEV_KEY_FILE = "RPM-GPG-KEY-xcraft-test"
+"""The developer's key, in the repositories of development builds."""
+
+
+def sign_repo(project: Project, output: Path, developed: list[str], keys: dict[str, str]) -> list[str]:
+    """Sign the metadata of the repository `output` of the development builds `developed`, with their `keys`, by the
+    key of the command, and return the files of the public keys of the repository and of the signers of its packages,
+    which keep the signatures of their builds: of the key of the command, or of a former one.
+    """
+    signer, signers = run_signer(project), {}
+    for name in developed:
+        build = cached_build(project, name, keys[name])
+        rpms = [rpm.name for rpm in (build / "RPMS").rglob("*.rpm")]
+        public_key = signers.setdefault(build.parents[2].name, (build / KEY_FILE).read_text())
+        check_signatures(project, output, rpms, what="development packages", public_key=public_key)
+    signer.sign_file(output / "repodata/repomd.xml")
+    (output / DEV_KEY_FILE).write_text(signer.public_key())
+    files = [DEV_KEY_FILE]
+    for fingerprint, public_key in signers.items():
+        if fingerprint != signer.key:
+            (output / (file := f"{DEV_KEY_FILE}-{fingerprint}")).write_text(public_key)
+            files.append(file)
+    return files
