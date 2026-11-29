@@ -7,13 +7,13 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 
 | Command | Description |
 |---|---|
+| `xcraft import <pkg or srpm>... [--branch b] [--url u] [--repo r]` | Import the history of packages from their packaging repositories, or source RPMs, as the git branches `import/<pkg>/<branch>` to merge, new packages into `base/`, or `<r>/` |
+| `xcraft import --all` | Import again the packages which have import branches of histories, not of source RPMs only, on their branches |
 | `xcraft bump <pkg>... [-m message]` | Bump the release of packages, with a changelog entry, empty to fill in without `-m` |
 | `xcraft bump <pkg> --version v [-m message]` | Update a package to a new version, with the archive of its `Source0`, and the packages of the same version; the changelog entry is `Update to <v>` by default |
 | `xcraft patchset [repo] [--package p] [--base ref] [--first n]` | Update the patches of a package with the commits of the current git branch, from the developer's repository |
 | `xcraft link [tree...] [--package p]` | Link packages to their source trees, the git trees of their projects, to build them as they are, for the development builds, or show those linked (see [Linking a package to its source tree](builds.md#linking-a-package-to-its-source-tree)) |
 | `xcraft unlink [pkg...]` | Unlink packages from their source trees, all by default |
-| `xcraft import <pkg or srpm>... [--branch b] [--url u] [--repo r]` | Import the history of packages from their packaging repositories, or source RPMs, as the git branches `import/<pkg>/<branch>` to merge, new packages into `base/`, or `<r>/` |
-| `xcraft import --all` | Import again the packages which have import branches of histories, not of source RPMs only, on their branches |
 | `xcraft history <pkg>` | Show the commits changing a package, with `git log`: its directory, and its lines in `xcraft.builds` |
 
 ## Build environment
@@ -23,13 +23,14 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft lock` | Show the lock of upstream packages, the same for all the architectures, and the lock of the builds |
 | `xcraft lock --outdated [<pkg>...]` | Show what `--update` would change, without changing it, and fail then, for CI |
 | `xcraft lock --update [<pkg>...]` | Update locked packages, all or some (binary or source names), to the latest version all the architectures have, with its source package published, looked for natively, on any machine |
-| `xcraft reuse <pkg>... [--built-against <pkg>]` | Reuse the builds of the main branch despite changes, but to the packages' own directories, or despite updates of the `--built-against` packages only, upstream ones or ours they are built against (see [Reusing builds](builds.md#reusing-builds)) |
 | `xcraft graph <pkg> [--dependents] [--upstream] [--flat]` | Show the packages a package is built against as a tree, or the packages built against it; `--upstream` adds the upstream binary packages; `--flat` only lists them, ours in build order |
+| `xcraft reuse <pkg>... [--built-against <pkg>]` | Reuse the builds of the main branch despite changes, but to the packages' own directories, or despite updates of the `--built-against` packages only, upstream ones or ours they are built against (see [Reusing builds](builds.md#reusing-builds)) |
 
 ## Builds
 
 | Command | Description |
 |---|---|
+| `xcraft status [<pkg>...] [--local]`, or `st` | Show the version of each package not ready, of all with `--full`, or of the given ones, with its build number and development build suffix, and whether its build is ready, built or fetched, or being built or queued by a running build, here or on the builder of the architecture, or built there, not back yet, or fetchable from the remote storage, unless `--local`; read-only: the lock updates it needs stay in memory, for the next command to save |
 | `xcraft build [<pkg>...]` | Build packages, all by default, and the packages they need, skipping what is already built |
 | `xcraft build <pkg> --no-deps` | Build only the given packages |
 | `xcraft build <pkg> --dune-cache` | Build with the cache of dune, for the development builds of a developer iterating on a package: faster, but never the same as the builds of the main branch, nor reusing them |
@@ -45,18 +46,17 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft build [<pkg>...] --dev NAME` / `--final` | Development builds with another name than `dev`, or `$XCRAFT_DEV`; or final builds, without development suffixes (see [Development builds](builds.md#development-builds)) |
 | `xcraft build [<pkg>...] --lint` | Also lint the binary packages of the development builds, as those of the final builds are (see [Lint](builds.md#lint)) |
 | `xcraft build [<pkg>...] --nocheck` | Without running the tests of the specs, their `%check`, for faster iterations; also for `repo`, `iso` and `boot`, not with `--final` (see [Builds without their tests](builds.md#builds-without-their-tests)) |
-| `xcraft repo <pkg>... [--dependents]` | When they have development builds, a repository of them alone, for test hosts |
-| `xcraft repo <pkg>... --host h [--upgrade]` | The same, copied to test hosts over ssh, `ssh://[user@]host[:port]` for another port, and upgraded there |
-| `xcraft repo <pkg>... --vm [--upgrade]` | The same, for the VM `xcraft boot` installed, running |
-| `xcraft repo [<pkg>...] [--output dir]` | Build packages, all by default, and what they need, put them in a repository, and check that everything they require is available |
-| `xcraft status [<pkg>...] [--local]`, or `st` | Show the version of each package not ready, of all with `--full`, or of the given ones, with its build number and development build suffix, and whether its build is ready, built or fetched, or being built or queued by a running build, here or on the builder of the architecture, or built there, not back yet, or fetchable from the remote storage, unless `--local`; read-only: the lock updates it needs stay in memory, for the next command to save |
 | `xcraft log <pkg> [--step build] [--grep regex] [--last/-n n]` | Show the log of the build of a package ready for its inputs, built here or fetched, or else of its last build here, like a failed one, in `$PAGER` on a terminal |
 | `xcraft log <pkg> -f` | Follow the log of a running build, until it ends |
 | `xcraft shell <pkg>` | Open a shell in the build tree of a package, given by name or by a path in its directory, like `xcraft shell .` in it, with its build dependencies installed and its sources prepared, where `rpmbuild -ba SPECS/<spec>` builds it in the root of the builds, with the network, unlike the builds, `dnf install` installs other packages in that root, `dnf --enablerepo='*' install` upstream packages not pinned yet, to try them, and `root` opens a shell in the root, the commands shown before the prompt |
 | `xcraft lint [<pkg>...] [--dev NAME \| --final]` | Lint the specs of packages, all by default, and the binary packages of their builds, when built, with rpmlint and Fedora's rules; fails on errors (see [Lint](builds.md#lint)) |
 | `xcraft lint --spec <file>` | Lint one spec as it is on disk, without its builds, printing only what rpmlint finds: for the scripts (see [In the editors](builds.md#in-the-editors)) |
-| `xcraft lsp` | Run the language server of the specs, rpmls, for the editors (see [In the editors](builds.md#in-the-editors)) |
 | `xcraft reproduce [<pkg>...] [--with-caches] [--dev NAME \| --final] [--local]` | Build the packages again, all by default, alone, without their compiler caches nor anything fetched, and check that they are the same as their builds, which must be ready, built or in the remote storage; keeping the rebuilds which differ in `.xcraft/reproduce/` (see [Reproducible builds](builds.md#reproducible-builds)) |
+| `xcraft repo <pkg>... [--dependents]` | When they have development builds, a repository of them alone, for test hosts |
+| `xcraft repo <pkg>... --host h [--upgrade]` | The same, copied to test hosts over ssh, `ssh://[user@]host[:port]` for another port, and upgraded there |
+| `xcraft repo <pkg>... --vm [--upgrade]` | The same, for the VM `xcraft boot` installed, running |
+| `xcraft repo [<pkg>...] [--output dir]` | Build packages, all by default, and what they need, put them in a repository, and check that everything they require is available |
+| `xcraft lsp` | Run the language server of the specs, rpmls, for the editors (see [In the editors](builds.md#in-the-editors)) |
 | `xcraft clean [<pkg>...] [-n] [--current-builds] [--ccache] [--dune-cache] [--unused-sources] [--shared] [--keep-days DAYS]` | Remove the build trees and outdated builds, signed or not, of the given packages or all, with what they share: temporary files, outdated ISOs and metadata, checks and downloads, logs of removed packages; the flags also remove the current builds, compiler caches, caches of dune, source archives no package has, and the images and pinned repositories of the machine but the checkout's; `--keep-days` keeps the outdated builds, ISOs, metadata and archives used in the last DAYS days; `-n` shows what would be removed |
 
 ## Distribution
@@ -65,11 +65,11 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 |---|---|
 | `xcraft contents [--set s] [--json] [--why <pkg>] [--diff <ref>] [--diff-stage <remote>@<stage>[/<snapshot>]] [--markdown]` | Show the packages the snapshot of the checkout would have, without building: by set, `base`, `build` and their sources, `iso` and `install.img`; why a package is in each set; or what changed since a git revision, or a published snapshot, see contents-design.md |
 | `xcraft iso [<pkg>...] [--netinstall] [--output f] [-V id] [--locked] [--dev NAME \| --final] [--nocheck] [--local]` | Make the installation ISO, from a local snapshot (see [Installation ISO](iso.md)), on the builder of the architecture, if any, unless `--local`; with packages, a partial one, `...-partial.iso`, of those built only and of the latest builds of the others, to iterate quickly |
+| `xcraft publish [repos\|isos] [--stage s] [--locked] [--local] [--dev-key] [--dev NAME] [--arch a] [--summary FILE] [--fetch-only]` | Publish a snapshot of the distribution, its repositories and its ISOs, or only those given, for all the architectures or `--arch`, as the stage's latest one; a `--local` one is of the host's architecture by default; `--dev` in dev mode, like the CI of a pull request; `--summary` writes where it is published, as Markdown; `--fetch-only` fails rather than build a package or make an ISO the remote storage misses, for a promotion |
+| `xcraft maint start [<release>] [--stage stable] [--at <commit>] [--name <branch>]` | Make the maintenance branch of a release, `maint/<release>` or `--name`, at the commit of its latest snapshot, see [Maintenance branches](builds.md#maintenance-branches) |
 | `xcraft mirror DIR --stage s [--check] [--from main\|dev]` | Copy the latest snapshots of a stage to DIR, for the mirrors to sync from by rsync, or check the copy against its manifests |
 | `xcraft unpublish --stage s [--to main\|dev]` | Remove a stage of the remote storage, all its snapshots, like that of a closed pull request |
 | `xcraft prune [--keep-days DAYS] [-n] [--to main\|dev]` | Remove the builds of the remote storage no publication has, and the ISOs pushed no snapshot of the ISOs has, pushed more than DAYS days ago, 15 by default, like a weekly job of CI |
-| `xcraft publish [repos\|isos] [--stage s] [--locked] [--local] [--dev-key] [--dev NAME] [--arch a] [--summary FILE] [--fetch-only]` | Publish a snapshot of the distribution, its repositories and its ISOs, or only those given, for all the architectures or `--arch`, as the stage's latest one; a `--local` one is of the host's architecture by default; `--dev` in dev mode, like the CI of a pull request; `--summary` writes where it is published, as Markdown; `--fetch-only` fails rather than build a package or make an ISO the remote storage misses, for a promotion |
-| `xcraft maint start [<release>] [--stage stable] [--at <commit>] [--name <branch>]` | Make the maintenance branch of a release, `maint/<release>` or `--name`, at the commit of its latest snapshot, see [Maintenance branches](builds.md#maintenance-branches) |
 
 ## Machines
 
@@ -86,7 +86,6 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | Command | Description |
 |---|---|
 | `xcraft login [<remote>]` / `xcraft logout [<remote>]` | Store, once checked, or remove the S3 credentials of a remote storage, `dev` by default, in the desktop keyring, under their name, `credentials` in `xcraft.toml`, or else the S3 endpoint: those of all the remotes of the same name, whose buckets `login` shows readable or not |
-| `xcraft verify [<path>...] [--remote <name>] [--published] [--fix]` | Check that the files xcraft stored are intact: the local caches, or a remote storage with `--remote`, whose source archives, builds, ISOs and other files are downloaded and compared with their recorded checksums; the published repositories and ISOs too with `--published`; only under the given paths, if any. `--fix` uploads again what the local caches have an identical copy of, or else deletes it, for the next push to upload it again |
 | `xcraft push --from private --to main` | Copy from the private storage, server-side, the source archives and the final builds of the checkout main does not have, for a release under embargo |
 | `xcraft push` | Upload everything the remote storage misses: the source archives and the builds of all packages, with the `index.html` pages of their directories, and the resolutions |
 | `xcraft push sources [<pkg>...] [--check] [--to main\|dev]` | Upload cached sources, or check the selected bucket; defaults to dev |
@@ -100,6 +99,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft fetch sources [<pkg>...]` | Download the source archives missing from the source cache, from the remote storage, or else from the source of the spec with their URL |
 | `xcraft fetch builds [<pkg>...]` | Download the current builds missing from the build cache |
 | `xcraft fetch ccache [<pkg>...]` | Add to the local compiler caches of the packages the entries of the remote storage |
+| `xcraft verify [<path>...] [--remote <name>] [--published] [--fix]` | Check that the files xcraft stored are intact: the local caches, or a remote storage with `--remote`, whose source archives, builds, ISOs and other files are downloaded and compared with their recorded checksums; the published repositories and ISOs too with `--published`; only under the given paths, if any. `--fix` uploads again what the local caches have an identical copy of, or else deletes it, for the next push to upload it again |
 
 ## Setup
 

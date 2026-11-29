@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Annotated, ClassVar
 import typer
 from rich.text import Text
 from typer import _completion_shared
+from typer.core import TyperGroup
 
 from xcraft import process
 from xcraft.commands import (
@@ -55,6 +56,8 @@ from xcraft.display import console, known_commands, messages
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from typer._click import Context
+
 # Typer's Rich help does not use Click's max_content_width: its width, from $TERMINAL_WIDTH, which typer.rich_utils
 # reads once imported, for the help and the errors only, rather than at each start, like for each completion.
 os.environ["TERMINAL_WIDTH"] = str(min(120, console.width, int(os.environ.get("TERMINAL_WIDTH") or 120)))
@@ -72,45 +75,59 @@ complete --command %(prog_name)s --no-files --condition __%(complete_func)s \\
 this one once only, its condition getting them, which its arguments give, for each completion."""
 _completion_shared._completion_scripts["fish"] = _FISH_COMPLETION  # noqa: SLF001, which typer has no API to change
 
+_ORDER: dict[str, int] = {}
+"""The position of each command in its panel, by name, see _Group."""
+
+
+class _Group(TyperGroup):
+    """The commands in the order of their panels, rather than typer's, which lists the groups after the commands."""
+
+    def list_commands(self, ctx: Context) -> list[str]:
+        return sorted(super().list_commands(ctx), key=lambda name: _ORDER.get(name, len(_ORDER)))
+
+
 app = typer.Typer(
+    cls=_Group,
     help="Build the XCP-ng distribution.",
     no_args_is_help=True,
     context_settings={"help_option_names": ["-h", "--help"]},
 )
-# the panels along the pipeline, like the packages of the code, see docs/code-overview.md; in each, typer lists the
-# commands before the groups of commands
+# the panels along the pipeline, like the packages of the code, see docs/code-overview.md; in each, the commands in
+# the order of their use
 for panel, commands in {
-    "Packaging": [bump.bump, patchset.patchset, link.link, link.unlink, import_.import_, history.history],
-    "Build environment": [lock.lock, reuse.reuse, graph.graph],
+    "Packaging": [import_.import_, bump.bump, patchset.patchset, link.link, link.unlink, history.history],
+    "Build environment": [lock.lock, graph.graph, reuse.reuse],
     "Builds": [
-        build.build,
-        repo.repo,
         status.status,
+        build.build,
         log.log,
         shell.shell,
         lint.lint,
-        lsp.lsp,
         reproduce.reproduce,
+        repo.repo,
+        lsp.lsp,
         clean.clean,
     ],
     "Distribution": [
         contents.contents_,
         iso.iso,
+        publish.app,
+        maint.app,
         mirror.mirror,
         unpublish.unpublish,
         prune.prune,
-        publish.app,
-        maint.app,
     ],
     "Machines": [boot.boot, vm.app],
-    "Storage": [login.login, login.logout, verify.verify, push.app, fetch.app],
+    "Storage": [login.login, login.logout, push.app, fetch.app, verify.verify],
     "Setup": [doctor.doctor, key.app],
 }.items():
     for command in commands:
         if isinstance(command, typer.Typer):
             app.add_typer(command, rich_help_panel=panel)
+            _ORDER[str(command.info.name)] = len(_ORDER)
         else:
-            app.command(command.__name__.removesuffix("_"), rich_help_panel=panel)(command)
+            app.command(name := command.__name__.removesuffix("_"), rich_help_panel=panel)(command)
+            _ORDER[name] = len(_ORDER)
 app.command("st", hidden=True)(status.status)
 app.command("keys", hidden=True)(build.keys)
 
