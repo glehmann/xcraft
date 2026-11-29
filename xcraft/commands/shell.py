@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 
 from xcraft.builds import rpmbuild
-from xcraft.commands import Arch, Maintenance, complete_package, prepared_project, unprepared_project
+from xcraft.commands import Arch, Local, Maintenance, complete_package, prepared_project, unprepared_project
 from xcraft.machines import builders
 from xcraft.project import Project
 
@@ -34,10 +34,7 @@ def shell(
         ),
     ],
     arch: Arch = None,
-    local: Annotated[
-        bool,
-        typer.Option("--local", help="On this machine, rather than on the builder of the architecture, if any."),
-    ] = False,
+    local: Local = False,
     _maintenance: Maintenance = None,
 ) -> None:
     """Open a shell in the build environment of a package, its sources prepared, where rpmbuild -ba SPECS/<spec> builds

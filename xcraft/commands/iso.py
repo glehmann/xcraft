@@ -12,6 +12,7 @@ from xcraft.commands import (
     Dev,
     Final,
     Key,
+    Local,
     Locked,
     Maintenance,
     NoCheck,
@@ -24,11 +25,6 @@ from xcraft.distribution.iso import checkout_iso, checkout_iso_key
 from xcraft.machines import builders
 from xcraft.project import Project
 from xcraft.signing import iso_signer
-
-Local = Annotated[
-    bool,
-    typer.Option("--local", help="Make it on this machine, rather than on the builder of the architecture, if any."),
-]
 
 
 def made_iso(

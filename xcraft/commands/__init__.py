@@ -194,6 +194,11 @@ Final = Annotated[
 Locked = Annotated[bool, typer.Option("--locked", help="Fail rather than change the locks, for CI.")]
 
 
+Local = Annotated[
+    bool, typer.Option("--local", help="On this machine, rather than on the builder of the architecture, if any.")
+]
+
+
 NoCheck = Annotated[
     bool,
     typer.Option(
