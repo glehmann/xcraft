@@ -29,11 +29,8 @@ def pinned_rpm(name: str, pin: dict) -> Path:
 
 def sha256(path: Path) -> str:
     """Return the SHA-256 of the file `path`."""
-    digest = hashlib.sha256()
     with path.open("rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def download(arch: str, pins: dict[str, dict], *, partial: bool = False) -> None:
