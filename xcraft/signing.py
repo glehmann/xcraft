@@ -210,13 +210,6 @@ def snapshot_signer(
     return signer
 
 
-def iso_signer(project: Project, key: str | None) -> Signer:
-    """Return the key signing the ISO of the checkout: `key`, or the default one, see key_signer(), or else the
-    developer's, made now.
-    """
-    return key_signer(project, key) or new_dev_key(project)
-
-
 def create_dev_key(project: Project, name: str) -> Signer:
     """Make the developer's key for development builds, `name` being its user id, and return its signer."""
     keyring = dev_keyring(project)

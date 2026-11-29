@@ -24,7 +24,7 @@ from xcraft.display import console
 from xcraft.distribution.iso import checkout_iso, checkout_iso_key
 from xcraft.machines import builders
 from xcraft.project import Project
-from xcraft.signing import iso_signer
+from xcraft.signing import build_signer
 
 
 def made_iso(
@@ -47,7 +47,7 @@ def made_iso(
     if unknown := sorted(set(only or []) - project.package_dirs.keys()):
         msg = f"unknown package(s): {', '.join(unknown)}"
         raise typer.BadParameter(msg)
-    signer = iso_signer(project, key)
+    signer = build_signer(project, key, final=False)
     sign_builds(project, key, final=ident is None, signer=signer)
     if not local and (host := builders.builders().get(project.arch)):
         if ident is None or key:
