@@ -33,8 +33,8 @@ if TYPE_CHECKING:
 
 
 _COUNTERS = TypeAdapter(dict[str, tuple[int, str, str]])
-"""The counters of the development builds, by package and build number: the counter, and the fingerprint and the
-identifier of the last one, in .xcraft/dev-builds.json, see _suffixes()."""
+"""The counters of the development builds, by package, epoch-version-release and build number: the counter, and the
+fingerprint and the identifier of the last one, in .xcraft/dev-builds.json, see _suffixes()."""
 
 
 def _counters(project: Project) -> dict[str, tuple[int, str, str]]:
@@ -72,7 +72,8 @@ def _suffixes(
     inputs, ids, final, developed = current
     suffixes: dict[str, str] = {}
     for component in components(inputs.deps):  # the dependencies first
-        if not (members := {name: f"{name} {ids[name].build}" for name in sorted(component & developed)}):
+        members = {name: f"{name} {ids[name].evr} {ids[name].build}" for name in sorted(component & developed)}
+        if not members:
             continue
         keys = cache_keys(project, suffixes, ids=ids, inputs=inputs)
         outside = {dep: keys[dep] for name in component for dep in inputs.deps[name] - component}
@@ -100,12 +101,12 @@ def dev_keys(
     development builds, ``~<n>.<ident>``, and those suffixes: of the packages whose build ID is not the main branch's,
     see xcraft.builds.buildid, or none for final builds, without `ident`.
 
-    The counter <n> of a package and build number goes up when the inputs of its build, those of the development builds
-    it is built against included, or `ident` change, so that a development build upgrades the previous ones, whatever
-    their identifiers, and a build of the same inputs is cached: the suffixes are those the builds have, or would have,
-    until keep_built() keeps the counters of new ones. The developed packages of a component, built against each other,
-    have the same counter, the next one when one of them changed. The `hashes` of the package directories are those of
-    now by default.
+    The counter <n> of a package, epoch-version-release and build number, from 1 for a new one, goes up when the inputs
+    of its build, those of the development builds it is built against included, or `ident` change, so that a development
+    build upgrades the previous ones, whatever their identifiers, and a build of the same inputs is cached: the suffixes
+    are those the builds have, or would have, until keep_built() keeps the counters of new ones. The developed packages
+    of a component, built against each other, have the same counter, the next one when one of them changed. The `hashes`
+    of the package directories are those of now by default.
 
     $XCRAFT_DEV_COUNTER gives the counter of all the development builds instead, like the run number of a CI
     workflow, which only grows, as CI keeps nothing between its runs.

@@ -574,6 +574,12 @@ def should_number_dependents_again_when_their_dependencies_change(root: Path) ->
     git(root, "checkout", "--", "xcraft.builds")
     assert xcraft("build", "--dry-run") == (0, "0 to build, 2 cached\n")
     assert built() == []
+    # yet another release: from 1 again, for the counter too
+    spec.write_text(spec.read_text().replace("Release: 2%{?dist}", "Release: 3%{?dist}"))
+    assert built() == [
+        "trivial-1.0-3+b1~1.dev.xcpng8.99.noarch.rpm",
+        "with-deps-1.0-1+b2~2.dev.xcpng8.99.noarch.rpm",
+    ]
 
 
 def should_count_builds_with_the_inputs_they_had(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
