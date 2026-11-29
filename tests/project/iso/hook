@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""The hook of the ISO of the tests, see xcraft/buildenv/scripts/iso.py: what it gets, written where the tests check it."""
+"""The ISO hook of the tests, see xcraft/buildenv/scripts/iso.py: what it gets, written where the tests check it."""
 
 import json
 import subprocess
