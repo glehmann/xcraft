@@ -201,24 +201,12 @@ def _verified_image(tree: Path) -> Image:
     return image
 
 
-def _copy_iso(
-    project: Project,
-    tree: Path,
-    output: Path | None,
-    *,
-    netinstall: bool,
-    signer: Signer | None,
-    dev: str | None,
-    partial: bool = False,
-) -> Path:
-    """Give the cached ISO in `tree` as `output`, or with its name in .xcraft/iso/ by default, and return it: a hard
-    link to it, not a copy, on the same file system, like in .xcraft/: read-only, not to change the cache through it.
+def _copy_iso(project: Project, tree: Path, output: Path | None, name: str) -> Path:
+    """Give the cached ISO in `tree` as `output`, or as `name` in .xcraft/iso/ by default, and return it: a hard link
+    to it, not a copy, on the same file system, like in .xcraft/: read-only, not to change the cache through it.
     """
     image = _verified_image(tree)
-    output = (
-        output
-        or project.state / "iso" / iso_name(project, netinstall=netinstall, signer=signer, dev=dev, partial=partial)
-    ).absolute()
+    output = (output or project.state / "iso" / name).absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
     signature = output.with_name(f"{output.name}.asc")
     signature.unlink(missing_ok=True)
@@ -237,29 +225,20 @@ def _copy_iso(
     return output
 
 
-def _existing_iso(
-    project: Project,
-    key: str,
-    output: Path | None,
-    *,
-    netinstall: bool,
-    signer: Signer | None,
-    dev: str | None,
-    partial: bool = False,
-) -> Path | None:
-    """Return the ISO of `key`, copied to `output`, when cached or in the remote storage, which has none of
-    development builds `dev`.
+def _existing_iso(project: Project, key: str, output: Path | None, name: str, *, fetch: bool = True) -> Path | None:
+    """Return the ISO of `key`, copied to `output` or as `name`, when cached or, with `fetch`, in the remote storage,
+    which has none of development builds, nor partial ones.
     """
     tree = cached_iso(project, key)
     if tree.exists():
         os.utime(tree)  # used, see xcraft clean --keep-days
-        return _copy_iso(project, tree, output, netinstall=netinstall, signer=signer, dev=dev, partial=partial)
-    if not project.config.remote or dev or partial:
+        return _copy_iso(project, tree, output, name)
+    if not project.config.remote or not fetch:
         return None
     try:
         with activity("looking for the ISO in the remote storage") as on_line:
             if trees.fetch_tree(project, iso_path(project, key), tree, on_line):
-                return _copy_iso(project, tree, output, netinstall=netinstall, signer=signer, dev=None)
+                return _copy_iso(project, tree, output, name)
     except remote.RemoteError as e:
         console.print(f"[yellow]remote storage unavailable, making the ISO locally[/]: {escape(str(e))}")
     return None
@@ -270,7 +249,7 @@ def _snapshot_iso_keys(project: Project, *, signer: Signer | None, dev: str | No
     snapshot_isos(), the same as xcraft iso makes: of dev mode with the development builds `dev`, keeping the
     signatures of our builds.
     """
-    keep, dev = dev is not None, dev if dev_suffixes(project, dev) else None
+    dev, _, keep = _modes(project, dev, nocheck=False)
     return [iso_key(project, netinstall=n, volid=None, signer=signer, dev=dev, keep=keep) for n in (False, True)]
 
 
@@ -505,8 +484,8 @@ def _snapshot_iso(
         publish.check_checkout(project, checkout)
         modes = {"netinstall": netinstall, "volid": volid, "signer": signer, "dev": dev, "nocheck": nocheck}
         key = iso_key(project, **modes, keep=keep, partial=partial)
-        named = {"netinstall": netinstall, "signer": signer, "dev": dev, "partial": partial is not None}
-        if found := _existing_iso(project, key, output, **named):
+        name = iso_name(project, netinstall=netinstall, signer=signer, dev=dev, partial=partial is not None)
+        if found := _existing_iso(project, key, output, name, fetch=not dev and partial is None):
             return found
         made = _assemble_iso(project, snapshot, netinstall=netinstall, volid=volid, signer=signer, keep=keep)
         if key != iso_key(project, **modes, keep=keep, partial=partial):
@@ -524,7 +503,7 @@ def _snapshot_iso(
             tree.parent.mkdir(parents=True, exist_ok=True)
             if not tree.exists():
                 staged.rename(tree)
-        return _copy_iso(project, tree, output, **named)
+        return _copy_iso(project, tree, output, name)
 
 
 def snapshot_isos(
@@ -684,28 +663,18 @@ def checkout_iso(
     builds, see publish.partial_keys(), with a key and a name of its own, which tell it apart from the checkout's.
     """
     with project.exclusive():
+        # of a partial one, by the keys of the builds it would have, like once made on a builder
+        key = checkout_iso_key(
+            project, netinstall=netinstall, volid=volid, signer=signer, dev=dev, nocheck=nocheck, only=only
+        )
         dev, nocheck, keep = _modes(project, dev, nocheck=nocheck)
-        key = iso_key(project, netinstall=netinstall, volid=volid, signer=signer, dev=dev, nocheck=nocheck, keep=keep)
-        if only is not None:  # by the keys of the builds it would have, like once made on a builder
-            partial = publish.partial_keys(project, only, dev)[0]
-            key = iso_key(
-                project,
-                netinstall=netinstall,
-                volid=volid,
-                signer=signer,
-                dev=dev,
-                nocheck=nocheck,
-                keep=keep,
-                partial=partial,
-            )
-        named = {"netinstall": netinstall, "signer": signer, "dev": dev, "partial": only is not None}
-        if found := _existing_iso(project, key, output, **named):
+        name = iso_name(project, netinstall=netinstall, signer=signer, dev=dev, partial=only is not None)
+        if found := _existing_iso(project, key, output, name, fetch=not dev and only is None):
             return found
         for ci in [] if dev or not published or only is not None else _build_signers(project):
             ci_key = iso_key(project, netinstall=netinstall, volid=volid, signer=ci)
-            if ci.key != (signer and signer.key) and (
-                found := _existing_iso(project, ci_key, output, netinstall=netinstall, signer=ci, dev=None)
-            ):
+            ci_name = iso_name(project, netinstall=netinstall, signer=ci)
+            if ci.key != (signer and signer.key) and (found := _existing_iso(project, ci_key, output, ci_name)):
                 return found
         check_iso_config(project)  # before the snapshot
         resolution.prepare(project)
