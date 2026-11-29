@@ -73,7 +73,7 @@ def file_name(name: str, pin: Pin) -> str:
 
 
 @functools.cache
-def _volume(name: str) -> Path:
+def volume(name: str) -> Path:
     """Return the directory of the podman volume `name`, made if needed, once by process."""
     process.run(["podman", "volume", "create", "--ignore", name], capture=True)  # or made by another command
     inspect = ["podman", "volume", "inspect", "--format", "{{.Mountpoint}}", name]
@@ -82,7 +82,7 @@ def _volume(name: str) -> Path:
 
 def _store() -> Path:
     """Return the store, made if needed."""
-    return _volume(VOLUME)
+    return volume(VOLUME)
 
 
 def _from_copies(project: Project, pinned: dict[str, Pin], directory: Path) -> bool:

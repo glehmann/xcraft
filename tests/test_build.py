@@ -1360,7 +1360,7 @@ def should_download_again_pinned_packages_damaged_in_the_store() -> None:
 @pytest.mark.usefixtures("root")
 def should_clean_the_repositories_of_pins_no_checkout_uses(request: pytest.FixtureRequest) -> None:
     project = Project.find()
-    used = {pinned.repository(project), pinned.repository(project, container._image_pins(project))}
+    used = {pinned.repository(project), pinned.repository(project, container._pins(project, "image"))}
     assert {repo.name for repo in used} <= container.checkout_repositories(project)
     store = request.getfixturevalue("store")  # of its own, once those of the checkout are used
     for repo, rpms in {"current": ["a", "b"], "old": ["b", "c"], "used": ["d"], ".partial.1": ["e"]}.items():

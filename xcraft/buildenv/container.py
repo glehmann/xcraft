@@ -189,16 +189,13 @@ def _tools_project(project: Project) -> Project:
     return project if project.native else project.on_host()
 
 
-def _image_pins(project: Project) -> dict[str, Pin]:
-    """Return the pinned binary packages of the image of the platform, around its root: its tools."""
+def _pins(project: Project, kind: str) -> dict[str, Pin]:
+    """Return the pinned binary packages of the platform of the list `kind` of the lock: of its image, around its
+    root, its tools; of its root, where its builds run; or of the side image `kind`, but those of its build environment
+    image.
+    """
     pins = pinned.pins(project)
-    return {name: pins[name] for name in cached_lock(project).image.get(project.arch, [])}
-
-
-def _root_pins(project: Project) -> dict[str, Pin]:
-    """Return the pinned binary packages of the root of the image of the platform, where its builds run."""
-    pins = pinned.pins(project)
-    return {name: pins[name] for name in cached_lock(project).root.get(project.arch, [])}
+    return {name: pins[name] for name in getattr(cached_lock(project), kind).get(project.arch, [])}
 
 
 def _pins_list(pins: dict[str, Pin]) -> str:
@@ -232,7 +229,7 @@ def _tools_definition(project: Project) -> tuple[str, dict[str, str], dict[str, 
     files = {
         "Containerfile": (BUILDENV / "Containerfile").read_text(),
         "pinned.repo": pinned.REPO_FILE,
-        "pins.list": _pins_list(_image_pins(project)),
+        "pins.list": _pins_list(_pins(project, "image")),
         **_macro_files(project),
     }
     digest = hashlib.sha256(json.dumps([project.platform, args, files], sort_keys=True).encode()).hexdigest()
@@ -252,7 +249,7 @@ def _image_definition(project: Project) -> tuple[str, dict[str, str], dict[str, 
         "Containerfile": (BUILDENV / "Containerfile.root").read_text(),
         "macros.archives": (BUILDENV / "macros.archives").read_text(),
         "archives.lua": (BUILDENV / "archives.lua").read_text(),
-        "pins.list": _pins_list(_root_pins(project)),
+        "pins.list": _pins_list(_pins(project, "root")),
         **_macro_files(project),
     }
     digest = hashlib.sha256(json.dumps([project.platform, args, files], sort_keys=True).encode()).hexdigest()
@@ -282,7 +279,7 @@ def checkout_repositories(project: Project) -> set[str]:
     return {
         pinned.ident(pins)
         for p in _with_host(project)
-        for pins in (pinned.pins(p), _image_pins(p), _root_pins(p), *(_side_pins(p, k) for k in SIDE_IMAGES))
+        for pins in (pinned.pins(p), _pins(p, "image"), _pins(p, "root"), *(_pins(p, k) for k in SIDE_IMAGES))
     }
 
 
@@ -340,11 +337,11 @@ def _podman_build(
     args: dict[str, str],
     *,
     show: str,
-    pinned: Path,
+    repository: Path,
     tools: dict[str, Tool] | None = None,
 ) -> None:
     """Build `show`, the image `tag`, from `files`, the static binaries of `tools` and the build `args`, logged in
-    .xcraft/logs/_<step>.log, with the repository of the `pinned` packages on /pinned.
+    .xcraft/logs/_<step>.log, with the `repository` of the pinned packages on /pinned.
     """
     with project.tmp_dir(step) as context:
         for name, content in files.items():
@@ -354,11 +351,9 @@ def _podman_build(
         build_args = [arg for name, value in args.items() for arg in ("--build-arg", f"{name}={value}")]
         # the metadata of the dnf cache, which the containers solved, slow to solve again under emulation, in an
         # overlay, in which the build changes nothing
-        process.run(["podman", "volume", "create", "--ignore", volume := _dnf_cache(project)], capture=True)
-        inspect = ["podman", "volume", "inspect", "--format", "{{.Mountpoint}}", volume]
-        cache = process.run(inspect, capture=True).stdout.strip()
+        cache = pinned.volume(_dnf_cache(project))
         cmd = ["podman", "build", "--platform", _tools_project(project).platform, "--security-opt", "label=disable"]
-        volumes = [f"{cache}:/var/cache/dnf:O", f"{pinned}:/pinned:ro"]
+        volumes = [f"{cache}:/var/cache/dnf:O", f"{repository}:/pinned:ro"]
         cmd += [a for v in volumes for a in ("--volume", v)]
         cmd += build_args
         cmd += ["--tag", tag, str(context)]
@@ -480,7 +475,7 @@ def _build_image(
     check it has the packages resolved for it: under a tag of its own until then, not to be used unchecked by other
     commands, even when this one is killed.
     """
-    what, pins = ("root", _root_pins(project)) if root else ("image", _image_pins(project))
+    what, pins = ("root", _pins(project, "root")) if root else ("image", _pins(project, "image"))
     unchecked = f"{tag}-{os.getpid()}"
     _podman_build(
         project,
@@ -489,7 +484,7 @@ def _build_image(
         files,
         args,
         show=f"the build environment {what}",
-        pinned=pinned.repository(project, pins),  # its own only
+        repository=pinned.repository(project, pins),  # its own only
     )
     try:
         resolved = {f"{n}-{p.evr}.{p.arch}" for n, p in pins.items()}
@@ -645,17 +640,9 @@ def side_name(kind: str) -> str:
     return f"localhost/xcraft-{kind}"
 
 
-def _side_pins(project: Project, kind: str) -> dict[str, Pin]:
-    """Return the pinned binary packages of the side image `kind` of the platform, but those of its build environment
-    image.
-    """
-    pins = pinned.pins(project)
-    return {name: pins[name] for name in getattr(cached_lock(project), kind).get(project.arch, [])}
-
-
 def _side_tag(project: Project, kind: str) -> str:
     """Return the tag of the side image `kind` of the platform: of its build environment image, and of its pins."""
-    pins = sorted(f"{name} {pin.text()}" for name, pin in _side_pins(project, kind).items())
+    pins = sorted(f"{name} {pin.text()}" for name, pin in _pins(project, kind).items())
     tools = sorted(f"{name} {tool.sha256}" for name, tool in _tools(kind).items())
     checks = sorted(f"{path.name} {sha256_of(path)}" for path in _side_files(kind))
     extra = [*([tools] if tools else []), *([checks] if checks else [])]
@@ -692,6 +679,6 @@ def side_image(project: Project, kind: str) -> str:
         _podman_build(
             project, f"{kind}-image", tag,
             {"Containerfile": containerfile} | {p.name: p.read_text() for p in files}, {}, show=f"the {kind} image",
-            pinned=pinned.repository(project, _side_pins(project, kind)), tools=tools,
+            repository=pinned.repository(project, _pins(project, kind)), tools=tools,
         )  # fmt: skip
     return tag
