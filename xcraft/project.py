@@ -130,6 +130,9 @@ class Remote(BaseModel):
     """Base URL of the public reads, like the website endpoint of a Garage bucket: none for the private one."""
     s3_endpoint: str = ""
     """S3 API, for the writes."""
+    credentials: str = ""
+    """The name of its S3 credentials in the keyring, see xcraft login: the remotes with the same name share them, like
+    the buckets a developer's key reaches, on any endpoint. Its s3_endpoint, without one."""
     bucket: str = ""
     region: str = "garage"
     trusted_keys: list[str] = Field(default=[], validation_alias=AliasChoices("trusted_keys", "build_keys"))
@@ -137,6 +140,11 @@ class Remote(BaseModel):
     build_keys before, which xcraft.toml may still have."""
     private: bool = Field(default=False, exclude=True)
     """Whether it is the private one, read through S3, with credentials: set by xcraft, for remote.private."""
+
+    @property
+    def credentials_name(self) -> str:
+        """Return the name of its S3 credentials in the keyring: `credentials`, or else its endpoint."""
+        return self.credentials or self.s3_endpoint
 
     @field_validator("trusted_keys")
     @classmethod

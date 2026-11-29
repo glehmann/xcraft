@@ -85,8 +85,9 @@ Both public URLs are explicit. The developer bucket is optional for projects whi
 without it, source downloads use the main bucket and spec URLs, and developer uploads fail with a configuration
 error. Neither bucket's URL or name is derived from the other.
 
-Each command uses the S3 credentials of its caller, from the environment, or else from the desktop keyring, by S3
-endpoint. The two buckets can use independent S3
+Each command uses the S3 credentials of its caller, from the environment, or else from the desktop keyring, by name:
+the `credentials` of the remote in `xcraft.toml`, or else its S3 endpoint. The remotes a developer's key reaches, like
+main and dev, share a name, whatever their endpoints, for one `xcraft login`. The two buckets can use independent S3
 services. `trusted_keys` belongs only to the trusted remote: a developer upload does not require CI's signing key.
 
 ### Upload destination

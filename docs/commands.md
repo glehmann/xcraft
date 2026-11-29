@@ -34,7 +34,7 @@
 | `xcraft vm destroy [--yes]` | Stop the VM and delete its session, with its disk, for a new installation |
 | `xcraft vm ssh [<command>...]` / `xcraft vm ssh-copy-id` | Log in as root in the VM, or run a command in it; install your SSH key there |
 | `xcraft key create` / `xcraft key show [--export]` | The developer's key, which signs the builds of dev mode, made by the first one otherwise |
-| `xcraft login [main\|dev]` / `xcraft logout [main\|dev]` | Store, once checked, or remove the S3 credentials of the server of the remote storage, `dev` by default, in the desktop keyring, for all its buckets |
+| `xcraft login [<remote>]` / `xcraft logout [<remote>]` | Store, once checked, or remove the S3 credentials of a remote storage, `dev` by default, in the desktop keyring, under their name, `credentials` in `xcraft.toml`, or else the S3 endpoint: those of all the remotes of the same name, whose buckets `login` shows readable or not |
 | `xcraft --maintenance <branch> <command>` | Number the builds against the branch, the main one or a maintenance one, like the target of a pull request, in CI, rather than by where the current branch forks; `$XCRAFT_MAINTENANCE` too |
 | `xcraft maint start [<release>] [--stage stable] [--at <commit>] [--name <branch>]` | Make the maintenance branch of a release, `maint/<release>` or `--name`, at the commit of its latest snapshot, see [Maintenance branches](builds.md#maintenance-branches) |
 | `xcraft push --from private --to main` | Copy from the private storage, server-side, the source archives and the final builds of the checkout main does not have, for a release under embargo |

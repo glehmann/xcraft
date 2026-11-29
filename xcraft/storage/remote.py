@@ -222,8 +222,9 @@ def _s3(endpoint: str, region: str, access_key: str, secret_key: str, session_to
 
 
 KEYRING = "xcraft"
-"""The service of the S3 credentials in the keyring, by S3 endpoint: a key has its rights on the buckets of its server,
-like writing the dev bucket and reading the main one, for the server-side copies from one to the other."""
+"""The service of the S3 credentials in the keyring, by name, see Remote.credentials: a key has its rights on several
+buckets, like writing the dev bucket and reading the main one, for the server-side copies from one to the other, which
+the remotes sharing it name the same."""
 
 
 class Credentials(NamedTuple):
@@ -235,9 +236,9 @@ class Credentials(NamedTuple):
     source: str = "keyring"
 
 
-def credentials(endpoint: str) -> Credentials | None:
-    """Return the S3 credentials of the server of `endpoint`: those of the environment, else those of the keyring, if
-    any.
+def credentials(name: str) -> Credentials | None:
+    """Return the S3 credentials named `name`, see Remote.credentials: those of the environment, else those of the
+    keyring, if any.
     """
     if (key := os.environ.get("AWS_ACCESS_KEY_ID")) and (secret := os.environ.get("AWS_SECRET_ACCESS_KEY")):
         return Credentials(key, secret, os.environ.get("AWS_SESSION_TOKEN", ""), "environment")
@@ -245,7 +246,7 @@ def credentials(endpoint: str) -> Credentials | None:
     from keyring.errors import KeyringError  # noqa: PLC0415
 
     try:
-        stored = keyring.get_password(KEYRING, endpoint)
+        stored = keyring.get_password(KEYRING, name)
     except KeyringError as e:  # like without a Secret Service, over SSH
         log.debug("no keyring: %s", e)
         return None
@@ -253,35 +254,47 @@ def credentials(endpoint: str) -> Credentials | None:
 
 
 def _client(storage: Remote, action: str, given: Credentials | None = None) -> S3Client:
-    """Return the S3 client of `storage`, to `action`, with the `given` credentials, or else those of its server."""
+    """Return the S3 client of `storage`, to `action`, with the `given` credentials, or else its own."""
     if not (storage.s3_endpoint and storage.bucket):
         msg = f"cannot {action}: the storage needs its s3_endpoint and bucket, in xcraft.toml"
         raise RemoteError(msg)
-    if not (found := given or credentials(storage.s3_endpoint)):
+    if not (found := given or credentials(storage.credentials_name)):
         msg = (
-            f"cannot {action} in {storage.bucket}: no S3 credentials for {storage.s3_endpoint}, stored by endpoint: "
-            "run xcraft login, or set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY"
+            f"cannot {action} in {storage.bucket}: no S3 credentials '{storage.credentials_name}': run xcraft login, "
+            "or set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY"
         )
         raise RemoteError(msg)
     return _s3(storage.s3_endpoint, storage.region, found.key, found.secret, found.token)
 
 
+def readable(storage: Remote, given: Credentials) -> bool:
+    """Return whether the `given` credentials can read the bucket of `storage`."""
+    try:
+        with writing(storage, f"access {storage.bucket}", given) as client:
+            client.head_bucket(Bucket=storage.bucket)
+    except RemoteError:
+        return False
+    return True
+
+
 def login(storage: Remote, given: Credentials) -> None:
-    """Store the `given` credentials in the keyring, for the server of `storage`, once checked on its bucket."""
+    """Store the `given` credentials in the keyring, under the name of those of `storage`, once checked on its
+    bucket.
+    """
     import keyring  # noqa: PLC0415
 
     with writing(storage, f"access {storage.bucket}", given) as client:
         client.head_bucket(Bucket=storage.bucket)
-    keyring.set_password(KEYRING, storage.s3_endpoint, f"{given.key}:{given.secret}")
+    keyring.set_password(KEYRING, storage.credentials_name, f"{given.key}:{given.secret}")
 
 
-def logout(endpoint: str) -> bool:
-    """Remove the credentials of the server of `endpoint` from the keyring: whether it had them."""
+def logout(name: str) -> bool:
+    """Remove the credentials named `name` from the keyring: whether it had them."""
     import keyring  # noqa: PLC0415
     from keyring.errors import PasswordDeleteError  # noqa: PLC0415
 
     try:
-        keyring.delete_password(KEYRING, endpoint)
+        keyring.delete_password(KEYRING, name)
     except PasswordDeleteError:
         return False
     return True

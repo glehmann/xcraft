@@ -65,11 +65,11 @@ def _storage(project: Project) -> list[tuple[str, str]]:
         except remote.RemoteError as e:
             checks.append(("warning", f"remote storage unavailable: {e}"))
     storages = project.config.remote.values()
-    for endpoint in sorted({s.s3_endpoint for s in storages if s.s3_endpoint}):
-        if found := remote.credentials(endpoint):
-            checks.append(("ok", f"S3 credentials of {endpoint}, from the {found.source}"))
-        elif any(s.s3_endpoint == endpoint and not s.trusted_keys for s in storages):
-            checks.append(("warning", f"no S3 credentials of {endpoint}, for xcraft push: see xcraft login"))
+    for name in sorted({s.credentials_name for s in storages if s.s3_endpoint}):
+        if found := remote.credentials(name):
+            checks.append(("ok", f"S3 credentials '{name}', from the {found.source}"))
+        elif any(s.credentials_name == name and not s.trusted_keys for s in storages):
+            checks.append(("warning", f"no S3 credentials '{name}', for xcraft push: see xcraft login"))
     return checks
 
 

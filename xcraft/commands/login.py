@@ -15,19 +15,24 @@ Storage = Annotated[StorageName, typer.Argument(help="Remote storage of the S3 s
 
 
 def login(storage: Storage = "dev") -> None:
-    """Store the S3 credentials of the server of a remote storage in the desktop keyring, for all its buckets, once
-    checked on that one's: those of the environment, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, take precedence.
+    """Store the S3 credentials of a remote storage in the desktop keyring, once checked on its bucket, for all the
+    remotes sharing their name, `credentials` in xcraft.toml, and show which of those buckets they can read. Those of
+    the environment, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, take precedence.
     """
-    selected = remote_storage(Project.find(), storage, write=False)
-    remote.login(
-        selected, remote.Credentials(typer.prompt("Access key ID").strip(), typer.prompt("Secret key", hide_input=True))
-    )
-    console.print(f"[bold green]✓[/] credentials of {selected.s3_endpoint} in the keyring")
+    project = Project.find()
+    selected = remote_storage(project, storage, write=False)
+    given = remote.Credentials(typer.prompt("Access key ID").strip(), typer.prompt("Secret key", hide_input=True))
+    remote.login(selected, given)
+    console.print(f"[bold green]✓[/] credentials '{selected.credentials_name}' in the keyring")
+    for name, other in sorted(project.config.remote.items()):
+        if other.credentials_name == selected.credentials_name and other.s3_endpoint:
+            readable = other is selected or remote.readable(other, given)
+            console.print(f"  {name}, {other.bucket}: {'readable' if readable else '[yellow]not readable[/]'}")
 
 
 def logout(storage: Storage = "dev") -> None:
-    """Remove the S3 credentials of the server of a remote storage from the desktop keyring."""
-    endpoint = remote_storage(Project.find(), storage, write=False).s3_endpoint
-    console.print(
-        f"credentials of {endpoint} removed" if remote.logout(endpoint) else f"no credentials of {endpoint} to remove"
-    )
+    """Remove the S3 credentials of a remote storage from the desktop keyring, those of all the remotes sharing their
+    name.
+    """
+    name = remote_storage(Project.find(), storage, write=False).credentials_name
+    console.print(f"credentials '{name}' removed" if remote.logout(name) else f"no credentials '{name}' to remove")

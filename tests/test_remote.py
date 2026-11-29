@@ -1104,22 +1104,46 @@ def should_store_checked_credentials_in_the_keyring(
     path = source_path(archive.name, sha256_of(archive))
     with pytest.raises(remote.RemoteError, match="xcraft login"):
         remote.upload(config["dev"], path, archive)
-    assert "no S3 credentials of http://localhost" in xcraft("doctor")[1]
+    assert "no S3 credentials 'http://localhost" in xcraft("doctor")[1]
     # checked before being stored
     result = runner.invoke(app, ["login"], input=f"{given.key}\nwrong\n")
     assert result.exit_code == 1
     assert not stored.passwords
     result = runner.invoke(app, ["login"], input=f"{given.key}\n{given.secret}\n")
     assert result.exit_code == 0, result.output
-    assert f"credentials of {config['dev'].s3_endpoint} in the keyring" in result.output
+    assert f"credentials '{config['dev'].s3_endpoint}' in the keyring" in result.output
     # those of the server, for its buckets: the dev one, and the main one, with the rights of the key
     remote.upload(config["dev"], path, archive)
     remote.upload(config["main"], path, archive)
-    assert "S3 credentials of http://localhost:" in xcraft("doctor")[1]
+    assert "S3 credentials 'http://localhost:" in xcraft("doctor")[1]
     assert ", from the keyring" in xcraft("doctor")[1]
     assert xcraft("logout")[1].endswith(" removed\n")
-    assert "no credentials of" in xcraft("logout")[1]
+    assert "no credentials '" in xcraft("logout")[1]
     assert not stored.passwords
+
+
+def should_share_the_credentials_of_the_remotes_of_the_same_name(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(keyring.core, "_keyring_backend", stored := _Keyring())
+    given = remote.Credentials(os.environ["AWS_ACCESS_KEY_ID"], os.environ["AWS_SECRET_ACCESS_KEY"])
+    monkeypatch.delenv("AWS_ACCESS_KEY_ID")
+    monkeypatch.delenv("AWS_SECRET_ACCESS_KEY")
+    # the main bucket on another endpoint of the same server, like another port, with the same key as the dev one
+    toml, main = root / "xcraft.toml", f's3_endpoint = "http://localhost:{S3_PORT}"\nbucket = "xcraft"\n'
+    assert main in toml.read_text()
+    toml.write_text(
+        toml.read_text()
+        .replace(main, main.replace("localhost", "127.0.0.1") + 'credentials = "test"\n')
+        .replace('bucket = "xcraft-dev"\n', 'bucket = "xcraft-dev"\ncredentials = "test"\n')
+    )
+    result = runner.invoke(app, ["login"], input=f"{given.key}\n{given.secret}\n")
+    assert result.exit_code == 0, result.output
+    assert "credentials 'test' in the keyring" in result.output
+    assert "dev, xcraft-dev: readable" in result.output
+    assert "main, xcraft: readable" in result.output
+    assert list(stored.passwords) == [("xcraft", "test")]
+    config = Project.find().config.remote
+    assert remote.credentials(config["main"].credentials_name) == given._replace(source="keyring")
+    assert "S3 credentials 'test', from the keyring" in xcraft("doctor")[1]
 
 
 def should_not_ask_developers_for_the_credentials_of_ci_storage(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1131,7 +1155,7 @@ def should_not_ask_developers_for_the_credentials_of_ci_storage(root: Path, monk
     assert main in toml.read_text()
     toml.write_text(toml.read_text().replace(main, main.replace("localhost", "127.0.0.1")))
     output = xcraft("doctor")[1]
-    assert f"no S3 credentials of http://localhost:{S3_PORT}" in output  # the dev bucket's
+    assert f"no S3 credentials 'http://localhost:{S3_PORT}'" in output  # the dev bucket's
     assert "127.0.0.1" not in output
 
 
@@ -1154,7 +1178,7 @@ def should_refuse_to_push_without_credentials(root: Path, monkeypatch: pytest.Mo
     assert code == 1
     # the operation, and where credentials come from, in the box of the error, wrapped
     message = " ".join(re.sub("[│╭╮╰╯─]", " ", output).split())
-    assert re.search(r"cannot write \d+ files in xcraft: no S3 credentials for http://localhost:\d+", message), message
+    assert re.search(r"cannot write \d+ files in xcraft: no S3 credentials 'http://localhost:\d+'", message), message
     assert "run xcraft login" in message
 
 
