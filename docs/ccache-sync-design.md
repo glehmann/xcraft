@@ -36,13 +36,15 @@ The time is in the compression at level 19 of all the entries, and in the upload
 The entries are objects of their own, in the tree of the cache, with its signed manifest:
 
 ```text
-.xcraft/ccache/<arch>/<pkg>/manifest.asc             signed by CI: a <sha256>  <entry> line by entry
-.xcraft/ccache/<arch>/<pkg>/<d>/<dd>/<hash>R         a result: what the compilation made
-.xcraft/ccache/<arch>/<pkg>/<d>/<dd>/<hash>M         a ccache manifest: the results of a source, by included files
+.xcraft/ccache/<release>/<arch>/<pkg>/manifest.asc         signed by CI: a <sha256>  <entry> line by entry
+.xcraft/ccache/<release>/<arch>/<pkg>/<d>/<dd>/<hash>R  a result: what the compilation made
+.xcraft/ccache/<release>/<arch>/<pkg>/<d>/<dd>/<hash>M  a ccache manifest: the results of a source, by included files
 ```
 
 The paths are those of the ccache directory, but its configuration, its temporary files, its statistics, and when the
-last build started: `_LOCAL` and the `stats` files, as now.
+last build started: `_LOCAL` and the `stats` files, as now. The caches are by release, `[publish] release`: the
+branches of each release, master and its maintenance branches, build different packages, and would otherwise replace
+each other's cache.
 
 rsync would need ssh or an rsync daemon on the server, where CI only has S3 credentials. rclone speaks S3, but it is
 one more tool to install, and it does not know the signed manifests, which xcraft would write and check around it. The

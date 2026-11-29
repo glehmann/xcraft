@@ -970,7 +970,7 @@ def should_share_compiler_caches_through_the_storage(
             assert xcraft("push", "ccache", "compiled", "--to", "main", *options) == (0, "↑ compiled\n1 pushed\n")
         return sorted(m.split(f"/{tree}/")[1] for m in caplog.messages if m.startswith("uploading ") and tree in m)
 
-    tree = f".xcraft/ccache/{ARCH}/compiled"
+    tree = f".xcraft/ccache/9.0/{ARCH}/compiled"
     storage = Project.find().config.remote["main"]
     entries = [p.relative_to(cache).as_posix() for p in results]
     dates = {p: p.stat().st_mtime for p in cache.rglob("*") if p.is_file()}
@@ -983,7 +983,7 @@ def should_share_compiler_caches_through_the_storage(
     assert set(entries) <= stored.keys()
     assert sorted(remote.listing(storage, f"{tree}/")) == sorted([*stored, trees.MANIFEST])
     assert 'href="manifest.asc"' in page(f"{tree}/")
-    assert 'href="compiled/"' in page(f".xcraft/ccache/{ARCH}/")
+    assert 'href="compiled/"' in page(f".xcraft/ccache/9.0/{ARCH}/")
     with pytest.raises(urllib.error.HTTPError):
         page(f"{tree}/{entries[0].split('/')[0]}/")
     # only what the storage does not have is uploaded, and compressed: nothing
@@ -1007,6 +1007,10 @@ def should_share_compiler_caches_through_the_storage(
         spec.write_text(re.sub(r"Release: \d+", f"Release: {release}", spec.read_text()))
         assert xcraft("build", "compiled", *options)[0] == 0
         assert ccache_hits(cache) == hits
+    # of its release only: the branches of another one build other packages
+    toml = root / "xcraft.toml"
+    toml.write_text(toml.read_text().replace('release = "9.0"', 'release = "9.1"'))
+    assert xcraft("fetch", "ccache", "compiled") == (0, "0 fetched\n")
 
 
 def should_refuse_to_push_compiler_caches_without_a_signing_key(root: Path) -> None:
@@ -1019,7 +1023,7 @@ def should_refuse_to_push_compiler_caches_without_a_signing_key(root: Path) -> N
     assert code == 1
     assert "no key to sign uploads" in output
     storage = Project.find().config.remote["main"]
-    assert not remote.listing(storage, f".xcraft/ccache/{ARCH}/trivial/")
+    assert not remote.listing(storage, f".xcraft/ccache/9.0/{ARCH}/trivial/")
 
 
 def should_push_only_the_compiler_cache_entries_of_the_last_build(root: Path, tmp_path: Path) -> None:
@@ -1052,7 +1056,7 @@ def should_push_only_the_compiler_cache_entries_of_the_last_build(root: Path, tm
     assert first != second
     # the next push deletes what the last build did not use, and what a push interrupted before its manifest left
     storage = Project.find().config.remote["main"]
-    tree = f".xcraft/ccache/{ARCH}/compiled"
+    tree = f".xcraft/ccache/9.0/{ARCH}/compiled"
     remote.upload(storage, f"{tree}/orphan", spec)
     build("4", "4")
     # nor what a fetch after the last build gets

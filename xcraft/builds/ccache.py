@@ -2,10 +2,11 @@
 
 Each package built with a compiler ccache wraps has its own ccache directory, which the builds of CI fill: their build
 roots have ccache, see buildenv/scripts/resolve.py. It is shared as a signed tree,
-``.xcraft/ccache/<arch>/<package>/``, with an object by entry, at its path in the directory, rather than read from the
-storage by ccache itself, as the builds run without the network: a build without a local compiler cache gets it first.
-Only what one side has and the other has not is transferred, see push() and fetch(). The entries are compressed again
-with a higher level before being shared. See docs/ccache-sync-design.md.
+``.xcraft/ccache/<release>/<arch>/<package>/``, by release, the builds of the branches of each release differing, with
+an object by entry, at its path in the directory, rather than read from the storage by ccache itself, as the builds run
+without the network: a build without a local compiler cache gets it first. Only what one side has and the other has not
+is transferred, see push() and fetch(). The entries are compressed again with a higher level before being shared. See
+docs/ccache-sync-design.md.
 """
 
 from __future__ import annotations
@@ -50,8 +51,13 @@ def local_path(project: Project, name: str) -> Path:
 
 
 def remote_path(project: Project, name: str) -> str:
-    """Return the tree of the compiler cache of `name` in the remote storage."""
-    return f"{remote.CCACHE}/{project.arch}/{name}"
+    """Return the tree of the compiler cache of `name` in the remote storage, of the release of the checkout. Raise
+    without a release.
+    """
+    if not (release := project.config.publish.release):
+        msg = "no release, which the compiler caches of the remote storage are by: see [publish] in xcraft.toml"
+        raise RuntimeError(msg)
+    return f"{remote.CCACHE}/{release}/{project.arch}/{name}"
 
 
 def used(project: Project, name: str) -> bool:
@@ -156,7 +162,12 @@ def fetch_missing(project: Project, name: str) -> None:
     """Get the compiler cache of `name` from the remote storage, when its builds use one, it has none, and the storage
     has one.
     """
-    if not project.config.remote or local_path(project, name).exists() or not used(project, name):
+    if (
+        not project.config.remote
+        or not project.config.publish.release
+        or local_path(project, name).exists()
+        or not used(project, name)
+    ):
         return
     try:
         fetch(project, name)

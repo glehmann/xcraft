@@ -48,15 +48,15 @@ of `trusted_keys`, or the command's own.
   unless `--final`. With `--fetch=needed`, CI leaves in the storage the builds it has, only fetching those of the
   dependencies of the packages it builds.
 - A build without the compiler cache of its package downloads the one of the storage first, unless `--fetch=none`: the
-  one CI pushes after its builds, with `xcraft push ccache`, so that rebuilding a modified package, like the kernel
-  with a patch, mostly finds its objects. The cache of a package is a signed tree, `.xcraft/ccache/<arch>/<package>/`,
-  with an object by entry, rather than read by ccache from the storage, as the builds run without the network. `xcraft
-  fetch ccache` adds to the local cache the entries it does not have. `xcraft push ccache` only keeps the entries the
-  last successful build of the package used or made, which ccache dates of their last use: not those of the older
-  builds, which the local cache keeps. The local cache is compressed again first, in place, from zstd's fast level 1,
-  ccache's, to level 9, `ccache --recompress`: for the kernel, 15% less to transfer, in 20s on 8 CPUs, once, as it
-  stays so. Then only the entries the storage does not have are uploaded, 64 at once. See
-  [the design](ccache-sync-design.md).
+  one CI pushes after its builds, with `xcraft push ccache`, so that rebuilding a modified package, like the kernel with
+  a patch, mostly finds its objects. The cache of a package is a signed tree of its release, `[publish] release`,
+  `.xcraft/ccache/<release>/<arch>/<package>/`, with an object by entry, rather than read by ccache from the storage, as
+  the builds run without the network. `xcraft fetch ccache` adds to the local cache the entries it does not have.
+  `xcraft push ccache` only keeps the entries the last successful build of the package used or made, which ccache dates
+  of their last use: not those of the older builds, which the local cache keeps. The local cache is compressed again
+  first, in place, from zstd's fast level 1, ccache's, to level 9, `ccache --recompress`: for the kernel, 15% less to
+  transfer, in 20s on 8 CPUs, once, as it stays so. Then only the entries the storage does not have are uploaded, 64 at
+  once. See [the design](ccache-sync-design.md).
 - The development builds running dune, like those of xapi, have the cache of dune of their package with `xcraft build
   --dune-cache`, `.xcraft/dune-cache/<package>/`, on this machine only: rebuilding the package after a change, or with
   another release, takes again what its rules made before. For xapi, it halves its builds, from 2m40s to 1m24s on 8

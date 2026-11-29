@@ -118,7 +118,7 @@ def _page(prefix: str, dirs: _Dirs, files: dict[str, Entry], logo: str | None) -
 
 def _paged(directory: str) -> bool:
     """Return whether `directory` has a page: not those in the trees of the compiler caches, too many for their use."""
-    return not directory.startswith(f"{CCACHE}/") or directory.count("/") <= CCACHE.count("/") + 3
+    return not directory.startswith(f"{CCACHE}/") or directory.count("/") <= CCACHE.count("/") + 4
 
 
 _Pages = dict[str, tuple[_Dirs, dict[str, Entry]]]

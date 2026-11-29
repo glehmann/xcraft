@@ -491,7 +491,7 @@ Entry = tuple[int, dt.datetime]
 
 
 CCACHE = f"{INTERNAL}/ccache"
-"""The compiler caches, a tree by architecture and package, see xcraft.builds.ccache."""
+"""The compiler caches, a tree by release, architecture and package, see xcraft.builds.ccache."""
 
 
 RESOLVED = f"{INTERNAL}/resolved"

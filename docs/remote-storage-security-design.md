@@ -16,7 +16,7 @@ write all of it. The developers pushed sources with it, and CI pushed everything
 |---|---|---|
 | `sources/<sha256>/<file>` | developers, CI | the `sources` manifest of the package, committed and reviewed |
 | `builds/<arch>/<pkg>/<key>/` | CI | the `manifest.json` of the tree, from the same storage |
-| `ccache/<arch>/<pkg>/` | CI | the `manifest.json` of the tree, from the same storage |
+| `ccache/<release>/<arch>/<pkg>/` | CI | the `manifest.json` of the tree, from the same storage |
 | `signed/<key>/<arch>/<pkg>/<key>/` | xcraft publish | the `manifest.json` of the tree, from the same storage |
 | `repos/<release>/…`, `isos/<release>/…` | xcraft publish | nothing: the snapshots are for the hosts |
 | `index.html`, in each directory | each push | nothing: they are for the browsers |
