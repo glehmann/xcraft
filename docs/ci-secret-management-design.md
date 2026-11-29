@@ -1,18 +1,20 @@
 # Design: CI secret management
 
-Status: proposal, but point 1 of part 1, done: the `main` environment of xcp-ng-dist, which only `master` deploys
-to, has the CI key and the credentials of the main bucket, and the job of `build.yml` takes it on `master` only, the
-other branches running it without; the secrets of the pull requests, of the dev bucket and the PR key, stay
-repository secrets, without an environment of their own. The four parts are independent: the first changes nothing
-for the users of the storage and the packages, and can be done now; the second and third each list options, with a
-recommendation; the fourth gives the releases a bucket of their own.
+Status: proposal, but points 1 and 3 of part 1 done, and point 2 not planned, see there. Point 1: the `main` environment
+of xcp-ng-dist, which only `master` deploys to, has the CI key and the credentials of the main bucket, and the job of
+`build.yml` takes it on `master` only, the other branches running it without; the secrets of the pull requests, of the
+dev bucket and the PR key, stay repository secrets, without an environment of their own. Point 3: `master` protected by
+a ruleset, without `CODEOWNERS` yet. The four parts are independent: the first changes nothing for the users of the
+storage and the packages, and can be done now; the second and third each list options, with a recommendation; the fourth
+gives the releases a bucket of their own.
 
 ## Today
 
 xcp-ng-dist has three workflows:
 
 - `build.yml` builds the packages natively on x86_64_v2 and aarch64, for every push and the pull requests of forks.
-  On pushes to `master` only, the same job then imports `SIGNING_PRIVATE_KEY` into a temporary keyring, and with
+  On pushes to `master` only, the same job imports `SIGNING_PRIVATE_KEY` into a temporary keyring before the
+  builds, which are signed once made, and with
   `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` runs `xcraft push --to main`, `xcraft push ccache --to main` and,
   on x86_64_v2, `xcraft publish --stage incoming`, all with the same key, `--key $SIGNING_KEY_FINGERPRINT`.
 - `checks.yml` checks the lock, without secrets.
@@ -30,7 +32,7 @@ secrets to the steps needing them only.
 | The S3 key of the main bucket | Delete anything, replace the `index.html` pages, store junk. Not make readers use a forged build or compiler cache: their manifests must be signed by a key of `trusted_keys`. Not a forged source archive: it must match the committed `sources` manifests. Not forged packages on the hosts: they check the signatures of the packages and of the repositories' metadata. |
 | The signing key | Sign builds, compiler caches, packages, snapshots and ISOs that every checkout and every XCP-ng host trusts. |
 | Whoever can push a branch | Both: a branch can change `build.yml`, and the `master` conditions with it, and the repository secrets are given to any workflow of the repository. |
-| Code run by the build, the specs and their build tools | Nothing, as long as the containers isolate it: the builds have no network, and the key is imported after them. Escaping a container gives the runner's account, which has passwordless sudo on GitHub's runners, and so the secrets imported later in the same job. |
+| Code run by the build, the specs and their build tools | Nothing, as long as the containers isolate it: the builds have no network, but the key is imported before them, as they are signed once made. Escaping a container gives the runner's account, which has passwordless sudo on GitHub's runners, and so the key, in the keyring of the job, and the S3 key given to the steps after. |
 
 So the signing key matters most, then who can trigger the steps using the secrets; a stolen S3 key mostly costs
 availability, which backups cover.
@@ -48,6 +50,14 @@ availability, which backups cover.
    in containers to compute the keys of the builds: an upload-only `xcraft push`, from the keys the build job
    recorded, would remove that, but is not needed for the split. The compiler caches can be large, the kernel's in
    particular: their artifacts are to be measured.
+
+   Not planned: the builds are signed once made, by the key of the command, so the build job needs the key. Without
+   it, the build job would sign with a throwaway key, and the upload job sign again with the CI key, as the release
+   bucket signs again the builds of the main one, with all the builds passed as artifacts between the jobs. That only
+   keeps the key secret, not the builds of the run right: a container escape during the builds can still change them,
+   and the upload job signs them. The escape needs to get out of a rootless container without network, and the weekly
+   rebuilds of `reproduce.yml` would find builds changed that way, as they would not match their rebuilds; a stolen
+   key is revoked by rotating the subkey, point 6. D and E need an upload job: it comes back with them.
 3. **Branch protection of `master`**, by a ruleset: changes through reviewed pull requests, no force push, and the
    workflows owned by the maintainers, with `CODEOWNERS`. The environment only protects the secrets as much as
    `master` is protected.
