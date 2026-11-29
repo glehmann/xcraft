@@ -586,28 +586,8 @@ def send(directory: Path, data: bytes) -> None:
 
 def type_text(monitor: Monitor, text: str) -> None:
     """Type text using the US keyboard layout, for shells on graphical virtual terminals."""
-    punctuation = dict(
-        zip(
-            " `-=[]\\;',./\n\t",
-            [
-                "spc",
-                "grave",
-                "minus",
-                "equal",
-                "bracket_left",
-                "bracket_right",
-                "backslash",
-                "semicolon",
-                "apostrophe",
-                "comma",
-                "dot",
-                "slash",
-                "ret",
-                "tab",
-            ],
-            strict=True,
-        )
-    )
+    keys = "spc grave minus equal bracket_left bracket_right backslash semicolon apostrophe comma dot slash ret tab"
+    punctuation = dict(zip(" `-=[]\\;',./\n\t", keys.split(), strict=True))
     shifted = dict(zip('~_+{}|:"<>?!@#$%^&*()', "`-=[]\\;',./1234567890", strict=True))
     chords: list[list[str]] = []
     for character in text:
@@ -632,11 +612,11 @@ def kernel_line(screen: Sequence[str]) -> int:
     return kernel - first
 
 
-def _render(data: bytes) -> list[str]:
-    """Return the screen of serial output, wide enough for GRUB's on the firmware's console."""
+def _render(data: bytes, columns: int = 200, lines: int = 60) -> list[str]:
+    """Return the screen of serial output, by default wide enough for GRUB's on the firmware's console."""
     import pyte  # noqa: PLC0415, imported once needed, not at each start, like the completions'
 
-    screen = pyte.Screen(200, 60)
+    screen = pyte.Screen(columns, lines)
     pyte.ByteStream(screen).feed(data)
     return screen.display
 
@@ -698,11 +678,8 @@ def collect(directory: Path, destination: Path) -> None:
         if (directory / name).is_file():
             shutil.copy2(directory / name, destination / name)
     if (destination / "serial.log").exists():
-        import pyte  # noqa: PLC0415
-
-        screen = pyte.Screen(80, 24)
-        pyte.ByteStream(screen).feed((destination / "serial.log").read_bytes())
-        (destination / "console.txt").write_text("\n".join(screen.display) + "\n")
+        screen = _render((destination / "serial.log").read_bytes(), 80, 24)
+        (destination / "console.txt").write_text("\n".join(screen) + "\n")
     if running(directory):
         with Monitor(directory) as monitor:
             (destination / "status.json").write_text(json.dumps(monitor.execute("query-status"), indent=2) + "\n")
