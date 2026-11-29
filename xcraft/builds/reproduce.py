@@ -26,13 +26,14 @@ def reproduce(
     checks.compare(): nothing when the same. With the caches, what they cache is the same by construction, copied
     from them: only the rest is checked, like the links and the packaging, quickly.
 
-    Their builds, and those of what they need, are made or fetched first, like xcraft build makes them, with the
-    development builds `dev`, if any, and without the tests of their specs with `nocheck`: they stay, and the rebuilds
-    are dropped, but those which differ, kept in .xcraft/reproduce/<name>/again, to see how.
+    Their builds, and those of what they need, must be ready: cached, or in the remote storage, which they are fetched
+    from, with the development builds `dev`, if any, and without the tests of their specs with `nocheck`. They are
+    never built first, which would only make the build to compare with: the rebuild is the only one. The builds stay,
+    and the rebuilds are dropped, but those which differ, kept in .xcraft/reproduce/<name>/again, to see how.
     """
-    results, keys, _ = scheduler.build(project, names, dev=dev, nocheck=nocheck, verbose=verbose)
+    results, keys, _ = scheduler.build(project, names, dev=dev, nocheck=nocheck, verbose=verbose, build_missing=False)
     if failed := sorted(r.name for r in results if r.failed):
-        msg = f"not built: {', '.join(failed)}"
+        msg = f"not ready, neither cached nor in the remote storage: {', '.join(failed)}; see xcraft build"
         raise BuildError(msg)
     return {
         name: _again(project, name, keys[name], dev=dev, nocheck=nocheck, verbose=verbose, with_caches=with_caches)

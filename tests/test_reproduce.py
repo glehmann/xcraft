@@ -22,9 +22,15 @@ def built(name: str) -> Path:
 
 
 def should_build_the_packages_again_and_find_them_the_same(root: Path) -> None:
+    # not built yet: nothing to reproduce, and nothing built only to be compared with
+    code, output = xcraft("reproduce", "trivial")
+    assert code == 1, output
+    assert "not ready, neither cached nor in the remote storage: trivial" in output
+    assert not any((root / ".xcraft/cache/builds").glob("*/*/trivial/*"))
+    assert xcraft("build", "trivial")[0] == 0
     # its compiler cache, set aside while it is built again, then back
     cached = root / ".xcraft/ccache/trivial/cached"
-    cached.parent.mkdir(parents=True)
+    cached.parent.mkdir(parents=True, exist_ok=True)
     cached.write_text("from the builds before")
     code, output = xcraft("reproduce", "trivial")
     assert code == 0, output

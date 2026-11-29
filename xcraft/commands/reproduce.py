@@ -53,11 +53,12 @@ def reproduce(
 ) -> None:
     """Build the given packages again, all by default, and check that they are the same as their builds: reproducible.
 
-    Each one is built again alone, against the same builds of the packages it is built against, without its compiler
-    caches, unless --with-caches, nor anything fetched, with the same key and release, then compared with its build: the
-    same packages, files, by their paths, digests, modes, owners, groups, flags and link targets, not their times,
-    dependencies and scriptlets. Its build stays; the rebuild is dropped, or kept in .xcraft/reproduce/<package>/again
-    when it differs, which fails. Their builds, and those of what they need, are made or fetched first.
+    Their builds must be ready, built or in the remote storage, like those of what they need, which are fetched: it
+    fails otherwise, without building them, see xcraft build. Each one is built again alone, against the same builds of
+    the packages it is built against, without its compiler caches, unless --with-caches, nor anything fetched, with the
+    same key and release, then compared with its build: the same packages, files, by their paths, digests, modes,
+    owners, groups, flags and link targets, not their times, dependencies and scriptlets. Its build stays; the rebuild
+    is dropped, or kept in .xcraft/reproduce/<package>/again when it differs, which fails.
 
     On the builder of the architecture, if any, unless --local, like xcraft build.
     """

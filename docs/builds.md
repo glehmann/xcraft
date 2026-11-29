@@ -130,8 +130,10 @@ is not the norm, where all the packages build on all the architectures: a missin
 
 ## Reproducible builds
 
-`xcraft reproduce` builds packages again, all by default, and checks that they are the same as their builds: made
-or fetched first, like `xcraft build` makes them. Each one is built again alone, with the same key and release,
+`xcraft reproduce` builds packages again, all by default, and checks that they are the same as their builds, which
+must be ready: built, or in the remote storage, which they are fetched from, with those of what they need. It never
+builds them first, which would only make the build to compare with: it fails instead, see `xcraft build`, so that a
+check costs one build of each package. Each one is built again alone, with the same key and release,
 against the same builds of the packages it is built against, without its compiler caches, ccache's and dune's, nor
 anything fetched, then compared with its build as the reuses of the rebuilds compare them, see
 `buildenv/scripts/same.py`. `--with-caches` keeps the compiler caches, for a quick check of the rest, like the links and
