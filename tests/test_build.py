@@ -39,8 +39,9 @@ from xcraft.project import Project
 
 
 def states() -> dict[str, str]:
-    """Return the state of each package shown by xcraft status."""
-    return {line.split()[0]: line.split()[2] for line in xcraft("status", "--full")[1].splitlines()[:-1]}
+    """Return the state of each package shown by xcraft status, before its count of each state and its hints."""
+    lines = [line for line in xcraft("status", "--full")[1].splitlines() if not line.startswith("hint: ")]
+    return {line.split()[0]: line.split()[2] for line in lines[:-1]}
 
 
 def should_build_against_local_builds_and_cache_them(root: Path) -> None:

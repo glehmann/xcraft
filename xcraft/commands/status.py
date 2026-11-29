@@ -156,14 +156,19 @@ def status(
     fetchable (in the remote storage, which xcraft build fetches, unless --local), outdated (only older versions are),
     and missing.
 
-    It changes nothing of the project: the locks are updated in memory only, for the right build keys, and saved by the
-    next command changing the project, which may run meanwhile, like xcraft build --ids, which a hint gives then.
+    It changes nothing of the project: the locks, build IDs included, are updated in memory only, for the right build
+    keys, and saved by the next command changing the project, which may run meanwhile, like xcraft build --ids, which a
+    hint gives then.
     """
     ident = dev_ident(ctx, dev, final=final)
     project = prepared_project(packages, arch=arch, readonly=True)
     if with_inputs:
         _show_inputs(project, sorted(set(packages or project.packages)))
         return
+    try:
+        buildid.update(project)
+    except buildid.BuildIdError as e:
+        messages.print(f"[yellow]warning:[/] {escape(str(e))}")
     keys = dev_keys(project, ident, buildkey.directories(project))[0]
     shown = sorted(set(packages or project.packages))
     builds = {name: cached_build(project, name, keys[name]) for name in shown}

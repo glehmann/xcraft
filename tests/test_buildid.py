@@ -138,8 +138,8 @@ def should_change_nothing_with_xcraft_status(root: Path) -> None:
         code, shown = xcraft("status", "--full")
     assert code == 0, shown
     assert {path: path.read_text() for path in files} == files
-    # but tells how to save them, with the keys it gets then
-    hinted = "hint: xcraft build --ids saves the changes of xcraft.lock\n"
+    # but tells how to save them, the build IDs too, with the keys it gets then
+    hinted = "hint: xcraft build --ids saves the changes of xcraft.builds and xcraft.lock\n"
     assert shown.endswith(hinted)
     assert xcraft("build", "--ids")[0] == 0
     assert "bc" in load_lock(Project.find()).binaries[ARCH]

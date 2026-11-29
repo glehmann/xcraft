@@ -228,7 +228,7 @@ def should_show_the_builds_running_on_the_builder_of_the_architecture(root: Path
     code, output = xcraft("status", "--full")
     assert code == 0, output
     assert re.search(r"^trivial +\S+ +built there *$", output, re.MULTILINE), output
-    assert output.splitlines()[-1] == "1 built there, 1 missing"
+    assert "\n1 built there, 1 missing\n" in output
 
 
 @pytest.mark.usefixtures("root", "builder")
