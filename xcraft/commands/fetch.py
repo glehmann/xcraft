@@ -8,8 +8,9 @@ from xcraft.builds import ccache, scheduler
 from xcraft.builds.cache import cache_keys, cached_build
 from xcraft.builds.devbuilds import developed
 from xcraft.commands import Arch, Final, Packages, prepared_project, unprepared_project
-from xcraft.display import console
+from xcraft.display import activity, console, transfers
 from xcraft.packaging.sources import SourceError, fetch_sources
+from xcraft.process import thread_pool
 from xcraft.project import Project
 
 app = typer.Typer()
@@ -83,13 +84,25 @@ def builds(packages: Packages = None, final: Final = False, arch: Arch = None) -
     keys, skipped = cache_keys(project), set() if final else developed(project)
     if shown := sorted(skipped & {*(packages or project.packages)}):
         console.print(f"development builds, not fetched: {', '.join(shown)}")
-    fetched, cached, absent = [], [], []
-    for name in [name for name in packages or sorted(project.packages) if name not in skipped]:
-        if cached_build(project, name, keys[name]).exists():
-            cached.append(name)
-        elif scheduler.fetch_build(project, name, keys[name]):
-            fetched.append(name)
-            console.print(f"[green]↓[/] {name}")
-        else:
-            absent.append(name)
+    names = [name for name in packages or sorted(project.packages) if name not in skipped]
+    cached = [name for name in names if cached_build(project, name, keys[name]).exists()]
+    with activity("reading the manifests of the builds"):
+        sizes = {
+            name: size
+            for name in names
+            if name not in cached and (size := scheduler.build_size(project, name, keys[name])) is not None
+        }
+    fetched, absent = [], [name for name in names if name not in cached and name not in sizes]
+    with (
+        transfers(f"Fetching {len(sizes)} builds", sum(sizes.values()), scheduler.FETCHES) as transfer,
+        thread_pool(scheduler.FETCHES) as pool,
+    ):
+        for name, found in zip(
+            sizes, pool.map(lambda n: scheduler.fetch_build(project, n, keys[n], transfer=transfer), sizes), strict=True
+        ):
+            if found:
+                fetched.append(name)
+                console.print(f"[green]↓[/] {name}")
+            else:
+                absent.append(name)
     console.print(f"{len(fetched)} fetched, {len(cached)} already cached, {len(absent)} not in the remote storage")

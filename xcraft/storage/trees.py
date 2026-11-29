@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, field_validator
 
-from xcraft.display import TreeProgress
+from xcraft.display import Transfer, TreeProgress
 from xcraft.process import log, sha256_of, thread_pool
 from xcraft.project import INTERNAL
 from xcraft.signing import Signer, SigningError, dev_signer
@@ -301,9 +301,12 @@ def download_tree(
     *,
     trusted: Signer | None = None,
     signer: str | None = None,
+    transfer: Transfer | None = None,
+    shown_as: str | None = None,
 ) -> bool:
     """Download the tree `prefix`, signed by `signer`, with one, as the new directory `dest`, and return whether the
-    storage has it.
+    storage has it: shown by `transfer`, as a whole, as `shown_as` or else its prefix, if given, see
+    display.transfers(), or else given to `on_line`.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     # next to it, to move it there
@@ -314,16 +317,23 @@ def download_tree(
         root, manifest = found
         tree.mkdir()
         progress = TreeProgress(on_line, len(manifest), _total(storage, prefix, list(manifest)))
+        shown = (
+            transfer(shown_as or prefix, _total(storage, prefix, list(manifest)) or 0)
+            if transfer
+            else contextlib.nullcontext(None)
+        )
+        with shown as moved:
 
-        def fetch(name: str, digest: str) -> None:
-            found = remote.download(storage, f"{root}/{name}", tree / name, report=progress.report(name))
-            if not found or sha256_of(tree / name) != digest:
-                msg = f"{root}/{name} is missing or corrupted in the storage"
-                raise remote.RemoteError(msg)
-            progress.done(name)
+            def fetch(name: str, digest: str) -> None:
+                report = _moved(moved) if moved else progress.report(name)
+                found = remote.download(storage, f"{root}/{name}", tree / name, report=report)
+                if not found or sha256_of(tree / name) != digest:
+                    msg = f"{root}/{name} is missing or corrupted in the storage"
+                    raise remote.RemoteError(msg)
+                progress.done(name)
 
-        with thread_pool(remote.REQUESTS) as pool:
-            list(pool.map(fetch, manifest, manifest.values()))
+            with thread_pool(remote.REQUESTS) as pool:
+                list(pool.map(fetch, manifest, manifest.values()))
         try:
             tree.rename(dest)
         except OSError:
@@ -332,18 +342,54 @@ def download_tree(
     return True
 
 
+def _moved(moved: Callable[[int], None]) -> Callable[[int, int, int], None]:
+    """Return the ``urlretrieve`` report hook of a file giving `moved` the bytes downloaded since its last call."""
+    seen = 0
+
+    def report(blocks: int, block_size: int, total: int) -> None:
+        nonlocal seen
+        now = min(blocks * block_size, total) if total > 0 else blocks * block_size
+        moved(now - seen)
+        seen = now
+
+    return report
+
+
 def fetch_tree(
     project: Project,
     prefix: str,
     dest: Path,
     on_line: Callable[[str], None] = lambda _: None,
     fingerprint: str | None = None,
+    transfer: Transfer | None = None,
+    shown_as: str | None = None,
 ) -> bool:
     """Download the trusted tree `prefix`, signed by `fingerprint`, with one, from main, dev, or else the private
-    storage, as `dest`, its manifest checked before its files, and return whether one has it.
+    storage, as `dest`, its manifest checked before its files, and return whether one has it: shown by `transfer`, if
+    given, see download_tree().
     """
     trusted = _own(project)
-    return bool(_first(project, lambda s: download_tree(s, prefix, dest, on_line, trusted=trusted, signer=fingerprint)))
+    return bool(
+        _first(
+            project,
+            lambda s: download_tree(
+                s, prefix, dest, on_line, trusted=trusted, signer=fingerprint, transfer=transfer, shown_as=shown_as
+            ),
+        )
+    )
+
+
+def tree_size(project: Project, prefix: str, fingerprint: str | None = None) -> int | None:
+    """Return the size of the files of the trusted tree `prefix`, signed by `fingerprint`, with one, in main, dev, or
+    else the private storage, from its manifest, or None when none has it: 0 when its manifest has not their sizes.
+    """
+
+    def found(storage: Remote) -> tuple[int] | None:  # a tuple, true with a size of 0 too, for _first()
+        if (manifest := _manifest(storage, prefix, _own(project), fingerprint)) is None:
+            return None
+        return (_total(storage, prefix, list(manifest[1])) or 0,)
+
+    return size[0] if (size := _first(project, found)) else None
 
 
 def update_tree(
@@ -419,16 +465,28 @@ def write_manifest(
         _manifests[storage.url, prefix] = file.read_bytes()  # rather than downloaded again
 
 
-def upload_tree(storage: Remote, prefix: str, src: Path, names: list[str], *, signer: Signer | None) -> dict[str, str]:
+def upload_tree(
+    storage: Remote,
+    prefix: str,
+    src: Path,
+    names: list[str],
+    *,
+    signer: Signer | None,
+    transfer: Transfer | None = None,
+    shown_as: str | None = None,
+) -> dict[str, str]:
     """Upload the entries `names` of the directory `src` as the tree `prefix`, made once, in its generation of their
-    files, and return their SHA-256: see MANIFEST.
+    files, and return their SHA-256: see MANIFEST. Shown by `transfer`, as a whole, as `shown_as` or else its prefix,
+    if given, see display.transfers().
     """
     required_signer(signer)
     files = sorted(f for name in names for f in [src / name, *(src / name).rglob("*")] if f.is_file())
     manifest = {f.relative_to(src).as_posix(): sha256_of(f) for f in files}
     root = generation(prefix, manifest)
-    _written_whole(storage, prefix, {f"{root}/{name}": src / name for name in manifest})
     sizes = {name: (src / name).stat().st_size for name in manifest}
+    shown = transfer(shown_as or prefix, sum(sizes.values())) if transfer else contextlib.nullcontext(None)
+    with shown as moved:
+        _written_whole(storage, prefix, {f"{root}/{name}": src / name for name in manifest}, moved)
     write_manifest(storage, prefix, manifest, signer=signer, root=root, sizes=sizes)
     return manifest
 
@@ -448,13 +506,18 @@ def copy_tree(source: Remote, storage: Remote, prefix: str, *, signer: str) -> b
     return True
 
 
-def _written_whole(storage: Remote, prefix: str, files: dict[str, Path | remote.Located]) -> None:
+def _written_whole(
+    storage: Remote,
+    prefix: str,
+    files: dict[str, Path | remote.Located],
+    moved: Callable[[int], None] | None = None,
+) -> None:
     """Write the `files` of the tree `prefix`, before its manifest, or none: those written are deleted when one fails,
     unless the tree has its manifest, written meanwhile with the same files by another command, for no part of a tree
-    to stay in the storage, broken, or orphan.
+    to stay in the storage, broken, or orphan. The bytes uploaded are given to `moved`, if any.
     """
     try:
-        remote.transfer(storage, files)
+        remote.transfer(storage, files, moved=moved)
     except BaseException:  # interrupted too
         with contextlib.suppress(remote.RemoteError, OSError):
             if not remote.exists(storage, f"{prefix}/{MANIFEST}"):

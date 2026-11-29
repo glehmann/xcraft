@@ -11,7 +11,7 @@ from xcraft.buildenv.container import ContainerError
 from xcraft.buildenv.lock import load_lock
 from xcraft.builds.cache import BUILD_FILES, build_path, cache_keys, cached_build, signed_build, untested
 from xcraft.builds.devbuilds import developed
-from xcraft.display import activity, console
+from xcraft.display import activity, console, transfers
 from xcraft.distribution import publish
 from xcraft.packaging import links
 from xcraft.packaging.sources import package_archives, source_path
@@ -24,6 +24,10 @@ if TYPE_CHECKING:
     from xcraft.buildenv.upstream_copy import Copies
     from xcraft.project import Project, Remote
     from xcraft.signing import Signer
+
+
+UPLOADS = 4
+"""The builds uploaded at once."""
 
 
 def push_builds(
@@ -53,11 +57,24 @@ def push_builds(
         n for n in paths if n not in present and (n in without_tests or not cached_build(project, n, keys[n]).exists())
     ]
     pushed = [name for name in paths if name not in present and name not in not_built]
-    for name in pushed:
-        with activity(f"uploading the build of {name}"):
-            build = signed_build(project, name, keys[name], signer)
-            trees.upload_tree(storage, paths[name], build, BUILD_FILES, signer=signer)
+    with activity("signing the builds"):  # those of other keys, signed again
+        builds = {name: signed_build(project, name, keys[name], signer) for name in pushed}
+    sizes = {
+        name: sum(f.stat().st_size for b in BUILD_FILES for f in [build / b, *(build / b).rglob("*")] if f.is_file())
+        for name, build in builds.items()
+    }
+
+    def push(name: str) -> None:
+        trees.upload_tree(
+            storage, paths[name], builds[name], BUILD_FILES, signer=signer, transfer=transfer, shown_as=name
+        )
         console.print(f"[green]↑[/] {name}")
+
+    with (
+        transfers(f"Pushing {len(pushed)} builds", sum(sizes.values()), UPLOADS) as transfer,
+        thread_pool(UPLOADS) as pool,
+    ):
+        list(pool.map(push, pushed))
     if pushed:
         with activity("making the pages of the directories"):
             pages.update_pages(project, storage, [f"{paths[name]}/" for name in pushed])

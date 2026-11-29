@@ -45,6 +45,7 @@ from xcraft.builds.devbuilds import dev_keys, keep_built
 from xcraft.builds.rpmbuild import build_container, prepare_tree, remove_tree, root_replacements, run_build
 from xcraft.display import (
     Board,
+    Transfer,
     activity,
     board,
     console,
@@ -127,17 +128,49 @@ def _shown(project: Project, name: str, tag: int, *, whole: bool = False) -> Gen
         yield on_line
 
 
-def fetch_build(project: Project, name: str, key: str, on_line: Callable[[str], None] | None = None) -> bool:
+FETCHES = 4
+"""The builds downloaded at once, each downloading its files concurrently too."""
+
+
+def fetch_build(
+    project: Project,
+    name: str,
+    key: str,
+    on_line: Callable[[str], None] | None = None,
+    transfer: Transfer | None = None,
+) -> bool:
     """Download the build of `name` with `key` from the remote storage into the cache, signed by the first key of
-    build_signers() it has, and return whether it has one: shown, unless given `on_line`.
+    build_signers() it has, and return whether it has one: shown by `transfer`, see display.transfers(), or else by
+    `on_line`, or else by an activity of its own.
     """
-    with activity(f"downloading the build of {name}") if on_line is None else nullcontext(on_line) as shown:
+    quiet = on_line is not None or transfer is not None
+    with nullcontext(on_line or (lambda _: None)) if quiet else activity(f"downloading the build of {name}") as shown:
         return any(
             trees.fetch_tree(
-                project, build_path(project, name, key, f), signed_build_dir(project, f, name, key), shown, f
+                project,
+                build_path(project, name, key, f),
+                signed_build_dir(project, f, name, key),
+                shown,
+                f,
+                transfer=transfer,
+                shown_as=name,
             )
             for f in build_signers(project)
         )
+
+
+def build_size(project: Project, name: str, key: str) -> int | None:
+    """Return the size of the build of `name` with `key` in the remote storage, signed by the first key of
+    build_signers() it has, from its manifest, or None when it has none.
+    """
+    return next(
+        (
+            size
+            for f in build_signers(project)
+            if (size := trees.tree_size(project, build_path(project, name, key, f), f)) is not None
+        ),
+        None,
+    )
 
 
 def _fetched_builds(project: Project, names: list[str], keys: dict[str, str]) -> set[str]:
@@ -152,8 +185,10 @@ def _fetched_builds(project: Project, names: list[str], keys: dict[str, str]) ->
         except remote.RemoteError:
             return False
 
-    # 4 at once, each downloading its files concurrently too
-    with activity(f"downloading the builds of {len(names)} packages", log=True) as on_line, thread_pool(4) as pool:
+    with (
+        activity(f"downloading the builds of {len(names)} packages", log=True) as on_line,
+        thread_pool(FETCHES) as pool,
+    ):
         return {f"{n}/{keys[n]}" for n, found in zip(names, pool.map(fetched, names), strict=True) if found}
 
 
