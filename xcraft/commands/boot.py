@@ -133,7 +133,7 @@ def boot(
         bool,
         typer.Option(
             "--unattended",
-            help="Install unattended, with the answer file of unattended in [iso] of xcraft.toml, which the VM gets "
+            help="Install unattended, with the answer file of unattended in \\[iso] of xcraft.toml, which the VM gets "
             "from QEMU.",
         ),
     ] = False,

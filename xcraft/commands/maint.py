@@ -40,7 +40,7 @@ def _released(project: Project, release: str, stage: str) -> str:
 
 @app.command()
 def start(
-    release: Annotated[str | None, typer.Argument(help="The release, the one of [publish] by default.")] = None,
+    release: Annotated[str | None, typer.Argument(help="The release, the one of \\[publish] by default.")] = None,
     stage: Annotated[str, typer.Option(help="The stage of the snapshots of the release users have.")] = "stable",
     at: Annotated[
         str | None, typer.Option(help="The commit of the release, rather than that of its latest snapshot.")

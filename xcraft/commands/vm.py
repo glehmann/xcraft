@@ -26,9 +26,9 @@ def options(
     arch: Arch = None,
     vm_dir: Annotated[Path | None, typer.Option(help="VM session directory, even outside a project.")] = None,
 ) -> None:
-    """Select the session before the subcommand: its directory, or the architecture of the project's, found then, not
-    to need one for --help.
-    """
+    """Inspect and control a local installer VM."""
+    # the session of the subcommand: its directory, or the architecture of the project's, found then, not to need one
+    # for --help
     ctx.obj = vm_dir.absolute() if vm_dir else arch
 
 

@@ -71,7 +71,7 @@ def repo(
         list[str] | None,
         typer.Option(
             "--host",
-            help=f"Test host, as for ssh, or as ssh://[user@]host[:port], to copy the repository of development "
+            help=f"Test host, as for ssh, or as ssh://\\[user@]host\\[:port], to copy the repository of development "
             f"builds to, in {REMOTE}/<ID>, with its .repo file. Can be repeated.",
             show_default=False,
             callback=_hosts,

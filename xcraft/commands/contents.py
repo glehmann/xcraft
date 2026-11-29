@@ -127,7 +127,7 @@ def contents_(
     diff_stage: Annotated[
         str | None,
         typer.Option(
-            help="Show what changed since a published snapshot, <remote>@<stage>[/<snapshot>], like main@incoming.",
+            help="Show what changed since a published snapshot, <remote>@<stage>\\[/<snapshot>], like main@incoming.",
             show_default=False,
         ),
     ] = None,

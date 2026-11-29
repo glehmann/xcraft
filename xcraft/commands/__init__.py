@@ -59,7 +59,7 @@ Key = Annotated[
 
 
 To = Annotated[
-    StorageName, typer.Option("--to", help="Storage to upload to: a remote of xcraft.toml, [remote.<name>].")
+    StorageName, typer.Option("--to", help="Storage to upload to: a remote of xcraft.toml, \\[remote.<name>].")
 ]
 
 
