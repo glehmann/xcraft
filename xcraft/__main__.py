@@ -77,39 +77,42 @@ app = typer.Typer(
     no_args_is_help=True,
     context_settings={"help_option_names": ["-h", "--help"]},
 )
+# the panels along the pipeline, like the packages of the code, see docs/code-overview.md; in each, typer lists the
+# commands before the groups of commands
 for panel, commands in {
-    "Building": [
+    "Packaging": [bump.bump, patchset.patchset, link.link, link.unlink, import_.import_, history.history],
+    "Build environment": [lock.lock, reuse.reuse, graph.graph],
+    "Builds": [
         build.build,
         repo.repo,
-        shell.shell,
+        status.status,
         log.log,
+        shell.shell,
         lint.lint,
         lsp.lsp,
-        graph.graph,
-        contents.contents_,
-        status.status,
         reproduce.reproduce,
         clean.clean,
     ],
-    "Packages": [bump.bump, patchset.patchset, link.link, link.unlink, history.history],
-    "Upstream packages": [lock.lock, reuse.reuse],
-    "Publishing": [iso.iso, boot.boot, unpublish.unpublish, prune.prune, mirror.mirror],
-    "Host": [doctor.doctor],
+    "Distribution": [
+        contents.contents_,
+        iso.iso,
+        mirror.mirror,
+        unpublish.unpublish,
+        prune.prune,
+        publish.app,
+        maint.app,
+    ],
+    "Machines": [boot.boot, vm.app],
+    "Storage": [login.login, login.logout, verify.verify, push.app, fetch.app],
+    "Setup": [doctor.doctor, key.app],
 }.items():
     for command in commands:
-        app.command(command.__name__.removesuffix("_"), rich_help_panel=panel)(command)
+        if isinstance(command, typer.Typer):
+            app.add_typer(command, rich_help_panel=panel)
+        else:
+            app.command(command.__name__.removesuffix("_"), rich_help_panel=panel)(command)
 app.command("st", hidden=True)(status.status)
 app.command("keys", hidden=True)(build.keys)
-app.command("import", rich_help_panel="Packages")(import_.import_)
-app.add_typer(push.app, name="push", rich_help_panel="Sharing")
-app.command(rich_help_panel="Sharing")(verify.verify)
-app.command(rich_help_panel="Sharing")(login.login)
-app.command(rich_help_panel="Sharing")(login.logout)
-app.add_typer(fetch.app, name="fetch", rich_help_panel="Sharing")
-app.add_typer(publish.app, name="publish", rich_help_panel="Publishing")
-app.add_typer(key.app, name="key", rich_help_panel="Publishing")
-app.add_typer(maint.app, name="maint", rich_help_panel="Publishing")
-app.add_typer(vm.app, name="vm", rich_help_panel="Host")
 
 
 def _stop_agents() -> None:
@@ -186,8 +189,8 @@ def _names(typer_app: typer.Typer) -> Iterator[str]:
     for info in typer_app.registered_commands:
         yield info.name or typer.main.get_command_name(getattr(info.callback, "__name__", ""))
     for group in typer_app.registered_groups:
-        yield from filter(None, [group.name])
-        if group.typer_instance:
+        if group.typer_instance:  # named by add_typer(), or by its Typer
+            yield from filter(None, [group.name or group.typer_instance.info.name])
             yield from _names(group.typer_instance)
 
 

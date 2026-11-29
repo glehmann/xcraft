@@ -19,7 +19,7 @@ from xcraft.project import Project, Remote, StorageName
 from xcraft.signing import key_signer
 from xcraft.storage import pages
 
-app = typer.Typer()
+app = typer.Typer(name="push")
 
 
 def _push_upstream(project: Project, storage: Remote) -> list[str]:

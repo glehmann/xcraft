@@ -17,7 +17,7 @@ from xcraft.commands import Arch
 from xcraft.machines import vm
 from xcraft.project import Project
 
-app = typer.Typer(help="Inspect and control a local installer VM.", no_args_is_help=True)
+app = typer.Typer(name="vm", help="Inspect and control a local installer VM.", no_args_is_help=True)
 
 
 @app.callback()

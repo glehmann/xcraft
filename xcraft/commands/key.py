@@ -12,7 +12,7 @@ from xcraft.process import git
 from xcraft.project import Project
 from xcraft.signing import create_dev_key, dev_keyring, dev_signer
 
-app = typer.Typer(help="The developer's key, which signs the development builds.", no_args_is_help=True)
+app = typer.Typer(name="key", help="The developer's key, which signs the development builds.", no_args_is_help=True)
 
 
 @app.command()

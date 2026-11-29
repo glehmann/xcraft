@@ -24,7 +24,7 @@ from xcraft.project import Project, Publish, Remote, StorageName
 from xcraft.signing import SigningError, snapshot_signer
 from xcraft.storage import trees
 
-app = typer.Typer()
+app = typer.Typer(name="publish")
 
 Locked = Annotated[bool, typer.Option("--locked", help="Fail when publishing would change the lock, for CI.")]
 Local = Annotated[

@@ -13,7 +13,7 @@ from xcraft.packaging.sources import SourceError, fetch_sources
 from xcraft.process import thread_pool
 from xcraft.project import Project
 
-app = typer.Typer()
+app = typer.Typer(name="fetch")
 
 
 @app.callback(invoke_without_command=True)
