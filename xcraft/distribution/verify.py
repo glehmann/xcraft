@@ -31,6 +31,7 @@ from xcraft.storage import remote, trees
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
 
+    from xcraft.display import Transfer
     from xcraft.project import Project, Remote
 
 SOURCES = f"{INTERNAL}/sources/"
@@ -129,19 +130,14 @@ def plan(
     return Plan(expected, {f: files[f][0] for f in expected}, missing, problems)
 
 
-type Shown = Callable[[str, int], contextlib.AbstractContextManager[Callable[[int], None]]]
-"""What shows the download of a file, of its path and size, as long as it runs: given the bytes downloaded, as they
-come."""
-
-
 @contextlib.contextmanager
 def _unshown(_path: str, _size: int) -> Generator[Callable[[int], None]]:
     yield lambda _: None
 
 
-def remote_problems(storage: Remote, planned: Plan, shown: Shown = _unshown) -> list[Problem]:
+def remote_problems(storage: Remote, planned: Plan, shown: Transfer = _unshown) -> list[Problem]:
     """Return what is broken in `storage`, of what was `planned`: its files downloaded, READS at once, each `shown`
-    while it is.
+    while it is, see display.transfers().
     """
 
     def check(path: str) -> str:

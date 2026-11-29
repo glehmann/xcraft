@@ -555,6 +555,43 @@ def board(title: str, total: float, jobs: int, left: Callable[[], float] | None 
                 console.file = sys.stdout
 
 
+type Transfer = Callable[[str, int], contextlib.AbstractContextManager[Callable[[int], None]]]
+"""What shows the transfer of a file, of its name and size, as long as it runs: given the bytes transferred, as they
+come. See transfers()."""
+
+
+@contextlib.contextmanager
+def transfers(title: str, total: int, jobs: int) -> Generator[Transfer]:
+    """Show the transfer of files of `total` bytes, `jobs` at once, like the builds, see board(): the bytes transferred
+    over the total, with their rate and the time left, then a line for each file being transferred, with its own; and
+    yield what shows each, see Transfer.
+    """
+    lock, started, done = threading.Lock(), time.monotonic(), 0
+
+    def rate() -> float:
+        return done / max(time.monotonic() - started, 1e-3)
+
+    with board(title, total, jobs, left=lambda: (total - done) / rate() if done else 0) as shown:
+
+        @contextlib.contextmanager
+        def transfer(name: str, size: int) -> Generator[Callable[[int], None]]:
+            seen = 0
+            with shown.line(name) as on_line:
+
+                def transferred(chunk: int) -> None:
+                    nonlocal seen, done
+                    seen += chunk
+                    on_line(f"{amount(seen)}/{amount(size)}")
+                    with lock:
+                        done += chunk
+                        shown.done = done
+                        shown.summary = f"{amount(done)}/{amount(total)}, {amount(int(rate()))}/s"
+
+                yield transferred
+
+        yield transfer
+
+
 @dataclass
 class TreeProgress:
     """The progress of the `count` files of a tree, downloaded several at once, given together to `on_line`: the files

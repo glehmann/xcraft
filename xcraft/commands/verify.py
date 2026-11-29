@@ -2,20 +2,16 @@
 
 from __future__ import annotations
 
-import contextlib
 import re
-import threading
-import time
-from collections.abc import Callable, Generator
 from typing import Annotated
 
 import typer
 from rich.markup import escape
 
 from xcraft.commands import remote_storage, unprepared_project
-from xcraft.display import activity, amount, board, console
+from xcraft.display import activity, console, transfers
 from xcraft.distribution import verify as verifier
-from xcraft.project import Remote, StorageName
+from xcraft.project import StorageName
 
 
 def verify(
@@ -79,7 +75,8 @@ def verify(
         with activity(f"reading the manifests of {remote}") as on_line:
             under = [p if p.endswith("/") else f"{p}/" for p in paths or []]
             planned = verifier.plan(project, storage, published=published, under=under, on_line=on_line)
-        problems = _checked(storage, planned, f"Checking {len(planned.expected)} files of {remote}")
+        with transfers(f"Checking {len(planned.expected)} files of {remote}", planned.size, verifier.READS) as shown:
+            problems = verifier.remote_problems(storage, planned, lambda path, size: shown(_short(path), size))
     for problem in problems:
         console.print(f"[red]✗[/] {escape(problem.path)}: {escape(problem.why)}")
     if not problems:
@@ -105,33 +102,3 @@ def verify(
 def _short(path: str) -> str:
     """Return `path` with its SHA-256, like those of the trees and of their generations, shortened, for its line."""
     return re.sub(r"[0-9a-f]{64}", lambda m: m[0][:12], path)
-
-
-def _checked(storage: Remote, planned: verifier.Plan, title: str) -> list[verifier.Problem]:
-    """Return what is broken of what was `planned` in `storage`, shown like the builds, see display.board(): the bytes
-    downloaded over their total, with their rate and the time left, then a line for each file being downloaded.
-    """
-    lock, started, total, done = threading.Lock(), time.monotonic(), planned.size, 0
-
-    def rate() -> float:
-        return done / max(time.monotonic() - started, 1e-3)
-
-    with board(title, total, verifier.READS, left=lambda: (total - done) / rate() if done else 0) as shown:
-
-        @contextlib.contextmanager
-        def file(path: str, size: int) -> Generator[Callable[[int], None]]:
-            seen = 0
-            with shown.line(_short(path)) as on_line:
-
-                def read(chunk: int) -> None:
-                    nonlocal seen, done
-                    seen += chunk
-                    on_line(f"{amount(seen)}/{amount(size)}")
-                    with lock:
-                        done += chunk
-                        shown.done = done
-                        shown.summary = f"{amount(done)}/{amount(total)}, {amount(int(rate()))}/s"
-
-                yield read
-
-        return verifier.remote_problems(storage, planned, file)
