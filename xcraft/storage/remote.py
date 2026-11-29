@@ -252,15 +252,15 @@ def credentials(endpoint: str) -> Credentials | None:
     return Credentials(*stored.split(":", 1)) if stored and ":" in stored else None
 
 
-def _client(storage: Remote, given: Credentials | None = None) -> S3Client:
-    """Return the S3 client of `storage`, with the `given` credentials, or else those of its server."""
+def _client(storage: Remote, action: str, given: Credentials | None = None) -> S3Client:
+    """Return the S3 client of `storage`, to `action`, with the `given` credentials, or else those of its server."""
     if not (storage.s3_endpoint and storage.bucket):
-        msg = "pushing needs the s3_endpoint and bucket of the storage, in xcraft.toml"
+        msg = f"cannot {action}: the storage needs its s3_endpoint and bucket, in xcraft.toml"
         raise RemoteError(msg)
     if not (found := given or credentials(storage.s3_endpoint)):
         msg = (
-            f"pushing needs the S3 credentials of {storage.s3_endpoint}: xcraft login, "
-            "or AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY"
+            f"cannot {action} in {storage.bucket}: no S3 credentials for {storage.s3_endpoint}, stored by endpoint: "
+            "run xcraft login, or set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY"
         )
         raise RemoteError(msg)
     return _s3(storage.s3_endpoint, storage.region, found.key, found.secret, found.token)
@@ -292,7 +292,7 @@ def writing(storage: Remote, action: str, given: Credentials | None = None) -> G
     """Return the S3 client of `storage`, with the `given` credentials, or else those of its server, reporting the S3
     errors of `action` as RemoteError.
     """
-    client = _client(storage, given)
+    client = _client(storage, action, given)
     try:
         yield client
     except Exception as e:

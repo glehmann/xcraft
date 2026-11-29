@@ -1152,7 +1152,10 @@ def should_refuse_to_push_without_credentials(root: Path, monkeypatch: pytest.Mo
     assert xcraft("build", "trivial")[0] == 0
     code, output = xcraft("push", "builds", "trivial", "--to", "main")
     assert code == 1
-    assert "pushing needs the S3 credentials" in output
+    # the operation, and where credentials come from, in the box of the error, wrapped
+    message = " ".join(re.sub("[│╭╮╰╯─]", " ", output).split())
+    assert re.search(r"cannot write \d+ files in xcraft: no S3 credentials for http://localhost:\d+", message), message
+    assert "run xcraft login" in message
 
 
 def should_not_push_builds_made_without_their_tests(root: Path) -> None:
