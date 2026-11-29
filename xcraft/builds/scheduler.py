@@ -557,6 +557,11 @@ class _Run:
         finally:
             turn.close()
 
+    def _failed(self, name: str, error: Exception) -> Result:
+        """Show why the build of `name` failed, see _show_failure(), and return its result."""
+        _show_failure(self.project, name, error, verbose=self.verbose, tag=self.tag)
+        return Result(name, "failed")
+
     def _launch(self, name: str) -> Result | _Started:
         """Start the build of `name`, see _run_build(), and return it, or its failure."""
         project = self.project
@@ -572,8 +577,7 @@ class _Run:
                 repo = deps_repo(project, name, self.keys)
                 repo.index()  # here: indexing runs a container of its own
         except (OSError, RuntimeError, ValueError) as e:
-            _show_failure(project, name, e, verbose=self.verbose, tag=self.tag)
-            return Result(name, "failed")
+            return self._failed(name, e)
         shown = ExitStack()
         on_line = shown.enter_context(_shown(project, name, self.tag, whole=self.verbose))
         return _Started(name, tree, repo, replace, release_suffix(self.keys[name]), start, on_line, shown)
@@ -616,10 +620,7 @@ class _Run:
         self._lint_specs([name])
         if name in self.autorev or not self.linted.get(name):
             return None
-        _show_failure(
-            self.project, name, BuildError("rpmlint found errors in its spec"), verbose=self.verbose, tag=self.tag
-        )
-        return Result(name, "failed")
+        return self._failed(name, BuildError("rpmlint found errors in its spec"))
 
     def _lint_binaries(self, name: str, tree: Path) -> None:
         """Lint the binary packages of the build of `name` in `tree`, those of the final builds, or of all with
@@ -655,9 +656,7 @@ class _Run:
         if edited := [
             n for n in sorted(reachable(project.deps, [name])) if buildkey.directory(project, n) != self.hashes[n]
         ]:
-            error = BuildError(f"{', '.join(edited)} changed since the builds started: build again")
-            _show_failure(project, name, error, verbose=self.verbose, tag=self.tag)
-            return Result(name, "failed")
+            return self._failed(name, BuildError(f"{', '.join(edited)} changed since the builds started: build again"))
         if f"{name}/{self.keys[name]}" in self.prefetched:
             return self._fetched(name)
         return Result(name, "cached") if self._cached(name) else None  # nothing to show: only the counts
@@ -700,10 +699,7 @@ class _Run:
         if self.build_missing and not reused:
             return None
         why = "not in the remote storage" if self.use_remote else "not built, and the remote storage is not used"
-        _show_failure(
-            self.project, name, BuildError(f"{why}, for {self.project.arch}"), verbose=self.verbose, tag=self.tag
-        )
-        return Result(name, "failed")
+        return self._failed(name, BuildError(f"{why}, for {self.project.arch}"))
 
     def _fetch_for(self, name: str) -> None:
         """Fetch from the remote storage what the build of `name` needs: the compiler cache of the storage, without
@@ -773,8 +769,7 @@ class _Run:
             console.print(f"[yellow]↻[/] {name}: {escape(str(e))}")
             return Result(name, "again")
         except (OSError, RuntimeError, ValueError) as e:  # ValueError: like invalid JSON the build wrote
-            _show_failure(project, name, e, verbose=self.verbose, tag=self.tag)
-            return Result(name, "failed")
+            return self._failed(name, e)
         finally:
             started.turn.close()
         took = duration(time.monotonic() - started.start)
