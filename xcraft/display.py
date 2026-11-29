@@ -142,13 +142,6 @@ def print_log_line(line: str) -> None:
     console.print(_colorize(line))
 
 
-def print_message_line(line: str) -> None:
-    """Print a line of build log with colors, keeping the ones of the build tools, among the messages, above the
-    progress of the activities.
-    """
-    messages.print(_colorize(line))
-
-
 _TAG_STYLES = ["cyan", "magenta", "green", "blue", "bright_cyan", "bright_magenta", "bright_green", "bright_blue"]
 
 
@@ -281,27 +274,6 @@ class _Elapsed(ProgressColumn):
         return Text(duration(task.elapsed or 0), style="progress.elapsed")
 
 
-class _ExpectedBar(ProgressColumn):
-    """A bar of the elapsed time over an expected duration, pulsing once it is over."""
-
-    def __init__(self, expected: float) -> None:
-        super().__init__(table_column=Column(width=30, no_wrap=True))
-        self.expected = expected
-
-    def render(self, task: Task) -> ProgressBar:
-        elapsed = task.elapsed or 0
-        over = elapsed > self.expected
-        return ProgressBar(
-            total=None if over else self.expected,
-            completed=elapsed,
-            width=30,
-            pulse=over,
-            # not rich's default, red enough to look like an error
-            complete_style="blue",
-            pulse_style="blue",
-        )
-
-
 @contextlib.contextmanager
 def _still(what: str, shown: Callable[[str], None] | None = None) -> Generator[Callable[[str], None]]:
     """Print every minute that `what` is still running, with the elapsed time and the last line given to the returned
@@ -342,11 +314,11 @@ def activity(
 ) -> Generator[Callable[[str], None]]:
     """Show `description` with the elapsed time, and the last line given to the returned function.
 
-    With an `expected` duration in seconds, a bar shows the elapsed time over it. In CI, it shows `description`, unless
-    not `announced`, then every minute that it is still running, as `still` or `description`, with the elapsed time
-    and the last line, even when no line came, given to `shown` if any. With `log`, other non-interactive output shows
-    the phase and progress at most every 30 seconds. The activities of a package show after its name, see
-    for_package().
+    With an `expected` duration in seconds, the board of the builds shows the elapsed time over it, see board(). In
+    CI, it shows `description`, unless not `announced`, then every minute that it is still running, as `still` or
+    `description`, with the elapsed time and the last line, even when no line came, given to `shown` if any. With
+    `log`, other non-interactive output shows the phase and progress at most every 30 seconds. The activities of a
+    package show after its name, see for_package().
     """
     if _board:
         with _board.line(description, expected) as on_line:
@@ -383,7 +355,6 @@ def activity(
     with Progress(
         SpinnerColumn(),
         TextColumn("{task.description}"),
-        *([_ExpectedBar(expected)] if expected else []),
         _Elapsed(),
         # the space left, not to resize the other columns as the lines come
         TextColumn("{task.fields[line]}", style="dim", markup=False, table_column=Column(ratio=1, no_wrap=True)),

@@ -14,7 +14,7 @@ import pytest
 
 from tests import TOML, config, xcraft
 from xcraft.builds import scheduler
-from xcraft.display import TreeProgress, activity, console, diagnostics, for_package, print_message_line
+from xcraft.display import TreeProgress, activity, console, diagnostics, for_package
 from xcraft.process import read_tail
 from xcraft.project import Project
 
@@ -183,15 +183,6 @@ def should_leave_the_last_terminal_column_free() -> None:
     env = {**os.environ, "COLUMNS": "80", "LINES": "24", "TERM": "xterm"}
     output = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout
     assert output == "79 24\n39 30\n"
-
-
-def should_print_diagnostics_as_messages_on_stderr(capsys: pytest.CaptureFixture[str]) -> None:
-    on_line = diagnostics(print_message_line)
-    on_line("gcc -O2 -c foo.c")
-    on_line("warning: File listed twice: /boot/grub2")
-    output = capsys.readouterr()
-    assert output.out == ""
-    assert output.err == "warning: File listed twice: /boot/grub2\n"
 
 
 def should_show_colours_without_progress_frames_in_ci() -> None:
