@@ -27,7 +27,7 @@ from xcraft.builds import buildid, buildkey, devbuilds
 from xcraft.builds.cache import BuildError
 from xcraft.display import activity, console
 from xcraft.distribution import publish
-from xcraft.process import changes, sha256_of
+from xcraft.process import changes, code_hash, sha256_of
 from xcraft.project import INTERNAL
 from xcraft.signing import Signer, key_paths, key_signer, signer_key_file
 from xcraft.storage import pages, remote, trees
@@ -69,18 +69,6 @@ def _templates_hash(project: Project) -> str:
         elif path.is_file():
             digest.update(f"{path.relative_to(root)}\0file\0{bool(path.stat().st_mode & 0o111)}\0".encode())
             digest.update(hashlib.sha256(path.read_bytes()).digest())
-    return digest.hexdigest()
-
-
-def _code_hash() -> str:
-    """Return the hash of the files of xcraft, but the bytecode Python leaves there, which differs by checkout: all of
-    them, rather than a list of those making the ISOs, easy to get incomplete.
-    """
-    root = Path(__file__).parent.parent
-    digest = hashlib.sha256()
-    for path in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
-        digest.update(f"{path.relative_to(root)}\0".encode())
-        digest.update(hashlib.sha256(path.read_bytes()).digest())
     return digest.hexdigest()
 
 
@@ -133,7 +121,7 @@ def iso_key(
         builds.model_dump(mode="json"),
         lock.model_dump(mode="json"),
         _templates_hash(project),
-        _code_hash(),
+        code_hash(Path(__file__).parent.parent),  # all of xcraft, rather than a list easy to get incomplete
         netinstall,
         volid,
         signer.key.upper() if signer else None,

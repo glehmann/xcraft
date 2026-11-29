@@ -90,6 +90,15 @@ def sha256_of(path: Path) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def code_hash(root: Path) -> str:
+    """Return a hash of the files of `root`, but the bytecode Python leaves there, which differs by checkout."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+        digest.update(f"{path.relative_to(root)}\0".encode())
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
 def download(url: str, dest: Path, report: Callable[[int, int, int], None] | None = None) -> None:
     """Download `url` to `dest`, giving the progress to `report`, like urlretrieve, and raise OSError when it fails,
     like when the server closes the connection too soon.

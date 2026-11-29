@@ -22,7 +22,7 @@ from rich.markup import escape
 
 from xcraft.buildenv import container, localrepo, pinned, repodata, resolution, upstream_copy
 from xcraft.buildenv.buildlock import builds_path, load_builds
-from xcraft.buildenv.container import BUILDENV, buildenv_hash, run_natively, source_repos
+from xcraft.buildenv.container import BUILDENV, run_natively, source_repos
 from xcraft.buildenv.localrepo import extra_rpms, fresh_dir
 from xcraft.buildenv.lock import load_lock, lock_path
 from xcraft.buildenv.rpmsign import check_signatures
@@ -39,7 +39,7 @@ from xcraft.builds.cache import (
 )
 from xcraft.display import activity, console
 from xcraft.distribution import upstream_signed
-from xcraft.process import sha256_of, thread_pool
+from xcraft.process import code_hash, sha256_of, thread_pool
 from xcraft.signing import KEY_FILE, Signer, dev_signer, signer_key_file
 from xcraft.storage import remote, trees
 
@@ -79,7 +79,7 @@ def snapshot_key(project: Project, keys: dict[str, str], *, signer: Signer | Non
         {n: e.model_dump() for n, e in project.config.extra_upstream.items()},
         {n: repo.model_dump() for n, repo in project.repos.items()},
         {n: p.text() for n, p in lock.binaries.get(project.arch, {}).items()},
-        signer.key if signer else None, build, dev, buildenv_hash(),
+        signer.key if signer else None, build, dev, code_hash(BUILDENV),
         [(Path(__file__).parent.parent / module).read_text() for module in _MODULES],
     ]  # fmt: skip
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
