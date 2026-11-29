@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import itertools
 import re
 import tempfile
 from pathlib import Path, PurePosixPath
@@ -17,7 +16,7 @@ from pydantic import BaseModel, field_validator
 from xcraft.display import Transfer, TreeProgress
 from xcraft.process import log, sha256_of, thread_pool
 from xcraft.project import INTERNAL
-from xcraft.signing import Signer, SigningError, dev_signer
+from xcraft.signing import Signer, SigningError, dev_signer, primary_fingerprints, valid_signers
 from xcraft.storage import remote
 
 if TYPE_CHECKING:
@@ -151,14 +150,11 @@ def public_key(storage: Remote, fingerprint: str) -> str | None:
         with tempfile.TemporaryDirectory(prefix="xcraft-key-") as tmp:
             key, found, signer = Path(tmp) / "key.asc", None, Signer(key=fingerprint, gnupghome=Path(tmp))
             try:
-                if remote.download(storage, f"{KEYS}/{fingerprint}.asc", key):
-                    lines = signer.gpg("--with-colons", "--show-keys", str(key)).splitlines()
-                    primaries = [
-                        b.split(":")[9] for a, b in itertools.pairwise(lines) if a[:4] == "pub:" and b[:4] == "fpr:"
-                    ]
-                    if primaries == [fingerprint]:
-                        signer.gpg("--import", str(key))
-                        found = signer.public_key()
+                if remote.download(storage, f"{KEYS}/{fingerprint}.asc", key) and primary_fingerprints(
+                    signer.gpg("--with-colons", "--show-keys", str(key))
+                ) == [fingerprint]:
+                    signer.gpg("--import", str(key))
+                    found = signer.public_key()
             except SigningError:
                 pass
         _keys[storage.url, fingerprint] = found
@@ -195,13 +191,7 @@ def _checked_manifest(
         except (SigningError, ValueError):
             log.warning("ignoring invalid remote tree %s", prefix)
             return None
-    signers = frozenset(
-        key
-        for line in status.splitlines()
-        if line.startswith("[GNUPG:] VALIDSIG ")  # with the signing key, then the primary one
-        for key in (line.split()[2], line.split()[-1])
-        if key in fingerprints
-    )
+    signers = frozenset(valid_signers(status) & fingerprints)
     return (root, files, signers) if signers else None
 
 

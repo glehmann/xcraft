@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import getpass
 import hashlib
+import itertools
 import os
 import shutil
 import socket
@@ -84,6 +85,19 @@ class Signer:
         return signature
 
 
+def valid_signers(status: str) -> set[str]:
+    """Return the keys of the valid signatures of the output of gpg --status-fd: the signing keys, and their primary
+    ones.
+    """
+    lines = [line.split() for line in status.splitlines() if line.startswith("[GNUPG:] VALIDSIG ")]
+    return {key for fields in lines for key in (fields[2], fields[-1])}
+
+
+def primary_fingerprints(listing: str) -> list[str]:
+    """Return the fingerprints of the primary keys of the output of gpg --with-colons --show-keys."""
+    return [b.split(":")[9] for a, b in itertools.pairwise(listing.splitlines()) if a[:4] == "pub:" and b[:4] == "fpr:"]
+
+
 def signed_by(public_key: str, fingerprint: str, file: Path, signature: Path) -> bool:
     """Return whether `signature` is a valid detached signature of `file` by the key `fingerprint`, of `public_key`,
     checked in a keyring of its own, with that key only.
@@ -98,11 +112,7 @@ def signed_by(public_key: str, fingerprint: str, file: Path, signature: Path) ->
             status = verifier.gpg("--status-fd", "1", "--verify", str(signature), str(file))
         except SigningError:
             return False
-    return any(
-        fingerprint.upper() in (line.split()[2], line.split()[-1])  # the signing key, then the primary one
-        for line in status.splitlines()
-        if line.startswith("[GNUPG:] VALIDSIG ")
-    )
+    return fingerprint.upper() in valid_signers(status)
 
 
 def release_signer(project: Project) -> Signer | None:
@@ -245,14 +255,7 @@ def _fingerprints(key: Path, work: Path) -> set[str]:
     except subprocess.CalledProcessError as e:
         msg = f"cannot read the key {key.name}: {e.stderr.strip()}"
         raise SigningError(msg) from e
-    fingerprints, record = set(), ""
-    for line in listing.splitlines():
-        fields = line.split(":")
-        if fields[0] == "fpr" and record == "pub":
-            fingerprints.add(fields[9])
-        if fields[0] in ("pub", "sub"):
-            record = fields[0]
-    return fingerprints
+    return set(primary_fingerprints(listing))
 
 
 def key_paths(project: Project, work: Path) -> list[str]:
