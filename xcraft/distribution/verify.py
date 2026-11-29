@@ -29,7 +29,7 @@ from xcraft.signing import dev_signer
 from xcraft.storage import remote, trees
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator
 
     from xcraft.project import Project, Remote
 
@@ -51,66 +51,120 @@ class Problem(NamedTuple):
     files: tuple[str, ...] = ()
 
 
-def _read_back(storage: Remote, path: str) -> tuple[str | None, str]:
-    """Return the SHA-256 of `path` in the storage, read back, or None, with why it could not be read."""
+def _read_back(storage: Remote, path: str, read: Callable[[int], None]) -> tuple[str | None, str]:
+    """Return the SHA-256 of `path` in the storage, read back, or None, with why it could not be read, giving `read`
+    the bytes read as they come.
+    """
+    seen = 0
+
+    def report(blocks: int, block: int, total: int) -> None:  # the urlretrieve hook of the downloads
+        nonlocal seen
+        now = min(blocks * block, total) if total > 0 else blocks * block
+        read(now - seen)
+        seen = now
+
     with tempfile.TemporaryDirectory(prefix="xcraft-verify-") as tmp:
         dest = Path(tmp) / "file"
         try:
-            if not remote.download(storage, path, dest):
+            if not remote.download(storage, path, dest, report=report):
                 return None, "missing"
         except (remote.RemoteError, OSError) as e:
             return None, f"unreadable: {e}"
         return sha256_of(dest), ""
 
 
-def _failing(storage: Remote, expected: dict[str, str], on_line: Callable[[str], None]) -> dict[str, str]:
-    """Return those of the paths of `expected` whose contents, read back, are not of their SHA-256, with why."""
+class Plan(NamedTuple):
+    """What to read back of a storage, see plan(): each file expected, with the tree it is in, the directory of its
+    files, and its SHA-256, those its tree has but the storage not, and the trees whose manifests fail already.
+    """
 
-    def check(path: str) -> str:
-        on_line(path)
-        digest, why = _read_back(storage, path)
-        return why or ("" if digest == expected[path] else f"not of its SHA-256 {expected[path][:12]}")
+    expected: dict[str, tuple[str, str, str]]
+    sizes: dict[str, int]
+    missing: dict[str, tuple[str, str]]
+    problems: list[Problem]
 
-    with thread_pool(READS) as pool:
-        return {path: why for path, why in zip(expected, pool.map(check, expected), strict=True) if why}
+    @property
+    def size(self) -> int:
+        """Return the bytes to read back."""
+        return sum(self.sizes.values())
 
 
-def remote_problems(
+def plan(
     project: Project,
     storage: Remote,
     *,
     published: bool = False,
     under: list[str] | None = None,
     on_line: Callable[[str], None] = lambda _: None,
-) -> list[Problem]:
-    """Return what is broken in `storage`: its source archives and its trees, the published repositories and ISOs too
-    with `published`, or those `under` some paths only; the trees signed by a trusted key of the storage, or by the
-    developer's key.
+) -> Plan:
+    """Return what to read back of `storage`, see Plan: its source archives and its trees, the published repositories
+    and ISOs too with `published`, or those `under` some paths only, whose manifests are read, each given to `on_line`;
+    the trees signed by a trusted key of the storage, or by the developer's key.
     """
     files: dict[str, remote.Entry] = {}
     for prefix in under or (f"{INTERNAL}/", *(PUBLISHED if published else ())):
         files |= prune.listing(storage, prefix)
-    # <sha256>/<file>, but the pages of the directories
-    sources = {
-        f: digest
+    # the source archives, which are their own trees: <sha256>/<file>, but the pages of the directories
+    expected = {
+        f: (f, f, digest)
         for f in files
         if f.startswith(SOURCES) and len(parts := f.removeprefix(SOURCES).split("/")) == len(("sha256", "file"))
         for digest in parts[:1]
     }
-    problems = [Problem(f, why, (f,)) for f, why in _failing(storage, sources, on_line).items()]
+    problems, missing = [], {}
     signer = project.signer or dev_signer(project)
     for tree in prune.trees_of(files):
+        on_line(tree)
         root, manifest = trees.read_tree(storage, tree, trusted=signer)
         if not manifest:
             why = "manifest not signed by a trusted key" if trees.unverified_manifest(storage, tree) else "unreadable"
             problems.append(Problem(tree, why))
             continue
-        expected = {f"{root}/{name}": digest for name, digest in manifest.items()}
-        missing = {f: "missing" for f in expected if f not in files}
-        failing = missing | _failing(storage, {f: d for f, d in expected.items() if f not in missing}, on_line)
-        if failing:
-            why = ", ".join(f"{f.removeprefix(f'{root}/')}: {w}" for f, w in sorted(failing.items()))
-            problems.append(Problem(tree, why, tuple(sorted(failing))))
+        for name, digest in manifest.items():
+            path = f"{root}/{name}"
+            if path in files:
+                expected[path] = (tree, root, digest)
+            else:
+                missing[path] = (tree, root)
+    return Plan(expected, {f: files[f][0] for f in expected}, missing, problems)
+
+
+type Shown = Callable[[str, int], contextlib.AbstractContextManager[Callable[[int], None]]]
+"""What shows the download of a file, of its path and size, as long as it runs: given the bytes downloaded, as they
+come."""
+
+
+@contextlib.contextmanager
+def _unshown(_path: str, _size: int) -> Generator[Callable[[int], None]]:
+    yield lambda _: None
+
+
+def remote_problems(storage: Remote, planned: Plan, shown: Shown = _unshown) -> list[Problem]:
+    """Return what is broken in `storage`, of what was `planned`: its files downloaded, READS at once, each `shown`
+    while it is.
+    """
+
+    def check(path: str) -> str:
+        with shown(path, planned.sizes[path]) as read:
+            digest, why = _read_back(storage, path, read)
+        expected = planned.expected[path][2]
+        return why or ("" if digest == expected else f"not of its SHA-256 {expected[:12]}")
+
+    with thread_pool(READS) as pool:
+        failing = {p: why for p, why in zip(planned.expected, pool.map(check, planned.expected), strict=True) if why}
+    by_tree: dict[str, tuple[str, dict[str, str]]] = {}
+    for path, (tree, root) in planned.missing.items():
+        by_tree.setdefault(tree, (root, {}))[1][path] = "missing"
+    for path, why in failing.items():
+        tree, root, _ = planned.expected[path]
+        by_tree.setdefault(tree, (root, {}))[1][path] = why
+    problems = list(planned.problems)
+    for tree, (root, broken) in sorted(by_tree.items()):
+        if tree == root:  # a source archive
+            problems.append(Problem(tree, broken[tree], (tree,)))
+        else:
+            why = ", ".join(f"{f.removeprefix(f'{root}/')}: {w}" for f, w in sorted(broken.items()))
+            problems.append(Problem(tree, why, tuple(sorted(broken))))
     return problems
 
 
