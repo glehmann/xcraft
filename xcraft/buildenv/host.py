@@ -33,152 +33,45 @@ _ETC_BINFMT_D = Path("/etc/binfmt.d")
 _SYSTEMD = Path("/run/systemd/system")
 _OS_RELEASE = Path("/etc/os-release")
 _SUBIDS = (Path("/etc/subuid"), Path("/etc/subgid"))
+_TOOLS = (
+    "gpg ssh flock newuidmap qemu qemu-system-x86_64 qemu-system-aarch64 qemu-img ovmf aavmf podman git git-lfs rsync"
+)
 _DISTROS = {
-    # by family of distributions, as ID and ID_LIKE of os-release name them: the commands installing packages, and the
-    # packages of the tools, when not named after them, or empty when it has none; qemu is the user emulator of
-    # {arch}, statically linked
-    "debian": [
-        (
-            "apt-get install -y",
-            {
-                "gpg": "gnupg",
-                "ssh": "openssh-client",
-                "flock": "util-linux",
-                "newuidmap": "uidmap",
-                "qemu": "qemu-user-static",
-                "qemu-system-x86_64": "qemu-system-x86",
-                "qemu-system-aarch64": "qemu-system-arm",
-                "qemu-img": "qemu-utils",
-                "ovmf": "ovmf",
-                "aavmf": "qemu-efi-aarch64",
-            },
-        )
-    ],
-    "fedora": [
-        (
-            "dnf install -y",
-            {
-                "gpg": "gnupg2",
-                "ssh": "openssh-clients",
-                "flock": "util-linux-core",
-                "newuidmap": "shadow-utils",
-                "qemu": "qemu-user-static",
-                "qemu-system-x86_64": "qemu-system-x86-core",
-                "qemu-system-aarch64": "qemu-system-aarch64-core",
-                "qemu-img": "qemu-img",
-                "ovmf": "edk2-ovmf",
-                "aavmf": "edk2-aarch64",
-            },
-        )
-    ],
-    # RHEL and its rebuilds, which have no qemu-user, not even in EPEL
-    "rhel": [
-        (
-            "dnf install -y",
-            {
-                "gpg": "gnupg2",
-                "ssh": "openssh-clients",
-                "flock": "util-linux-core",
-                "newuidmap": "shadow-utils",
-                "qemu": "",
-                # qemu-kvm installs /usr/libexec/qemu-kvm rather than the executable boot uses.
-                "qemu-system-x86_64": "",
-                "qemu-system-aarch64": "",
-                "qemu-img": "qemu-img",
-                "ovmf": "edk2-ovmf",
-                "aavmf": "edk2-aarch64",
-            },
-        )
-    ],
-    "suse": [
-        (
-            "zypper install -y",
-            {
-                "gpg": "gpg2",
-                "ssh": "openssh-clients",
-                "flock": "util-linux",
-                "newuidmap": "shadow",
-                "qemu": "qemu-linux-user",
-                "qemu-system-x86_64": "qemu-x86",
-                "qemu-system-aarch64": "qemu-arm",
-                "qemu-img": "qemu-tools",
-                "ovmf": "qemu-ovmf-x86_64",
-                "aavmf": "qemu-uefi-aarch64",
-            },
-        )
-    ],
-    "arch": [
-        (
-            "pacman -S --needed --noconfirm",
-            {
-                "gpg": "gnupg",
-                "ssh": "openssh",
-                "flock": "util-linux",
-                "newuidmap": "shadow",
-                "qemu": "qemu-user-static qemu-user-static-binfmt",
-                "qemu-system-x86_64": "qemu-system-x86",
-                "qemu-system-aarch64": "qemu-system-aarch64",
-                "qemu-img": "qemu-img",
-                "ovmf": "edk2-ovmf",
-                "aavmf": "edk2-aarch64",
-            },
-        )
-    ],
-    "alpine": [
-        (
-            "apk add",
-            {
-                "gpg": "gnupg",
-                "ssh": "openssh-client",
-                "flock": "flock",
-                "newuidmap": "shadow-uidmap",
-                "qemu": "qemu-{arch}",
-                "qemu-system-x86_64": "qemu-system-x86_64",
-                "qemu-system-aarch64": "qemu-system-aarch64",
-                "qemu-img": "qemu-img",
-                "ovmf": "ovmf",
-                "aavmf": "aavmf",
-            },
-        )
-    ],
-    "gentoo": [
-        (
-            "emerge --noreplace",
-            {
-                "podman": "app-containers/podman",
-                "git": "dev-vcs/git",
-                "git-lfs": "dev-vcs/git-lfs",
-                "gpg": "app-crypt/gnupg",
-                "rsync": "net-misc/rsync",
-                "ssh": "net-misc/openssh",
-                "flock": "sys-apps/util-linux",
-                "newuidmap": "sys-apps/shadow",
-                "qemu": "app-emulation/qemu",
-                "qemu-system-x86_64": "app-emulation/qemu",
-                "qemu-system-aarch64": "app-emulation/qemu",
-                "qemu-img": "app-emulation/qemu",
-                "ovmf": "sys-firmware/edk2-ovmf",
-                "aavmf": "",
-            },
-        )
-    ],
+    # by family of distributions, as ID and ID_LIKE of os-release name them: the commands installing packages, with
+    # the packages of _TOOLS in its order, + joining several, - when it has none, ? when the next command after a ;
+    # installs it, and those missing named after the tool; qemu is the user emulator of {arch}, statically linked
+    "debian": (
+        "apt-get install -y: gnupg openssh-client util-linux uidmap qemu-user-static qemu-system-x86 qemu-system-arm "
+        "qemu-utils ovmf qemu-efi-aarch64"
+    ),
+    "fedora": (
+        "dnf install -y: gnupg2 openssh-clients util-linux-core shadow-utils qemu-user-static qemu-system-x86-core "
+        "qemu-system-aarch64-core qemu-img edk2-ovmf edk2-aarch64"
+    ),
+    # RHEL and its rebuilds, which have no qemu-user, not even in EPEL, and whose qemu-kvm installs
+    # /usr/libexec/qemu-kvm rather than the executables boot uses
+    "rhel": (
+        "dnf install -y: gnupg2 openssh-clients util-linux-core shadow-utils - - - qemu-img edk2-ovmf edk2-aarch64"
+    ),
+    "suse": (
+        "zypper install -y: gpg2 openssh-clients util-linux shadow qemu-linux-user qemu-x86 qemu-arm qemu-tools "
+        "qemu-ovmf-x86_64 qemu-uefi-aarch64"
+    ),
+    "arch": (
+        "pacman -S --needed --noconfirm: gnupg openssh util-linux shadow qemu-user-static+qemu-user-static-binfmt "
+        "qemu-system-x86 qemu-system-aarch64 qemu-img edk2-ovmf edk2-aarch64"
+    ),
+    "alpine": "apk add: gnupg openssh-client flock shadow-uidmap qemu-{arch}",
+    "gentoo": (
+        "emerge --noreplace: app-crypt/gnupg net-misc/openssh sys-apps/util-linux sys-apps/shadow app-emulation/qemu "
+        "app-emulation/qemu app-emulation/qemu app-emulation/qemu sys-firmware/edk2-ovmf - app-containers/podman "
+        "dev-vcs/git dev-vcs/git-lfs net-misc/rsync"
+    ),
     # podman, git-lfs and qemu are not in Slackware, but in SlackBuilds.org
-    "slackware": [
-        ("slackpkg install", {"gpg": "gnupg2", "ssh": "openssh", "flock": "util-linux", "newuidmap": "shadow"}),
-        (
-            "sboinstall -r",
-            {
-                "podman": "podman",
-                "git-lfs": "git-lfs",
-                "qemu": "qemu",
-                "qemu-system-x86_64": "qemu",
-                "qemu-system-aarch64": "qemu",
-                "qemu-img": "qemu",
-                "ovmf": "",
-                "aavmf": "",
-            },
-        ),
-    ],
+    "slackware": (
+        "slackpkg install: gnupg2 openssh util-linux shadow ? ? ? ? ? ? ?; "
+        "sboinstall -r: ? ? ? ? qemu qemu qemu qemu - - podman ? git-lfs"
+    ),
 }
 
 
@@ -207,9 +100,24 @@ def distribution() -> str:
     return next((i for i in [fields.get("ID", ""), *fields.get("ID_LIKE", "").split()] if i in _DISTROS), "")
 
 
+def _installers(family: str) -> list[tuple[str, dict[str, str]]]:
+    """Return the commands of _DISTROS installing packages on `family`, with the packages of the tools they install."""
+    return [
+        (
+            cmd,
+            {
+                t: "" if p == "-" else p.replace("+", " ")
+                for t, p in zip(_TOOLS.split(), names.split(), strict=False)
+                if p != "?"
+            },
+        )
+        for cmd, _, names in (i.partition(": ") for i in _DISTROS.get(family, "").split("; ") if i)
+    ]
+
+
 def install_fixes(tools: list[str]) -> list[Fix]:
     """Return the commands installing `tools`, like `qemu-<RPM arch>` for an emulator, on the host's distribution."""
-    installers = _DISTROS.get(distribution(), [])
+    installers = _installers(distribution())
     commands: dict[str, list[str]] = {}
     for tool in tools if installers else []:
         arch = tool.removeprefix("qemu-") if tool.startswith("qemu-") else ""
