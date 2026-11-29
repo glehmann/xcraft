@@ -156,7 +156,7 @@ release, `--stage` for another one, or at that of `--at`: `maint/<release>`, of 
 branch, or with jj, when it is the nearest bookmark of `@` and its ancestors, like while editing the revision of
 `maint/xsa-123`, or after `jj new maint/9.0`; and on its branches, whose fork point with it is more recent than with
 master, or is its tip, while master went on since the release. Otherwise, like while master is still at the release,
-`xcraft --maintenance maint/9.0`, or `$XCRAFT_MAINTENANCE`, numbers the builds against the branch it names, the main
+`--maintenance maint/9.0`, or `$XCRAFT_MAINTENANCE`, numbers the builds against the branch it names, the main
 one or a maintenance one: CI gives it the target of a pull request, or the branch pushed.
 A commit is a maintenance branch's when it is on its
 first-parent chain, but not on master's: so the maintenance branches must be merged into master with merge commits,

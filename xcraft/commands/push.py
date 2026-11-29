@@ -10,7 +10,17 @@ from rich.markup import escape
 from xcraft.buildenv import upstream_copy
 from xcraft.buildenv.resolution import push_resolutions
 from xcraft.builds import ccache
-from xcraft.commands import Arch, Final, Key, To, package_argument, prepared_project, remote_storage, unprepared_project
+from xcraft.commands import (
+    Arch,
+    Final,
+    Key,
+    Maintenance,
+    To,
+    package_argument,
+    prepared_project,
+    remote_storage,
+    unprepared_project,
+)
 from xcraft.display import activity, console
 from xcraft.distribution.iso import push_isos
 from xcraft.distribution.pushing import copy_packages, copy_to_private, push_builds, push_upstream
@@ -47,6 +57,7 @@ def everything(
             "checkout the other one misses: those of a maintenance branch, made in private, for their release.",
         ),
     ] = None,
+    _maintenance: Maintenance = None,
 ) -> None:
     """Upload to the remote storage what it does not have yet.
 
@@ -99,6 +110,7 @@ def sources(
     ] = False,
     arch: Arch = None,
     to: To = "dev",
+    _maintenance: Maintenance = None,
 ) -> None:
     """Upload the source archives of the packages, all by default, that the remote storage misses, or only check it with
     --check.
@@ -126,6 +138,7 @@ def builds(
     arch: Arch = None,
     key: Key = None,
     to: To = "dev",
+    _maintenance: Maintenance = None,
 ) -> None:
     """Upload the current builds of the given packages, all by default.
 
@@ -141,7 +154,7 @@ def builds(
 
 
 @app.command()
-def isos(arch: Arch = None, key: Key = None, to: To = "dev") -> None:
+def isos(arch: Arch = None, key: Key = None, to: To = "dev", _maintenance: Maintenance = None) -> None:
     """Upload cached full and netinstall ISOs matching the checkout, without building them."""
     project = Project.find(arch)
     with project.exclusive():
@@ -149,7 +162,7 @@ def isos(arch: Arch = None, key: Key = None, to: To = "dev") -> None:
 
 
 @app.command()
-def resolutions(arch: Arch = None, key: Key = None, to: To = "dev") -> None:
+def resolutions(arch: Arch = None, key: Key = None, to: To = "dev", _maintenance: Maintenance = None) -> None:
     """Upload the resolutions of the project as it is: the images and the build roots of all the architectures, which
     the commands fetch rather than resolving them, like in a new checkout.
     """
@@ -164,6 +177,7 @@ def upstream_packages(
     ] = None,
     arch: Arch = None,
     to: To = "dev",
+    _maintenance: Maintenance = None,
 ) -> None:
     """Copy to the upstream copy of the remote storage the pinned upstream packages it misses, and their source
     packages: from the store of the pinned RPMs of this machine, the latest snapshot, or else their repositories.
@@ -192,6 +206,7 @@ def caches(
     arch: Arch = None,
     key: Key = None,
     to: To = "dev",
+    _maintenance: Maintenance = None,
 ) -> None:
     """Update the compiler caches of the remote storage with those of the given packages, all by default, for CI, with
     the pages of their directories.
@@ -214,7 +229,7 @@ def caches(
 
 
 @app.command()
-def index(to: To = "dev") -> None:
+def index(to: To = "dev", _maintenance: Maintenance = None) -> None:
     """Make the index.html pages of all the directories of the remote storage, which does not list them."""
     project = Project.find()
     storage = remote_storage(project, to)

@@ -137,7 +137,7 @@ def _current(project: Project) -> list[str]:
 
 
 target: str | None = None
-"""The branch the builds are numbered against, the main one or a maintenance one, given by xcraft --maintenance, like
+"""The branch the builds are numbered against, the main one or a maintenance one, given by --maintenance, like
 the target of a pull request in CI, rather than told by the fork points: see fork_point()."""
 
 

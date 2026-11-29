@@ -11,7 +11,16 @@ from xcraft.builds import buildkey
 from xcraft.builds import lint as linter
 from xcraft.builds.cache import cached_build
 from xcraft.builds.devbuilds import dev_keys
-from xcraft.commands import Arch, Dev, Final, dev_ident, package_argument, prepared_project, unprepared_project
+from xcraft.commands import (
+    Arch,
+    Dev,
+    Final,
+    Maintenance,
+    dev_ident,
+    package_argument,
+    prepared_project,
+    unprepared_project,
+)
 from xcraft.display import console
 
 Spec = Annotated[
@@ -42,6 +51,7 @@ def lint(
     final: Final = False,
     arch: Arch = None,
     spec: Spec = None,
+    _maintenance: Maintenance = None,
 ) -> None:
     """Lint the specs of packages, all by default, and their built binary packages, with rpmlint and Fedora's rules;
     fail on errors.

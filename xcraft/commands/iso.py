@@ -7,7 +7,18 @@ from typing import Annotated
 
 import typer
 
-from xcraft.commands import Arch, Dev, Final, Key, Locked, NoCheck, dev_ident, package_argument, sign_builds
+from xcraft.commands import (
+    Arch,
+    Dev,
+    Final,
+    Key,
+    Locked,
+    Maintenance,
+    NoCheck,
+    dev_ident,
+    package_argument,
+    sign_builds,
+)
 from xcraft.display import console
 from xcraft.distribution.iso import checkout_iso, checkout_iso_key
 from xcraft.machines import builders
@@ -93,6 +104,7 @@ def iso(
     final: Final = False,
     nocheck: NoCheck = False,
     local: Local = False,
+    _maintenance: Maintenance = None,
 ) -> None:
     r"""Make the installation ISO from a local snapshot, the one xcraft publish --local makes.
 

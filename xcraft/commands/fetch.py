@@ -9,7 +9,7 @@ import typer
 from xcraft.builds import ccache, scheduler
 from xcraft.builds.cache import cache_keys, cached_build
 from xcraft.builds.devbuilds import developed
-from xcraft.commands import Arch, Final, package_argument, prepared_project, unprepared_project
+from xcraft.commands import Arch, Final, Maintenance, package_argument, prepared_project, unprepared_project
 from xcraft.display import activity, console, transfers
 from xcraft.packaging.sources import SourceError, fetch_sources
 from xcraft.process import thread_pool
@@ -19,7 +19,7 @@ app = typer.Typer(name="fetch")
 
 
 @app.callback(invoke_without_command=True)
-def everything(ctx: typer.Context, arch: Arch = None) -> None:
+def everything(ctx: typer.Context, arch: Arch = None, _maintenance: Maintenance = None) -> None:
     """Download what the caches do not have yet.
 
     Without a command: the current builds of all the packages, when there is a remote storage, then their sources.
@@ -89,6 +89,7 @@ def builds(
     ] = None,
     final: Final = False,
     arch: Arch = None,
+    _maintenance: Maintenance = None,
 ) -> None:
     """Download from the remote storage the current builds of the packages, all by default, missing from the cache.
 

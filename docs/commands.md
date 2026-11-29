@@ -41,6 +41,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft build <pkg> -v` | Show the build log while building |
 | `xcraft build <pkg> --locked` | Fail the builds that would change the lock: new upstream packages, or what a build found, for CI |
 | `xcraft build --ids [--locked]` | Only update the build IDs in `xcraft.builds`, without building, or check them |
+| `xcraft build [<pkg>...] --maintenance <branch>` | Number the builds against the branch, the main one or a maintenance one, like the target of a pull request, in CI, rather than by where the current branch forks; `$XCRAFT_MAINTENANCE` too; like `--dev` and `--final`, an option of all the commands handling builds |
 | `xcraft build [<pkg>...] --dev NAME` / `--final` | Development builds with another name than `dev`, or `$XCRAFT_DEV`; or final builds, without development suffixes (see [Development builds](builds.md#development-builds)) |
 | `xcraft build [<pkg>...] --lint` | Also lint the binary packages of the development builds, as those of the final builds are (see [Lint](builds.md#lint)) |
 | `xcraft build [<pkg>...] --nocheck` | Without running the tests of the specs, their `%check`, for faster iterations; also for `repo`, `iso` and `boot`, not with `--final` (see [Builds without their tests](builds.md#builds-without-their-tests)) |
@@ -111,5 +112,4 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 
 | Command | Description |
 |---|---|
-| `xcraft --maintenance <branch> <command>` | Number the builds against the branch, the main one or a maintenance one, like the target of a pull request, in CI, rather than by where the current branch forks; `$XCRAFT_MAINTENANCE` too |
 | `xcraft --trace <command>` | Show stack traces on errors |

@@ -14,8 +14,10 @@ from xcraft.buildenv.resolution import ISO_ARCHES
 from xcraft.builds.cache import cache_keys, cached_build, is_dev_build
 from xcraft.builds.scheduler import update_build_ids
 from xcraft.commands import (
+    VERSIONS,
     Key,
     Locked,
+    Maintenance,
     To,
     check_dev_ident,
     complete_arch,
@@ -44,6 +46,7 @@ PublishDev = Annotated[
     typer.Option(
         "--dev",
         metavar="NAME",
+        rich_help_panel=VERSIONS,
         help="Publish in dev mode, like the CI of a pull request: with the development builds of NAME, see xcraft "
         "build --dev. They are files of the stage only, never pushed as builds; the final builds and upstream packages "
         "are copied from the main remote storage, all keeping the signatures of their builds, whose keys the stage "
@@ -274,6 +277,7 @@ def everything(
     dev: PublishDev = None,
     summary: Summary = None,
     fetch_only: FetchOnly = False,
+    _maintenance: Maintenance = None,
 ) -> None:
     r"""Publish a snapshot of the distribution in the remote storage, as the latest one, for all the architectures.
 
@@ -303,6 +307,7 @@ def repos(
     dev: PublishDev = None,
     summary: Summary = None,
     fetch_only: FetchOnly = False,
+    _maintenance: Maintenance = None,
 ) -> None:
     """Publish repositories as repos/<release>/<stage>/<date>/, and as the stage's latest snapshot."""
     _publish("repos", **ctx.params)
@@ -322,6 +327,7 @@ def isos(
     dev: PublishDev = None,
     summary: Summary = None,
     fetch_only: FetchOnly = False,
+    _maintenance: Maintenance = None,
 ) -> None:
     """Publish signed packages and netinstall ISOs as isos/<release>/<stage>/<date>/, and as the stage's latest ones.
 

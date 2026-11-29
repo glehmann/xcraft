@@ -126,19 +126,9 @@ def options(
     ctx: typer.Context,
     trace: Annotated[bool, typer.Option("--trace", help="Show stack traces on errors.")] = False,  # noqa: ARG001
     debug: Annotated[bool, typer.Option("--debug", help="Show the commands xcraft runs.")] = False,  # noqa: ARG001
-    maintenance: Annotated[
-        str | None,
-        typer.Option(
-            "--maintenance",
-            metavar="BRANCH",
-            help="Number the builds as on this branch, the main one or a maintenance one, rather than the one the "
-            "current branch forks from, like the target of a pull request in CI. $XCRAFT_MAINTENANCE by default.",
-        ),
-    ] = None,
 ) -> None:
     """Build the XCP-ng distribution."""
     # --trace and --debug are handled in main(), they are declared here for --help
-    from xcraft import branches  # noqa: PLC0415, with urllib3: not for the completions
     from xcraft.buildenv import pinned, resolution  # noqa: PLC0415
     from xcraft.storage import trees  # noqa: PLC0415
 
@@ -146,7 +136,6 @@ def options(
     trees.forget()
     resolution.forget()
     pinned.forget()
-    branches.target = maintenance
     ctx.call_on_close(_stop_agents)
 
 

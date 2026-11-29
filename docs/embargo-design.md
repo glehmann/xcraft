@@ -51,7 +51,7 @@ release, both are the same commit, which only the branch tells apart:
 - on a maintenance branch, git's current branch, or with jj, the nearest bookmark of the main and maintenance branches
   on `@` and its ancestors, like while editing the revision of `maint/xsa-123`, which git sees as changes on master,
   the builds are numbered against it;
-- `xcraft --maintenance <branch>`, or `$XCRAFT_MAINTENANCE`, numbers them against the branch it names, the main one or
+- `--maintenance <branch>`, or `$XCRAFT_MAINTENANCE`, numbers them against the branch it names, the main one or
   a maintenance one, rather than by the fork points: CI gives it the target of the pull request, or the branch pushed.
 
 Once the maintenance branch has a fix, its commits tell it apart anyway.
@@ -377,7 +377,7 @@ commit. Three ways, together:
 | `xcraft push --from private`: server-side copies of the builds and sources of the commit | `distribution/pushing.py`, `commands/push.py`, `storage/remote.py`, `storage/trees.py` | done |
 | The commit of a snapshot in its inputs | `distribution/upload.py` | done |
 | `xcraft maint start [<release>]`: the branch at the commit of the latest stable snapshot | `commands/maint.py` | done |
-| `xcraft --maintenance <branch>`, `$XCRAFT_MAINTENANCE`: the builds numbered against the target of the branch | `branches.py`, `__main__.py` | done |
+| `--maintenance <branch>`, `$XCRAFT_MAINTENANCE`: the builds numbered against the target of the branch | `branches.py`, `commands/__init__.py` | done |
 | The release tags of CI, the workflows of the maintenance branches, fetching master and the maintenance branches | xcp-ng-dist's workflows | to do |
 | The commit of a release by its contents, for the snapshots published before | `commands/maint.py` | to do |
 

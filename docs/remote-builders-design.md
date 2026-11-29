@@ -84,8 +84,9 @@ Through one SSH connection, with its control socket, like `xcraft repo --host`:
    from git LFS, not pushed yet, which it could not download. They go to `.xcraft/cache/incoming/<cache>/`, then into
    their cache once all came, as a directory there is a finished build, or an archive of its SHA-256.
 5. **The build.** `xcraft build --arch aarch64 <packages> --dev <ident> --local`, with the options of the command,
-   over SSH, its output streamed, with `XCRAFT_PROJECT` set, and `--maintenance` naming the branch the builds are
-   numbered against when the checkout names one, like a bookmark of jj, which the copy, without `.jj/`, cannot tell.
+   over SSH, its output streamed, with `XCRAFT_PROJECT` set, and `XCRAFT_MAINTENANCE` naming the branch the builds
+   are numbered against when the checkout names one, like a bookmark of jj, which the copy, without `.jj/`, cannot
+   tell.
    The host fetches what it needs as any checkout: the source archives, the final builds of the dependencies and the
    resolutions from the remote storage, its credentials not needed for that; the compiler caches too. It keeps its
    caches: the next build of the kernel finds its objects.

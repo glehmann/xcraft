@@ -7,7 +7,7 @@ from typing import Annotated
 
 import typer
 
-from xcraft.commands import To, remote_storage, unprepared_project
+from xcraft.commands import Maintenance, To, remote_storage, unprepared_project
 from xcraft.display import activity, amount, console
 from xcraft.distribution import prune as pruner
 
@@ -24,6 +24,7 @@ def prune(
     ] = pruner.GRACE,
     dry_run: Annotated[bool, typer.Option("-n", "--dry-run", help="Show what would be removed.")] = False,
     to: To = "dev",
+    _maintenance: Maintenance = None,
 ) -> None:
     """Remove from the remote storage the builds and ISOs that no publication uses, pushed more than --keep-days ago.
 

@@ -9,7 +9,7 @@ import typer
 from xcraft import branches
 from xcraft.buildenv.resolution import upstream_sources
 from xcraft.builds import buildid, scheduler
-from xcraft.commands import BuiltAgainst, package_argument, prepared_project
+from xcraft.commands import BuiltAgainst, Maintenance, package_argument, prepared_project
 from xcraft.display import console
 from xcraft.project import Project
 
@@ -25,6 +25,7 @@ def reuse(
         list[str] | None, package_argument("Packages to keep the builds of the main branch of.")
     ] = None,
     built_against: BuiltAgainst = None,
+    _maintenance: Maintenance = None,
 ) -> None:
     """Keep the builds of the main branch for packages whose changes don't need a rebuild, like an ABI-compatible update
     of what they are built against.

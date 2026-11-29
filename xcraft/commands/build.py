@@ -20,6 +20,7 @@ from xcraft.commands import (
     Jobs,
     Key,
     Locked,
+    Maintenance,
     NoCheck,
     Packages,
     dev_ident,
@@ -176,6 +177,7 @@ def build(
         bool,
         typer.Option("--local", help="Build on this machine, rather than on the builder of the architecture, if any."),
     ] = False,
+    _maintenance: Maintenance = None,
 ) -> None:
     r"""Build the given packages, all by default, and what they need, in the build environment.
 

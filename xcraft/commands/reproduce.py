@@ -15,6 +15,7 @@ from xcraft.commands import (
     Final,
     Key,
     Locked,
+    Maintenance,
     NoCheck,
     dev_ident,
     package_argument,
@@ -48,6 +49,7 @@ def reproduce(
         bool,
         typer.Option("--local", help="Build on this machine, rather than on the builder of the architecture, if any."),
     ] = False,
+    _maintenance: Maintenance = None,
 ) -> None:
     """Build the given packages again, all by default, and check that they are the same as their builds: reproducible.
 

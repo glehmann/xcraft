@@ -17,6 +17,7 @@ from xcraft.commands import (
     Final,
     Jobs,
     Key,
+    Maintenance,
     NoCheck,
     dev_ident,
     package_argument,
@@ -110,6 +111,7 @@ def repo(
     arch: Arch = None,
     key: Key = None,
     jobs: Jobs = None,
+    _maintenance: Maintenance = None,
 ) -> None:
     """Build packages, all by default, with what they need, into a repository, and check that what they require is
     available.

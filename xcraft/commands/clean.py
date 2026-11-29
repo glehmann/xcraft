@@ -15,7 +15,7 @@ from xcraft.buildenv.container import checkout_images, checkout_repositories
 from xcraft.builds import clean as cleaner
 from xcraft.builds.cache import cache_keys
 from xcraft.builds.devbuilds import built_dev_suffixes
-from xcraft.commands import Arch, package_argument, prepared_project
+from xcraft.commands import Arch, Maintenance, package_argument, prepared_project
 from xcraft.display import activity, amount, console
 from xcraft.distribution.iso import checkout_iso_keys
 from xcraft.project import Project
@@ -83,6 +83,7 @@ def clean(
     ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", "-n", help="Only show what would be removed.")] = False,
     arch: Arch = None,
+    _maintenance: Maintenance = None,
 ) -> None:
     """Remove build trees and outdated cached data.
 

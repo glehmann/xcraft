@@ -10,7 +10,7 @@ import typer
 from rich.markup import escape
 
 from xcraft import process
-from xcraft.commands import Arch, Dev, Final, Key, Locked, NoCheck, dev_ident, package_argument
+from xcraft.commands import Arch, Dev, Final, Key, Locked, Maintenance, NoCheck, dev_ident, package_argument
 from xcraft.commands.iso import made_iso
 from xcraft.commands.vm import check_port, show
 from xcraft.display import console
@@ -156,6 +156,7 @@ def boot(
         bool,
         typer.Option("--local", help="Make the ISO on this machine, rather than on the builder of the architecture."),
     ] = False,
+    _maintenance: Maintenance = None,
 ) -> None:
     """Build the installation ISO and install it in a local QEMU VM, on a virtual disk created when missing.
 

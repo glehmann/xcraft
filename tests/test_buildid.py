@@ -341,7 +341,7 @@ def should_number_a_fix_after_its_target_when_master_did_not_move(root: Path, mo
     assert update() == {"trivial": "1.1", "with-deps": "1.1"}
     monkeypatch.setenv("XCRAFT_MAINTENANCE", "master")
     assert update() == {"trivial": 2, "with-deps": 2}
-    assert xcraft("--maintenance", "maint/9.0", "build", "--ids")[0] == 0
+    assert xcraft("build", "--ids", "--maintenance", "maint/9.0")[0] == 0
     assert buildid.read(Project.find())["trivial"].build == "1.1"
 
 
@@ -350,7 +350,7 @@ def should_refuse_maintenance_numbers_merged_by_fast_forward(root: Path) -> None
     git(root, "checkout", "-qb", "maint/9.0")
     git(root, "checkout", "-qb", "fix")
     edit(root, "fix")
-    assert xcraft("--maintenance", "maint/9.0", "build", "--ids")[0] == 0
+    assert xcraft("build", "--ids", "--maintenance", "maint/9.0")[0] == 0
     git(root, "commit", "-qam", "fix")
     git(root, "checkout", "-q", "maint/9.0")
     git(root, "merge", "-q", "--no-ff", "fix")

@@ -268,7 +268,9 @@ class _Copy(NamedTuple):
     remote: str
     """Where the copy is, relative to the home of the user of the builder."""
     prefix: list[str]
-    """The command of the xcraft of the builder, with the options of the checkout."""
+    """The command of the xcraft of the builder."""
+    maintenance: str | None
+    """The branch the builds are numbered against, when one is named, see xcraft.branches.named()."""
     source_trees: dict[str, str]
     """Where the source trees the packages are linked to are copied there, by package, see _copy_source_trees()."""
 
@@ -283,7 +285,8 @@ class _Copy(NamedTuple):
         _copy_back().
         """
         lock = f"../{Path(self.remote).name}.lock"
-        locked = f"cd {self.remote} && PATH=$HOME/.local/bin:$PATH XCRAFT_PROJECT=$PWD flock {lock} "
+        named = f"XCRAFT_MAINTENANCE={shlex.quote(self.maintenance)} " if self.maintenance else ""
+        locked = f"cd {self.remote} && PATH=$HOME/.local/bin:$PATH XCRAFT_PROJECT=$PWD {named}flock {lock} "
         if marker:
             return locked + shlex.join(["sh", "-c", 'touch "$0" && exec "$@"', marker, *self.prefix, *command])
         return locked + shlex.join([*self.prefix, *command])
@@ -328,8 +331,7 @@ def _copied(project: Project, name: str) -> Generator[_Copy]:
                 _rsync(host, "--relative", *(f"{project.root}/./.xcraft/{p}" for p in state), f"{destination}/")
             source_trees = _copy_source_trees(project, host, remote)
             xcraft_command = _xcraft(host, Path(tmp))
-        branch = branches.named(project)
-        copy = _Copy(host, remote, [*xcraft_command, *(["--maintenance", branch] if branch else [])], source_trees)
+        copy = _Copy(host, remote, xcraft_command, branches.named(project), source_trees)
         with activity(f"checking the xcraft of {name}"):
             if (there := copy.keys("--recipe")["recipe"]) != (here := buildkey.recipe(project)):
                 msg = f"{name} runs another xcraft, of the recipe {there[:12]}, rather than {here[:12]}: the same one"

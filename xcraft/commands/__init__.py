@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Annotated
 
 import typer
 
+from xcraft import branches
 from xcraft.buildenv import resolution
 from xcraft.buildenv.lock import cached_lock
 from xcraft.packaging import links
@@ -125,11 +126,38 @@ def remote_storage(project: Project, to: StorageName = "main", *, write: bool = 
         raise typer.BadParameter(str(e)) from e
 
 
+VERSIONS = "Build versions"
+"""The panel of the options telling the versions of the builds, in the help of the commands."""
+
+
+def _maintenance(branch: str | None) -> str | None:
+    """Return `branch`, the branch the builds of the command are numbered against, if given: see branches.target."""
+    if branch:
+        branches.target = branch
+    return branch
+
+
+Maintenance = Annotated[
+    str | None,
+    typer.Option(
+        "--maintenance",
+        metavar="BRANCH",
+        help="Number the builds as on this branch, the main one or a maintenance one, rather than the one the current "
+        "branch forks from, like the target of a pull request in CI. $XCRAFT_MAINTENANCE by default.",
+        show_default=False,
+        callback=_maintenance,
+        expose_value=False,  # set by the callback only, not passed on with the options of the command, like publish's
+        rich_help_panel=VERSIONS,
+    ),
+]
+
+
 Dev = Annotated[
     str | None,
     typer.Option(
         "--dev",
         metavar="NAME",
+        rich_help_panel=VERSIONS,
         envvar="XCRAFT_DEV",
         help="Name in the suffix of the development builds, <release>+b<n>~<counter>.NAME, which the packages whose "
         "build ID differs from the main branch's get. dev by default.",
@@ -156,6 +184,7 @@ Final = Annotated[
     bool,
     typer.Option(
         "--final",
+        rich_help_panel=VERSIONS,
         help="Final builds, without development suffix, as CI makes them on the main branch, even for the changed "
         "packages.",
     ),

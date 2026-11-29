@@ -15,7 +15,7 @@ from xcraft.buildenv.container import image_tag
 from xcraft.builds import buildid, buildkey, progress, scheduler
 from xcraft.builds.cache import cached_build, has_normal_build, is_dev_build, release_suffix
 from xcraft.builds.devbuilds import dev_keys
-from xcraft.commands import Arch, Dev, Final, dev_ident, package_argument, prepared_project
+from xcraft.commands import Arch, Dev, Final, Maintenance, dev_ident, package_argument, prepared_project
 from xcraft.display import console, hint, messages, print_wide
 from xcraft.machines import builders
 
@@ -145,6 +145,7 @@ def status(
     with_inputs: Inputs = False,
     full: Full = False,
     local: Local = False,
+    _maintenance: Maintenance = None,
 ) -> None:
     """Show the version and build state of the packages not ready, of the given ones, or of all with --full, and how
     many are in each state.

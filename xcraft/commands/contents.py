@@ -11,7 +11,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from xcraft.buildenv import resolution
-from xcraft.commands import Arch, prepared_project
+from xcraft.commands import Arch, Maintenance, prepared_project
 from xcraft.display import console, print_wide
 from xcraft.distribution import contents
 
@@ -133,6 +133,7 @@ def contents_(
     ] = None,
     markdown: Annotated[bool, typer.Option(help="Show the changes as Markdown, for a comment.")] = False,
     arch: Arch = None,
+    _maintenance: Maintenance = None,
 ) -> None:
     """Show what a snapshot of the checkout would contain, without building: the packages of each repository and of the
     ISO, with their versions.
