@@ -5,12 +5,11 @@ from __future__ import annotations
 from typing import Annotated
 
 import typer
-from pydantic import ValidationError
 
-from xcraft.commands import Maintenance, To, remote_storage, unprepared_project
+from xcraft.commands import Maintenance, To, remote_storage, staged, unprepared_project
 from xcraft.display import activity, console
 from xcraft.distribution import upload
-from xcraft.project import INTERNAL, Publish
+from xcraft.project import INTERNAL
 
 
 def unpublish(
@@ -26,12 +25,7 @@ def unpublish(
     Its files are its own, copies of the builds and of the upstream packages, or development builds, which nothing else
     refers to: the other stages, the builds and the upstream copy are left as they are.
     """
-    project = unprepared_project()
-    try:
-        Publish.model_validate(project.config.publish.model_dump() | {"stage": stage})
-    except ValidationError as e:
-        msg = "stage must start with a letter, digit or underscore and contain only letters, digits, _, - or ."
-        raise typer.BadParameter(msg, param_hint="--stage") from e
+    project = staged(unprepared_project(), stage)
     storage, release = remote_storage(project, to), project.config.publish.release
     if not release:
         msg = "no release: see [publish] in xcraft.toml"

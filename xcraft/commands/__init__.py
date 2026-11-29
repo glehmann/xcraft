@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from typing import TYPE_CHECKING, Annotated
 
 import typer
+from pydantic import ValidationError
 
 from xcraft import branches
 from xcraft.buildenv import resolution
 from xcraft.buildenv.lock import cached_lock
 from xcraft.packaging import links
-from xcraft.project import Project, Remote, StorageName
+from xcraft.project import Project, Publish, Remote, StorageName
 from xcraft.signing import Signer, SigningError, use_signer
 from xcraft.storage import remote
 
@@ -128,6 +130,16 @@ def remote_storage(project: Project, to: StorageName = "main", *, write: bool = 
 
 VERSIONS = "Build versions"
 """The panel of the options telling the versions of the builds, in the help of the commands."""
+
+
+def staged(project: Project, stage: str) -> Project:
+    """Return `project` publishing to its `stage`. Raise when `stage` is not the name of a stage."""
+    try:
+        publish = Publish.model_validate(project.config.publish.model_dump() | {"stage": stage})
+    except ValidationError as e:
+        msg = "stage must start with a letter, digit or underscore and contain only letters, digits, _, - or ."
+        raise typer.BadParameter(msg, param_hint="--stage") from e
+    return replace(project, config=project.config.model_copy(update={"publish": publish}))
 
 
 def _maintenance(branch: str | None) -> str | None:

@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote
 
 import typer
-from pydantic import ValidationError
 
 from xcraft.buildenv.resolution import ISO_ARCHES
 from xcraft.builds.cache import cache_keys, cached_build, is_dev_build
@@ -24,6 +22,7 @@ from xcraft.commands import (
     prepared_project,
     remote_storage,
     sign_builds,
+    staged,
 )
 from xcraft.display import console
 from xcraft.distribution import publish as publisher
@@ -31,7 +30,7 @@ from xcraft.distribution.iso import check_emulated_isos, check_iso_config, pushe
 from xcraft.distribution.publish import ISO_DIR, REPO, snapshot, snapshot_tree
 from xcraft.distribution.upload import Uploader, repo_file, write_snapshot_files
 from xcraft.packaging import links
-from xcraft.project import Project, Publish, Remote, StorageName
+from xcraft.project import Project, Remote, StorageName
 from xcraft.signing import SigningError, snapshot_signer
 from xcraft.storage import trees
 
@@ -184,12 +183,7 @@ def _publish(  # noqa: C901, PLR0912
         check_dev_ident(dev, "--dev")
     links.check_none(project := prepared_project(locked=locked, arch=None if arch == "all" else arch), "publishing")
     if stage is not None:
-        try:
-            publish = Publish.model_validate(project.config.publish.model_dump() | {"stage": stage})
-        except ValidationError as e:
-            msg = "stage must start with a letter, digit or underscore and contain only letters, digits, _, - or ."
-            raise typer.BadParameter(msg, param_hint="--stage") from e
-        project = replace(project, config=project.config.model_copy(update={"publish": publish}))
+        project = staged(project, stage)
     # signed always: by --key, [sign] or the developer's key, which a local snapshot, or one of the dev bucket, makes
     # when there is none
     try:

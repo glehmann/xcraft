@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from pathlib import Path
 from typing import Annotated
 
 import typer
-from pydantic import ValidationError
 
-from xcraft.commands import remote_storage, unprepared_project
+from xcraft.commands import remote_storage, staged, unprepared_project
 from xcraft.display import activity, console
 from xcraft.distribution import mirror as mirrors
-from xcraft.project import Publish, StorageName
+from xcraft.project import StorageName
 from xcraft.signing import key_signer
 
 
@@ -31,13 +29,7 @@ def mirror(
     date of the storage, so that a copy made again is the same for rsync, and is hard linked from the previous version
     when it is the same. Run after each publication of the stage, and periodically.
     """
-    project = unprepared_project()
-    try:
-        publish = Publish.model_validate(project.config.publish.model_dump() | {"stage": stage})
-    except ValidationError as e:
-        msg = "stage must start with a letter, digit or underscore and contain only letters, digits, _, - or ."
-        raise typer.BadParameter(msg, param_hint="--stage") from e
-    project = replace(project, config=project.config.model_copy(update={"publish": publish}))
+    project = staged(unprepared_project(), stage)
     storage, trusted = remote_storage(project, source, write=False), key_signer(project)
     if check:
         with activity(f"checking the copy of {stage}"):
