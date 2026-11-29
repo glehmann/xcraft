@@ -66,7 +66,8 @@ def import_(
     ] = "base",
     all_: All = False,
 ) -> None:
-    r"""Import packages into the git branches import/<pkg>/<branch>, which the project merges: git merge <branch>.
+    r"""Import the history of packages, or source RPMs, into the branches import/<pkg>/<branch>, for the project to
+    merge with git merge.
 
     The history of a package's packaging repository, for the branches of \[import] in xcraft.toml, rewritten for the
     project the same way each time: importing again gives the new commits on top. A source RPM, like XenServer's, as a

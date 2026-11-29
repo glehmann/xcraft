@@ -11,7 +11,7 @@ from xcraft.builds import buildkey
 from xcraft.builds import lint as linter
 from xcraft.builds.cache import cached_build
 from xcraft.builds.devbuilds import dev_keys
-from xcraft.commands import Arch, Dev, Final, Packages, dev_ident, prepared_project, unprepared_project
+from xcraft.commands import Arch, Dev, Final, dev_ident, package_argument, prepared_project, unprepared_project
 from xcraft.display import console
 
 Spec = Annotated[
@@ -37,14 +37,16 @@ def _lint_spec(spec: Path, arch: str | None) -> None:
 
 def lint(
     ctx: typer.Context,
-    packages: Packages = None,
+    packages: Annotated[list[str] | None, package_argument("Packages to lint, all by default.")] = None,
     dev: Dev = None,
     final: Final = False,
     arch: Arch = None,
     spec: Spec = None,
 ) -> None:
-    """Lint the specs of the given packages, all by default, and the binary packages of their builds, when built, with
-    rpmlint and Fedora's rules: the development builds, unless --final, see --dev. Fails on errors.
+    """Lint the specs of packages, all by default, and their built binary packages, with rpmlint and Fedora's rules;
+    fail on errors.
+
+    The binary packages are those of the development builds, unless --final, see --dev.
 
     The configuration is in lint/: rpmlint.toml for all the packages, and <package>.rpmlintrc for the filters of one,
     after those of its upstream rpmlintrc files, in its directory.

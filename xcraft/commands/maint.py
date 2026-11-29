@@ -15,9 +15,7 @@ from xcraft.process import git
 from xcraft.project import Project
 from xcraft.storage import trees
 
-app = typer.Typer(
-    name="maint", help="The maintenance branches of the releases, for their fixes: see docs/embargo-design.md."
-)
+app = typer.Typer(name="maint", help="The maintenance branches of the releases, for their fixes.")
 
 
 def _released(project: Project, release: str, stage: str) -> str:

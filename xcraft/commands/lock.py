@@ -77,15 +77,14 @@ def lock(
         ),
     ] = False,
 ) -> None:
-    """Show the lock of upstream packages and the lock of the builds, or update the first.
+    """Show the locked upstream packages and the build IDs of ours, or update the upstream ones with --update.
 
     --update takes the latest version all the architectures have, but the suffixes of the releases of release_suffixes
     in xcraft.toml, whose source package is published, which publishing needs, looking for them natively, on any
-    machine, and pins their binary packages again, by their SHA-256,
-    even in the same versions, like those published again. Otherwise, the pinned packages are kept, whatever the
-    repositories have now: a build fails rather than getting other ones. --outdated, for CI, fails when an update
-    would change the versions in the lock: not when it would only pin other contents of the same versions, which only
-    --update looks for.
+    machine, and pins their binary packages again, by their SHA-256, even in the same versions, like those published
+    again. Otherwise, the pinned packages are kept, whatever the repositories have now: a build fails rather than
+    getting other ones. --outdated, for CI, fails when an update would change the versions in the lock: not when it
+    would only pin other contents of the same versions, which only --update looks for.
     """
     if packages and not (update or outdated):
         msg = "packages to update need --update or --outdated"

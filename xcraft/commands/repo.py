@@ -11,7 +11,18 @@ from rich.text import Text
 from xcraft.buildenv.graph import dependents
 from xcraft.builds import devbuilds, scheduler
 from xcraft.builds.cache import release_suffix
-from xcraft.commands import Arch, Dev, Final, Jobs, Key, NoCheck, Packages, dev_ident, prepared_project, sign_builds
+from xcraft.commands import (
+    Arch,
+    Dev,
+    Final,
+    Jobs,
+    Key,
+    NoCheck,
+    dev_ident,
+    package_argument,
+    prepared_project,
+    sign_builds,
+)
 from xcraft.display import COMMAND, activity, console
 from xcraft.machines import vm
 from xcraft.machines.hosts import REMOTE, Host, connected, copy_repo, ssh_host, upgrade_packages
@@ -51,7 +62,9 @@ def _copy_to_host(host: Host, output: Path, ident: str, binaries: list[str], *, 
 
 def repo(
     ctx: typer.Context,
-    packages: Packages = None,
+    packages: Annotated[
+        list[str] | None, package_argument("Packages to build into the repository, all by default.")
+    ] = None,
     with_dependents: Annotated[
         bool, typer.Option("--dependents", help="Also build the packages built against these ones.")
     ] = False,
@@ -98,10 +111,11 @@ def repo(
     key: Key = None,
     jobs: Jobs = None,
 ) -> None:
-    """Build the given packages, all by default, and what they need, put them in a repository, and check them.
+    """Build packages, all by default, with what they need, into a repository, and check that what they require is
+    available.
 
-    When the given packages have development builds, see --dev, the repository only has them, to install on test
-    hosts over their packages, with a .repo file.
+    When the given packages have development builds, see --dev, the repository only has them, to install on test hosts
+    over their packages, with a .repo file.
     """
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
     if (hosts or to_vm or upgrade) and not (packages and ident):

@@ -131,8 +131,8 @@ def options(
         typer.Option(
             "--maintenance",
             metavar="BRANCH",
-            help="Number the builds against this branch, the main one or a maintenance one, like the target of a pull "
-            "request in CI, rather than by where the current one forks. $XCRAFT_MAINTENANCE, by default.",
+            help="Number the builds as on this branch, the main one or a maintenance one, rather than the one the "
+            "current branch forks from, like the target of a pull request in CI. $XCRAFT_MAINTENANCE by default.",
         ),
     ] = None,
 ) -> None:

@@ -25,7 +25,7 @@ def patchset(
     ] = None,
     first: Annotated[int, typer.Option(help="Number of the first patch.")] = 1000,
 ) -> None:
-    """Update the patchset of a package with the commits of a git branch, from its base.
+    """Replace the patches of a package with the commits of a git branch since its --base.
 
     Run it in the repository of the patchset, on its branch.
     """

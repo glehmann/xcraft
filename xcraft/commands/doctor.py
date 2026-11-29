@@ -170,9 +170,11 @@ def doctor(
         ),
     ] = False,
 ) -> None:
-    """Check that the host has what xcraft needs, and its builders, see $XCRAFT_BUILDERS, and tell how to get what
-    they miss: --fix provisions the builders too, from an SSH account with sudo, installing uv for it, which runs xcraft
-    there.
+    """Check that the host and its builders have what xcraft needs, and tell how to get what is missing; --fix installs
+    it.
+
+    The builders are those of $XCRAFT_BUILDERS: --fix provisions them from an SSH account with sudo, installing uv
+    there, which runs xcraft.
     """
     try:
         project = None if builder else Project.find()

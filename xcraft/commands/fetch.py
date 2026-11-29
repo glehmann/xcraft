@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 import typer
 
 from xcraft.builds import ccache, scheduler
 from xcraft.builds.cache import cache_keys, cached_build
 from xcraft.builds.devbuilds import developed
-from xcraft.commands import Arch, Final, Packages, prepared_project, unprepared_project
+from xcraft.commands import Arch, Final, package_argument, prepared_project, unprepared_project
 from xcraft.display import activity, console, transfers
 from xcraft.packaging.sources import SourceError, fetch_sources
 from xcraft.process import thread_pool
@@ -32,7 +34,12 @@ def everything(ctx: typer.Context, arch: Arch = None) -> None:
 
 
 @app.command()
-def sources(packages: Packages = None, arch: Arch = None) -> None:
+def sources(
+    packages: Annotated[
+        list[str] | None, package_argument("Packages whose source archives to download, all by default.")
+    ] = None,
+    arch: Arch = None,
+) -> None:
     """Put the source archives of the packages, all by default, in the source cache.
 
     Those missing are downloaded from the remote storage, or else from the source of the spec with their URL.
@@ -55,7 +62,12 @@ def sources(packages: Packages = None, arch: Arch = None) -> None:
 
 
 @app.command("ccache")
-def caches(packages: Packages = None, arch: Arch = None) -> None:
+def caches(
+    packages: Annotated[
+        list[str] | None, package_argument("Packages whose compiler caches to download, all by default.")
+    ] = None,
+    arch: Arch = None,
+) -> None:
     """Add to the local compiler caches of the given packages, all by default, the entries of the remote storage.
 
     They are not downloaded by xcraft fetch without a command, but a build gets the one of its package when it has
@@ -72,7 +84,13 @@ def caches(packages: Packages = None, arch: Arch = None) -> None:
 
 
 @app.command()
-def builds(packages: Packages = None, final: Final = False, arch: Arch = None) -> None:
+def builds(
+    packages: Annotated[
+        list[str] | None, package_argument("Packages whose builds to download, all by default.")
+    ] = None,
+    final: Final = False,
+    arch: Arch = None,
+) -> None:
     """Download from the remote storage the current builds of the packages, all by default, missing from the cache.
 
     The packages with development builds are skipped, unless --final, which downloads their final builds, if any.

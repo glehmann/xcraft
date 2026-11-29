@@ -15,7 +15,7 @@ from xcraft.buildenv.container import checkout_images, checkout_repositories
 from xcraft.builds import clean as cleaner
 from xcraft.builds.cache import cache_keys
 from xcraft.builds.devbuilds import built_dev_suffixes
-from xcraft.commands import Arch, Packages, prepared_project
+from xcraft.commands import Arch, package_argument, prepared_project
 from xcraft.display import activity, amount, console
 from xcraft.distribution.iso import checkout_iso_keys
 from xcraft.project import Project
@@ -34,7 +34,7 @@ def _shared(project: Project, used_since: float, *, dry_run: bool) -> dict[str, 
 
 
 def clean(
-    packages: Packages = None,
+    packages: Annotated[list[str] | None, package_argument("Packages to clean, all by default.")] = None,
     current_builds: Annotated[
         bool,
         typer.Option(

@@ -9,9 +9,11 @@ from xcraft.project import Project
 
 
 def lsp() -> None:
-    """Run the language server of the specs on stdin and stdout, for the editors: rpmls, with the diagnostics of xcraft
-    lint --spec as they are typed, the definitions of the macros, their documentation, completion, and the fixes of the
-    findings, filtered in lint/<package>.rpmlintrc, see docs/builds.md.
+    """Run the language server of the specs for editors, on stdin and stdout: diagnostics as you type, macros,
+    completion and fixes. See docs/builds.md.
+
+    It is rpmls, with the diagnostics of xcraft lint --spec, filtered in lint/<package>.rpmlintrc, the definitions of
+    the macros and their documentation, completion, and the fixes of the findings.
     """
     # not using the project while the editor runs, which would hold xcraft clean off: rpmls copies the macro files
     # again, when removed

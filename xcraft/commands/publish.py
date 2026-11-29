@@ -13,7 +13,16 @@ from pydantic import ValidationError
 from xcraft.buildenv.resolution import ISO_ARCHES
 from xcraft.builds.cache import cache_keys, cached_build, is_dev_build
 from xcraft.builds.scheduler import update_build_ids
-from xcraft.commands import Key, To, check_dev_ident, complete_arch, prepared_project, remote_storage, sign_builds
+from xcraft.commands import (
+    Key,
+    Locked,
+    To,
+    check_dev_ident,
+    complete_arch,
+    prepared_project,
+    remote_storage,
+    sign_builds,
+)
 from xcraft.display import console
 from xcraft.distribution import publish as publisher
 from xcraft.distribution.iso import check_emulated_isos, check_iso_config, pushed_snapshot_isos
@@ -26,7 +35,6 @@ from xcraft.storage import trees
 
 app = typer.Typer(name="publish")
 
-Locked = Annotated[bool, typer.Option("--locked", help="Fail when publishing would change the lock, for CI.")]
 Local = Annotated[
     bool, typer.Option("--local", help="Only make the snapshot locally, in --output, without publishing it.")
 ]
@@ -35,10 +43,11 @@ PublishDev = Annotated[
     str | None,
     typer.Option(
         "--dev",
-        metavar="ID",
-        help="Publish in dev mode, like the CI of a pull request: with the development builds of ID, see xcraft build "
-        "--dev, which are files of the stage only, never pushed as builds, and the final builds and upstream packages "
-        "of the main bucket copied from it, all keeping the signatures of their builds, whose keys the stage has.",
+        metavar="NAME",
+        help="Publish in dev mode, like the CI of a pull request: with the development builds of NAME, see xcraft "
+        "build --dev. They are files of the stage only, never pushed as builds; the final builds and upstream packages "
+        "are copied from the main remote storage, all keeping the signatures of their builds, whose keys the stage "
+        "has.",
         show_default=False,
     ),
 ]

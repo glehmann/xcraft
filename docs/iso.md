@@ -43,7 +43,7 @@ configuration, the build recipe and its format, architecture, netinstall and vol
 Local edits invalidate it; the publish stage, remote credentials and output path do not affect it.
 
 Like `xcraft build`, `xcraft iso` and `xcraft boot` take the development builds of the packages whose build ID is not
-the main branch's, see [Development builds](builds.md#development-builds), with `--dev ID`, or final builds with `--final`: the
+the main branch's, see [Development builds](builds.md#development-builds), with `--dev NAME`, or final builds with `--final`: the
 ISO is the one of what `xcraft build` just made, without building them again as final ones. Its key covers the
 suffixes of the development builds, and its name has their identifier, like `<name>-<version>-<id>.dev-<arch>.iso`;
 it is never taken from the remote storage, nor pushed to it, like them. Of final builds, without `--key`, when the

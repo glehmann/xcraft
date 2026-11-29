@@ -15,9 +15,11 @@ Storage = Annotated[StorageName, typer.Argument(help="Remote storage of the S3 s
 
 
 def login(storage: Storage = "dev") -> None:
-    """Store the S3 credentials of a remote storage in the desktop keyring, once checked on its bucket, for all the
-    remotes sharing their name, `credentials` in xcraft.toml, and show which of those buckets they can read. Those of
-    the environment, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, take precedence.
+    """Store the S3 credentials of a remote storage in the desktop keyring, once checked, and show which buckets they
+    can read.
+
+    They are stored under their name, credentials in xcraft.toml, for all the remotes sharing it. Those of the
+    environment, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, take precedence.
     """
     project = Project.find()
     selected = remote_storage(project, storage, write=False)

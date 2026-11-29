@@ -41,7 +41,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft build <pkg> -v` | Show the build log while building |
 | `xcraft build <pkg> --locked` | Fail the builds that would change the lock: new upstream packages, or what a build found, for CI |
 | `xcraft build --ids [--locked]` | Only update the build IDs in `xcraft.builds`, without building, or check them |
-| `xcraft build [<pkg>...] --dev ID` / `--final` | Development builds with another identifier than `dev`, or `$XCRAFT_DEV`; or final builds, without development suffixes (see [Development builds](builds.md#development-builds)) |
+| `xcraft build [<pkg>...] --dev NAME` / `--final` | Development builds with another name than `dev`, or `$XCRAFT_DEV`; or final builds, without development suffixes (see [Development builds](builds.md#development-builds)) |
 | `xcraft build [<pkg>...] --lint` | Also lint the binary packages of the development builds, as those of the final builds are (see [Lint](builds.md#lint)) |
 | `xcraft build [<pkg>...] --nocheck` | Without running the tests of the specs, their `%check`, for faster iterations; also for `repo`, `iso` and `boot`, not with `--final` (see [Builds without their tests](builds.md#builds-without-their-tests)) |
 | `xcraft repo <pkg>... [--dependents]` | When they have development builds, a repository of them alone, for test hosts |
@@ -52,10 +52,10 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft log <pkg> [--step build] [--grep regex] [--last/-n n]` | Show the log of the build of a package ready for its inputs, built here or fetched, or else of its last build here, like a failed one, in `$PAGER` on a terminal |
 | `xcraft log <pkg> -f` | Follow the log of a running build, until it ends |
 | `xcraft shell <pkg>` | Open a shell in the build tree of a package, given by name or by a path in its directory, like `xcraft shell .` in it, with its build dependencies installed and its sources prepared, where `rpmbuild -ba SPECS/<spec>` builds it in the root of the builds, with the network, unlike the builds, `dnf install` installs other packages in that root, `dnf --enablerepo='*' install` upstream packages not pinned yet, to try them, and `root` opens a shell in the root, the commands shown before the prompt |
-| `xcraft lint [<pkg>...] [--dev ID \| --final]` | Lint the specs of packages, all by default, and the binary packages of their builds, when built, with rpmlint and Fedora's rules; fails on errors (see [Lint](builds.md#lint)) |
+| `xcraft lint [<pkg>...] [--dev NAME \| --final]` | Lint the specs of packages, all by default, and the binary packages of their builds, when built, with rpmlint and Fedora's rules; fails on errors (see [Lint](builds.md#lint)) |
 | `xcraft lint --spec <file>` | Lint one spec as it is on disk, without its builds, printing only what rpmlint finds: for the scripts (see [In the editors](builds.md#in-the-editors)) |
 | `xcraft lsp` | Run the language server of the specs, rpmls, for the editors (see [In the editors](builds.md#in-the-editors)) |
-| `xcraft reproduce [<pkg>...] [--with-caches] [--dev ID \| --final] [--local]` | Build the packages again, all by default, alone, without their compiler caches nor anything fetched, and check that they are the same as their builds, keeping the rebuilds which differ in `.xcraft/reproduce/` (see [Reproducible builds](builds.md#reproducible-builds)) |
+| `xcraft reproduce [<pkg>...] [--with-caches] [--dev NAME \| --final] [--local]` | Build the packages again, all by default, alone, without their compiler caches nor anything fetched, and check that they are the same as their builds, keeping the rebuilds which differ in `.xcraft/reproduce/` (see [Reproducible builds](builds.md#reproducible-builds)) |
 | `xcraft clean [<pkg>...] [-n] [--current-builds] [--ccache] [--dune-cache] [--unused-sources] [--shared] [--keep-days DAYS]` | Remove the build trees and outdated builds, signed or not, of the given packages or all, with what they share: temporary files, outdated ISOs and metadata, checks and downloads, logs of removed packages; the flags also remove the current builds, compiler caches, caches of dune, source archives no package has, and the images and pinned repositories of the machine but the checkout's; `--keep-days` keeps the outdated builds, ISOs, metadata and archives used in the last DAYS days; `-n` shows what would be removed |
 
 ## Distribution
@@ -63,18 +63,18 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | Command | Description |
 |---|---|
 | `xcraft contents [--set s] [--json] [--why <pkg>] [--diff <ref>] [--diff-stage <remote>@<stage>[/<snapshot>]] [--markdown]` | Show the packages the snapshot of the checkout would have, without building: by set, `base`, `build` and their sources, `iso` and `install.img`; why a package is in each set; or what changed since a git revision, or a published snapshot, see contents-design.md |
-| `xcraft iso [<pkg>...] [--netinstall] [--output f] [-V id] [--locked] [--dev ID \| --final] [--nocheck] [--local]` | Make the installation ISO, from a local snapshot (see [Installation ISO](iso.md)), on the builder of the architecture, if any, unless `--local`; with packages, a partial one, `...-partial.iso`, of those built only and of the latest builds of the others, to iterate quickly |
+| `xcraft iso [<pkg>...] [--netinstall] [--output f] [-V id] [--locked] [--dev NAME \| --final] [--nocheck] [--local]` | Make the installation ISO, from a local snapshot (see [Installation ISO](iso.md)), on the builder of the architecture, if any, unless `--local`; with packages, a partial one, `...-partial.iso`, of those built only and of the latest builds of the others, to iterate quickly |
 | `xcraft mirror DIR --stage s [--check] [--from main\|dev]` | Copy the latest snapshots of a stage to DIR, for the mirrors to sync from by rsync, or check the copy against its manifests |
 | `xcraft unpublish --stage s [--to main\|dev]` | Remove a stage of the remote storage, all its snapshots, like that of a closed pull request |
 | `xcraft prune [--keep-days DAYS] [-n] [--to main\|dev]` | Remove the builds of the remote storage no publication has, and the ISOs pushed no snapshot of the ISOs has, pushed more than DAYS days ago, 15 by default, like a weekly job of CI |
-| `xcraft publish [repos\|isos] [--stage s] [--locked] [--local] [--dev-key] [--dev ID] [--arch a] [--summary FILE] [--fetch-only]` | Publish a snapshot of the distribution, its repositories and its ISOs, or only those given, for all the architectures or `--arch`, as the stage's latest one; a `--local` one is of the host's architecture by default; `--dev` in dev mode, like the CI of a pull request; `--summary` writes where it is published, as Markdown; `--fetch-only` fails rather than build a package or make an ISO the remote storage misses, for a promotion |
+| `xcraft publish [repos\|isos] [--stage s] [--locked] [--local] [--dev-key] [--dev NAME] [--arch a] [--summary FILE] [--fetch-only]` | Publish a snapshot of the distribution, its repositories and its ISOs, or only those given, for all the architectures or `--arch`, as the stage's latest one; a `--local` one is of the host's architecture by default; `--dev` in dev mode, like the CI of a pull request; `--summary` writes where it is published, as Markdown; `--fetch-only` fails rather than build a package or make an ISO the remote storage misses, for a promotion |
 | `xcraft maint start [<release>] [--stage stable] [--at <commit>] [--name <branch>]` | Make the maintenance branch of a release, `maint/<release>` or `--name`, at the commit of its latest snapshot, see [Maintenance branches](builds.md#maintenance-branches) |
 
 ## Machines
 
 | Command | Description |
 |---|---|
-| `xcraft boot [<pkg>...] [--iso f] [--disk f] [--headless] [--dev ID \| --final] [--nocheck] [--local]` | Build the ISO, on the builder of the architecture unless `--local`, and boot its installer in a local QEMU VM, creating a virtual disk if missing |
+| `xcraft boot [<pkg>...] [--iso f] [--disk f] [--headless] [--dev NAME \| --final] [--nocheck] [--local]` | Build the ISO, on the builder of the architecture unless `--local`, and boot its installer in a local QEMU VM, creating a virtual disk if missing |
 | `xcraft vm start [--background]` | Start the VM again from its installed disk, without the ISO, with the options of `xcraft boot` |
 | `xcraft vm <command>` | Inspect a VM, read its console, send input, save diagnostics, or stop it |
 | `xcraft vm destroy [--yes]` | Stop the VM and delete its session, with its disk, for a new installation |

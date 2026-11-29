@@ -25,14 +25,15 @@ def prune(
     dry_run: Annotated[bool, typer.Option("-n", "--dry-run", help="Show what would be removed.")] = False,
     to: To = "dev",
 ) -> None:
-    """Remove from the remote storage the builds whose packages no publication has, and the ISOs pushed no snapshot of
-    the ISOs has, like a scheduled job of CI.
+    """Remove from the remote storage the builds and ISOs that no publication uses, pushed more than --keep-days ago.
 
     What is published is the reference: the builds of the snapshots of the repositories of all the stages, dated or
     latest, are kept, a starting point for a fix, as long as the snapshots are, see snapshot_days, and the ISOs of the
-    snapshots of the ISOs; and so are those pushed in the last --keep-days days, for a publication failing. The files
-    of the generations of the trees their manifests do not have anymore go too. It must not run during a publication,
-    which may copy a build it removes.
+    snapshots of the ISOs; and so are those pushed in the last --keep-days days, for a publication failing. The files of
+    the generations of the trees their manifests do not have anymore go too. It must not run during a publication, which
+    may copy a build it removes.
+
+    Run it as a scheduled job of CI.
     """
     project = unprepared_project()
     storage = remote_storage(project, to)

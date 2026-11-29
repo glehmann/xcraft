@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import re
+from typing import Annotated
 
 from xcraft import process
 from xcraft.buildenv.buildlock import builds_path, toml_key
-from xcraft.commands import OnePackage
+from xcraft.commands import package_argument
 from xcraft.project import Project
 
 
-def history(package: OnePackage) -> None:
-    """Show the commits changing a package, with git log: those of its directory, and those of its lines in
-    xcraft.builds, its build IDs and what its builds recorded.
+def history(package: Annotated[str, package_argument("Package whose commits to show.")]) -> None:
+    """Show the commits changing a package: those of its directory, and of its lines in xcraft.builds, its build IDs and
+    what its builds recorded.
     """
     project = Project.find()
     git = ["git", "-C", str(project.root), "log"]

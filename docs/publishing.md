@@ -183,8 +183,8 @@ bucket = "xcraft-release"
 trusted_keys = ["<fingerprint of the release key>"]
 ```
 
-`xcraft publish --dev ID` publishes in dev mode, like the CI of a pull request: its snapshot has the development
-builds of `ID`, see [development builds](builds.md#development-builds), which are files of the stage only, never
+`xcraft publish --dev NAME` publishes in dev mode, like the CI of a pull request: its snapshot has the development
+builds of `NAME`, see [development builds](builds.md#development-builds), which are files of the stage only, never
 pushed as builds, and the final builds and upstream packages the main bucket has, copied from it server-side, when
 publishing to another bucket on the same S3 service, like the dev one, rather than uploaded again. All of them keep
 the signatures of their builds, the development ones by the key of the command, like the PR key, master's by CI's:

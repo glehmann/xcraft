@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
@@ -13,6 +13,9 @@ from xcraft.packaging import links
 from xcraft.project import Project, Remote, StorageName
 from xcraft.signing import Signer, SigningError, use_signer
 from xcraft.storage import remote
+
+if TYPE_CHECKING:
+    from typer.models import ArgumentInfo
 
 
 def complete_package(incomplete: str) -> list[str]:
@@ -36,12 +39,12 @@ def complete_upstream(incomplete: str) -> list[str]:
     return sorted(name for name in names if name.startswith(incomplete))
 
 
-Packages = Annotated[
-    list[str] | None, typer.Argument(help="Packages.", show_default=False, autocompletion=complete_package)
-]
+def package_argument(help: str) -> ArgumentInfo:  # noqa: A002, like typer's
+    """Return the argument of the package, or packages, of a command, which `help` tells what it does with."""
+    return typer.Argument(help=help, show_default=False, autocompletion=complete_package)
 
 
-OnePackage = Annotated[str, typer.Argument(help="Package.", show_default=False, autocompletion=complete_package)]
+Packages = Annotated[list[str] | None, package_argument("Packages, all by default.")]
 
 
 All = Annotated[bool, typer.Option("--all", help="All packages.")]
@@ -53,14 +56,12 @@ Key = Annotated[
         "--key",
         metavar="FINGERPRINT",
         envvar="XCRAFT_KEY",
-        help="Sign with this GPG key instead of the default key, the builds too.",
+        help="GPG key to sign with, instead of \\[sign] in xcraft.toml, or else the developer's key.",
     ),
 ]
 
 
-To = Annotated[
-    StorageName, typer.Option("--to", help="Storage to upload to: a remote of xcraft.toml, \\[remote.<name>].")
-]
+To = Annotated[StorageName, typer.Option("--to", help="Remote storage, by its name in xcraft.toml, \\[remote.<name>].")]
 
 
 def complete_arch(incomplete: str) -> list[str]:
@@ -131,10 +132,10 @@ Dev = Annotated[
     str | None,
     typer.Option(
         "--dev",
-        metavar="ID",
+        metavar="NAME",
         envvar="XCRAFT_DEV",
-        help="Identifier of the development builds: of the packages whose build ID is not the main branch's, as "
-        "<release>+b<n>~<counter>.ID. dev by default.",
+        help="Name in the suffix of the development builds, <release>+b<n>~<counter>.NAME, which the packages whose "
+        "build ID differs from the main branch's get. dev by default.",
         show_default=False,
     ),
 ]
@@ -155,17 +156,24 @@ Jobs = Annotated[
 
 
 Final = Annotated[
-    bool, typer.Option("--final", help="Final builds, without development suffixes, like CI on the main branch.")
+    bool,
+    typer.Option(
+        "--final",
+        help="Final builds, without development suffix, as CI makes them on the main branch, even for the changed "
+        "packages.",
+    ),
 ]
+
+
+Locked = Annotated[bool, typer.Option("--locked", help="Fail rather than change the locks, for CI.")]
 
 
 NoCheck = Annotated[
     bool,
     typer.Option(
         "--nocheck",
-        help="Without running the tests of the specs, their %check, in the development builds, for faster development "
-        "iterations: the final builds, like those of dependencies the remote storage misses, run them. The builds "
-        "without --nocheck make those builds again, with their tests.",
+        help="Skip the %check tests in the development builds, for faster iterations. Final builds always run them, "
+        "and the next build without --nocheck builds the packages again.",
     ),
 ]
 
@@ -173,7 +181,7 @@ NoCheck = Annotated[
 def check_dev_ident(ident: str, param_hint: str | None = None) -> None:
     """Raise when `ident` is not an identifier of development builds: 1 to 16 letters and digits."""
     if not re.fullmatch(r"[a-zA-Z0-9]{1,16}", ident):
-        msg = f"the development build ID must be 1 to 16 letters and digits: {ident}"
+        msg = f"the name of the development builds must be 1 to 16 letters and digits: {ident}"
         raise typer.BadParameter(msg, param_hint=param_hint)
 
 

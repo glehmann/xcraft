@@ -14,9 +14,10 @@ from xcraft.commands import (
     Dev,
     Final,
     Key,
+    Locked,
     NoCheck,
-    Packages,
     dev_ident,
+    package_argument,
     prepared_project,
     sign_builds,
     unprepared_project,
@@ -27,9 +28,9 @@ from xcraft.machines import builders
 
 def reproduce(
     ctx: typer.Context,
-    packages: Packages = None,
+    packages: Annotated[list[str] | None, package_argument("Packages to build again, all by default.")] = None,
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Show the build logs.")] = False,
-    locked: Annotated[bool, typer.Option("--locked", help="Fail when building would change the lock, for CI.")] = False,
+    locked: Locked = False,
     dev: Dev = None,
     final: Final = False,
     nocheck: NoCheck = False,

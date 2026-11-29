@@ -7,7 +7,7 @@ from typing import Annotated
 
 import typer
 
-from xcraft.commands import Arch, Dev, Final, Key, NoCheck, Packages, dev_ident, sign_builds
+from xcraft.commands import Arch, Dev, Final, Key, Locked, NoCheck, dev_ident, package_argument, sign_builds
 from xcraft.display import console
 from xcraft.distribution.iso import checkout_iso, checkout_iso_key
 from xcraft.machines import builders
@@ -73,7 +73,7 @@ def made_iso(
 
 def iso(
     ctx: typer.Context,
-    packages: Packages = None,
+    packages: Annotated[list[str] | None, package_argument("Packages to build, for a partial ISO of them.")] = None,
     netinstall: Annotated[
         bool, typer.Option("--netinstall", help="Without the packages, installed from a repository on the network.")
     ] = False,
@@ -82,9 +82,7 @@ def iso(
         typer.Option(help="The ISO. .xcraft/iso/<name>-<version>-<id>-<arch>\\[-netinstall].iso by default."),
     ] = None,
     volid: Annotated[str | None, typer.Option("-V", help="Volume id. \\[iso] volid of xcraft.toml by default.")] = None,
-    locked: Annotated[
-        bool, typer.Option("--locked", help="Fail when making the ISO would change the lock, for CI.")
-    ] = False,
+    locked: Locked = False,
     arch: Arch = None,
     key: Key = None,
     dev: Dev = None,
@@ -92,12 +90,12 @@ def iso(
     nocheck: NoCheck = False,
     local: Local = False,
 ) -> None:
-    r"""Make the installation ISO, from a local snapshot of the distribution, as xcraft publish --local makes it.
+    r"""Make the installation ISO from a local snapshot, the one xcraft publish --local makes.
 
     The installer's root filesystem, install.img, comes from the snapshot, which has its packages, and so does the
     repository of the ISO, with \[iso] packages and what they need. The hook of the project, iso/hook, makes what is
-    particular to the distribution. Like xcraft build, it has the development builds of the
-    packages whose build ID is not the main branch's, unless --final.
+    particular to the distribution. Like xcraft build, it has the development builds of the packages whose build ID is
+    not the main branch's, unless --final.
 
     With packages, a partial ISO, to iterate quickly: only these packages are built, and the others are their latest
     builds, whatever they are built against, rather than built again; with a name of its own, ending in -partial.

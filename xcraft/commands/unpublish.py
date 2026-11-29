@@ -17,11 +17,13 @@ def unpublish(
     stage: Annotated[str, typer.Option("--stage", help="The stage to remove.", show_default=False)],
     to: To = "dev",
 ) -> None:
-    """Remove a stage from the remote storage, like the CI of a pull request once it is closed: all its snapshots,
-    repositories and ISOs, and what xcraft keeps of them, of the release of xcraft.toml.
+    """Remove a stage of the release from the remote storage, with all its snapshots, like the CI of a closed pull
+    request.
 
-    Its files are its own, copies of the builds and of the upstream packages, or development builds, which nothing
-    else refers to: the other stages, the builds and the upstream copy are left as they are.
+    All its snapshots, repositories and ISOs, and what xcraft keeps of them, for the release of xcraft.toml.
+
+    Its files are its own, copies of the builds and of the upstream packages, or development builds, which nothing else
+    refers to: the other stages, the builds and the upstream copy are left as they are.
     """
     project = unprepared_project()
     try:

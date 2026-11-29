@@ -10,7 +10,7 @@ import typer
 from rich.markup import escape
 
 from xcraft import process
-from xcraft.commands import Arch, Dev, Final, Key, NoCheck, Packages, dev_ident
+from xcraft.commands import Arch, Dev, Final, Key, Locked, NoCheck, dev_ident, package_argument
 from xcraft.commands.iso import made_iso
 from xcraft.commands.vm import check_port, show
 from xcraft.display import console
@@ -80,7 +80,7 @@ def _show_end(reason: str | None, vm_dir: Path, *, unattended: bool = False) -> 
 
 def boot(
     ctx: typer.Context,
-    packages: Packages = None,
+    packages: Annotated[list[str] | None, package_argument("Packages to build, for a partial ISO of them.")] = None,
     iso: Annotated[
         Path | None, typer.Option(exists=True, dir_okay=False, help="Boot an existing ISO instead of generating one.")
     ] = None,
@@ -146,7 +146,7 @@ def boot(
             show_default=False,
         ),
     ] = None,
-    locked: Annotated[bool, typer.Option("--locked", help="Fail when making the ISO would change the lock.")] = False,
+    locked: Locked = False,
     arch: Arch = None,
     key: Key = None,
     dev: Dev = None,
@@ -157,15 +157,17 @@ def boot(
         typer.Option("--local", help="Make the ISO on this machine, rather than on the builder of the architecture."),
     ] = False,
 ) -> None:
-    """Build the installation ISO, create a virtual disk if missing, and boot it with QEMU: with the development builds
-    of the packages whose build ID is not the main branch's, like xcraft build, unless --final. The ISO is made on the
-    builder of the architecture, if any, unless --local, see xcraft iso; partial with packages, of those built only.
+    """Build the installation ISO and install it in a local QEMU VM, on a virtual disk created when missing.
 
-    The disk persists between runs. The installer VM exits when it requests a reboot, which tells it finished: xcraft
-    vm start then boots the installed disk, without the ISO. Use xcraft vm to inspect or stop it. In the foreground,
-    it fails when the VM stops otherwise, like powered off, or by a panic of the kernel or of Xen, on the serial
-    console or by the pvpanic driver; with --unattended, unless the installer's log, on the serial console, says it
-    succeeded, as it asks to reboot after a failure too.
+    Like xcraft build, the ISO has the development builds of the packages whose build ID is not the main branch's,
+    unless --final; with packages, it is a partial one, of those built only, see xcraft iso. It is made on the builder
+    of the architecture, if any, unless --local.
+
+    The disk persists between runs. The installer VM exits when it requests a reboot, which tells it finished: xcraft vm
+    start then boots the installed disk, without the ISO. Use xcraft vm to inspect or stop it. In the foreground, it
+    fails when the VM stops otherwise, like powered off, or by a panic of the kernel or of Xen, on the serial console or
+    by the pvpanic driver; with --unattended, unless the installer's log, on the serial console, says it succeeded, as
+    it asks to reboot after a failure too.
     """
     _check_edits(bios=bios, kernel_args=kernel_args, unattended=unattended, answer=answer)
     check_port(ssh_port)

@@ -10,7 +10,7 @@ from rich.markup import escape
 from xcraft.buildenv import upstream_copy
 from xcraft.buildenv.resolution import push_resolutions
 from xcraft.builds import ccache
-from xcraft.commands import Arch, Final, Key, Packages, To, prepared_project, remote_storage, unprepared_project
+from xcraft.commands import Arch, Final, Key, To, package_argument, prepared_project, remote_storage, unprepared_project
 from xcraft.display import activity, console
 from xcraft.distribution.iso import push_isos
 from xcraft.distribution.pushing import copy_packages, copy_to_private, push_builds, push_upstream
@@ -43,7 +43,7 @@ def everything(
         StorageName | None,
         typer.Option(
             "--from",
-            help="Copy from this bucket instead, server-side, the source archives and the final builds of the "
+            help="Copy from this remote storage instead, server-side, the source archives and the final builds of the "
             "checkout the other one misses: those of a maintenance branch, made in private, for their release.",
         ),
     ] = None,
@@ -90,14 +90,19 @@ def everything(
 
 @app.command()
 def sources(
-    packages: Packages = None,
+    packages: Annotated[
+        list[str] | None, package_argument("Packages whose source archives to upload, all by default.")
+    ] = None,
     check: Annotated[
-        bool, typer.Option("--check", help="Only fail when the selected bucket misses archives, for CI.")
+        bool,
+        typer.Option("--check", help="Only check that the remote storage has them all, failing otherwise, for CI."),
     ] = False,
     arch: Arch = None,
     to: To = "dev",
 ) -> None:
-    """Upload cached sources to the selected bucket, or only check it with --check."""
+    """Upload the source archives of the packages, all by default, that the remote storage misses, or only check it with
+    --check.
+    """
     project = unprepared_project(packages, arch=arch)
     if check:
         stored = stored_sources(project, remote_storage(project, to, write=False), packages)
@@ -115,7 +120,13 @@ def sources(
 
 
 @app.command()
-def builds(packages: Packages = None, final: Final = False, arch: Arch = None, key: Key = None, to: To = "dev") -> None:
+def builds(
+    packages: Annotated[list[str] | None, package_argument("Packages whose builds to upload, all by default.")] = None,
+    final: Final = False,
+    arch: Arch = None,
+    key: Key = None,
+    to: To = "dev",
+) -> None:
     """Upload the current builds of the given packages, all by default.
 
     Development builds are never uploaded: the packages with ones are skipped, unless --final, which uploads their
@@ -174,7 +185,14 @@ def upstream_packages(
 
 
 @app.command("ccache")
-def caches(packages: Packages = None, arch: Arch = None, key: Key = None, to: To = "dev") -> None:
+def caches(
+    packages: Annotated[
+        list[str] | None, package_argument("Packages whose compiler caches to upload, all by default.")
+    ] = None,
+    arch: Arch = None,
+    key: Key = None,
+    to: To = "dev",
+) -> None:
     """Update the compiler caches of the remote storage with those of the given packages, all by default, for CI, with
     the pages of their directories.
 

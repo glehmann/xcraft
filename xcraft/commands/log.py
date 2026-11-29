@@ -12,7 +12,7 @@ import typer
 from xcraft.builds import buildkey, progress
 from xcraft.builds.cache import cached_build
 from xcraft.builds.devbuilds import dev_keys
-from xcraft.commands import Arch, Dev, Final, OnePackage, dev_ident, prepared_project
+from xcraft.commands import Arch, Dev, Final, dev_ident, package_argument, prepared_project
 from xcraft.display import follow_log, log_step, log_steps, page_log, print_log_line
 from xcraft.project import Project
 
@@ -51,7 +51,7 @@ def _ready_log(
 
 def log(
     ctx: typer.Context,
-    package: OnePackage,
+    package: Annotated[str, package_argument("Package whose build log to show.")],
     step: Annotated[
         str | None,
         typer.Option(
@@ -69,8 +69,8 @@ def log(
     final: Final = False,
     arch: Arch = None,
 ) -> None:
-    """Show the log of the build of a package ready for its inputs, built here or fetched, or else of its last build
-    here, like one failed, or running, which --follow follows.
+    """Show the build log of a package: of its current build, built here or fetched, or else of its last attempt here,
+    like a failed or running one, which --follow follows.
     """
     project = Project.find(use=False)  # following a build, during xcraft clean
     path = (None if follow else _ready_log(ctx, project, package, dev, final=final, arch=arch)) or project.log(package)

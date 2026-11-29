@@ -7,14 +7,14 @@ from typing import Annotated
 
 import typer
 
-from xcraft.commands import Packages, prepared_project
+from xcraft.commands import package_argument, prepared_project
 from xcraft.display import console, hint
 from xcraft.packaging import release
 from xcraft.process import git
 
 
 def bump(
-    packages: Packages = None,
+    packages: Annotated[list[str] | None, package_argument("Packages to bump.")] = None,
     message: Annotated[
         str,
         typer.Option(
@@ -34,7 +34,7 @@ def bump(
         ),
     ] = "",
 ) -> None:
-    """Bump the release of packages, with a changelog entry by the git user."""
+    """Increase the release of packages, or update them to a new --version, with a changelog entry by the git user."""
     if not packages:
         msg = "no package given"
         raise typer.BadParameter(msg)

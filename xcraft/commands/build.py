@@ -19,9 +19,11 @@ from xcraft.commands import (
     Final,
     Jobs,
     Key,
+    Locked,
     NoCheck,
     Packages,
     dev_ident,
+    package_argument,
     prepared_project,
     sign_builds,
     unprepared_project,
@@ -115,7 +117,7 @@ def keys(
 
 def build(
     ctx: typer.Context,
-    packages: Packages = None,
+    packages: Annotated[list[str] | None, package_argument("Packages to build, all by default.")] = None,
     no_deps: Annotated[bool, typer.Option("--no-deps", help="Do not build the dependencies.")] = False,
     with_dependents: Annotated[
         bool, typer.Option("--dependents", help="Also build the packages built against these ones.")
@@ -145,9 +147,7 @@ def build(
             "xcraft lint.",
         ),
     ] = False,
-    locked: Annotated[
-        bool, typer.Option("--locked", help="Fail the builds that would change the lock, for CI.")
-    ] = False,
+    locked: Locked = False,
     no_reuse: Annotated[
         bool,
         typer.Option(

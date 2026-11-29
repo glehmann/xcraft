@@ -134,8 +134,10 @@ def contents_(
     markdown: Annotated[bool, typer.Option(help="Show the changes as Markdown, for a comment.")] = False,
     arch: Arch = None,
 ) -> None:
-    """Show the packages the snapshot of the checkout would have, without building: by set, its repositories, base and
-    build, and their source packages, and the repository of its ISO and install.img, with their versions.
+    """Show what a snapshot of the checkout would contain, without building: the packages of each repository and of the
+    ISO, with their versions.
+
+    By set: the repositories base and build, with their source packages, and the repository of the ISO and install.img.
 
     Our packages have their final versions, as once on the main branch. The debuginfo and debugsource packages are not
     shown.

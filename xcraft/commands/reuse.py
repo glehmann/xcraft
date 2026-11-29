@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 import typer
 
 from xcraft import branches
 from xcraft.buildenv.resolution import upstream_sources
 from xcraft.builds import buildid, scheduler
-from xcraft.commands import BuiltAgainst, Packages, prepared_project
+from xcraft.commands import BuiltAgainst, package_argument, prepared_project
 from xcraft.display import console
 from xcraft.project import Project
 
@@ -18,13 +20,19 @@ def _ours(project: Project, names: list[str]) -> dict[str, str]:
     return {n: n if n in project.packages else binaries[n] for n in names if n in project.packages or n in binaries}
 
 
-def reuse(packages: Packages = None, built_against: BuiltAgainst = None) -> None:
-    """Reuse the builds of the main branch despite changes, rather than building them again.
+def reuse(
+    packages: Annotated[
+        list[str] | None, package_argument("Packages to keep the builds of the main branch of.")
+    ] = None,
+    built_against: BuiltAgainst = None,
+) -> None:
+    """Keep the builds of the main branch for packages whose changes don't need a rebuild, like an ABI-compatible update
+    of what they are built against.
 
-    Those of the given packages, whatever changed but their own directories, and of those whose only changes are
-    updates of the --built-against packages: upstream ones, like an ABI compatible security fix, or ours they are built
-    against, like a fix of xen leaving its interfaces as they are. Their build IDs accept the changes, until they change
-    again. The packages built against them keep their builds too, unless they changed otherwise. Say why in the commit.
+    Those of the given packages, whatever changed but their own directories, and of those whose only changes are updates
+    of the --built-against packages: upstream ones, like an ABI compatible security fix, or ours they are built against,
+    like a fix of xen leaving its interfaces as they are. Their build IDs accept the changes, until they change again.
+    The packages built against them keep their builds too, unless they changed otherwise. Say why in the commit.
     """
     if not (packages or built_against):
         msg = "no package given, nor --built-against"

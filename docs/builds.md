@@ -174,8 +174,8 @@ embargo: their builds go to the private remote storage only, see [Remote storage
 While working on a package, a developer installs several builds of it on the same test host. Each one must upgrade
 the previous one, and stay below the next real release. So the builds of the packages whose build ID is not the main
 branch's, those changed, and those built against them, are development builds, by default: `+b<n>~<c>.dev`, below
-the final build, `+b<n>`. The other packages get their final builds, fetched from the remote storage. `--dev ID`, or
-`$XCRAFT_DEV`, gives another identifier than `dev`.
+the final build, `+b<n>`. The other packages get their final builds, fetched from the remote storage. `--dev NAME`, or
+`$XCRAFT_DEV`, gives another name than `dev`.
 
 `<c>` is a counter of the package and number, going up when the inputs of the build or the identifier change, so that
 each development build upgrades the previous ones, whatever their identifiers, while a build of the same inputs is

@@ -40,13 +40,13 @@ def link(
         ),
     ] = None,
 ) -> None:
-    """Link packages to their source trees, the git trees of their projects, to build them as they are, or show the
-    packages linked.
+    """Build packages from local git trees of their projects, as they are, rather than from their archives and patches;
+    without trees, show the linked packages.
 
-    Their development builds take the files of the tree, committed or not, but those git ignores, rather than their
-    main archive and patches, and keep the directory of their sources from one build to the next, for incremental
-    builds. Their versions are those of their specs. Until xcraft unlink, for this checkout only: the final builds,
-    publish and push refuse them. See docs/builds.md.
+    Their development builds take the files of the tree, committed or not, but those git ignores, rather than their main
+    archive and patches, and keep the directory of their sources from one build to the next, for incremental builds.
+    Their versions are those of their specs. Until xcraft unlink, for this checkout only: the final builds, publish and
+    push refuse them. See docs/builds.md.
     """
     project = Project.find()
     linked = links.links(project)
@@ -77,7 +77,7 @@ def link(
 def unlink(
     packages: Annotated[list[str] | None, typer.Argument(help="Packages, all by default.", show_default=False)] = None,
 ) -> None:
-    """Unlink packages from their source trees: build them from their sources again."""
+    """Build packages from their archives and patches again, rather than from their linked trees."""
     project = Project.find()
     linked = links.links(project)
     if unknown := sorted(set(packages or []) - linked.keys()):
