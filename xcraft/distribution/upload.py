@@ -273,19 +273,27 @@ class Uploader:
             return None
         name, latest = self.snapshot_name(), []
         for i, (kind, (source, manifest)) in enumerate(sources.items()):
-            own = (
-                _repo_files(platforms, self.storage, name, _key_files(list(manifest)), keep=False)
-                if kind == "repos"
-                else {}
-            )
-            # all assembled again, as `name`
-            if not (made := self._copy(kind, source, name, manifest, wanted[kind], own)):
-                for copied in list(sources)[: i + 1]:
-                    _delete_stale(self.storage, snapshot_tree(self.project, copied, name), set())
-                return None
-            latest.append(made)
+            # all assembled again, as `name`, with its own .repo files, and metalinks to its own repomd.xml
+            with self.project.tmp_dir("snapshot-files") as work:
+                try:
+                    if kind == "repos":
+                        for f, text in _repo_files(
+                            platforms, self.storage, name, _key_files(list(manifest)), keep=False
+                        ).items():
+                            (work / f).write_text(text)
+                        for repo, repomd in self._repomds(source, manifest).items():
+                            (work / repo / "repodata").mkdir(parents=True)
+                            (work / repo / "repodata/repomd.xml").write_bytes(repomd)
+                    stored = {f: StoredFile(f"{source}/{f}", d) for f, d in manifest.items()}
+                    latest.append(self._upload(work, kind, name, inputs=wanted[kind], stored=stored))
+                except (BuildError, remote.RemoteError) as e:  # a file missing in the latest snapshot
+                    console.print(f"[yellow]the published {kind} cannot be republished[/]: {escape(str(e))}")
+                    for copied in list(sources)[: i + 1]:
+                        _delete_stale(self.storage, snapshot_tree(self.project, copied, name), set())
+                    return None
         for make in latest:  # once all are: the latest ones stay as they were otherwise
             make()
+        console.print("republished the matching snapshot, rather than assembling it again")
         return name
 
     def _inputs(self, platforms: list[Project], only: str | None, isos: list[Project]) -> dict[str, dict[str, str]]:
@@ -344,67 +352,6 @@ class Uploader:
             )
             (work / INPUTS).write_text(inputs.model_dump_json())
             trees.upload_tree(self.storage, inputs_tree(latest), work, [INPUTS], signer=self._signing)
-
-    def _retention(self, kind: str) -> Retention | None:
-        """Return the retention of the stage, for the repositories of a cumulative one: none otherwise."""
-        return self.project.config.publish.current().retention if kind == "repos" else None
-
-    def _copy(
-        self, kind: str, source: str, name: str, manifest: dict[str, str], keys: dict[str, str], own: dict[str, str]
-    ) -> Callable[[], None] | None:
-        """Copy the snapshot `source` of `kind`, with its `manifest`, made from the input `keys`, as `name`, with the
-        commit of this publication, but its files of `own`, by path, written with their texts, and return what makes it
-        the latest one too, if it could.
-        """
-        latest, target = snapshot_tree(self.project, kind, "latest"), snapshot_tree(self.project, kind, name)
-        with (
-            self.project.tmp_dir("snapshot-files") as work,
-            activity(f"republishing the latest {kind} as {target}", log=True) as on_line,
-        ):
-            try:
-                if kind == "repos":
-                    own = own | self._metalinks(target, self._repomds(source, manifest), {})
-            except BuildError as e:  # a file missing in the latest snapshot
-                console.print(f"[yellow]the published {kind} cannot be republished[/]: {escape(str(e))}")
-                return None
-            for f, text in own.items():
-                (work / f).parent.mkdir(parents=True, exist_ok=True)
-                (work / f).write_text(text)
-            files = manifest | {f: sha256_of(work / f) for f in own}
-            try:
-                for batch in _batches(list(files)):
-                    sources = {f"{target}/{f}": work / f if f in own else f"{source}/{f}" for f in batch}
-                    remote.transfer(self.storage, sources, on_line)
-            except remote.RemoteError as e:  # a file missing in the latest snapshot
-                console.print(f"[yellow]the published {kind} cannot be republished[/]: {escape(str(e))}")
-                return None
-            trees.write_manifest(self.storage, target, files, signer=self._signing)
-            _delete_stale(self.storage, target, {*files, trees.MANIFEST})
-
-        def make_latest() -> None:
-            with activity(f"making {target} the latest {kind}", log=True) as on_line:
-                self._make_latest(kind, target, name, files, keys, on_line)
-                pages.update_pages(self.project, self.storage, [f"{target}/", f"{latest}/"])
-            console.print(f"[bold green]✓[/] published {target}, and as {latest} (republished the matching snapshot)")
-
-        return make_latest
-
-    def _make_latest(
-        self,
-        kind: str,
-        tree: str,
-        name: str,
-        manifest: dict[str, str],
-        keys: dict[str, str],
-        on_line: Callable[[str], None],
-    ) -> None:
-        """Make the snapshot `tree` of `kind`, `name`, the latest one, with its `manifest`, made from the input `keys`:
-        all its files, the cumulative ones of a stage with a retention too, then the metadata dnf switches on.
-        """
-        if retention := self._retention(kind):
-            self._update_cumulative(tree, name, manifest, keys, retention, on_line)
-        else:
-            self._update_latest(kind, tree, manifest, keys, on_line)
 
     def _repomds(self, tree: str, manifest: dict[str, str]) -> dict[str, bytes]:
         """Return the repomd.xml of the repositories of the snapshot `tree`, with its `manifest`, by repository."""
@@ -651,7 +598,10 @@ class Uploader:
 
         def make_latest() -> None:
             with activity(f"making {tree} the latest {kind}", log=True) as on_line:
-                self._make_latest(kind, tree, name, manifest, inputs, on_line)
+                if kind == "repos" and (retention := self.project.config.publish.current().retention):
+                    self._update_cumulative(tree, name, manifest, inputs, retention, on_line)
+                else:
+                    self._update_latest(kind, tree, manifest, inputs, on_line)
                 on_line("the pages of the directories")
                 pages.update_pages(
                     self.project, self.storage, [f"{tree}/", f"{latest}/", f"{inputs_tree(latest)}/", *(dirs or [])]

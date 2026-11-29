@@ -337,7 +337,7 @@ def should_start_maintenance_branches_at_the_latest_published_commit(root: Path)
     # published again, from the commit: the same snapshot, republished, with the commit
     code, output = xcraft("publish", "repos", "--to", "main", "--locked")
     assert code == 0, output
-    assert "(republished the matching snapshot)" in output
+    assert "republished the matching snapshot" in output
     edit(root, "after the release")
     git(root, "commit", "-qam", "after the release")
     # at the commit of its latest snapshot
