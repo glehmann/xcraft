@@ -92,8 +92,8 @@ app = typer.Typer(
     no_args_is_help=True,
     context_settings={"help_option_names": ["-h", "--help"]},
 )
-# the panels along the pipeline, like the packages of the code, see docs/code-overview.md; in each, the commands in
-# the order of their use
+# the panels along the pipeline, like the packages of the code, see docs/code-overview.md, but for iso, built like
+# the packages; in each, the commands in the order of their use
 for panel, commands in {
     "Packaging": [import_.import_, bump.bump, patchset.patchset, link.link, link.unlink, history.history],
     "Build environment": [lock.lock, graph.graph, reuse.reuse],
@@ -105,12 +105,12 @@ for panel, commands in {
         lint.lint,
         reproduce.reproduce,
         repo.repo,
+        iso.iso,
         lsp.lsp,
         clean.clean,
     ],
     "Distribution": [
         contents.contents_,
-        iso.iso,
         publish.app,
         maint.app,
         mirror.mirror,
