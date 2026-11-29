@@ -20,7 +20,8 @@ def bump(
         typer.Option(
             "--message",
             "-m",
-            help="Changelog entry: Update to <version> with --version, empty to fill in the spec otherwise.",
+            help="Changelog entry: Update to <version> with --version by default; otherwise empty, to fill in the "
+            "spec.",
             show_default=False,
         ),
     ] = "",
@@ -28,8 +29,8 @@ def bump(
         str,
         typer.Option(
             "--version",
-            help="New version of the package, and of those of the same version in xcraft.toml, with the archive of "
-            "their Source0, which must be a URL, and 1 as their release.",
+            help="New version, also given to the packages of its same_version group in xcraft.toml, with the archive "
+            "of their Source0, which must be a URL, downloaded, and their release reset to 1.",
             show_default=False,
         ),
     ] = "",

@@ -118,7 +118,9 @@ def keys(
 def build(
     ctx: typer.Context,
     packages: Annotated[list[str] | None, package_argument("Packages to build, all by default.")] = None,
-    no_deps: Annotated[bool, typer.Option("--no-deps", help="Do not build the dependencies.")] = False,
+    no_deps: Annotated[
+        bool, typer.Option("--no-deps", help="Build only the given packages, not what they need.")
+    ] = False,
     with_dependents: Annotated[
         bool, typer.Option("--dependents", help="Also build the packages built against these ones.")
     ] = False,
@@ -127,15 +129,15 @@ def build(
         bool,
         typer.Option(
             "--ids",
-            help="Only update the build IDs of all the packages in xcraft.builds, as the builds would, without "
-            "building: or check them with --locked.",
+            help="Only update the build IDs in xcraft.builds, as building would, without building; with --locked, "
+            "only check them.",
         ),
     ] = False,
     fetch: Annotated[
         scheduler.Fetch,
         typer.Option(
-            help="What not cached locally is fetched from the remote storage, rather than built: all it has, only the "
-            "builds the packages to build need, like in CI, or none.",
+            help="Which builds missing here to download from the remote storage rather than build: all it has, only "
+            "those the packages to build need, like CI, or none.",
         ),
     ] = "all",
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Show the build logs.")] = False,
@@ -152,8 +154,8 @@ def build(
         bool,
         typer.Option(
             "--no-reuse",
-            help="Give their own build IDs to the rebuilds the same as the builds of the main branch, rather than "
-            "reusing those: when another architecture lacks them, like one being added.",
+            help="Give new build IDs to rebuilds identical to the builds of the main branch, rather than reusing the "
+            "main branch's: for an architecture that lacks those builds, like one being added.",
         ),
     ] = False,
     dune_cache: Annotated[

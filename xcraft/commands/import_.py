@@ -11,7 +11,7 @@ import typer
 
 from xcraft import process
 from xcraft.buildenv import resolution
-from xcraft.commands import All, complete_package
+from xcraft.commands import complete_package
 from xcraft.display import COMMAND, activity, console, download_progress
 from xcraft.packaging.importer import DEFAULT_URL, import_history, import_srpm
 from xcraft.process import git
@@ -56,23 +56,28 @@ def import_(
         ),
     ] = None,
     url: Annotated[
-        str | None, typer.Option(help="Packaging repository of a package. Defaults to xcp-ng-rpms'.")
+        str | None,
+        typer.Option(help="Packaging repository to import from; the package's one in xcp-ng-rpms by default."),
     ] = None,
     branch: Annotated[
         str | None, typer.Option(help="Branch to import. Defaults to the branches of \\[import] in xcraft.toml.")
     ] = None,
     repo: Annotated[
-        str, typer.Option(help="Repository of the new packages, one of the project's. Others stay in theirs.")
+        str,
+        typer.Option(
+            help="Project directory of the new packages, like base; the packages already imported stay where they are."
+        ),
     ] = "base",
-    all_: All = False,
+    all_: Annotated[
+        bool, typer.Option("--all", help="Import again all the packages imported from a history, on their branches.")
+    ] = False,
 ) -> None:
     r"""Import the history of packages, or source RPMs, into the branches import/<pkg>/<branch>, for the project to
     merge with git merge.
 
-    The history of a package's packaging repository, for the branches of \[import] in xcraft.toml, rewritten for the
-    project the same way each time: importing again gives the new commits on top. A source RPM, like XenServer's, as a
-    new commit of the srpm_branch of \[import]. --all imports again the packages which have import branches of
-    histories, on the branches they have import branches of, like ydi/9.
+    A package is imported with the history of its packaging repository, on the branches of \[import] in xcraft.toml,
+    rewritten the same way each time, so importing again adds the new commits on top. A source RPM, like XenServer's, is
+    imported as a new commit of the srpm_branch of \[import].
     """
     project = Project.find()
     imports = project.config.import_

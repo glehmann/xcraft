@@ -71,7 +71,7 @@ def repo(
     output: Annotated[
         Path | None,
         typer.Option(
-            help="Directory of the repository. repo/ in the project by default, repo-<ID>/ for development builds."
+            help="Directory of the repository. repo/ in the project by default, repo-<NAME>/ for development builds."
         ),
     ] = None,
     baseurl: Annotated[
@@ -85,7 +85,7 @@ def repo(
         typer.Option(
             "--host",
             help=f"Test host, as for ssh, or as ssh://\\[user@]host\\[:port], to copy the repository of development "
-            f"builds to, in {REMOTE}/<ID>, with its .repo file. Can be repeated.",
+            f"builds to, in {REMOTE}/<NAME>, with its .repo file. Can be repeated.",
             show_default=False,
             callback=_hosts,
         ),
@@ -94,7 +94,7 @@ def repo(
         bool,
         typer.Option(
             "--vm",
-            help="The VM xcraft boot started for the project, running, as a test host: root on its SSH port.",
+            help="Use the running VM of xcraft boot as a test host, as root on its SSH port.",
         ),
     ] = False,
     upgrade: Annotated[
@@ -125,7 +125,7 @@ def repo(
         msg = "--upgrade needs --host or --vm"
         raise typer.BadParameter(msg)
     if (hosts or to_vm) and baseurl:
-        msg = f"with --host or --vm, the hosts find the repository in {REMOTE}/<ID>: no --baseurl"
+        msg = f"with --host or --vm, the hosts find the repository in {REMOTE}/<NAME>: no --baseurl"
         raise typer.BadParameter(msg)
     project = prepared_project(packages, arch=arch)
     targets = [*map(ssh_host, hosts or []), *([_vm_host(project)] if to_vm else [])]  # before building

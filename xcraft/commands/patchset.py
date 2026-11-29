@@ -21,9 +21,9 @@ def patchset(
         str | None, typer.Option(help="Package of the patchset. Guessed from the name of the repository by default.")
     ] = None,
     base: Annotated[
-        str | None, typer.Option(help="Base of the patchset. The tag of the version of the package by default.")
+        str | None, typer.Option(help="Commit the patches start from; the tag of the package's version by default.")
     ] = None,
-    first: Annotated[int, typer.Option(help="Number of the first patch.")] = 1000,
+    first: Annotated[int, typer.Option(help="Number of the first patch, as in Patch1000.")] = 1000,
 ) -> None:
     """Replace the patches of a package with the commits of a git branch since its --base.
 

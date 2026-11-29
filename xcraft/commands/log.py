@@ -55,7 +55,8 @@ def log(
     step: Annotated[
         str | None,
         typer.Option(
-            help="Only show an rpmbuild step: prep, build, install..., or last.", autocompletion=_complete_step
+            help="Only show this rpmbuild step: prep, build, install..., or last, the last one run.",
+            autocompletion=_complete_step,
         ),
     ] = None,
     grep: Annotated[str | None, typer.Option(help="Only show the lines matching a regular expression.")] = None,

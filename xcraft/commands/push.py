@@ -50,13 +50,13 @@ def everything(
 ) -> None:
     """Upload to the remote storage what it does not have yet.
 
-    Without a command: the sources and the builds of all the packages, but the development ones, unless --final, which
-    uploads their final builds, with the pages of the directories of what is pushed: xcraft push index makes them all;
-    the resolutions of the project, see xcraft push resolutions; then the pinned upstream packages, see xcraft push
-    upstream.
-    The sources are those of the packages of the architecture, not of those their specs exclude, which another
-    architecture pushes. Those not in the source cache, like those of the packages which did not build, the packages
-    not built, and the upstream ones found nowhere, do not keep the others from being pushed, then fail it.
+    Without a command, it uploads the source archives and builds of all the packages, with the index pages of their
+    directories, then the resolutions and the pinned upstream packages. The packages with development builds are
+    skipped, unless --final, which uploads their final builds.
+
+    The source archives are those of the packages of the architecture: another one pushes those its specs exclude here.
+    What is missing, like a failed build or an upstream package found nowhere, doesn't keep the rest from being
+    uploaded, but fails the command.
     """
     if ctx.invoked_subcommand:
         if from_:

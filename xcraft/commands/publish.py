@@ -54,7 +54,7 @@ PublishDev = Annotated[
 DevKey = Annotated[bool, typer.Option("--dev-key", help="Sign with the developer's key, for a test storage.")]
 Stage = Annotated[
     str | None,
-    typer.Option("--stage", help="Stage subdirectory for repositories and ISOs. Defaults to the current user name."),
+    typer.Option("--stage", help="Stage to publish, like testing or a pull request's; the user name by default."),
 ]
 Summary = Annotated[
     Path | None,

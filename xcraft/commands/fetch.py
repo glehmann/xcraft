@@ -40,9 +40,8 @@ def sources(
     ] = None,
     arch: Arch = None,
 ) -> None:
-    """Put the source archives of the packages, all by default, in the source cache.
-
-    Those missing are downloaded from the remote storage, or else from the source of the spec with their URL.
+    """Download the source archives of the packages, all by default, missing from the source cache: from the remote
+    storage, or else from the URL in the spec.
     """
     project = unprepared_project(packages, arch=arch)
     missing = {}

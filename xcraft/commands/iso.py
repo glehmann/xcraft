@@ -75,11 +75,15 @@ def iso(
     ctx: typer.Context,
     packages: Annotated[list[str] | None, package_argument("Packages to build, for a partial ISO of them.")] = None,
     netinstall: Annotated[
-        bool, typer.Option("--netinstall", help="Without the packages, installed from a repository on the network.")
+        bool,
+        typer.Option(
+            "--netinstall",
+            help="Make a netinstall ISO, without the packages, which the installer downloads from a repository.",
+        ),
     ] = False,
     output: Annotated[
         Path | None,
-        typer.Option(help="The ISO. .xcraft/iso/<name>-<version>-<id>-<arch>\\[-netinstall].iso by default."),
+        typer.Option(help="Path of the ISO. .xcraft/iso/<name>-<version>-<id>-<arch>\\[-netinstall].iso by default."),
     ] = None,
     volid: Annotated[str | None, typer.Option("-V", help="Volume id. \\[iso] volid of xcraft.toml by default.")] = None,
     locked: Locked = False,

@@ -47,9 +47,6 @@ def package_argument(help: str) -> ArgumentInfo:  # noqa: A002, like typer's
 Packages = Annotated[list[str] | None, package_argument("Packages, all by default.")]
 
 
-All = Annotated[bool, typer.Option("--all", help="All packages.")]
-
-
 Key = Annotated[
     str | None,
     typer.Option(
@@ -149,8 +146,8 @@ Jobs = Annotated[
         min=1,
         envvar="XCRAFT_JOBS",
         show_default=False,
-        help="How many packages build at once, those independent of each other: a third of the processors, rounded, "
-        "and one by 4 GiB of memory at most, by default.",
+        help="Packages built at once, among those independent of each other: by default, a third of the processors, "
+        "and at most one per 4 GiB of memory.",
     ),
 ]
 
@@ -205,8 +202,8 @@ BuiltAgainst = Annotated[
     list[str] | None,
     typer.Option(
         "--built-against",
-        help="Upstream package, or package of ours, binary or source name: select the packages built against it whose "
-        "only changes are its updates.",
+        help="Also keep the builds of the packages whose only changes are updates of this package, ours or upstream, "
+        "by binary or source name.",
         show_default=False,
     ),
 ]
