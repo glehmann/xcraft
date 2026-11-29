@@ -466,7 +466,7 @@ def resolve_image(project: Project) -> Resolved:
     resolved = _locked(_image(project))
     for what in ("image", "root"):
         if error := resolved.errors.get(what):
-            msg = f"the build environment {what} of {project.arch} cannot be resolved: {error}"
+            msg = f"the build environment {what} cannot be resolved for {project.arch}: {error}"
             raise ResolutionError(msg)
     return resolved
 
@@ -675,11 +675,7 @@ def _record_image(platform: Project, lock: Lock) -> Resolved:
     """Record in the `lock` the upstream binary packages of the image of the `platform`, and return its resolution,
     to pin them from.
     """
-    image = _locked(_image(platform))
-    for what in ("image", "root"):
-        if error := image.errors.get(what):
-            msg = f"the build environment {what} cannot be resolved for {platform.arch}: {error}"
-            raise ResolutionError(msg)
+    image = resolve_image(platform)
     for kind in SIDE_IMAGES:
         if error := getattr(image, f"{kind}_error"):
             msg = f"the {kind} image cannot be resolved for {platform.arch}: {error}"
