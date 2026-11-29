@@ -199,6 +199,7 @@ def build(
         options: dict[str, bool | str] = {"--no-deps": no_deps, "--dependents": with_dependents, "--dry-run": dry_run}
         options |= {
             "--verbose": verbose,
+            "--lint": lint_dev,
             "--locked": locked,
             "--no-reuse": no_reuse,
             "--dune-cache": dune_cache,
