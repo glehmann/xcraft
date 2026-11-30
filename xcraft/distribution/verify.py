@@ -168,7 +168,7 @@ def remote_problems(storage: Remote, planned: Plan, shown: Transfer = _unshown) 
         by_tree.setdefault(tree, (root, {}))[1][path] = why
     problems = list(planned.problems)
     for tree, (root, broken) in sorted(by_tree.items()):
-        if tree == root:  # a source archive
+        if tree.startswith(SOURCES):  # a source archive, its own tree
             problems.append(Problem(tree, broken[tree], (tree,)))
         else:
             why = ", ".join(f"{f.removeprefix(f'{root}/')}: {w}" for f, w in sorted(broken.items()))

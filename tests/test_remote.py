@@ -343,6 +343,28 @@ def should_verify_a_storage_and_repair_it_from_the_caches(
     assert xcraft("verify", "--remote", "check")[0] == 0
 
 
+def should_tell_the_missing_files_of_the_trees_updated_in_place(
+    root: Path, tmp_path: Path, build_signer: tuple[str, Path]
+) -> None:
+    # like the snapshots and the compiler caches, whose files are in the tree itself
+    storage, signer = _check_storage(root, build_signer), release_signer(Project.find())
+    (tmp_path / "file").write_text("file")
+    snapshot, cache = "repos/9.0/checked/latest", f".xcraft/ccache/9.0/{ARCH}/checked"
+    for tree in (snapshot, cache):
+        for name in ("a", "b"):
+            remote.upload(storage, f"{tree}/{name}", tmp_path / "file")
+        digest = sha256_of(tmp_path / "file")
+        trees.write_manifest(storage, tree, {"a": digest, "b": digest}, signer=signer)
+        remote.delete(storage, [f"{tree}/a"])
+    code, output = xcraft("verify", "--remote", "check")
+    assert code == 1, output
+    assert f"✗ {cache}: a: missing" in output
+    assert snapshot not in output
+    code, output = xcraft("verify", "--remote", "check", "--published")
+    assert code == 1, output
+    assert f"✗ {snapshot}: a: missing" in output
+
+
 def should_not_remove_what_could_only_not_be_read(root: Path, tmp_path: Path, build_signer: tuple[str, Path]) -> None:
     storage = _check_storage(root, build_signer)
     (archive := tmp_path / "archive.tar.gz").write_text("archive")
