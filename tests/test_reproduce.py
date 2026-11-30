@@ -79,6 +79,29 @@ def should_build_again_the_builds_reused_from_the_main_branch(root: Path) -> Non
     assert built("with-deps").exists()
 
 
+def should_drop_a_rebuild_of_another_key(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert xcraft("build", "trivial")[0] == 0
+    (other := built("trivial").with_name("other-key")).mkdir()
+    before = sorted(built("trivial").parent.iterdir())
+    build = scheduler.build
+
+    def changing(*args: Any, **kwargs: Any) -> tuple[list[scheduler.Result], dict[str, str], dict[str, str]]:  # noqa: ANN401
+        """Give the rebuild another key, as when what it records in the lock changes it."""
+        results, keys, suffixes = build(*args, **kwargs)
+        if kwargs.get("again"):
+            rebuilt = built("trivial")
+            rebuilt.rename(rebuilt.with_name("changed-key"))
+            keys = keys | {"trivial": "changed-key"}
+        return results, keys, suffixes
+
+    monkeypatch.setattr(scheduler, "build", changing)
+    code, output = xcraft("reproduce", "trivial")
+    assert code == 1, output
+    assert "what its build recorded in the lock changed, and its key" in output
+    assert other.exists()
+    assert sorted(built("trivial").parent.iterdir()) == before
+
+
 def should_tell_a_rebuild_which_failed_from_one_which_differs(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert xcraft("build", "trivial")[0] == 0
     build = scheduler.build

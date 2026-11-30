@@ -67,6 +67,7 @@ def _again(
         raise BuildError(msg)
     work = project.state / DIR / name
     shutil.rmtree(work, ignore_errors=True)
+    others = set(cached_builds(project, name)) - set(builds)
     caches = [] if with_caches else [ccache.local_path(project, name)]
     aside: list[tuple[Path, Path]] = []
     try:
@@ -98,8 +99,9 @@ def _again(
             again.rename(work / "again")
         return found
     finally:
-        for path in [*cached_builds(project, name, key), *caches]:
-            shutil.rmtree(path, ignore_errors=True)  # the rebuild, and its compiler caches
+        # the rebuild, whatever its key, and its compiler caches
+        for path in [*(build for build in cached_builds(project, name) if build not in others), *caches]:
+            shutil.rmtree(path, ignore_errors=True)
         for path, moved in aside:
             moved.rename(path)
         shutil.rmtree(work / "aside", ignore_errors=True)
