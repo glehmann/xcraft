@@ -155,7 +155,7 @@ def changes(old: Contents, new: Contents) -> dict[str, list[Change]]:
         before, after, changed = old.sets.get(kind, {}), new.sets.get(kind, {}), []
         for name in {*before, *after}:
             a, b = before.get(name), after.get(name)
-            if (entry := b or a) and (not a or not b or a.evr != b.evr):
+            if (entry := b or a) and (not a or not b or (a.evr, a.arch) != (b.evr, b.arch)):
                 changed.append(Change(name=name, old=a, new=b, entry=entry))
         if changed:
             found[kind] = sorted(changed, key=lambda c: (not c.entry.ours, c.entry.source, c.name))

@@ -9,6 +9,7 @@ import pytest
 
 from tests import ARCH, TOML, commit_base, runner, xcraft
 from xcraft.__main__ import app
+from xcraft.distribution import contents
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -95,3 +96,16 @@ def should_show_the_package_changes_since_a_revision(root: Path, monkeypatch: py
     code, output = xcraft("contents", "--diff-stage", "incoming")
     assert code == 2
     assert "<remote>@<stage>[/<snapshot>]" in output
+
+
+def should_tell_a_package_changing_of_architecture_only() -> None:
+    # like an upstream one, as the builds of ours get other numbers then
+    old, new = (
+        contents.Contents(sets={"base": {"a": contents.Entry(evr="1-1", arch=arch, source="a")}}, why={})
+        for arch in ("noarch", "x86_64")
+    )
+    (change,) = contents.changes(old, new)["base"]
+    assert change.old
+    assert change.new
+    assert (change.name, change.old.arch, change.new.arch) == ("a", "noarch", "x86_64")
+    assert contents.changes(old, old) == {}

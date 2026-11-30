@@ -66,7 +66,10 @@ def _change(new: Contents, kind: str, change: Change, *, markdown: bool) -> str:
         return f"{'- added' if markdown else '  +'} {name} {change.entry.evr}{source}{why}"
     if change.new is None:
         return f"{'- removed' if markdown else '  -'} {name} {change.old.evr}{source}"
-    return f"{'- updated' if markdown else '  ~'} {name} {change.old.evr} → {change.new.evr}{source}"
+    old, new_ = change.old.evr, change.new.evr
+    if change.old.arch != change.new.arch:
+        old, new_ = f"{old}.{change.old.arch}", f"{new_}.{change.new.arch}"
+    return f"{'- updated' if markdown else '  ~'} {name} {old} → {new_}{source}"
 
 
 _COUNTS = {
