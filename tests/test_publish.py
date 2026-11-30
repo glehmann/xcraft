@@ -622,6 +622,15 @@ def should_drop_the_older_versions_the_storage_lost_from_cumulative_stages(root:
     assert trees.read_manifest(storage, latest).keys() <= set(remote.listing(storage, f"{latest}/"))
 
 
+def should_refuse_one_architecture_only_in_cumulative_stages(root: Path) -> None:
+    stage = f"partial-{secrets.token_hex(4)}"
+    config = REMOTE.replace(f'["{PLATFORM}"]', '["linux/amd64/v2", "linux/arm64"]')
+    (root / "xcraft.toml").write_text(f"{config}\n[publish.stages.{stage}]\nretention = {{}}\n")
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--arch", ARCH)
+    assert code == 2, output
+    assert "publish all the architectures, without --arch" in " ".join(re.sub("[│╭╮╰╯─]", " ", output).split())
+
+
 @needs_gpg
 def should_keep_older_versions_in_cumulative_stages(root: Path) -> None:  # noqa: PLR0915
     stage = f"cumulative-{secrets.token_hex(4)}"

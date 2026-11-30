@@ -165,7 +165,8 @@ is empty. `xcraft maint start` makes the maintenance branch of a release from th
 used by neither within the selected stage. `xcraft publish --local` only makes the snapshot in `.xcraft/publish/`,
 its ISOs in its `iso/`, of one architecture, like the other commands, unless `--arch all` is given.
 A snapshot published to the storage is of all the architectures, unless `--arch` is
-given: it replaces the latest one, whose other architectures would be gone. In CI, after `xcraft push builds`,
+given: it replaces the latest one, whose other architectures would be gone, so a cumulative stage, which keeps their
+older versions, refuses it. In CI, after `xcraft push builds`,
 `xcraft publish --locked` fails rather than change the lock.
 
 `xcraft publish --to release --key <release key>` publishes a release, in the release bucket, `[remote.release]`:

@@ -198,6 +198,13 @@ def _publish(  # noqa: C901, PLR0912
             f"[yellow]warning[/]: only {project.arch} is published, not "
             f"{', '.join(p.arch for p in others if p.arch != project.arch)}: --arch all publishes them all"
         )
+    others = sorted({p.arch for p in project.all_platforms()} - {p.arch for p in platforms})
+    if others and not local and only != "isos" and project.config.publish.current().retention is not None:
+        msg = (
+            f"the stage keeps older versions, those of {', '.join(others)} too, which would lose their metadata: "
+            "publish all the architectures, without --arch"
+        )
+        raise typer.BadParameter(msg)
     storage = None if local else remote_storage(project, to)
     if not project.config.publish.release:
         msg = "no release to publish: see [publish] in xcraft.toml"
