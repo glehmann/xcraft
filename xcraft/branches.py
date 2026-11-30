@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 
 class BranchError(RuntimeError):
-    """Raised when the branch the builds are numbered against is not a maintenance branch fetched."""
+    """Raised when the branch the builds are numbered against is not a maintenance branch fetched, or is ambiguous."""
 
 
 class Fork(NamedTuple):
@@ -153,9 +153,10 @@ def named(project: Project, branches: dict[str, str] | None = None) -> str | Non
 
 def fork_point(project: Project) -> Fork | None:
     """Return the fork point of the current branch, if any: where it forks from the main branch, or from a
-    maintenance branch when that is the most recent of its fork points, which descends from the others; with a merge in
-    progress, where the merge forks from them. The tip of a maintenance branch without commits of its own yet, like
-    just made, at the release, is one of its commits, but while the main branch is there too.
+    maintenance branch when that is the most recent of its fork points, which descends from the others, a BranchError
+    being raised when none does; with a merge in progress, where the merge forks from them. The tip of a maintenance
+    branch without commits of its own yet, like just made, at the release, is one of its commits, but while the main
+    branch is there too.
 
     With a `target`, or $XCRAFT_MAINTENANCE, or else on a maintenance branch, see _current(), the fork point is that of
     the branch it names.
@@ -181,7 +182,12 @@ def fork_point(project: Project) -> Fork | None:
         ):
             maintained.setdefault(f, set()).add(ref)
     if not name and (after := [f for f in maintained if _ancestor(project, fork, f)]):
-        forked = next(f for f in sorted(after) if all(_ancestor(project, g, f) for g in after))
+        latest = [f for f in after if not any(f != g and _ancestor(project, f, g) for g in after)]
+        if len(latest) > 1:
+            names = ", ".join(sorted(min(maintained[f]) for f in latest))
+            msg = f"forking from several maintenance branches, {names}: number against one, with --maintenance"
+            raise BranchError(msg)
+        forked = latest[0]
         refs = sorted(maintained[forked], key=lambda ref: (ref.startswith(_RELEASE_TAGS), ref))  # branches first
         return Fork(forked, maintenance=True, branch=refs[0])
     return Fork(

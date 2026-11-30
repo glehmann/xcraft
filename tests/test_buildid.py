@@ -386,6 +386,22 @@ def should_number_a_fix_after_its_target_when_master_did_not_move(root: Path, mo
     assert buildid.read(Project.find())["trivial"].build == "1.1"
 
 
+def should_ask_which_of_the_maintenance_branches_merged_to_number_against(root: Path) -> None:
+    commit_base(root)
+    for name in ("a", "b"):
+        git(root, "checkout", "-qb", f"maint/{name}", "master")
+        (root / name).write_text(name)
+        git(root, "add", name)
+        git(root, "commit", "-qm", name)
+    git(root, "checkout", "-qb", "topic")
+    git(root, "merge", "-q", "--no-edit", "maint/a")
+    edit(root, "topic")
+    with pytest.raises(branches.BranchError, match=r"several maintenance branches, maint/a, maint/b: .* --maintenance"):
+        update()
+    assert xcraft("build", "--ids", "--maintenance", "maint/a")[0] == 0
+    assert buildid.read(Project.find())["trivial"].build == "1.1"
+
+
 def should_refuse_maintenance_numbers_merged_by_fast_forward(root: Path) -> None:
     commit_base(root)
     git(root, "checkout", "-qb", "maint/9.0")
