@@ -196,6 +196,14 @@ UP_TO_DATE = (
     "versions up to date, not looking for other contents of the same versions\n"
     "hint: xcraft lock --update looks for them too"
 )
+LOCK_HEADER = "source locked latest binaries"
+TO_UPDATE = ["1 to update", "hint: xcraft lock --update updates them"]
+
+
+def lock_lines(*args: str) -> tuple[int, list[str]]:
+    """Return the exit code of xcraft lock, and the lines of its output, without the alignment of its table."""
+    code, output = xcraft("lock", *args)
+    return code, [" ".join(line.split()) for line in output.splitlines()]
 
 
 def should_refuse_a_binary_package_made_by_two_packages(root: Path) -> None:
@@ -617,19 +625,18 @@ def should_lock_versions_that_all_the_architectures_have(root: Path) -> None:
     assert xcraft("lock", "--outdated", "toyarch") == (0, f"{UP_TO_DATE}\n")
     # by binary name, of the locked versions only
     assert xcraft("lock", "--outdated", "toyarch-new")[1].endswith("not locked: toyarch-new")
-    expected = "toyrun 1-1 -> 2-1\n1 to update\nhint: xcraft lock --update updates them\n"
-    assert xcraft("lock", "--outdated", "toyarch", "toyrun") == (1, expected)
+    table = [LOCK_HEADER, "toyrun 1-1 2-1 toyrun"]
+    assert lock_lines("--outdated", "toyarch", "toyrun") == (1, [*table, *TO_UPDATE])
     assert load_lock(Project.find()).sources["toyrun"] == "1-1"
-    assert xcraft("lock", "--update", "toyarch", "toyrun") == (0, "toyrun 1-1 -> 2-1\n1 updated\n")
+    assert lock_lines("--update", "toyarch", "toyrun") == (0, [*table, "1 updated"])
     assert load_lock(Project.find()).sources["toyrun"] == "2-1"
-    # with the binary packages locked of it, when they are not only the one of its name
+    # with all the binary packages locked of it
     (root / "xcraft.toml").write_text(f'{TOML}\n[publish]\nextra = ["toyrun-bin"]\n')
     assert xcraft("build", "--ids")[0] == 0
     lock = load_lock(Project.find())
     lock.sources["toyrun"] = "1-1"
     save_lock(Project.find(), lock)
-    expected = "toyrun (toyrun, toyrun-bin) 1-1 -> 2-1\n1 to update\nhint: xcraft lock --update updates them\n"
-    assert xcraft("lock", "--outdated", "toyrun") == (1, expected)
+    assert lock_lines("--outdated", "toyrun") == (1, [LOCK_HEADER, "toyrun 1-1 2-1 toyrun, toyrun-bin", *TO_UPDATE])
 
 
 def should_take_the_source_packages_the_image_locks_meanwhile(root: Path) -> None:
@@ -656,8 +663,9 @@ def should_lock_only_versions_whose_source_packages_are_published(root: Path) ->
     lock = load_lock(Project.find())
     lock.sources["toyrun"] = "2-1"
     save_lock(Project.find(), lock)
-    code, output = xcraft("lock", "--update", "toyrun")
-    assert (code, output.splitlines()[:2]) == (0, [expected.strip().removesuffix(", kept at 1-1"), "toyrun 2-1 -> 1-1"])
+    code, lines = lock_lines("--update", "toyrun")
+    held = expected.strip().removesuffix(", kept at 1-1")
+    assert (code, lines[:3]) == (0, [held, LOCK_HEADER, "toyrun 2-1 1-1 toyrun"])
     assert load_lock(Project.find()).sources["toyrun"] == "1-1"
 
 
@@ -1171,10 +1179,7 @@ def should_rebuild_dependents_when_a_lock_update_changes_implicit_deps(
     code, output = xcraft("build", "with-deps")
     assert code == 0, output
     assert load_builds(Project.find()).requires.of(ARCH)["trivial"] == ["toyrun"]
-    assert xcraft("lock", "--outdated", "toyrun") == (
-        1,
-        "toyrun 1-1 -> 2-1\n1 to update\nhint: xcraft lock --update updates them\n",
-    )
+    assert lock_lines("--outdated", "toyrun") == (1, [LOCK_HEADER, "toyrun 1-1 2-1 toyrun", *TO_UPDATE])
     # nothing of an update which fails, like when a repository does once the versions are known
     files = {path: path.read_text() for path in (root / "xcraft.lock", root / "xcraft.builds")}
     with monkeypatch.context() as failing:
@@ -1198,7 +1203,8 @@ def should_rebuild_dependents_when_a_lock_update_changes_implicit_deps(
     assert {path: path.read_text() for path in files} == files
     (root / "xcraft.toml").write_text(config)
     # through trivial, with-deps was built against toyrun: its key changes
-    assert xcraft("lock", "--update", "toyrun") == (0, "toyrun 1-1 -> 2-1\nbuild IDs: with-deps 1\n1 updated\n")
+    updated = [LOCK_HEADER, "toyrun 1-1 2-1 toyrun", "build IDs: with-deps 1", "1 updated"]
+    assert lock_lines("--update", "toyrun") == (0, updated)
 
     # trivial stays cached, but toyrun-bin has its interpreter now: with-deps is built against it
     code, output = xcraft("build", "with-deps")

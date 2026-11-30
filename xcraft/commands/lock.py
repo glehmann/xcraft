@@ -6,6 +6,7 @@ import contextlib
 from typing import TYPE_CHECKING, Annotated
 
 import typer
+from rich.table import Table
 
 from xcraft.buildenv import resolution
 from xcraft.buildenv.buildlock import builds_path, load_builds
@@ -13,7 +14,7 @@ from xcraft.buildenv.lock import Lock, load_lock, lock_path, save_lock
 from xcraft.buildenv.resolution import latest_versions, upstream_sources
 from xcraft.builds.scheduler import update_build_ids
 from xcraft.commands import complete_upstream
-from xcraft.display import console, hint
+from xcraft.display import changed_version, console, hint, print_wide
 from xcraft.project import Project, write_atomically
 
 if TYPE_CHECKING:
@@ -24,14 +25,10 @@ SHOWN = 4
 
 
 def _binaries(lock: Lock, source: str) -> str:
-    """Return the binary packages locked of `source`, which may be few of them, to follow its name, or nothing when
-    they only have its name.
-    """
+    """Return the binary packages locked of `source`, which may be few of them."""
     names = sorted({name for pins in lock.binaries.values() for name, pin in pins.items() if pin.source == source})
-    if names in ([], [source]):
-        return ""
     more = [f"and {len(names) - SHOWN} more"] if len(names) > SHOWN else []
-    return f" ({', '.join([*names[:SHOWN], *more])})"
+    return ", ".join([*names[:SHOWN], *more])
 
 
 @contextlib.contextmanager
@@ -63,12 +60,14 @@ def _update(project: Project, packages: list[str], *, write: bool) -> int:
     changed = {s: v for s, v in chosen.items() if v != current.sources[s]}
     for source, version in sorted(held.items()):
         kept = current.sources[source]
+        binaries = f" ({names})" if (names := _binaries(current, source)) not in ("", source) else ""
         kept = f", kept at {kept}" if source not in changed and kept != version else ""
-        console.print(
-            f"[yellow]{source}[/]{_binaries(current, source)} {version}: its source package is not published{kept}"
-        )
-    for source, version in changed.items():
-        console.print(f"[bold]{source}[/]{_binaries(current, source)} {current.sources[source]} -> {version}")
+        console.print(f"[yellow]{source}[/]{binaries} {version}: its source package is not published{kept}")
+    if changed:
+        table = Table("source", "locked", "latest", "binaries", box=None, pad_edge=False, header_style="bold")
+        for source, version in changed.items():
+            table.add_row(source, *changed_version(current.sources[source], version), _binaries(current, source))
+        print_wide(table)
     if not write:
         if changed:
             console.print(f"{len(changed)} to update")

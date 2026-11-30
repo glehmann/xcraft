@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass, field
+from itertools import zip_longest
 from typing import TYPE_CHECKING
 
 from rich.console import Console, ConsoleDimensions, Group
@@ -100,6 +101,18 @@ def print_wide(table: Table) -> None:
         console.print(table)
     finally:
         console.width = width
+
+
+def changed_version(old: str, new: str) -> tuple[Text, Text]:
+    """Return the versions `old` and `new`, with the numbers and words that differ between them highlighted, in their
+    versions, then in their releases.
+    """
+    texts = Text(), Text()
+    for parts in zip(old.partition("-"), new.partition("-"), strict=True):
+        for words in zip_longest(*(re.findall(r"\d+|[^\W\d_]+|.", part) for part in parts), fillvalue=""):
+            for text, word, style in zip(texts, words, ("bold magenta", "bold green"), strict=True):
+                text.append(word, "" if words[0] == words[1] else style)
+    return texts
 
 
 _LOG_INTERVAL = 30

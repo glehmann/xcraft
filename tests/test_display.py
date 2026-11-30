@@ -15,12 +15,31 @@ import pytest
 from tests import TOML, config, xcraft
 from xcraft import display
 from xcraft.builds import scheduler
-from xcraft.display import TreeProgress, activity, console, diagnostics, for_package
+from xcraft.display import TreeProgress, activity, changed_version, console, diagnostics, for_package
 from xcraft.process import read_tail
 from xcraft.project import Project
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "shown"),
+    [
+        # not the 3 of the version with the one of the release
+        ("1.27.3-1.el10_3", "1.27.4-3.el10_3", ("1.27.[3]-[1].el10_3", "1.27.[4]-[3].el10_3")),
+        ("2.7.6-26.el10", "2.7.6-26.el10_3.1", ("2.7.6-26.el10", "2.7.6-26.el10[_][3][.][1]")),
+        ("1.9-1", "1.10-1", ("1.[9]-1", "1.[10]-1")),
+    ],
+)
+def should_highlight_the_numbers_and_words_of_a_version_which_change(
+    old: str, new: str, shown: tuple[str, str]
+) -> None:
+    for text, expected in zip(changed_version(old, new), shown, strict=True):
+        plain = text.plain
+        for span in reversed([s for s in text.spans if s.style]):
+            plain = f"{plain[: span.start]}[{plain[span.start : span.end]}]{plain[span.end :]}"
+        assert plain == expected
 
 
 def should_throttle_the_progress_lines_of_logged_activities(

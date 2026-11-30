@@ -96,7 +96,7 @@ requirements the spec declares. A build of a package needing one of ours it was 
 architectures have of all the locked source packages, or of some of them, given by binary or source package name, to
 get updates and security fixes: when the updates of an architecture are late, the others wait for it. It looks for
 them natively, on any machine, and shows the binary packages locked of those it updates, like only `kernel-headers`
-of `kernel`, when they are not only the one of the same name. `xcraft lock --outdated` shows what it would change,
+of `kernel`. `xcraft lock --outdated` shows what it would change,
 without changing it, and fails then: a scheduled CI job can run it to notify of the updates, or run the update and propose it, like the one of
 xcp-ng-dist.
 
