@@ -83,6 +83,8 @@ def should_unpack_the_tree_instead_of_the_sources_and_patches() -> None:
 def root(root: Path) -> Path:
     """Return the project, on a branch of its main one, with trivial built from its sources."""
     (root / "base/trivial/trivial.spec").write_text(SPEC)
+    # the main archive, which the tree replaces, is nowhere
+    (root / "base/trivial/sources").write_text(f"{'a' * 64}  trivial-1.0.tar.gz\n")
     (root / "base/trivial/0001-fix.patch").write_text("not applied: the tree has its patches\n")
     commit_base(root)
     git(root, "checkout", "-qb", "feature")
@@ -156,6 +158,16 @@ def should_build_from_the_tree_as_it_is(root: Path, tree: Path) -> None:
     assert not (sources / "new.in").exists()
     # never in the build IDs, which are of git
     assert (root / "xcraft.builds").read_text() == builds
+
+
+def should_need_the_other_archives_than_the_one_the_tree_replaces(root: Path, tree: Path) -> None:
+    assert xcraft("link", str(tree))[0] == 0
+    spec = root / "base/trivial/trivial.spec"
+    spec.write_text(spec.read_text().replace("Patch0:", "Source1: data.tar.gz\nPatch0:"))
+    (root / "base/trivial/sources").write_text(f"{'a' * 64}  trivial-1.0.tar.gz\n{'b' * 64}  data.tar.gz\n")
+    code, output = xcraft("build", "trivial")
+    assert code == 1, output
+    assert "data.tar.gz is not in the source cache" in " ".join(output.split())
 
 
 def should_build_from_the_tree_on_a_builder(root: Path, tree: Path, builder: Path, build_environment: Path) -> None:

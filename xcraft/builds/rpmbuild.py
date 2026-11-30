@@ -14,7 +14,7 @@ from xcraft.buildenv.container import DNF_LOCK, ROOT, local_repos, repo_file, ru
 from xcraft.builds import ccache
 from xcraft.builds.cache import BuildError, cache_keys, deps_repo
 from xcraft.packaging import links
-from xcraft.packaging.sources import fetch_sources, parse_manifest
+from xcraft.packaging.sources import archive_name, fetch_sources, parse_manifest
 from xcraft.packaging.specs import STAGED_TIME, hash_dir, main_spec
 
 if TYPE_CHECKING:
@@ -43,6 +43,14 @@ def remove_tree(project: Project, name: str) -> None:
             path.unlink()
 
 
+def _replaced_archive(project: Project, name: str) -> str:
+    """Return the main archive of `name`, which its source tree replaces, or nothing when another source is the same
+    file.
+    """
+    main = archive_name(project.parsed[name].source0)
+    return main if [archive_name(source) for source in project.parsed[name].sources].count(main) == 1 else ""
+
+
 def prepare_tree(project: Project, name: str, expected: str | None = None) -> Path:
     """Return a fresh build tree of `name`, laid out as a packaging repository, of the files whose hash, see
     buildkey.directory(), is `expected`, if given.
@@ -52,8 +60,8 @@ def prepare_tree(project: Project, name: str, expected: str | None = None) -> Pa
     files have the modes 0644, or 0755 for those their owners may run, and
     0444 for the archives, the directories 0755, whatever the umask, and all
     of them have the time STAGED_TIME: the same trees for the same hash. A package
-    linked to its source tree has its spec and its archive, and keeps the BUILD/ of
-    the previous build tree, as it was, see xcraft.packaging.links.
+    linked to its source tree has its spec and its archive, rather than its main one,
+    and keeps the BUILD/ of the previous build tree, as it was, see xcraft.packaging.links.
     """
     pkg_dir = project.package_dirs[name]
     spec = main_spec(pkg_dir)
@@ -78,6 +86,9 @@ def prepare_tree(project: Project, name: str, expected: str | None = None) -> Pa
     if expected is not None and staged != expected:
         msg = f"{pkg_dir.relative_to(project.root)} changed since the builds started, build it again"
         raise BuildError(msg)
+    if source_tree:
+        manifest.pop(_replaced_archive(project, name), None)
+        links.stage(source_tree, tree / "SPECS" / spec.name, tree / "SOURCES")
     if missing := fetch_sources(project, name, manifest):
         msg = f"{', '.join(missing)} is not in the source cache, the remote storage, nor at a URL of the spec"
         raise BuildError(msg)
@@ -86,8 +97,6 @@ def prepare_tree(project: Project, name: str, expected: str | None = None) -> Pa
         # read-only: the build tree has it hard-linked, and could change it
         archive.chmod(0o444)
         localrepo.link(archive, tree / "SOURCES" / filename)
-    if source_tree:
-        links.stage(source_tree, tree / "SPECS" / spec.name, tree / "SOURCES")
     for path in [tree, *(p for d in ("SPECS", "SOURCES") for p in [tree / d, *(tree / d).rglob("*")])]:
         if path.is_dir():
             path.chmod(0o755)
