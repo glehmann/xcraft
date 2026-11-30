@@ -70,8 +70,11 @@ def reproduce(
     """
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
     if not local and (host := builders.builders().get((project := unprepared_project(packages, arch=arch)).arch)):
+        if ident is None or key:
+            msg = "a builder has the builds of the developer's key: --final and --key build again here, with --local"
+            raise typer.BadParameter(msg)
         flags = [*(["--verbose"] if verbose else []), *(["--locked"] if locked else [])]
-        flags += [*(["--nocheck"] if nocheck else []), *(["--dev", ident] if ident else ["--final"])]
+        flags += [*(["--nocheck"] if nocheck else []), "--dev", ident]
         flags += [*(["--with-caches"] if with_caches else []), "--times", str(times)]
         code = builders.reproduce(project, host, [*(packages or []), *flags, "--arch", project.arch, "--local"], ident)
         raise typer.Exit(code)

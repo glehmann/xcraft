@@ -592,16 +592,15 @@ def iso(project: Project, name: str, args: list[str], key: Callable[[], str], de
     return code
 
 
-def reproduce(project: Project, name: str, args: list[str], dev: str | None) -> int:
+def reproduce(project: Project, name: str, args: list[str], dev: str) -> int:
     """Build packages again with xcraft reproduce and its `args` on the builder `name` of the architecture of
-    `project`, from a copy of the checkout, see _copied(), with the development builds of `dev` here, if any, see
+    `project`, from a copy of the checkout, see _copied(), with the development builds of `dev` here, see
     _send_builds(), and return its exit code: copy back the builds it made first, see _copy_back(), not the rebuilds,
     which stay there.
     """
     with _copied(project, name) as copy:
         _send_sources(project, name, copy)
-        if dev:
-            _send_builds(project, name, copy, dev)
+        _send_builds(project, name, copy, dev)
         code = copy.run("reproduce", *args, marker=(marker := _marker()))
         _copy_back(project, name, copy, marker)
     return code

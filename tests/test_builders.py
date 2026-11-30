@@ -252,9 +252,11 @@ def should_make_the_developer_key_for_the_builds_of_a_builder_only(root: Path) -
 
 @pytest.mark.usefixtures("builder")
 def should_make_the_final_builds_here_only() -> None:
-    code, output = xcraft("build", "trivial", "--final")
-    assert code == 2, output
-    assert "--final and --key build here, with --local" in " ".join(output.replace("│", " ").split())
+    for command, here in (("build", "build here"), ("reproduce", "build again here")):
+        for option in (["--final"], ["--key", "A" * 40]):
+            code, output = xcraft(command, "trivial", *option)
+            assert code == 2, output
+            assert f"--final and --key {here}, with --local" in " ".join(output.replace("│", " ").split())
 
 
 def should_check_the_tools_of_the_builder_before_copying(
