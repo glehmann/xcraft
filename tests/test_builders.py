@@ -182,7 +182,8 @@ def should_open_the_shell_on_the_builder_of_the_architecture(
     # the xcraft of the builder recording its shell, interactive, rather than opening it
     fake = tmp_path / "xcraft-there"
     fake.write_text(
-        f'#!/bin/sh\n[ "$1" = shell ] && {{ echo "$PWD $*" > {builder}/shell; exit 0; }}\n'
+        f'#!/bin/sh\nflock -n "$PWD.lock" true && echo "$1" >> {builder}/not-held\n'
+        f'[ "$1" = shell ] && {{ echo "$PWD $*" > {builder}/shell; exit 0; }}\n'
         f'exec {sys.executable} -m xcraft "$@"\n'
     )
     fake.chmod(0o755)
@@ -194,6 +195,9 @@ def should_open_the_shell_on_the_builder_of_the_architecture(
     assert (builder / "shell").read_text() == f"{copy} shell trivial --arch {ARCH} --local\n"
     assert (copy / "base/trivial/trivial.spec").exists()
     assert not (root / ".xcraft/build/trivial").exists()
+    # the copy held from before it is made to the end of the shell, for the other commands not to change it
+    assert not (builder / "not-held").exists()
+    assert subprocess.run(["flock", "-n", f"{copy}.lock", "true"], check=False).returncode == 0
 
 
 def should_show_the_builds_running_on_the_builder_of_the_architecture(root: Path, builder: Path) -> None:

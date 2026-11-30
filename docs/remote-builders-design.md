@@ -122,8 +122,9 @@ held exclusively during the whole build, keeps from changing meanwhile. With `--
 
 ## Concurrency and cleanup
 
-- A command building on a host holds a lock there, `<project id>.lock` next to the remote checkout, with flock: two
-  commands of the same checkout build there one at a time, those of other checkouts or developers at the same time.
+- A command building on a host, or with a shell there, holds a lock there, `<project id>.lock` next to the remote
+  checkout, with flock, from the copy of the checkout to that of the results back: two commands of the same checkout
+  run there one at a time, those of other checkouts or developers at the same time.
   Locally, it holds the project exclusively, as the local builds do.
 - The images, the pinned packages and the dnf caches of the host are shared by its checkouts, as on any machine.
 - `xcraft clean --builders` removes the remote checkout and its caches on the hosts; `xcraft clean` on the host itself

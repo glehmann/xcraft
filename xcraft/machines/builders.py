@@ -280,16 +280,14 @@ class _Copy(NamedTuple):
         return f"{self.host.destination}:{self.remote}"
 
     def script(self, *command: str, marker: str | None = None) -> str:
-        """Return the shell script running the xcraft `command` in the copy, one command at a time, held with flock,
-        which builders have, with util-linux: touching `marker` first, if given, once flock holds the copy, see
+        """Return the shell script running the xcraft `command` in the copy, touching `marker` first, if given, see
         _copy_back().
         """
-        lock = f"../{Path(self.remote).name}.lock"
         named = f"XCRAFT_MAINTENANCE={shlex.quote(self.maintenance)} " if self.maintenance else ""
-        locked = f"cd {self.remote} && PATH=$HOME/.local/bin:$PATH XCRAFT_PROJECT=$PWD {named}flock {lock} "
-        if marker:
-            return locked + shlex.join(["sh", "-c", 'touch "$0" && exec "$@"', marker, *self.prefix, *command])
-        return locked + shlex.join([*self.prefix, *command])
+        touch = f"touch {marker} && " if marker else ""
+        return f"cd {self.remote} && {touch}PATH=$HOME/.local/bin:$PATH XCRAFT_PROJECT=$PWD {named}" + shlex.join(
+            [*self.prefix, *command]
+        )
 
     def keys(self, *options: str) -> dict:
         """Return what xcraft keys with `options` says in the copy."""
@@ -306,10 +304,36 @@ class _Copy(NamedTuple):
 
 
 @contextmanager
+def _held(host: Host, remote: str) -> Generator[None]:
+    """Hold the copy `remote` of the checkout on `host`, from its copy to the one of what was made there back, for the
+    other commands not to change it meanwhile, like under a shell: with flock, which builders have, with util-linux,
+    until its input ends, with this process.
+    """
+    script = f"mkdir -p {ROOT} && exec flock {remote}.lock sh -c 'echo held && exec cat >/dev/null'"
+    holder = process.popen(host.ssh(script), stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    assert holder.stdin  # noqa: S101, piped
+    assert holder.stdout  # noqa: S101, piped
+    try:
+        with activity(f"waiting for the other commands on {host.name}"):
+            if holder.stdout.readline() != "held\n":
+                msg = f"the copy of the checkout on {host.name} cannot be held"
+                raise BuilderError(msg)
+        yield
+    finally:
+        holder.stdin.close()
+        try:
+            holder.wait(timeout=5)
+        except subprocess.TimeoutExpired:  # interrupted while waiting, or the host not answering anymore
+            holder.kill()
+            holder.wait()
+        holder.stdout.close()
+
+
+@contextmanager
 def _copied(project: Project, name: str) -> Generator[_Copy]:
     """Yield a copy of the checkout of `project` on its builder `name`, with the counters of its development builds
     and the developer's key, once checked that it runs the same xcraft, the one of the same recipe of the builds, see
-    xcraft.builds.buildkey.recipe(): another one would make builds of other keys.
+    xcraft.builds.buildkey.recipe(): another one would make builds of other keys. It is held meanwhile, see _held().
 
     The copy is the working tree, the files git has and those it does not ignore, with .git, for the build IDs, its
     repository for a worktree, see _copy_git(), but not .xcraft/, which the builder keeps, with its caches, and the
@@ -320,23 +344,26 @@ def _copied(project: Project, name: str) -> Generator[_Copy]:
     with tempfile.TemporaryDirectory(prefix="xcraft-builder-") as tmp, connected(ssh_host(name)) as host:
         with activity(f"checking {name}"):
             check(host)
-        with activity(f"copying the checkout to {name}"):
-            # what the builds are copied back from, even before the first one
-            process.run(host.ssh(f"mkdir -p {remote}/.xcraft/cache/builds {remote}/.xcraft/logs"), capture=True)
-            destination = f"{host.destination}:{remote}"
-            filters = ["--delete", "--exclude=/.xcraft/", "--exclude=/.jj/", "--filter=:- .gitignore"]
-            filters += _copy_git(project, host, remote)
-            _rsync(host, *filters, f"{project.root}/", f"{destination}/")
-            if state := [p for p in ("dev-builds.json", "key") if (project.state / p).exists()]:
-                _rsync(host, "--relative", *(f"{project.root}/./.xcraft/{p}" for p in state), f"{destination}/")
-            source_trees = _copy_source_trees(project, host, remote)
-            xcraft_command = _xcraft(host, Path(tmp))
-        copy = _Copy(host, remote, xcraft_command, branches.named(project), source_trees)
-        with activity(f"checking the xcraft of {name}"):
-            if (there := copy.keys("--recipe")["recipe"]) != (here := buildkey.recipe(project)):
-                msg = f"{name} runs another xcraft, of the recipe {there[:12]}, rather than {here[:12]}: the same one"
-                raise BuilderError(msg)
-        yield copy
+        with _held(host, remote):
+            with activity(f"copying the checkout to {name}"):
+                # what the builds are copied back from, even before the first one
+                process.run(host.ssh(f"mkdir -p {remote}/.xcraft/cache/builds {remote}/.xcraft/logs"), capture=True)
+                destination = f"{host.destination}:{remote}"
+                filters = ["--delete", "--exclude=/.xcraft/", "--exclude=/.jj/", "--filter=:- .gitignore"]
+                filters += _copy_git(project, host, remote)
+                _rsync(host, *filters, f"{project.root}/", f"{destination}/")
+                if state := [p for p in ("dev-builds.json", "key") if (project.state / p).exists()]:
+                    _rsync(host, "--relative", *(f"{project.root}/./.xcraft/{p}" for p in state), f"{destination}/")
+                source_trees = _copy_source_trees(project, host, remote)
+                xcraft_command = _xcraft(host, Path(tmp))
+            copy = _Copy(host, remote, xcraft_command, branches.named(project), source_trees)
+            with activity(f"checking the xcraft of {name}"):
+                if (there := copy.keys("--recipe")["recipe"]) != (here := buildkey.recipe(project)):
+                    msg = (
+                        f"{name} runs another xcraft, of the recipe {there[:12]}, rather than {here[:12]}: the same one"
+                    )
+                    raise BuilderError(msg)
+            yield copy
 
 
 _THERE = """cd {copy} 2>/dev/null || exit 0
