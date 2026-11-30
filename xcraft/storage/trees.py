@@ -504,14 +504,17 @@ def _written_whole(
 ) -> None:
     """Write the `files` of the tree `prefix`, before its manifest, or none: those written are deleted when one fails,
     unless the tree has its manifest, written meanwhile with the same files by another command, for no part of a tree
-    to stay in the storage, broken, or orphan. The bytes uploaded are given to `moved`, if any.
+    to stay in the storage, broken, or orphan; with a warning when they cannot be. The bytes uploaded are given to
+    `moved`, if any.
     """
     try:
         remote.transfer(storage, files, moved=moved)
     except BaseException:  # interrupted too
-        with contextlib.suppress(remote.RemoteError, OSError):
+        try:
             if not remote.exists(storage, f"{prefix}/{MANIFEST}"):
                 remote.delete(storage, list(files))
+        except (remote.RemoteError, OSError) as e:  # like the write, when the disk of the storage is full
+            log.warning("%s may stay in the storage, without their tree: %s", ", ".join(sorted(files)), e)
         raise
 
 

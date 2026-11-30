@@ -228,7 +228,7 @@ def should_upload_with_their_sha256_which_the_storage_checks(root: Path, tmp_pat
 
 
 def should_leave_no_part_of_a_tree_whose_upload_fails(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     storage = Project.find().config.remote["main"]
     src = tmp_path / "tree"
@@ -254,6 +254,21 @@ def should_leave_no_part_of_a_tree_whose_upload_fails(
     monkeypatch.setattr(remote, "transfer", transfer)
     assert not trees.tree_exists(storage, prefix)
     assert remote.listing(storage, f"{prefix}/") == []
+    assert caplog.messages == []
+    # or says what may stay, when the storage fails to delete too
+    monkeypatch.setattr(remote, "transfer", failing)
+
+    def full(*_: object) -> None:
+        msg = "cannot delete: No space left on device"
+        raise remote.RemoteError(msg)
+
+    monkeypatch.setattr(remote, "delete", full)
+    with pytest.raises(remote.RemoteError, match="cannot write: No space left"):
+        trees.upload_tree(storage, prefix, src, ["a", "b"], signer=signer)
+    left = trees.generation(prefix, {name: sha256_of(src / name) for name in ("a", "b")})
+    assert caplog.messages == [
+        f"{left}/a, {left}/b may stay in the storage, without their tree: cannot delete: No space left on device"
+    ]
 
 
 def _check_storage(root: Path, build_signer: tuple[str, Path]) -> Remote:
