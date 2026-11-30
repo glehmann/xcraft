@@ -164,10 +164,13 @@ def provision(name: str) -> None:
         )
 
 
-def _push_source_tree(project: Project, host: Host, name: str, path: str) -> None:
-    """Push the source tree `name` is linked to, as it is now, to its repository `path` on `host`."""
-    if not (source_tree := links.source_tree(project, name)):
-        msg = f"{name} is not linked to a source tree anymore"
+def _push_source_tree(project: Project, host: Host, name: str, tree: Path, path: str) -> None:
+    """Push the source tree `name` is linked to, as it is now, to its repository `path` on `host`: `tree`, the one its
+    build tree there is of, see _REPOSITORIES. Raise a LinkError when it is another one now, or none.
+    """
+    if not (source_tree := links.source_tree(project, name)) or source_tree.path != tree:
+        now = f"linked to {source_tree.path} now, rather than" if source_tree else "not linked anymore to"
+        msg = f"{name} is {now} {tree}: run the command again, like xcraft shell"
         raise links.LinkError(msg)
     links.push(source_tree, f"{host.destination}:{path}", shlex.join(["ssh", *host.options]))
 
@@ -175,34 +178,41 @@ def _push_source_tree(project: Project, host: Host, name: str, path: str) -> Non
 _REPOSITORIES = """cd {remote}/.xcraft && mkdir -p source-trees && cd source-trees || exit 1
 for tree in *; do
     case $tree in *.git) ;; *) rm -rf "$tree";; esac
+    case " {names} " in *" ${{tree%.git}} "*) ;; *) rm -f "$tree/xcraft-tree";; esac
 done
 for name in {names}; do
+    IFS= read -r tree
     git init -q --bare "$name.git" && git -C "$name.git" config receive.shallowUpdate true || exit 1
+    if [ "$(cat "$name.git/xcraft-tree" 2>/dev/null)" != "$tree" ]; then
+        rm -rf "../build/$name" && printf '%s\\n' "$tree" > "$name.git/xcraft-tree" || exit 1
+    fi
 done
 pwd
 """
-"""Make the repositories of the source trees, in the state of a copy, without the copies of their files, of an xcraft of
-before, and tell where they are."""
+"""Make the repositories of the source trees, in the state of a copy, and tell where they are, without the copies of the
+files of the trees, of an xcraft of before. The trees are given on its input, for the build tree of a package not linked
+to the same one before to be removed, as xcraft link does here, with what a build left of other files."""
 
 
-def _copy_source_trees(project: Project, host: Host, remote: str) -> dict[str, str]:
+def _copy_source_trees(project: Project, host: Host, remote: str) -> dict[str, tuple[Path, str]]:
     """Push the source trees the packages of `project` are linked to, see xcraft.packaging.links, to `host`, to
     repositories in the state of its copy of the checkout, `remote`, which it keeps, and point its links.json to them,
-    or remove it without any, and return where they are there, by package: the same commits there, whose builds have
-    the same keys.
+    or remove it without any, and return them, with where they are there, by package: the same commits there, whose
+    builds have the same keys.
     """
     if not (linked := links.links(project)):
-        process.run(host.ssh(f"rm -f {remote}/.xcraft/links.json"), capture=True)
+        process.run(host.ssh(f"cd {remote}/.xcraft && rm -f links.json source-trees/*.git/xcraft-tree"), capture=True)
         return {}
     script = _REPOSITORIES.format(remote=remote, names=shlex.join(linked))
-    there = process.run(host.ssh(script), capture=True).stdout.strip()
+    trees = "".join(f"{tree}\n" for tree in linked.values())
+    there = process.run(host.ssh(script), capture=True, input=trees).stdout.strip()
     paths = {name: f"{there}/{name}.git" for name in linked}
     for name, path in paths.items():
-        _push_source_tree(project, host, name, path)
+        _push_source_tree(project, host, name, linked[name], path)
     with tempfile.TemporaryDirectory(prefix="xcraft-link-") as tmp:
         (Path(tmp) / "links.json").write_text(json.dumps(paths, indent=1, sort_keys=True))
         _rsync(host, f"{tmp}/links.json", f"{host.destination}:{remote}/.xcraft/links.json")
-    return paths
+    return {name: (linked[name], path) for name, path in paths.items()}
 
 
 _REQUESTS = f"""cd {{trees}} || exit 1
@@ -218,24 +228,25 @@ nobody reads it."""
 
 
 @contextmanager
-def _pushing(project: Project, host: Host, paths: dict[str, str]) -> Generator[None]:
-    """Push the source tree of a linked package to its repository on `host`, at `paths`, see _push_source_tree(),
-    whenever its shell there asks for it meanwhile, see links.pushed_again(), telling it once done, or the error.
+def _pushing(project: Project, host: Host, source_trees: dict[str, tuple[Path, str]]) -> Generator[None]:
+    """Push the source tree of a linked package to its repository on `host`, those of `source_trees`, see
+    _push_source_tree(), whenever its shell there asks for it meanwhile, see links.pushed_again(), telling it once done,
+    or the error.
     """
-    if not paths:
+    if not source_trees:
         yield
         return
-    trees = shlex.quote(str(Path(next(iter(paths.values()))).parent))
+    trees = shlex.quote(str(Path(next(iter(source_trees.values()))[1]).parent))
     watcher = process.popen(host.ssh(_REQUESTS.format(trees=trees)), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
 
     def answer() -> None:
         for name in filter(None, (line.strip() for line in watcher.stdout or [])):
-            error = ""
+            error, (tree, path) = "", source_trees[name]
             try:
-                _push_source_tree(project, host, name, paths[name])
+                _push_source_tree(project, host, name, tree, path)
             except (links.LinkError, OSError, ValueError) as e:
                 error = str(e) or repr(e)
-            request = shlex.quote(f"{paths[name]}/{links.REQUEST}")
+            request = shlex.quote(f"{path}/{links.REQUEST}")
             done = f"rm -f {request}.taken"
             if error:
                 done = f"cat > {request}.error && {done}"
@@ -282,8 +293,9 @@ class _Copy(NamedTuple):
     """The command of the xcraft of the builder."""
     maintenance: str | None
     """The branch the builds are numbered against, when one is named, see xcraft.branches.named()."""
-    source_trees: dict[str, str]
-    """Where the source trees the packages are linked to are pushed there, by package, see _copy_source_trees()."""
+    source_trees: dict[str, tuple[Path, str]]
+    """The source trees the packages are linked to, and where they are pushed there, by package, see
+    _copy_source_trees()."""
 
     @property
     def destination(self) -> str:

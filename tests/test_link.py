@@ -201,11 +201,22 @@ def should_build_from_the_tree_on_a_builder(root: Path, tree: Path, builder: Pat
     code, output = xcraft("build", "trivial")
     assert code == 0, output
     assert (sources / "hello.txt").read_text() == "hello, edited\n"
+    assert (sources / "kept.txt").read_text() == ""  # from built-before, of the previous build
     assert " ready" in xcraft("status", "--full", "trivial")[1]
     # linked to nothing anymore there either
     assert xcraft("unlink")[0] == 0
     xcraft("build", "trivial")  # from the sources of the spec, which the project lacks
     assert not (copy / ".xcraft/links.json").exists()
+    # linked again, nothing is left of what was built there meanwhile
+    sources.mkdir(parents=True, exist_ok=True)
+    (sources / "configure").write_text("left by a failed build\n")
+    assert xcraft("link", str(tree), "--package", "trivial")[0] == 0
+    (tree / "hello.in").write_text("hello, linked again\n")
+    code, output = xcraft("build", "trivial")
+    assert code == 0, output
+    assert (sources / "hello.txt").read_text() == "hello, linked again\n"
+    assert (sources / "kept.txt").read_text() == "first\n"
+    assert not (sources / "configure").exists()
 
 
 def _wait_for(path: Path) -> None:
@@ -280,25 +291,38 @@ def should_build_the_tree_as_it_is_for_each_rpmbuild_of_the_shell_of_a_builder(
     copy_project(copy, build_environment)
     build = copy / ".xcraft/build/trivial"
 
-    def unlink_once_built() -> None:
-        _wait_for(build / "built")
-        subprocess.run([sys.executable, "-m", "xcraft", "unlink"], check=True, capture_output=True)
-        (build / "unlinked").touch()
+    other = tree.with_name("other")
+    git(tree, "worktree", "add", "-q", str(other))
+    (other / "hello.in").write_text("hello from the other tree\n")
 
-    edit, unlink = _edited_once(build / "opened", tree), threading.Thread(target=unlink_once_built)
-    unlink.start()
-    # built as edited just before, then not at all, rather than as it was, once the tree cannot be had anymore
+    def change_links_once_built() -> None:
+        for done, then, command in (
+            ("built", "relinked", ["link", str(other), "--package", "trivial"]),
+            ("refused", "unlinked", ["unlink"]),
+        ):
+            _wait_for(build / done)
+            subprocess.run([sys.executable, "-m", "xcraft", *command], check=True, capture_output=True)
+            (build / then).touch()
+
+    edit, change = _edited_once(build / "opened", tree), threading.Thread(target=change_links_once_built)
+    change.start()
+    # built as edited just before, then not at all, rather than as it was, or as another tree is, in its directory
     code, output = _shell(
         "touch /build/opened; while [ ! -e /build/edited ]; do sleep 0.1; done;"
         " rpmbuild -ba SPECS/trivial.spec </dev/null >/dev/null 2>&1; touch /build/built;"
+        " while [ ! -e /build/relinked ]; do sleep 0.1; done;"
+        " rpmbuild -ba SPECS/trivial.spec </dev/null 2>/build/error >/dev/null || touch /build/refused;"
         " while [ ! -e /build/unlinked ]; do sleep 0.1; done;"
-        " rpmbuild -ba SPECS/trivial.spec </dev/null 2>/build/error >/dev/null || touch /build/failed; exit\n"
+        " rpmbuild -ba SPECS/trivial.spec </dev/null 2>>/build/error >/dev/null || touch /build/failed; exit\n"
     )
     edit.join()
-    unlink.join()
+    change.join()
     assert code == 0, output
     assert (build / "BUILD/trivial-1.0/hello.txt").read_text() == "hello, edited in the shell\n"
-    assert (build / "error").read_text() == "trivial is not linked to a source tree anymore\n"
+    assert (build / "error").read_text().splitlines() == [
+        f"trivial is linked to {other} now, rather than {tree}: run the command again, like xcraft shell",
+        f"trivial is not linked anymore to {tree}: run the command again, like xcraft shell",
+    ]
     assert (build / "failed").exists()
 
 
