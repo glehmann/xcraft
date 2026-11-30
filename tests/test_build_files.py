@@ -193,13 +193,18 @@ def should_keep_the_isos_of_the_checkout_when_cleaning(project: Project) -> None
     for key in ("current", "old"):
         (cache / key).mkdir(parents=True)
         (cache / key / "image.iso").write_bytes(key.encode() * 4096)
-        (isos / f"{key}.iso").hardlink_to(cache / key / "image.iso")
-    (isos / "copied.iso").write_bytes(b"current" * 4096)  # copied, by an xcraft of before, or elsewhere
+        (isos / f"{key}-{project.arch}.iso").hardlink_to(cache / key / "image.iso")
+    # copied, by an xcraft of before, or elsewhere
+    (isos / f"copied-{project.arch}-netinstall-partial.iso").write_bytes(b"current" * 4096)
+    # those of the other architectures, and of other names
+    others = [f"current-{project.arch}_other-netinstall.iso", f"current-other-{project.arch}_other.iso", "mine.iso"]
+    for name in others:
+        (isos / name).write_bytes(b"other")
     removal = routine_removal(project, [{}], isos={"current"})
     assert set(removal) == {"outdated ISOs", "ISOs in .xcraft/iso"}
     assert removed(project, removal) > 0
     assert sorted(p.name for p in cache.iterdir()) == ["current"]
-    assert sorted(p.name for p in isos.iterdir()) == ["current.iso"]
+    assert sorted(p.name for p in isos.iterdir()) == sorted([f"current-{project.arch}.iso", *others])
 
 
 def written(state: Path, paths: list[str]) -> None:

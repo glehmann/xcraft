@@ -7,6 +7,7 @@ and remove().
 from __future__ import annotations
 
 import math
+import re
 import shutil
 from typing import TYPE_CHECKING
 
@@ -67,12 +68,15 @@ def _builds(
 
 
 def _other_isos(project: Project, isos: set[str]) -> tuple[list[Path], list[Path]]:
-    """Return the ISOs of the platform but those of the keys `isos`: their cache, and those in .xcraft/iso/, but the
-    hard links to the ISOs kept.
+    """Return the ISOs of the platform but those of the keys `isos`: their cache, and those in .xcraft/iso/, by
+    the end of their names, see iso.iso_name(), but the hard links to the ISOs kept.
     """
+    ours = re.compile(rf"-{re.escape(project.arch)}(-netinstall)?(-partial)?\.iso$")
     trees = list((project.state / "cache/isos" / project.arch).glob("*"))
     kept = {(t / "image.iso").stat().st_ino for t in trees if t.name in isos and (t / "image.iso").exists()}
-    named = [iso for iso in (project.state / "iso").glob("*.iso") if iso.stat().st_ino not in kept]
+    named = [
+        iso for iso in (project.state / "iso").glob("*.iso") if ours.search(iso.name) and iso.stat().st_ino not in kept
+    ]
     return [t for t in trees if t.name not in isos], named
 
 
@@ -89,8 +93,8 @@ def routine_removal(
     all of them with `current`, see _builds_removal(), of the packages `names`, or of all of them with what they share:
     the temporary files, the metadata of the specs and the resolutions of the platform but those this process read,
     the results of the checks, the requirements of the upstream packages, the upstream packages downloaded, the ISOs of
-    the platform but those of the keys `isos`, those in .xcraft/iso/ too, but the hard links to their cache, see
-    xcraft.distribution.iso, and the logs of the packages removed from the project.
+    the platform but those of the keys `isos`, those in .xcraft/iso/ of its names too, but the hard links to their
+    cache, see xcraft.distribution.iso, and the logs of the packages removed from the project.
 
     The outdated builds, ISOs, specs and resolutions used since the time `used_since` are kept: those xcraft read last
     then, see the os.utime() of their uses.
