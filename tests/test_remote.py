@@ -406,15 +406,21 @@ def should_verify_the_caches_and_remove_what_fails(root: Path) -> None:
     iso.mkdir(parents=True)
     (iso / "image.iso").write_text("image")
     (iso / "image.json").write_text('{"sha256": "' + "2" * 64 + '"}')
+    # truncated, like when the disk filled up
+    truncated = iso.with_name("3" * 64)
+    shutil.copytree(iso, truncated)
+    (truncated / "image.json").write_text('{"sha')
     code, output = xcraft("verify")
     assert code == 1, output
     assert f"✗ {bad}: not of the SHA-256 it is named by" in output
-    assert f"✗ {iso}: image.iso not of the SHA-256 of its image.json" in output
+    for broken in (iso, truncated):
+        assert f"✗ {broken}: image.iso not of the SHA-256 of its image.json" in output
     assert str(good) not in output
     code, output = xcraft("verify", "--fix")
     assert code == 0, output
     assert not bad.parent.exists()
     assert not iso.exists()
+    assert not truncated.exists()
     assert good.exists()
     assert xcraft("verify")[0] == 0
 

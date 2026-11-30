@@ -16,7 +16,6 @@ is deleted, to be built or downloaded again.
 from __future__ import annotations
 
 import contextlib
-import json
 import shutil
 import tempfile
 from pathlib import Path
@@ -27,6 +26,7 @@ from rich.markup import escape
 from xcraft import process
 from xcraft.display import console
 from xcraft.distribution import prune
+from xcraft.distribution.iso import Image
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import INTERNAL
 from xcraft.signing import dev_signer
@@ -184,8 +184,11 @@ def cache_problems(project: Project) -> list[Problem]:
         if f.is_file() and not f.name.startswith(".") and sha256_of(f) != f.parent.name
     ]
     for image in sorted((project.state / "cache/isos").glob("*/*/image.iso")):
-        recorded = image.with_name("image.json")
-        if not recorded.exists() or json.loads(recorded.read_text()).get("sha256") != sha256_of(image):
+        try:
+            recorded = Image.model_validate_json(image.with_name("image.json").read_bytes()).sha256
+        except (FileNotFoundError, ValueError):  # none, or not one
+            recorded = ""
+        if recorded != sha256_of(image):
             problems.append(Problem(str(image.parent), "image.iso not of the SHA-256 of its image.json", (str(image),)))
     if shutil.which("rpm"):  # the digests the RPMs have, without their signatures, checked when used
         for build in sorted((project.state / "cache/builds").glob("*/*/*/*/")):
