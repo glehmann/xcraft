@@ -368,6 +368,10 @@ def should_start_maintenance_branches_at_the_latest_published_commit(root: Path)
     with pytest.raises(subprocess.CalledProcessError):
         git(root, "rev-parse", "-q", "--verify", "fix/xsa-123")
     assert "no published snapshot in repos/9.0/nothing/latest" in xcraft("maint", "start", "--stage", "nothing")[1]
+    # of the stage of another remote storage, like the release one
+    code, output = xcraft("maint", "start", "--stage", STAGE, "--from", "dev")
+    assert code == 1
+    assert f"no published snapshot in repos/9.0/{STAGE}/latest, signed by a key of remote.dev" in output
 
 
 def should_copy_the_metadata_of_the_latest_snapshot(

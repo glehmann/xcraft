@@ -12,20 +12,20 @@ from xcraft.commands import remote_storage
 from xcraft.display import console
 from xcraft.distribution.upload import INPUTS, SnapshotInputs, inputs_tree
 from xcraft.process import git
-from xcraft.project import Project
+from xcraft.project import Project, StorageName
 from xcraft.storage import trees
 
 app = typer.Typer(name="maint", help="The maintenance branches of the releases, for their fixes.")
 
 
-def _released(project: Project, release: str, stage: str) -> str:
-    """Return the commit the latest snapshot of the repositories of `stage` of `release` was made from, in the main
-    remote storage, signed by one of its keys.
+def _released(project: Project, release: str, stage: str, source: StorageName) -> str:
+    """Return the commit the latest snapshot of the repositories of `stage` of `release` was made from, in the remote
+    storage `source`, signed by one of its keys.
     """
-    storage, latest = remote_storage(project, "main", write=False), f"repos/{release}/{stage}/latest"
+    storage, latest = remote_storage(project, source, write=False), f"repos/{release}/{stage}/latest"
     with project.tmp_dir("maint-inputs") as work:
         if not trees.download_tree(storage, inputs_tree(latest), work / "inputs"):
-            msg = f"no published snapshot in {latest}, signed by a key of remote.main"
+            msg = f"no published snapshot in {latest}, signed by a key of remote.{source}"
             raise RuntimeError(msg)
         if not (commit := SnapshotInputs.model_validate_json((work / "inputs" / INPUTS).read_bytes()).commit):
             msg = f"the commit of {latest} is unknown, published before it was recorded: give it with --at"
@@ -40,6 +40,10 @@ def _released(project: Project, release: str, stage: str) -> str:
 def start(
     release: Annotated[str | None, typer.Argument(help="The release, the one of \\[publish] by default.")] = None,
     stage: Annotated[str, typer.Option(help="Stage whose latest snapshot is the release users have.")] = "stable",
+    from_: Annotated[
+        StorageName,
+        typer.Option("--from", help="Remote storage of the stage, by its name in xcraft.toml, \\[remote.<name>]."),
+    ] = "main",
     at: Annotated[
         str | None, typer.Option(help="The commit of the release, rather than that of its latest snapshot.")
     ] = None,
@@ -57,7 +61,7 @@ def start(
         msg = "no maintenance branches: see maintenance_branches in xcraft.toml"
         raise RuntimeError(msg)
     release = release or project.config.publish.release
-    commit = at or _released(project, release, stage)
+    commit = at or _released(project, release, stage, from_)
     branch = name or project.config.maintenance_branches[0].replace("*", release)
     repo = str(project.root)
     try:
