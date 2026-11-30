@@ -81,6 +81,12 @@ def _subject(patch: str) -> str:
     return " ".join(m.group(1).split()) if m else ""
 
 
+def _identity(patch: str) -> tuple[str, str, str]:
+    """Return the subject, the author and the date of the commit `patch` is an export of: what a rebase keeps."""
+    author, date = (re.search(rf"^{field}: (.*)$", patch, re.MULTILINE) for field in ("From", "Date"))
+    return _subject(patch), author.group(1).strip() if author else "", date.group(1).strip() if date else ""
+
+
 @dataclass
 class Update:
     """The changes of a patchset update."""
@@ -91,9 +97,12 @@ class Update:
     """Patches of the spec outside of a patchset block, replaced as previous exports of the same commits."""
 
 
-def _place(spec: Path, pkg_dir: Path, subjects: set[str]) -> tuple[list[str], int, int, list[str], list[str]]:
+def _place(
+    spec: Path, pkg_dir: Path, commits: set[tuple[str, str, str]], *, adopt: bool
+) -> tuple[list[str], int, int, list[str], list[str]]:
     """Return the lines of `spec`, where its patchset block goes, from its start to its end, the patches it replaces,
-    and those of them outside of a block, previous exports of the commits of the `subjects`.
+    and those of them outside of a block, previous exports of the `commits`, see _identity(), or, to `adopt`, of their
+    subjects. Raise on those of their subjects only otherwise: they may be other patches.
     """
     lines = spec.read_text().splitlines(keepends=True)
     if (start := next((i for i, line in enumerate(lines) if line.startswith(BEGIN)), None)) is not None:
@@ -101,12 +110,19 @@ def _place(spec: Path, pkg_dir: Path, subjects: set[str]) -> tuple[list[str], in
             msg = f"{spec.name} has no {END.removeprefix('# ')!r} after its {BEGIN.strip()!r}"
             raise PatchsetError(msg)
         return lines, start, end, [m.group(2) for line in lines[start:end] if (m := _PATCH_RE.match(line))], []
-    # previous exports of the same commits, by subject
-    matching = {
-        i: m.group(2) for i, line in enumerate(lines)
+    subjects = {subject for subject, _, _ in commits}
+    found = {
+        i: (m.group(2), identity) for i, line in enumerate(lines)
         if (m := _PATCH_RE.match(line)) and (pkg_dir / m.group(2)).is_file()
-        and _subject((pkg_dir / m.group(2)).read_text(errors="replace")) in subjects
+        and (identity := _identity((pkg_dir / m.group(2)).read_text(errors="replace")))[0] in subjects
     }  # fmt: skip
+    if not adopt and (unsure := sorted(name for name, identity in found.values() if identity not in commits)):
+        msg = (
+            f"patches of the same subjects as commits, but not of their authors and dates: {', '.join(unsure)}; "
+            "--adopt replaces them, as exports of these commits"
+        )
+        raise PatchsetError(msg)
+    matching = {i: name for i, (name, _) in found.items()}
     if matching:
         start = min(matching)
         lines = [line for i, line in enumerate(lines) if i == start or i not in matching]
@@ -117,8 +133,10 @@ def _place(spec: Path, pkg_dir: Path, subjects: set[str]) -> tuple[list[str], in
     return lines, start, start, [], []
 
 
-def update_patchset(pkg_dir: Path, spec: Path, repo: Path, base: str, first: int) -> Update:
-    """Replace the patchset of the package in `pkg_dir` with the commits of `base`..HEAD in `repo`."""
+def update_patchset(pkg_dir: Path, spec: Path, repo: Path, base: str, first: int, *, adopt: bool = False) -> Update:
+    """Replace the patchset of the package in `pkg_dir` with the commits of `base`..HEAD in `repo`, and the patches of
+    the spec which are previous exports of them, see _place(), with `adopt`.
+    """
     text = spec.read_text()
     if not re.search(r"^%(autosetup|autopatch)\b", text, re.MULTILINE):
         msg = f"{spec.name} applies its patches explicitly: a patchset needs %autosetup or %autopatch"
@@ -128,7 +146,9 @@ def update_patchset(pkg_dir: Path, spec: Path, repo: Path, base: str, first: int
         if not patches:
             msg = f"no commit in {base}..HEAD"
             raise PatchsetError(msg)
-        lines, start, end, old, replaced = _place(spec, pkg_dir, {_subject(p.read_text()) for p in patches})
+        lines, start, end, old, replaced = _place(
+            spec, pkg_dir, {_identity(p.read_text()) for p in patches}, adopt=adopt
+        )
         others = {int(m.group(1)) for m in _PATCH_RE.finditer("".join(lines[:start] + lines[end:]))}
         numbers = range(first, first + len(patches))
         if clashes := sorted(others & set(numbers)):

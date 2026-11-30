@@ -11,7 +11,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft import --all` | Import again the packages which have import branches of histories, not of source RPMs only, on their branches |
 | `xcraft bump <pkg>... [-m message]` | Bump the release of packages, with a changelog entry, empty to fill in without `-m` |
 | `xcraft bump <pkg> --version v [-m message]` | Update a package to a new version, with the archive of its `Source0`, and the packages of the same version; the changelog entry is `Update to <v>` by default |
-| `xcraft patchset [repo] [--package p] [--base ref] [--first n]` | Update the patches of a package with the commits of the current git branch, from the developer's repository |
+| `xcraft patchset [repo] [--package p] [--base ref] [--first n] [--adopt]` | Update the patches of a package with the commits of the current git branch, from the developer's repository |
 | `xcraft link [tree...] [--package p]` | Link packages to their source trees, the git trees of their projects, to build them as they are, for the development builds, or show those linked (see [Linking a package to its source tree](builds.md#linking-a-package-to-its-source-tree)) |
 | `xcraft unlink [pkg...]` | Unlink packages from their source trees, all by default |
 | `xcraft history <pkg>` | Show the commits changing a package, with `git log`: its directory, and its lines in `xcraft.builds` |

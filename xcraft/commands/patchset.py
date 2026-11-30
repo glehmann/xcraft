@@ -24,8 +24,18 @@ def patchset(
         str | None, typer.Option(help="Commit the patches start from; the tag of the package's version by default.")
     ] = None,
     first: Annotated[int, typer.Option(help="Number of the first patch, as in Patch1000.")] = 1000,
+    adopt: Annotated[
+        bool,
+        typer.Option(
+            "--adopt",
+            help="Replace the patches of the spec with the subjects of the commits, of other authors or dates too.",
+        ),
+    ] = False,
 ) -> None:
     """Replace the patches of a package with the commits of a git branch since its --base.
+
+    The first time, the patches of the spec exported from these commits before are replaced: those of the same subjects,
+    authors and dates.
 
     Run it in the repository of the patchset, on its branch.
     """
@@ -45,7 +55,7 @@ def patchset(
             raise typer.BadParameter(msg)
         base = guess_base(repo, binaries[0].evr.split(":")[-1].rsplit("-", 1)[0])
     # like any edit of the package: the builds hash what they stage
-    result = update_patchset(dirs[package], main_spec(dirs[package]), repo, base, first)
+    result = update_patchset(dirs[package], main_spec(dirs[package]), repo, base, first, adopt=adopt)
     console.print(
         f"[bold]{package}[/]: patchset from {escape(base)}, {len(result.added)} added, {len(result.removed)} removed"
     )

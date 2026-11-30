@@ -48,12 +48,18 @@ def repo(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def pkg(tmp_path: Path) -> Path:
+def pkg(tmp_path: Path, repo: Path) -> Path:
     pkg = tmp_path / "specs/foo"
     pkg.mkdir(parents=True)
     (pkg / "foo.spec").write_text(SPEC)
-    for name, subject in (("0001-first-change.patch", "first change"), ("0002-second-change.patch", "second change")):
-        (pkg / name).write_text(f"From 1234 Mon Sep 17 00:00:00 2001\nSubject: [PATCH] {subject}\n\nold export\n")
+    for name, subject, ref in (
+        ("0001-first-change.patch", "first change", "HEAD~1"),
+        ("0002-second-change.patch", "second change", "HEAD"),
+    ):
+        header = git(repo, "log", "-1", "--format=From: %an <%ae>%nDate: %aD", ref)
+        (pkg / name).write_text(
+            f"From 1234 Mon Sep 17 00:00:00 2001\n{header}\nSubject: [PATCH] {subject}\n\nold export\n"
+        )
     (pkg / "upstream-fix.patch").write_text("Subject: [PATCH] upstream fix\n")
     return pkg
 
@@ -76,6 +82,18 @@ def should_replace_the_patches_exported_by_hand(repo: Path, pkg: Path) -> None:
     assert spec.count(END) == 1
     assert "# XCP-ng patches, exported by hand\n" in spec  # comments are kept
     assert "From 0000000000000000000000000000000000000000" in (pkg / "0001-first-change.patch").read_text()
+
+
+def should_replace_other_patches_of_the_same_subjects_only_to_adopt_them(repo: Path, pkg: Path) -> None:
+    other = "From: Other <other@example.com>\nSubject: [PATCH] second change\n\nanother change\n"
+    (pkg / "0002-second-change.patch").write_text(other)
+    with pytest.raises(PatchsetError, match=r"not of their authors and dates: 0002-second-change\.patch; --adopt"):
+        update_patchset(pkg, pkg / "foo.spec", repo, "v1.0", 1000)
+    assert (pkg / "0002-second-change.patch").read_text() == other
+    assert (pkg / "foo.spec").read_text() == SPEC
+    result = update_patchset(pkg, pkg / "foo.spec", repo, "v1.0", 1000, adopt=True)
+    assert result.replaced == ["0001-first-change.patch", "0002-second-change.patch"]
+    assert "another change" not in (pkg / "0002-second-change.patch").read_text()
 
 
 def should_replace_the_patches_changed_by_a_rebase(repo: Path, pkg: Path) -> None:
