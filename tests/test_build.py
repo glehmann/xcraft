@@ -622,6 +622,14 @@ def should_lock_versions_that_all_the_architectures_have(root: Path) -> None:
     assert load_lock(Project.find()).sources["toyrun"] == "1-1"
     assert xcraft("lock", "--update", "toyarch", "toyrun") == (0, "toyrun 1-1 -> 2-1\n1 updated\n")
     assert load_lock(Project.find()).sources["toyrun"] == "2-1"
+    # with the binary packages locked of it, when they are not only the one of its name
+    (root / "xcraft.toml").write_text(f'{TOML}\n[publish]\nextra = ["toyrun-bin"]\n')
+    assert xcraft("build", "--ids")[0] == 0
+    lock = load_lock(Project.find())
+    lock.sources["toyrun"] = "1-1"
+    save_lock(Project.find(), lock)
+    expected = "toyrun (toyrun, toyrun-bin) 1-1 -> 2-1\n1 to update\nhint: xcraft lock --update updates them\n"
+    assert xcraft("lock", "--outdated", "toyrun") == (1, expected)
 
 
 def should_take_the_source_packages_the_image_locks_meanwhile(root: Path) -> None:

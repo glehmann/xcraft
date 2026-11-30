@@ -9,7 +9,7 @@ import typer
 
 from xcraft.buildenv import resolution
 from xcraft.buildenv.buildlock import builds_path, load_builds
-from xcraft.buildenv.lock import load_lock, lock_path, save_lock
+from xcraft.buildenv.lock import Lock, load_lock, lock_path, save_lock
 from xcraft.buildenv.resolution import latest_versions, upstream_sources
 from xcraft.builds.scheduler import update_build_ids
 from xcraft.commands import complete_upstream
@@ -18,6 +18,20 @@ from xcraft.project import Project, write_atomically
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+
+SHOWN = 4
+"""The binary packages shown of a source package, at most."""
+
+
+def _binaries(lock: Lock, source: str) -> str:
+    """Return the binary packages locked of `source`, which may be few of them, to follow its name, or nothing when
+    they only have its name.
+    """
+    names = sorted({name for pins in lock.binaries.values() for name, pin in pins.items() if pin.source == source})
+    if names in ([], [source]):
+        return ""
+    more = [f"and {len(names) - SHOWN} more"] if len(names) > SHOWN else []
+    return f" ({', '.join([*names[:SHOWN], *more])})"
 
 
 @contextlib.contextmanager
@@ -50,9 +64,11 @@ def _update(project: Project, packages: list[str], *, write: bool) -> int:
     for source, version in sorted(held.items()):
         kept = current.sources[source]
         kept = f", kept at {kept}" if source not in changed and kept != version else ""
-        console.print(f"[yellow]{source}[/] {version}: its source package is not published{kept}")
+        console.print(
+            f"[yellow]{source}[/]{_binaries(current, source)} {version}: its source package is not published{kept}"
+        )
     for source, version in changed.items():
-        console.print(f"[bold]{source}[/] {current.sources[source]} -> {version}")
+        console.print(f"[bold]{source}[/]{_binaries(current, source)} {current.sources[source]} -> {version}")
     if not write:
         if changed:
             console.print(f"{len(changed)} to update")
