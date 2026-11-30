@@ -463,16 +463,15 @@ def should_republish_the_latest_snapshot_only_when_nothing_changed(
     prefix = f"repos/9.0/{stage}"
     manifest = trees.read_manifest(storage, target)
     assert manifest
-    # but their metalinks, of their own trees
-    links = {f for f in manifest if f.endswith(f"/{metalink.FILE}")}
-    assert links
-    assert {f: d for f, d in manifest.items() if f not in links} == {
-        f: d for f, d in trees.read_manifest(storage, f"{prefix}/latest").items() if f not in links
+    # but their metalinks and .repo files, of their own trees
+    own = {f for f in manifest if f.endswith((f"/{metalink.FILE}", ".repo"))}
+    assert own
+    assert {f: d for f, d in manifest.items() if f not in own} == {
+        f: d for f, d in trees.read_manifest(storage, f"{prefix}/latest").items() if f not in own
     }
-    # with its own .repo file, of its tree, in the latest one too
     for tree in (target, f"{prefix}/latest"):
         assert remote.download(storage, f"{tree}/xcraft-{stage}-{ARCH}.repo", project.state / "republished.repo")
-        assert f"/{target}/base/{ARCH}/" in (project.state / "republished.repo").read_text()
+        assert f"/{tree}/base/{ARCH}/" in (project.state / "republished.repo").read_text()
     # what it was made from is out of it
     assert not [f for f in manifest if "inputs" in f]
     assert trees.read_manifest(storage, upload.inputs_tree(f"{prefix}/latest")).keys() == {upload.INPUTS}
