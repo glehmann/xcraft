@@ -73,7 +73,7 @@ def inputs_tree(latest: str) -> str:
 
 def repo_file(project: Project) -> str:
     """Return the name of the .repo file of the platform `project`, in its snapshots."""
-    return f"xcraft-{project.config.publish.stage}-{project.arch}.repo"
+    return f"{project.config.publish.name}-{project.config.publish.stage}-{project.arch}.repo"
 
 
 def _key_files(files: list[str]) -> list[str]:
@@ -84,17 +84,18 @@ def _key_files(files: list[str]) -> list[str]:
 def _repo_files(
     platforms: list[Project], storage: Remote, name: str, key_files: list[str], *, keep: bool
 ) -> dict[str, str]:
-    """Return the .repo file of each of the `platforms` of the snapshot `name`, by file name, for the hosts: its
-    repository, trusting the keys of `key_files`, in it, and with `keep`, those of the repositories of xcraft.toml,
-    whose packages keep their signatures.
+    """Return the .repo file of each of the `platforms` of the snapshot `name`, or of the latest one, by file name, for
+    the hosts: its repository, trusting the keys of `key_files`, in it, and with `keep`, those of the repositories of
+    xcraft.toml, whose packages keep their signatures.
     """
     project = platforms[0]
     tree = f"{storage.url.rstrip('/')}/{snapshot_tree(project, 'repos', name)}"
     keys = [f"{tree}/{f}" for f in key_files] + (repo_keys(project) if keep else [])
-    release, stage = project.config.publish.release, project.config.publish.stage
+    publish = project.config.publish
     return {
         repo_file(platform): (
-            f"[xcraft-{stage}]\nname={release} {stage} {name}\nbaseurl={tree}/{REPO}/{platform.arch}/\nenabled=1\n"
+            f"[{publish.name}-{publish.stage}-{name}]\nname={publish.release} {publish.stage} {name}\n"
+            f"baseurl={tree}/{REPO}/{platform.arch}/\nenabled=1\n"
             f"gpgcheck=1\nrepo_gpgcheck=1\ngpgkey={' '.join(keys)}\nmetadata_expire=0\n"
         )
         for platform in platforms
@@ -398,7 +399,11 @@ class Uploader:
         latest = snapshot_tree(self.project, kind, "latest")
         previous = trees.read_manifest(self.storage, latest, trusted=self._trusted)
         with self.project.tmp_dir("latest") as work:
-            links = self._metalinks(latest, self._repomds(tree, manifest), previous) if kind == "repos" else {}
+            links = (
+                self._metalinks(latest, self._repomds(tree, manifest), previous) | self._latest_repo_files(manifest)
+                if kind == "repos"
+                else {}
+            )
             for path, text in links.items():
                 (work / path).parent.mkdir(parents=True, exist_ok=True)
                 (work / path).write_text(text)
@@ -469,12 +474,22 @@ class Uploader:
                 for path in (work / repo / "repodata").glob("*"):
                     files[f"{repo}/repodata/{path.name}"] = sha256_of(path)
                     sources[f"{repo}/repodata/{path.name}"] = path
+            for file, text in self._latest_repo_files(manifest).items():
+                (work / file).write_text(text)
+                files[file], sources[file] = sha256_of(work / file), work / file
             # without its manifest while it changes, see _upload()
             remote.delete(self.storage, [f"{latest}/{trees.MANIFEST}"])
             # all of them, after a publication interrupted, which may have written some already
             changed = {f: sources[f] for f in files if previous.get(f) != files[f] or (f in sources and not complete)}
             self._write(latest, files, changed, on_line, lingering=_metadata(previous))
         self._write_inputs(latest, keys, files, name, {f: left[f].isoformat() for f in sorted(kept)})
+
+    def _latest_repo_files(self, manifest: dict[str, str]) -> dict[str, str]:
+        """Return the .repo files of the latest snapshot of repositories, made from the snapshot of `manifest`: of its
+        own repositories, which follow the stage, rather than those of the snapshot, copied.
+        """
+        platforms = [p for p in self.project.all_platforms() if repo_file(p) in manifest]
+        return _repo_files(platforms, self.storage, "latest", _key_files(list(manifest)), keep=self.dev)
 
     def _previous(self, latest: str) -> tuple[dict[str, str], dict[str, str], bool]:
         """Return the manifest of the latest snapshot `latest` of a cumulative stage, when its older versions left it,
@@ -633,7 +648,7 @@ def write_snapshot_files(
 ) -> None:
     """Write in the snapshot `dest`, to publish as `name`, its contents, of the platforms `built`, with the keys of
     their builds, see xcraft contents, and the .repo file of each platform, see _repo_files(). The latest snapshot of
-    the stage has the copy of those of the last one.
+    the stage has its own, see Uploader._latest_repo_files().
     """
     published = contents.Published(arches={p.arch: contents.contents(p, keys) for p, keys in built})
     (dest / contents.FILE).write_text(published.model_dump_json())

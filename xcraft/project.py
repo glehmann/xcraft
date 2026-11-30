@@ -207,6 +207,9 @@ class Publish(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    name: str = Field(default="xcraft", pattern=r"^[A-Za-z0-9][A-Za-z0-9_.+-]*$")
+    """Name of the distribution, like xcp-ng, which the .repo files of the snapshots and their repositories are named
+    after: <name>-<stage>-<arch>.repo, with the repository <name>-<stage>-<snapshot>, or <name>-<stage>-latest."""
     release: str = ""
     """Name of the release, in the paths of its repositories: needed to publish."""
     stage: str = Field(default_factory=getpass.getuser, pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")

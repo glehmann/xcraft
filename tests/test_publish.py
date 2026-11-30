@@ -120,7 +120,9 @@ def should_index_the_source_packages_copied_from_the_latest_snapshot(root: Path,
 def should_publish_dated_and_latest_snapshots_of_all_architectures(root: Path) -> None:
     arches = list(ARCHES.values())
     platforms = ", ".join(f'"{p}"' for p in ARCHES)
-    (root / "xcraft.toml").write_text(REMOTE.replace(f'["{PLATFORM}"]', f"[{platforms}]") + 'extra = ["bc"]\n')
+    (root / "xcraft.toml").write_text(
+        REMOTE.replace(f'["{PLATFORM}"]', f"[{platforms}]") + 'extra = ["bc"]\nname = "distro"\n'
+    )
     code, output = xcraft("publish", "--to", "main")
     assert code == 0, output
     assert {"bc", "glibc"} <= set(load_lock(Project.find()).runtime[ARCH])
@@ -139,6 +141,14 @@ def should_publish_dated_and_latest_snapshots_of_all_architectures(root: Path) -
         # the sources of the upstream packages too
         assert remote.exists(storage, f"{base}/Source/bc-{bc.evr}.src.rpm")
         assert 'href="trivial-1.0-1%2Bb1.xcpng8.99.noarch.rpm"' in page(f"{base}/{arches[-1]}/")
+        # the .repo files named after the distribution, each of its own repository: the latest one follows the stage
+        tree = f"{storage.url.rstrip('/')}/repos/9.0/{STAGE}/{name}"
+        for arch in arches:
+            assert remote.download(storage, f"repos/9.0/{STAGE}/{name}/distro-{STAGE}-{arch}.repo", root / "x.repo")
+            repo = (root / "x.repo").read_text()
+            assert repo.startswith(f"[distro-{STAGE}-{name}]\n"), repo
+            assert f"baseurl={tree}/base/{arch}/\n" in repo
+            assert f"gpgkey={tree}/RPM-GPG-KEY" in repo
     # a second one the same day, without changing the locks, of the repositories only, like all without [iso]
     code, output = xcraft("publish", "repos", "--to", "main", "--locked")
     assert code == 0, output
@@ -1019,6 +1029,7 @@ def should_publish_pull_requests_to_a_stage_of_their_own(
     assert day, output
     tree = f"{dev.url.rstrip('/')}/repos/9.0/{stage}/{day[1]}"
     repo = (snapshot / f"xcraft-{stage}-{ARCH}.repo").read_text()
+    assert repo.startswith(f"[xcraft-{stage}-{day[1]}]\n")
     assert f"baseurl={tree}/base/{ARCH}/\n" in repo
     assert f"gpgkey={tree}/RPM-GPG-KEY {tree}/RPM-GPG-KEY-{ci.key}" in repo
     assert f"xcraft-{stage}-{ARCH}.repo" in manifest
