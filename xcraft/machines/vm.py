@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field, JsonValue
 from xcraft.project import write_atomically
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Generator, Sequence
     from types import TracebackType
 
     from xcraft.project import Project
@@ -309,6 +309,20 @@ def check_stopped(directory: Path) -> None:
         raise RuntimeError(msg)
 
 
+@contextlib.contextmanager
+def held(directory: Path) -> Generator[None]:
+    """Hold the session `directory` for one command at a time to launch its VM, or destroy it, raising when another one
+    does.
+    """
+    with (directory / "launch.lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            msg = f"another command is launching a VM in {directory}, or destroying it"
+            raise RuntimeError(msg) from None
+        yield
+
+
 def launch(directory: Path, session: Session) -> tuple[subprocess.Popen[bytes], Monitor | None]:
     """Launch QEMU, preserving previous transcripts and waiting for its monitor, and return it with the connection to
     its monitor of the events, when its command has one, see qemu_command(): QEMU waits for it before starting the
@@ -317,12 +331,7 @@ def launch(directory: Path, session: Session) -> tuple[subprocess.Popen[bytes], 
     One command at a time launches a VM in `directory`, which must not run one: another would replace the sockets of
     the first, leaving it out of reach.
     """
-    with (directory / "launch.lock").open("w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            msg = f"another command is launching a VM in {directory}"
-            raise RuntimeError(msg) from None
+    with held(directory):
         check_stopped(directory)
         return _launched(directory, session)
 

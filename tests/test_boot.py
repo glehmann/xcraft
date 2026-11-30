@@ -455,6 +455,13 @@ def should_destroy_the_vm_but_keep_a_given_disk(unprepared_root: Path, tmp_path:
         kept = subprocess.run(destroy, input="n\n", capture_output=True, text=True, check=False, timeout=20)
         assert kept.returncode == 1, kept.stdout + kept.stderr
         assert vm.running(directory)
+        # nor while another command launches it
+        with (directory / "launch.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            refused = subprocess.run([*destroy, "--yes"], capture_output=True, text=True, check=False, timeout=20)
+        assert refused.returncode == 1, refused.stdout + refused.stderr
+        assert "another command is launching a VM" in refused.stdout + refused.stderr
+        assert vm.running(directory)
         destroyed = subprocess.run([*destroy, "--yes"], capture_output=True, text=True, check=False, timeout=20)
         assert destroyed.returncode == 0, destroyed.stdout + destroyed.stderr
         assert destroyed.stdout == f"destroyed, keeping the disk {echo_disk}\n"

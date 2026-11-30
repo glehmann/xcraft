@@ -198,8 +198,9 @@ def destroy(
     disk = vm.Session.model_validate_json((root / "session.json").read_text()).disk
     if not yes:
         typer.confirm(f"Delete the VM of {root}{', with its disk' if disk.is_relative_to(root) else ''}?", abort=True)
-    _stopped(root)
-    shutil.rmtree(root)
+    with vm.held(root):  # no launch between the VM stopping and its directory going
+        _stopped(root)
+        shutil.rmtree(root)
     typer.echo(f"destroyed{'' if disk.is_relative_to(root) else f', keeping the disk {disk}'}")
 
 
