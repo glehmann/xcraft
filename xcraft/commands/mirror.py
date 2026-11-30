@@ -27,7 +27,8 @@ def mirror(
     The copy has the paths of the storage, each latest snapshot a symlink switched at once to a version checked
     against its signed manifest, made from the public endpoint of the storage, without S3 credentials: a file has the
     date of the storage, so that a copy made again is the same for rsync, and is hard linked from the previous version
-    when it is the same. Run after each publication of the stage, and periodically.
+    when it is the same. It fails on a snapshot not signed by a trusted key, whose copy is left as it is. Run after each
+    publication of the stage, and periodically.
     """
     project = staged(unprepared_project(), stage)
     storage, trusted = remote_storage(project, source, write=False), key_signer(project)

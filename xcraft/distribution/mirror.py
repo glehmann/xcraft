@@ -62,14 +62,18 @@ def _fetch(storage: Remote, path: str, dest: Path, digest: str | None, date: dt.
 
 
 def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> bool:
-    """Make the copy of the latest snapshot `tree` at `link`, and return whether it changed.
+    """Make the copy of the latest snapshot `tree` at `link`, and return whether it changed: not without a snapshot.
 
-    It raises when a publication changed the snapshot meanwhile, its manifest dated otherwise after the copy than
-    before, to the second: the copy is not switched to, and the next run makes it again.
+    It raises when its manifest is not signed by a trusted key, the copy staying as it is, and when a publication
+    changed the snapshot meanwhile, its manifest dated otherwise after the copy than before, to the second: the copy is
+    not switched to, and the next run makes it again.
     """
     dated = remote.modified(storage, f"{tree}/{trees.MANIFEST}")
     root, files = trees.read_tree(storage, tree, trusted=trusted)
     if not files:
+        if dated:
+            msg = f"{tree}/{trees.MANIFEST} is not signed by a trusted key: its copy is left as it is"
+            raise BuildError(msg)
         return False
     version = link.parent / f"{_VERSION}{trees.generation(tree, files).rsplit('/', 1)[1]}"
     if link.is_symlink() and link.resolve() == version.resolve() and version.exists():
@@ -124,9 +128,20 @@ def _switch(link: Path, part: Path, version: Path, previous: Path | None) -> Non
 
 
 def mirrored(project: Project, storage: Remote, dest: Path, trusted: Signer | None) -> list[str]:
-    """Make the copy of the latest snapshots of the stage of `project` in `dest`, and return those that changed."""
-    snapshots = [snapshot_tree(project, kind, "latest") for kind in KINDS]
-    return [tree for tree in snapshots if _copy(storage, tree, dest / tree, trusted)]
+    """Make the copy of the latest snapshots of the stage of `project` in `dest`, and return those that changed.
+
+    It raises when one cannot be copied, see _copy(), after copying the others.
+    """
+    changed, problems = [], []
+    for tree in (snapshot_tree(project, kind, "latest") for kind in KINDS):
+        try:
+            if _copy(storage, tree, dest / tree, trusted):
+                changed.append(tree)
+        except BuildError as e:
+            problems.append(str(e))
+    if problems:
+        raise BuildError("; ".join(problems))
+    return changed
 
 
 def checked(project: Project, storage: Remote, dest: Path, trusted: Signer | None, *, repair: bool = True) -> list[str]:

@@ -875,6 +875,23 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     (link / "extra").unlink()
     code, output = xcraft("mirror", str(copy), "--stage", stage, "--check")
     assert code == 0, output
+    # a snapshot not signed by a trusted key fails, its copy left as it is, and the others made
+    untrusted = tmp_path / "untrusted"
+    untrusted.write_text("not signed")
+    manifests = [f"{tree}/{trees.MANIFEST}" for tree in (f"isos/9.0/{stage}/latest", latest)]
+    remote.upload(storage, manifests[0], untrusted)
+    code, output = xcraft("mirror", str(tmp_path / "repos-only"), "--stage", stage)
+    assert code == 1
+    assert f"{manifests[0]} is not signed by a trusted key" in " ".join(output.split())
+    assert _stats((tmp_path / "repos-only" / latest).resolve()) == _stats(link.resolve())
+    remote.upload(storage, manifests[1], untrusted)
+    current = link.resolve()
+    code, output = xcraft("mirror", str(copy), "--stage", stage)
+    assert code == 1
+    assert f"{manifests[1]} is not signed by a trusted key" in " ".join(output.split())
+    assert link.resolve() == current
+    remote.delete(storage, manifests[:1])
+    remote.upload(storage, manifests[1], link / trees.MANIFEST)
     # a publication finished during the copy, its manifest dated otherwise after it than before: not switched to
     real = remote.modified
     dated = iter(range(1, 10))
