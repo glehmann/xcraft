@@ -100,6 +100,48 @@ def should_refuse_on_the_builder_the_lock_changes_locked_forbids(
         assert {path: path.read_text() for path in files} == files
 
 
+def should_bring_back_from_the_builder_whole_builds_and_the_tested_ones(
+    root: Path, builder: Path, build_environment: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = Project.find()
+    copy = builder / builders.ROOT / project.id
+    copy_project(copy, build_environment)
+
+    def made(where: Path, name: str, *, tested: bool) -> Path:
+        """Make a build of `name` cached in the project `where`."""
+        (build := where / f".xcraft/cache/builds/KEY/{ARCH}/{name}/key").mkdir(parents=True)
+        (build / "made").write_text(str(where))
+        if not tested:
+            (build / "nocheck").touch()
+        return build
+
+    kept, replaced = made(root, "kept", tested=True), made(root, "replaced", tested=False)
+    made(copy, "kept", tested=False)
+    made(copy, "replaced", tested=True)
+    made(copy, "missing", tested=False)
+    # the connection lost while the builds come back: none is there in part
+    (tools := tmp_path / "lost").mkdir()
+    (tools / "rsync").write_text(
+        f'#!/bin/sh\ncase "$*" in *files-from*) {tmp_path}/tools/rsync "$@" && find "$(eval echo \\${{$#}})" -name made'
+        f' -delete; exit 12;; esac\nexec {tmp_path}/tools/rsync "$@"\n'
+    )
+    (tools / "rsync").chmod(0o755)
+    with monkeypatch.context() as lost:
+        lost.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+        code, output = xcraft("build", "trivial")
+    assert code == 1, output
+    assert not (missing := root / f".xcraft/cache/builds/KEY/{ARCH}/missing/key").exists()
+    # then all of them, but those not to replace tested ones
+    code, output = xcraft("build", "trivial")
+    assert code == 0, output
+    assert {b.parent.name: (b / "made").read_text() for b in (kept, replaced, missing)} == {
+        "kept": str(root),
+        "replaced": str(copy),
+        "missing": str(copy),
+    }
+    assert [(b / "nocheck").exists() for b in (kept, replaced, missing)] == [False, False, True]
+
+
 def should_send_the_builder_the_development_builds_and_the_source_archives_it_lacks(
     root: Path, builder: Path, build_environment: Path
 ) -> None:

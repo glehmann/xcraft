@@ -10,6 +10,7 @@ import importlib.metadata
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,7 +26,7 @@ from pydantic import BaseModel, ConfigDict
 import xcraft
 from xcraft import branches, process
 from xcraft.builds import buildkey
-from xcraft.builds.cache import cached_builds, is_dev_build
+from xcraft.builds.cache import NOCHECK, cached_builds, is_dev_build
 from xcraft.display import activity
 from xcraft.distribution.iso import cached_iso
 from xcraft.machines.hosts import Host, connected, ssh_host
@@ -435,25 +436,53 @@ def on_builder(project: Project, name: str, builds: dict[str, Path]) -> OnBuilde
     )
 
 
+_BUILT = """cd {copy}/.xcraft/cache/builds || exit 1
+for build in */{arch}/*/*; do
+    [ -d "$build" ] || continue
+    if [ -e "$build/{nocheck}" ]; then echo "untested $build"; else echo "tested $build"; fi
+done
+"""
+"""The cached builds of an architecture a copy has, by path, whether they were made with the tests of their specs or
+not, see xcraft.builds.cache.untested()."""
+
+
+def _copy_builds_back(project: Project, copy: _Copy) -> None:
+    """Copy back from `copy` its builds of the architecture of `project` missing here, or made here without the tests of
+    their specs, but with them there, moved into the cache once all came: a directory there is a finished build.
+    """
+    script = _BUILT.format(copy=copy.remote, arch=project.arch, nocheck=NOCHECK)
+    found = [line.split(" ", 1) for line in process.run(copy.host.ssh(script), capture=True).stdout.splitlines()]
+    cache = project.state / "cache/builds"
+    wanted = [
+        path
+        for tested, path in found
+        if not (cache / path).exists() or (tested == "tested" and (cache / path / NOCHECK).exists())
+    ]
+    if not wanted:
+        return
+    with project.tmp_dir("builds-back") as work:
+        (work / "paths").write_text("".join(f"{path}\n" for path in wanted))
+        source = f"{copy.destination}/.xcraft/cache/builds/"
+        _rsync(copy.host, "-r", f"--files-from={work / 'paths'}", source, f"{work}/builds/")
+        for path in wanted:
+            (cache / path).parent.mkdir(parents=True, exist_ok=True)
+            if (cache / path).exists():
+                (cache / path).rename(work / "replaced")
+            (work / "builds" / path).rename(cache / path)
+            shutil.rmtree(work / "replaced", ignore_errors=True)
+
+
 def _copy_back(project: Project, name: str, copy: _Copy, marker: str) -> None:
-    """Copy back from the copy of the checkout on the builder `name` its builds of the architecture, the logs of the
-    builds it made, the counters, the lock and xcraft.builds, as they are then.
+    """Copy back from the copy of the checkout on the builder `name` its builds of the architecture, see
+    _copy_builds_back(), the logs of the builds it made, the counters, the lock and xcraft.builds, as they are then.
 
     The logs are those written since the start of the command, by their times there, newer than its `marker`, see
     _marker(): not those of earlier builds there, which would replace newer ones here, like those of another
     architecture, or of another command running there meanwhile.
     """
     with activity(f"copying the builds back from {name}"):
-        (project.state / "cache/builds").mkdir(parents=True, exist_ok=True)
-        arch = ["--include=/*/", f"--include=/*/{project.arch}/***", "--exclude=*"]
         host, destination = copy.host, copy.destination
-        _rsync(
-            host,
-            "--ignore-missing-args",
-            *arch,
-            f"{destination}/.xcraft/cache/builds/",
-            f"{project.state}/cache/builds/",
-        )
+        _copy_builds_back(project, copy)
         written = f"cd {copy.remote} && {{ find .xcraft/logs -maxdepth 1 -name '[!_.]*.log' -newer {marker}"
         written += f" -printf '%f\\n' 2>/dev/null; rm -f {marker}; }}"  # none when the command never started
         logs = [f"--include=/{log}" for log in process.run(host.ssh(written), capture=True).stdout.split()]
