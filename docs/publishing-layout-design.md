@@ -360,6 +360,8 @@ rebuilds only the patched package.
     bucket;
   - **a publication listed but not readable,** its manifest or its inputs, fails the pruning, which removes nothing:
     what it needs is unknown, and the listing and the reads have different URLs;
+  - **a snapshot without its manifest,** of a publication interrupted, or which lost it, keeps the builds with a package
+    of the same name and size as one of its own, and the ISOs of the same size, with a warning, until it is removed;
   - **removed:** the other build trees, their manifest, their generations and their public key, and the generations
     of the kept trees that their last manifest does not have, which are garbage already;
   - **the ISOs pushed,** `isos/` of the internal tree, which the snapshots of the ISOs copy, the same way: kept by

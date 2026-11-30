@@ -765,6 +765,13 @@ def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> No
     assert f"{upload.INPUTS} cannot be read" in " ".join(output.split())
     remote.upload(storage, f"{inputs}/{moved}", tmp_path / upload.INPUTS)
     assert remote.listing(storage, f"{unpublished}/")
+    # a snapshot which lost its manifest keeps what is like its files: the build of a.rpm, of the same size
+    remnant = "repos/9.0/incoming/2020-01-01"
+    remote.upload(storage, f"{remnant}/base/{ARCH}/a.rpm", tmp_path / "a.rpm")
+    found = prune.pruned(storage, 0, datetime.now(UTC) + timedelta(days=1))
+    assert unpublished not in found.trees
+    assert again in found.trees  # of b.rpm
+    remote.delete(storage, [f"{remnant}/base/{ARCH}/a.rpm"])
     # without grace, what no publication has goes: the published builds stay
     code, output = xcraft("prune", "--to", "main", "--keep-days", "0")
     assert code == 0, output

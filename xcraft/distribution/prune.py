@@ -17,7 +17,10 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple, NoReturn
 
+from rich.markup import escape
+
 from xcraft.builds.cache import BUILDS, BuildError
+from xcraft.display import console
 from xcraft.distribution import upload
 from xcraft.distribution.iso import ISOS
 from xcraft.process import sha256_of, thread_pool
@@ -60,6 +63,11 @@ def _packages(files: dict[str, str], suffix: str) -> set[str]:
     return {digest for f, digest in files.items() if f.endswith(suffix)}
 
 
+def _ancestors(path: str) -> list[str]:
+    """Return the directories `path` is in, the nearest first."""
+    return [str(d) for d in PurePosixPath(path).parents][:-1]
+
+
 def _unreadable(path: str) -> NoReturn:
     msg = f"{path} cannot be read: nothing is removed, as it may need any build or ISO"
     raise BuildError(msg)
@@ -86,21 +94,36 @@ def _inputs(storage: Remote, tree: str) -> dict[str, str]:
             _unreadable(f"{root}/{upload.INPUTS}")
 
 
-def _published(storage: Remote, published: str, suffix: str) -> set[str]:
-    """Return the SHA-256 of the packages, or ISOs, by their `suffix`, of the publications of the storage, `published`
-    below, and of what their latest snapshots were made from: it raises when one of those listed cannot be read.
+_Likeness = tuple[str, int]
+"""What tells a file of a snapshot without a manifest, see _likeness()."""
+
+
+def _likeness(path: str, entry: remote.Entry) -> _Likeness:
+    """Return what the file `path` of a build, or of an ISO pushed, and its copy in a snapshot have the same, but their
+    contents: the name of a package, and the size, as an ISO is named when it is published.
     """
-    tree_paths = trees_of(listing(storage, f"{published}/"))
+    return PurePosixPath(path).name if path.endswith(".rpm") else "", entry[0]
+
+
+def _published(storage: Remote, published: str, suffix: str) -> tuple[set[str], set[_Likeness]]:
+    """Return the SHA-256 of the packages, or ISOs, by their `suffix`, of the publications of the storage, `published`
+    below, and of what their latest snapshots were made from: it raises when one of those listed cannot be read. With
+    the likeness of those of the snapshots without a manifest, like those of a publication interrupted, or lost.
+    """
+    files = listing(storage, f"{published}/")
+    tree_paths = trees_of(files)
+    known = set(tree_paths)
+    others = {f: e for f, e in files.items() if f.endswith(suffix) and known.isdisjoint(_ancestors(f))}
+    for tree in sorted({"/".join(f.split("/")[:4]) for f in others}):  # <kind>/<release>/<stage>/<snapshot>
+        console.print(f"[yellow]{escape(tree)} has no manifest[/]: the builds and ISOs like its files are kept")
     inputs = trees_of(listing(storage, f"{upload.inputs_tree(published)}/"))
     with thread_pool(remote.REQUESTS) as pool:
         manifests = list(pool.map(lambda tree: _snapshot(storage, tree), tree_paths))
         made = list(pool.map(lambda tree: _inputs(storage, tree), inputs))
-    return {digest for files in [*manifests, *made] for digest in _packages(files, suffix)}
-
-
-def _ancestors(path: str) -> list[str]:
-    """Return the directories `path` is in, the nearest first."""
-    return [str(d) for d in PurePosixPath(path).parents][:-1]
+    return (
+        {digest for files in [*manifests, *made] for digest in _packages(files, suffix)},
+        {_likeness(f, e) for f, e in others.items()},
+    )
 
 
 def pruned(storage: Remote, keep_days: int, now: dt.datetime) -> Pruned:
@@ -120,7 +143,7 @@ def _pruned(storage: Remote, prefix: str, published_in: str, suffix: str, since:
     """Return what pruning the trees below `prefix` removes, those whose files of `suffix` no publication of
     `published_in` has, and the garbage, older than `since`, see pruned().
     """
-    files, published = listing(storage, f"{prefix}/"), _published(storage, published_in, suffix)
+    files, (published, like) = listing(storage, f"{prefix}/"), _published(storage, published_in, suffix)
     tree_paths = trees_of(files)
     with thread_pool(remote.REQUESTS) as pool:
         manifests = dict(
@@ -131,9 +154,14 @@ def _pruned(storage: Remote, prefix: str, published_in: str, suffix: str, since:
         below.setdefault(next((d for d in _ancestors(f) if d in manifests), None), []).append(f)
     removed, garbage = [], [f for f in below.get(None, []) if files[f][1] < since]
     for tree, found in manifests.items():
-        if files[f"{tree}/{trees.MANIFEST}"][1] >= since or (found and published & _packages(found[1], suffix)):
-            root, kept = found or (tree, {})
-            used = {f"{root}/{f}" for f in kept} | {f"{tree}/{trees.MANIFEST}"}
+        copied = {f"{found[0]}/{f}" for f in found[1] if f.endswith(suffix)} & files.keys() if found else set()
+        if (
+            files[f"{tree}/{trees.MANIFEST}"][1] >= since
+            or (found and published & _packages(found[1], suffix))
+            or any(_likeness(f, files[f]) in like for f in copied)
+        ):
+            root, names = found or (tree, {})
+            used = {f"{root}/{f}" for f in names} | {f"{tree}/{trees.MANIFEST}"}
             garbage += [f for f in below[tree] if f not in used and files[f][1] < since]
         else:
             removed.append(tree)
