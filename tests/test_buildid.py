@@ -439,6 +439,12 @@ def should_skip_spec_tests_only_for_development_builds(root: Path) -> None:
     assert "~1.dev" in development.name
     assert "with-deps-checked" not in (development / "build.log").read_text()
     assert xcraft("build", "with-deps", "--nocheck") == (0, "2 cached\n")
+    # as their previews say: made again without it only, and not ready until then
+    assert xcraft("build", "with-deps", "--nocheck", "--dry-run") == (0, "0 to build, 2 cached\n")
+    assert "1 to build" in xcraft("build", "with-deps", "--dry-run")[1]
+    shown, counts = xcraft("status")[1].splitlines()
+    assert (shown.split()[0], shown.split()[-1]) == ("with-deps", "untested")
+    assert counts == "1 untested, 1 ready"
     # the builds with the tests make it again, which fails, keeping it for those without
     assert xcraft("build", "with-deps", "-n")[1].startswith("build    with-deps")
     code, output = xcraft("build", "with-deps")

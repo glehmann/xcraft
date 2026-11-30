@@ -229,17 +229,28 @@ def _record_cached(project: Project, dev: str | None) -> tuple[dict[str, str], d
 
 
 def planned(
-    project: Project, targets: list[str], *, with_deps: bool = True, dev: str | None = None, fetch: Fetch = "all"
+    project: Project,
+    targets: list[str],
+    *,
+    with_deps: bool = True,
+    dev: str | None = None,
+    nocheck: bool = False,
+    fetch: Fetch = "all",
 ) -> Plan:
     """Return the plan of the builds of `targets` and, unless `with_deps` is false, what they need, see build(), with
     what rpm generated for the cached builds recorded first: those cached without the tests of their specs are built
-    again.
+    again, but the development builds with `nocheck`.
     """
     if dev is None:
         links.check_none(project, "final builds")
-    keys = _record_cached(project, dev)[0]
+    keys, _, autorev = _record_cached(project, dev)
     order = build_order(project.deps, targets, with_deps=with_deps)
-    to_build = [n for n in order if not cached_build(project, n, keys[n]).exists() or untested(project, n, keys[n])]
+    to_build = [
+        n
+        for n in order
+        if not cached_build(project, n, keys[n]).exists()
+        or (untested(project, n, keys[n]) and not (nocheck and n in autorev))
+    ]
     stored = set()
     if fetch != "none" and project.config.remote:
         try:

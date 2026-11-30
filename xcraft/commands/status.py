@@ -13,7 +13,7 @@ from rich.table import Table
 
 from xcraft.buildenv.container import image_tag
 from xcraft.builds import buildid, buildkey, progress, scheduler
-from xcraft.builds.cache import cached_build, has_normal_build, is_dev_build, release_suffix
+from xcraft.builds.cache import NOCHECK, cached_build, has_normal_build, is_dev_build, release_suffix, untested
 from xcraft.builds.devbuilds import dev_keys
 from xcraft.commands import Arch, Dev, Final, Maintenance, dev_ident, package_argument, prepared_project
 from xcraft.display import console, hint, messages, print_wide
@@ -28,6 +28,7 @@ _STYLES = {
     "error": "red",
     "building": "yellow",
     "queued": "cyan",
+    "untested": "bright_yellow",
     "ready": "green",
     "built there": "blue",
     "fetchable": "bright_green",
@@ -126,6 +127,7 @@ def _state(
         "error": lambda: bool(project.packages[name].error),
         "building": lambda: progress.building(project, name) or name in there.building,
         "queued": lambda: name in queue,
+        "untested": (build / NOCHECK).exists,
         "ready": build.exists,
         "built there": lambda: name in there.built,
         "fetchable": lambda: name in stored,
@@ -152,7 +154,8 @@ def status(
 
     The version has the build number, and the development build suffix of those whose build ID is not the main branch's,
     unless --final. The states: error (the spec cannot be parsed), building, queued (by a running build, here or on the
-    builder of the architecture), ready (built or fetched, in the cache), built there (on the builder, not back yet),
+    builder of the architecture), untested (built with --nocheck, in the cache, which
+    a build without it makes again), ready (built or fetched, in the cache), built there (on the builder, not back yet),
     fetchable (in the remote storage, which xcraft build fetches, unless --local), outdated (only older versions are),
     and missing.
 
@@ -178,7 +181,7 @@ def status(
         name
         for name in [*progress.queued(project), *there.queued]
         if name in keys  # not those of another checkout of the builder's, like of a package removed here
-        and not cached_build(project, name, keys[name]).exists()
+        and (untested(project, name, keys[name]) or not cached_build(project, name, keys[name]).exists())
     ]
     stored = _stored(project, shown, keys, builds, there, queue) if not local else set()
     table = Table(box=None, pad_edge=False, show_header=False)

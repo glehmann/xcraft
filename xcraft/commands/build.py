@@ -213,7 +213,8 @@ def build(
     if with_dependents:
         names += sorted(dependents(project.deps, names) - set(names))
     if dry_run:
-        _show_plan(project, scheduler.planned(project, names, with_deps=not no_deps, dev=ident, fetch=fetch))
+        plan = scheduler.planned(project, names, with_deps=not no_deps, dev=ident, nocheck=nocheck, fetch=fetch)
+        _show_plan(project, plan)
         return
     sign_builds(project, key, final=ident is None)
     with project.exclusive():

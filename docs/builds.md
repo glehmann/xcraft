@@ -355,7 +355,7 @@ the same lines show, and every minute each build still running, with the last li
 
 `--nocheck`, for `xcraft build`, `repo`, `iso` and `boot`, builds the packages without running the tests of their
 specs: rpmbuild skips `%check`, with the same build roots, for faster iterations. Those builds are cached with a
-`nocheck` mark: the builds without `--nocheck` make them again, with their tests, `xcraft push` never pushes them, and
+`nocheck` mark: the builds without `--nocheck` make them again, with their tests, `xcraft status` shows them untested, `xcraft push` never pushes them, and
 the ISOs made with them are cached apart. The packages fetched from the remote storage keep their builds, made with
 their tests. It cannot be used with `--final`.
 
