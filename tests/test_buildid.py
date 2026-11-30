@@ -271,6 +271,41 @@ def should_number_maintenance_fixes_between_releases(root: Path) -> None:
     assert version("trivial") == "1.0-1+b1.2.xcpng8.99"
 
 
+def should_number_the_branches_of_an_older_version_against_its_own_branch(root: Path) -> None:
+    commit_base(root)
+    # 9.0 forked from master, numbered against itself: its xcraft.toml names it, like the dist tags tell the versions
+    # apart, and master's names it too, for a merge of 9.0 not to bring 9.0's
+    config = root / "xcraft.toml"
+    git(root, "checkout", "-qb", "9.0")
+    config.write_text(f'main_branch = "9.0"\n{config.read_text()}')
+    git(root, "commit", "-qam", "9.0")
+    git(root, "checkout", "-q", "master")
+    config.write_text(f'main_branch = "master"  # 9.1\n{config.read_text()}')
+    edit(root, "9.1", name="with-deps")
+    assert update() == {"trivial": 1, "with-deps": 2}
+    git(root, "commit", "-qam", "9.1")
+    # its own numbers, whatever master's
+    git(root, "checkout", "-q", "9.0")
+    edit(root, "9.0")
+    assert update() == {"trivial": 2, "with-deps": 2}
+    git(root, "commit", "-qam", "9.0 fix")
+    locked()
+    released = git(root, "rev-parse", "HEAD")
+    edit(root, "9.0 after its release")
+    assert update() == {"trivial": 3, "with-deps": 3}
+    git(root, "commit", "-qam", "9.0 after its release")
+    # its branches against it
+    git(root, "checkout", "-qb", "feature")
+    edit(root, "feature")
+    assert update() == {"trivial": 4, "with-deps": 4}
+    git(root, "checkout", "-q", "--", ".")
+    # and a fix of its release, on a maintenance branch, after its numbers there
+    git(root, "checkout", "-qb", "maint/9.0", released)
+    git(root, "checkout", "-qb", "hotfix")
+    edit(root, "hotfix")
+    assert update() == {"trivial": "2.1", "with-deps": "2.1"}
+
+
 def should_identify_the_commit_of_the_checkout(root: Path) -> None:
     project = Project.find()
     assert branches.commit(project) is None  # out of git
