@@ -523,7 +523,7 @@ def should_update_a_tree_when_some_of_its_files_fail_to_download(
         return download(storage, path, dest, **kwargs)
 
     monkeypatch.setattr(remote, "download", failing)
-    assert trees.update_tree(Project.find(), prefix, root / "dest", lambda *_: True)
+    assert trees.update_tree(Project.find(), prefix, root / "dest", lambda *_: True) == 1
     assert [p.name for p in (root / "dest").iterdir()] == ["good"]
 
 
@@ -659,6 +659,26 @@ def should_fetch_compiler_caches_from_dev_when_main_is_unreachable(root: Path) -
     code, output = xcraft("fetch", "ccache", "trivial")
     assert code == 0, output
     assert (cache / "0/entry").read_text() == "cached object"
+
+
+def should_push_again_the_compiler_cache_entries_the_storage_lost(root: Path) -> None:
+    storage, cache = Project.find().config.remote["main"], root / ".xcraft/ccache/with-deps"
+    (cache / "0").mkdir(parents=True, exist_ok=True)
+    for name in ("kept", "lost"):
+        (cache / "0" / name).write_text(name)
+    assert xcraft("push", "ccache", "with-deps", "--to", "main")[0] == 0
+    remote.delete(storage, [f".xcraft/ccache/9.0/{ARCH}/with-deps/0/lost"])
+    shutil.copytree(cache, kept := root / "kept")
+    shutil.rmtree(cache)
+    code, output = xcraft("fetch", "ccache", "with-deps")
+    assert code == 0, output
+    assert "1 entries of the ccache of with-deps could not be downloaded" in output
+    assert not (cache / "0/lost").exists()
+    shutil.copytree(kept, cache, dirs_exist_ok=True)
+    assert xcraft("push", "ccache", "with-deps", "--to", "main")[0] == 0
+    shutil.rmtree(cache)
+    assert xcraft("fetch", "ccache", "with-deps") == (0, "↓ with-deps\n1 fetched\n")
+    assert (cache / "0/lost").read_text() == "lost"
 
 
 def should_refuse_to_push_without_the_dev_bucket(root: Path) -> None:

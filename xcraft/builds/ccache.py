@@ -99,7 +99,8 @@ def push(project: Project, storage: Remote, name: str, *, signer: Signer | None)
     signer = trees.required_signer(signer)  # before uploading anything
     since = int(float(last.read_text())) if (last := cache / _LAST_BUILD).exists() else 0
     prefix = remote_path(project, name)
-    stored = trees.read_manifest(storage, prefix, trusted=signer)
+    there = set(remote.listing(storage, f"{prefix}/"))  # not those it lost
+    stored = {f: d for f, d in trees.read_manifest(storage, prefix, trusted=signer).items() if f in there}
     with project.exclusive():  # the builds use the cache, which this changes
         used = sorted(
             path.relative_to(cache).as_posix()
@@ -135,8 +136,8 @@ def push(project: Project, storage: Remote, name: str, *, signer: Signer | None)
 
 
 def fetch(project: Project, name: str) -> bool:
-    """Add to the local compiler cache of `name` the entries of the storage it does not have, and return whether the
-    storage has one.
+    """Add to the local compiler cache of `name` the entries of the storage it does not have, telling how many could not
+    be downloaded, and return whether the storage has one.
     """
     cache = local_path(project, name)
 
@@ -148,14 +149,16 @@ def fetch(project: Project, name: str) -> bool:
 
     start = time.time()
     with activity(f"downloading the ccache of {name}") as on_line:
-        found = trees.update_tree(project, remote_path(project, name), cache, wanted, on_line)
+        skipped = trees.update_tree(project, remote_path(project, name), cache, wanted, on_line)
+    if skipped:
+        console.print(f"[yellow]{skipped} entries of the ccache of {name} could not be downloaded[/]")
     # dated before the last build, which did not use them, to push those it used only
     if (last := cache / _LAST_BUILD).exists():
         before = float(last.read_text()) - 1
         for path in cache.rglob("*"):
             if path.is_file() and path.stat().st_mtime >= start:
                 os.utime(path, (before, before))
-    return found
+    return skipped is not None
 
 
 def fetch_missing(project: Project, name: str) -> None:

@@ -388,14 +388,15 @@ def update_tree(
     dest: Path,
     wanted: Callable[[str, str], bool],
     on_line: Callable[[str], None] = lambda _: None,
-) -> bool:
+) -> int | None:
     """Download into the directory `dest`, remote.MANY at once, the files of the trusted tree `prefix`, from main or
-    dev, that `wanted` takes, by path and SHA-256, and return whether a storage has it. Each file is checked against the
-    signed manifest, then renamed into `dest`: those missing, corrupted or failing to download are skipped.
+    dev, that `wanted` takes, by path and SHA-256, and return how many were skipped, those missing, corrupted or failing
+    to download, or None when no storage has it. Each file is checked against the signed manifest, then renamed into
+    `dest`.
     """
     found = _first(project, lambda s: (s, m) if (m := _manifest(s, prefix, _own(project))) is not None else None)
     if found is None:
-        return False
+        return None
     storage, (root, manifest) = found
     dest.mkdir(parents=True, exist_ok=True)
     # next to it, to rename them there
@@ -403,22 +404,23 @@ def update_tree(
         names = [name for name, digest in manifest.items() if wanted(name, digest)]
         progress = TreeProgress(on_line, len(names), _total(storage, prefix, names))
 
-        def fetch(name: str) -> None:
+        def fetch(name: str) -> bool:
             part = Path(tmp) / name
             try:
                 found = remote.download(storage, f"{root}/{name}", part, report=progress.report(name))
             except remote.RemoteError as e:  # one of many, which the others need not wait for
                 log.warning("skipping %s/%s: %s", prefix, name, e)
-                return
+                return False
             finally:
                 progress.done(name)
-            if found and sha256_of(part) == manifest[name]:
-                (dest / name).parent.mkdir(parents=True, exist_ok=True)
-                part.rename(dest / name)
+            if not found or sha256_of(part) != manifest[name]:
+                return False
+            (dest / name).parent.mkdir(parents=True, exist_ok=True)
+            part.rename(dest / name)
+            return True
 
         with thread_pool(remote.MANY) as pool:
-            list(pool.map(fetch, names))
-    return True
+            return list(pool.map(fetch, names)).count(False)
 
 
 def required_signer(signer: Signer | None) -> Signer:
