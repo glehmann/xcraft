@@ -172,6 +172,29 @@ The maintenance branches of `embargo_branches`, like `embargo/*`, and their bran
 embargo: their builds go to the private remote storage only, see [Remote storage](remote-storage.md), and
 [the design](embargo-design.md), for their release.
 
+## Version branches
+
+The versions still supported but the next one have branches named after them, like `9.0`, while master makes the
+next one, like 9.1. Each is numbered against itself, the `main_branch` of its `xcraft.toml`, and its maintenance
+branches, of the same patterns, fork from it, are numbered against it, and are merged into it: `xcraft maint start`
+names them after `[publish] release`, like `maint/9.0`. Their numbers may be master's for other builds: the dist tag
+of each version, of its macros, see `macro_files` in [How it works](how-it-works.md), tells their releases apart, and
+a version is upgraded to the next one by the installer, which installs its packages again. A fix of several versions
+is cherry-picked from one to the others, each numbering its builds, rather than merged. The publications of each
+version are in `repos/<release>/` and `isos/<release>/`, and its compiler caches in `ccache/<release>/`.
+
+Making the branch of a version, when master moves to the next one:
+
+1. the branch, like `9.0`, at master's commit, with `main_branch = "9.0"` in its `xcraft.toml`;
+2. on master, the next version: its dist tag and the version of the distribution, like `%xcpng_version 9.1` in the
+   macro file of xcp-ng-release, `[publish] release`, `[iso] version` and `volid`; and the line of `main_branch`
+   changed too, like `main_branch = "master"  # 9.1`, so that a merge of the version branch into master conflicts
+   there, rather than bringing its `main_branch`;
+3. on the version branch, once the upstream distribution makes its next minor release, if the version stays on its
+   own: its repositories at their frozen copies, like `https://vault.almalinux.org/10.0/BaseOS/{arch}/os/` and the
+   archive of EPEL's, for its lock to be updated still. Its pinned packages are in the upstream copy of the remote
+   storage meanwhile.
+
 ## Development builds
 
 While working on a package, a developer installs several builds of it on the same test host. Each one must upgrade
