@@ -196,6 +196,15 @@ def _pins_list(pins: dict[str, Pin]) -> str:
     return "".join(f"{name} {pin.text()}\n" for name, pin in sorted(pins.items()))
 
 
+def macro_files(project: Project) -> dict[str, str]:
+    """Return the texts of the macro_files of xcraft.toml, by path. Raise when one is missing."""
+    try:
+        return {path: (project.root / path).read_text() for path in project.config.macro_files}
+    except FileNotFoundError as e:
+        msg = f"no macro file {e.filename}: see macro_files in xcraft.toml"
+        raise RuntimeError(msg) from None
+
+
 def _macro_files(project: Project) -> dict[str, str]:
     """Return the files of the macros of the builds, by name, which the image has for its tools too, see parse.py, but
     macros.archives, of the root only.
@@ -203,7 +212,8 @@ def _macro_files(project: Project) -> dict[str, str]:
     macros = project.config.macros
     return {
         "rpmbuild": (BUILDENV / "rpmbuild").read_text(),
-        "macros.xcraft": "".join(f"%{name} {value}\n" for name, value in sorted(macros.items()) if value is not False),
+        "macros.xcraft": "".join(macro_files(project).values())
+        + "".join(f"%{name} {value}\n" for name, value in sorted(macros.items()) if value is not False),
         "undefined.list": "".join(f"{name}\n" for name, value in sorted(macros.items()) if value is False),
     }
 

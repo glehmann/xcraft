@@ -294,6 +294,9 @@ class Config(BaseModel):
     """Platforms of the builds: xcraft works on one at a time, see Project.find()."""
     repos: dict[str, Repo]
     """The only repositories of the build environment, with the local builds."""
+    macro_files: list[str] = []
+    """Files of RPM macros of the build environment, by path in the project, like those a package of the project
+    installs, for the builds made without xcraft: before `macros`, which override them."""
     macros: dict[str, str | Literal[False]] = {}
     """RPM macros of the build environment: false undefines one of rpm's configuration, which a macro file cannot."""
     packages: list[str] = []

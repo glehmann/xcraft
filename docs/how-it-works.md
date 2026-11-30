@@ -58,6 +58,7 @@ platforms = ["linux/amd64/v2", "linux/arm64"]   # the platforms of the builds, o
 packages = ["rpm-build", "redhat-rpm-config", ...]   # the root of the builds: what specs may assume
 same_version = [["kernel", "kernel-headers"]]   # updated together by xcraft bump --version
 main_branch = "master"                 # the branch the build IDs are numbered against, master by default
+macro_files = ["base/xcp-ng-release/macros.dist"]   # files of RPM macros of the build environment, before [macros]
 [ccache_size]                          # the maximum size of the compiler cache of packages, 5G by default
 kernel = "20G"
 [macros]                               # RPM macros of the build environment

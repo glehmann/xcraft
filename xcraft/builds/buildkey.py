@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from xcraft.buildenv.buildlock import load_builds, locked_packages
-from xcraft.buildenv.container import BUILDENV
+from xcraft.buildenv.container import BUILDENV, macro_files
 from xcraft.buildenv.graph import build_deps, reachable
 from xcraft.buildenv.localrepo import REPO_FILE
 from xcraft.buildenv.lock import cached_lock
@@ -107,6 +107,8 @@ def recipe(project: Project) -> str:
                 # the packages of the root, not those of the image around it: its tools do not make the builds
                 sorted(config.packages),
                 config.macros,
+                # only when given: the keys of the projects without stay the same
+                *([macro_files(project)] if config.macro_files else []),
                 config.release_suffixes,
                 {name: extra.model_dump() for name, extra in config.extra_upstream.items()},
                 # but where the source packages are published from, and the keys checking the signatures
