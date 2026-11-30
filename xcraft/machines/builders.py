@@ -27,6 +27,7 @@ import xcraft
 from xcraft import branches, process
 from xcraft.builds import buildkey
 from xcraft.builds.cache import NOCHECK, cached_builds, is_dev_build
+from xcraft.builds.devbuilds import dev_counter
 from xcraft.display import activity
 from xcraft.distribution.iso import cached_iso
 from xcraft.machines.hosts import Host, connected, ssh_host
@@ -292,8 +293,9 @@ class _Copy(NamedTuple):
     """Where the copy is, relative to the home of the user of the builder."""
     prefix: list[str]
     """The command of the xcraft of the builder."""
-    maintenance: str | None
-    """The branch the builds are numbered against, when one is named, see xcraft.branches.named()."""
+    env: dict[str, str]
+    """The environment of the xcraft of the builder, which ssh does not give it: $XCRAFT_MAINTENANCE, the branch the
+    builds are numbered against, when one is named, see xcraft.branches.named(), and $XCRAFT_DEV_COUNTER, if any."""
     source_trees: dict[str, tuple[Path, str]]
     """The source trees the packages are linked to, and where they are pushed there, by package, see
     _copy_source_trees()."""
@@ -307,9 +309,9 @@ class _Copy(NamedTuple):
         """Return the shell script running the xcraft `command` in the copy, touching `marker` first, if given, see
         _copy_back().
         """
-        named = f"XCRAFT_MAINTENANCE={shlex.quote(self.maintenance)} " if self.maintenance else ""
+        env = "".join(f"{name}={shlex.quote(value)} " for name, value in self.env.items())
         touch = f"touch {marker} && " if marker else ""
-        return f"cd {self.remote} && {touch}PATH=$HOME/.local/bin:$PATH XCRAFT_PROJECT=$PWD {named}" + shlex.join(
+        return f"cd {self.remote} && {touch}PATH=$HOME/.local/bin:$PATH XCRAFT_PROJECT=$PWD {env}" + shlex.join(
             [*self.prefix, *command]
         )
 
@@ -362,9 +364,12 @@ def _copied(project: Project, name: str) -> Generator[_Copy]:
     The copy is the working tree, the files git has and those it does not ignore, with .git, for the build IDs, its
     repository for a worktree, see _copy_git(), but not .xcraft/, which the builder keeps, with its caches, and the
     source trees the packages are linked to, see _copy_source_trees(). Its builds are numbered against the branch of
-    this checkout, when one is named, see xcraft.branches.named(), which the copy may not tell, like a bookmark of jj.
+    this checkout, when one is named, see xcraft.branches.named(), which the copy may not tell, like a bookmark of jj,
+    with the counter of the development builds, when one is given.
     """
     remote = f"{ROOT}/{project.id}"
+    env = {"XCRAFT_MAINTENANCE": branches.named(project), "XCRAFT_DEV_COUNTER": dev_counter()}
+    env = {variable: str(value) for variable, value in env.items() if value}
     with tempfile.TemporaryDirectory(prefix="xcraft-builder-") as tmp, connected(ssh_host(name)) as host:
         with activity(f"checking {name}"):
             check(host)
@@ -380,7 +385,7 @@ def _copied(project: Project, name: str) -> Generator[_Copy]:
                     _rsync(host, "--relative", *(f"{project.root}/./.xcraft/{p}" for p in state), f"{destination}/")
                 source_trees = _copy_source_trees(project, host, remote)
                 xcraft_command = _xcraft(host, Path(tmp))
-            copy = _Copy(host, remote, xcraft_command, branches.named(project), source_trees)
+            copy = _Copy(host, remote, xcraft_command, env, source_trees)
             with activity(f"checking the xcraft of {name}"):
                 if (there := copy.keys("--recipe")["recipe"]) != (here := buildkey.recipe(project)):
                     msg = (

@@ -86,7 +86,7 @@ Through one SSH connection, with its control socket, like `xcraft repo --host`:
 5. **The build.** `xcraft build --arch aarch64 <packages> --dev <ident> --local`, with the options of the command,
    over SSH, its output streamed, with `XCRAFT_PROJECT` set, and `XCRAFT_MAINTENANCE` naming the branch the builds
    are numbered against when the checkout names one, like a bookmark of jj, which the copy, without `.jj/`, cannot
-   tell.
+   tell, and `XCRAFT_DEV_COUNTER`, when it is set here.
    The host fetches what it needs as any checkout: the source archives, the final builds of the dependencies and the
    resolutions from the remote storage, its credentials not needed for that; the compiler caches too. It keeps its
    caches: the next build of the kernel finds its objects.

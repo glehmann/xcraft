@@ -143,8 +143,9 @@ def should_bring_back_from_the_builder_whole_builds_and_the_tested_ones(
 
 
 def should_send_the_builder_the_development_builds_and_the_source_archives_it_lacks(
-    root: Path, builder: Path, build_environment: Path
+    root: Path, builder: Path, build_environment: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("XCRAFT_DEV_COUNTER", "867")  # of the builds there too
     # development builds, which the remote storage never has
     commit_base(root)
     git(root, "checkout", "-qb", "feature")
@@ -164,7 +165,7 @@ def should_send_the_builder_the_development_builds_and_the_source_archives_it_la
     assert code == 0, output
     project = Project.find()
     keys = json.loads(xcraft("keys", "--dev", "dev")[1])["keys"]
-    assert "~" in keys["trivial"]
+    assert keys["trivial"].endswith("~867.dev")
     assert (copy / cached_build(project, "trivial", keys["trivial"]).relative_to(root)).is_dir()
     assert not (copy / ".xcraft/logs/trivial.log").exists()
     assert (copy / f".xcraft/cache/sources/{digest}/trivial-1.0.tar.gz").read_bytes() == archive

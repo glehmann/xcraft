@@ -347,6 +347,7 @@ SSH = """#!/bin/sh
 while [ $# -gt 0 ]; do case "$1" in -o|-p|-O) shift 2;; -*) shift;; *) break;; esac; done
 shift
 [ $# -eq 0 ] && exit 0
+unset XCRAFT_DEV_COUNTER XCRAFT_MAINTENANCE  # not forwarded
 cd "$BUILDER_HOME" && PATH="${BUILDER_PATH:-$PATH}" exec /bin/sh -c "$*"
 """
 RSYNC = """#!/bin/sh
