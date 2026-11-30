@@ -17,7 +17,7 @@ from xcraft.packaging.release import (
     set_version,
     update_specs,
 )
-from xcraft.packaging.sources import archive_name
+from xcraft.packaging.sources import archive_name, read_manifest, write_manifest
 from xcraft.project import Project
 
 if TYPE_CHECKING:
@@ -129,6 +129,20 @@ def should_refuse_a_bump_which_does_not_increase_the_release(tmp_path: Path, bui
     with pytest.raises(ValueError, match="a: its version and release did not increase, 1-7 then 1-7"):
         _bump(project, ["a"])
     assert (project.root / "base/a/a.spec").read_text() == spec
+
+
+def should_keep_the_archives_a_new_version_still_uses(tmp_path: Path, build_environment: Path) -> None:
+    for name in ("a-1.tar.gz", "a-2.tar.gz", "b-1.tar.gz", "b-2.tar.gz"):
+        (tmp_path / name).write_text(name)
+    source = f"Source0: file://{tmp_path}/%{{name}}-%{{version}}.tar.gz\n"
+    project = _project(
+        tmp_path, build_environment, {"a": _spec("a", f"{source}Source1: a-1.tar.gz\n"), "b": _spec("b", source)}
+    )
+    for name in ("a", "b"):
+        write_manifest(project.root / "base" / name / "sources", {f"{name}-1.tar.gz": "a" * 64})
+        _bump(project, [name], "2")
+    assert read_manifest(project.root / "base/a/sources").keys() == {"a-1.tar.gz", "a-2.tar.gz"}
+    assert read_manifest(project.root / "base/b/sources").keys() == {"b-2.tar.gz"}
 
 
 def should_change_nothing_when_a_bump_fails(tmp_path: Path, build_environment: Path) -> None:

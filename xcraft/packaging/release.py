@@ -15,6 +15,7 @@ from xcraft.project import write_atomically
 
 if TYPE_CHECKING:
     from datetime import date
+    from pathlib import Path
 
     from xcraft.packages import Package
     from xcraft.project import Project
@@ -127,6 +128,11 @@ def _download_archives(
 ) -> None:
     """Download the archives of the new Source0 of `names`, and put them in their sources manifests."""
     digests: dict[str, str] = {}
+
+    def manifest_of(name: str) -> Path:
+        # the file of a link, like the sources of kernel-headers, which are the kernel's
+        return (project.package_dirs[name] / "sources").resolve()
+
     for name in names:
         if "://" not in (url := after[name].source0):
             msg = f"the Source0 of {name} is not a URL, but {url or 'nothing'}: give the URL of its archive in its spec"
@@ -135,10 +141,12 @@ def _download_archives(
             with project.tmp_dir("archive") as work, activity(f"downloading {url}") as on_line:
                 process.download(url, work / archive_name(url), download_progress(on_line))
                 digests[url] = cache_source(project.source_cache, work / archive_name(url))
-        # the file of a link, like the sources of kernel-headers, which are the kernel's
-        manifest = (project.package_dirs[name] / "sources").resolve()
+        manifest = manifest_of(name)
         entries = read_manifest(manifest) if manifest.exists() else {}
-        entries.pop(archive_name(before[name].source0), None)
+        # but one its package, or another of the same manifest, has still, like as another source
+        kept = {archive_name(s) for n in after if manifest_of(n) == manifest for s in after[n].sources}
+        if (old := archive_name(before[name].source0)) not in kept:
+            entries.pop(old, None)
         write_manifest(manifest, {**entries, archive_name(url): digests[url]})
 
 
