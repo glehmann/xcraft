@@ -46,8 +46,17 @@ def verify(
         typer.Option(
             "--fix",
             help="Repair what is broken. In a remote storage: upload the file again from the local caches if they "
-            "have an identical copy, which also repairs its published copies; otherwise delete it, so that the next "
-            "push uploads it again. In the local caches: delete it, so that it is built or downloaded again.",
+            "have an identical copy, which also repairs its published copies; otherwise delete it, once confirmed "
+            "lost through S3, so that the next push uploads it again. In the local caches: delete it, so that it is "
+            "built or downloaded again.",
+        ),
+    ] = False,
+    delete_unreadable: Annotated[
+        bool,
+        typer.Option(
+            "--delete-unreadable",
+            help="With --fix, also delete from the remote storage what it fails to give while it answers about it, "
+            "like when it lost a part of it, but also while one of its nodes is down: once sure that none is.",
         ),
     ] = False,
     _maintenance: Maintenance = None,
@@ -64,8 +73,8 @@ def verify(
     It fails when something is broken, unless --fix repairs it.
     """
     project = unprepared_project()
-    if paths and remote is None:
-        msg = "the paths are those of a remote storage: give it with --remote"
+    if (paths or delete_unreadable) and remote is None:
+        msg = "the paths, and --delete-unreadable, are for a remote storage: give it with --remote"
         raise typer.BadParameter(msg)
     if remote is None:
         with activity("checking the caches"):
@@ -90,13 +99,16 @@ def verify(
         console.print(f"[bold green]✓[/] deleted {len(verifier.repair_caches(problems))}, to build or download again")
         return
     with activity("repairing"):
-        sent, removed = verifier.repair(project, storage, problems)
+        sent, removed = verifier.repair(project, storage, problems, unreadable=delete_unreadable)
     for path in sent:
         console.print(f"[green]↑[/] {escape(path)} uploaded again from the caches")
     for path in removed:
         console.print(f"[yellow]-[/] {escape(path)} deleted, for the next push to upload it again")
     if left := len(problems) - len(sent) - len(removed):
-        console.print(f"{left} not repaired: not signed by a trusted key, or published, to delete or publish again")
+        console.print(
+            f"{left} not repaired: not signed by a trusted key, or published, to delete or publish again, "
+            "or not confirmed lost, to check again, or see --delete-unreadable"
+        )
         raise typer.Exit(1)
 
 

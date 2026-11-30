@@ -8,8 +8,9 @@ the ISOs, by their image.json, and the RPMs of the builds, by their digests.
 
 A broken file of a remote storage is repaired by uploading it again from the local caches, when they have an identical
 copy, which also repairs the copies that share its data, like those of the published snapshots; otherwise its tree is
-deleted, its manifest first, for the next push to upload it again. In the local caches, it is deleted, to be built or
-downloaded again.
+deleted, its manifest first, for the next push to upload it again, once a file of it is confirmed lost through S3: not
+for a read which failed, like when the network does, or a node of the storage, unless asked to. In the local caches, it
+is deleted, to be built or downloaded again.
 """
 
 from __future__ import annotations
@@ -21,7 +22,10 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
+from rich.markup import escape
+
 from xcraft import process
+from xcraft.display import console
 from xcraft.distribution import prune
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import INTERNAL
@@ -195,10 +199,24 @@ def _cached(project: Project, tree: str, name: str, digest: str) -> Path | None:
     return found if found.is_file() and sha256_of(found) == digest else None
 
 
-def repair(project: Project, storage: Remote, problems: list[Problem]) -> tuple[list[str], list[str]]:
+def _lost(storage: Remote, path: str, digest: str, *, unreadable: bool) -> bool:
+    """Return whether the storage lost `path`, of SHA-256 `digest`, for sure, or fails to give it with `unreadable`, see
+    remote.lost().
+    """
+    try:
+        return remote.lost(storage, path, digest, unreadable=unreadable)
+    except remote.RemoteError as e:
+        console.print(f"[yellow]{escape(path)} is not known to be lost[/]: {escape(str(e))}")
+        return False
+
+
+def repair(
+    project: Project, storage: Remote, problems: list[Problem], *, unreadable: bool = False
+) -> tuple[list[str], list[str]]:
     """Repair the `problems` of `storage`, see remote_problems(), and return those sent again from the caches, and
-    those removed: the trees with a trusted manifest, and the source archives; the others, untrusted or published, are
-    left, to remove or publish again.
+    those removed, the storage having lost them, see remote.lost(): the trees with a trusted manifest, and the source
+    archives; the others, untrusted or published, are left, to remove or publish again, and so are those which only
+    could not be read, but with `unreadable` those the storage fails to give while it answers about them.
     """
     sent, removed = [], []
     for problem in problems:
@@ -215,6 +233,8 @@ def repair(project: Project, storage: Remote, problems: list[Problem]) -> tuple[
         if cached and all(cached.values()):
             remote.transfer(storage, {f: path for f, path in cached.items() if path})
             sent.append(problem.path)
+        elif not any(_lost(storage, f"{root}/{n}", manifest[n], unreadable=unreadable) for n in names if n in manifest):
+            continue
         elif problem.path.startswith(SOURCES):
             remote.delete(storage, [problem.path])
             removed.append(problem.path)

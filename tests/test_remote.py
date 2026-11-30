@@ -321,6 +321,58 @@ def should_verify_a_storage_and_repair_it_from_the_caches(
     assert xcraft("verify", "--remote", "check")[0] == 0
 
 
+def should_not_remove_what_could_only_not_be_read(root: Path, tmp_path: Path, build_signer: tuple[str, Path]) -> None:
+    storage = _check_storage(root, build_signer)
+    (archive := tmp_path / "archive.tar.gz").write_text("archive")
+    source = f".xcraft/sources/{sha256_of(archive)}/{archive.name}"
+    remote.upload(storage, source, archive)
+    # another public URL than the storage listed, or none answering
+    config = root / "xcraft.toml"
+    for url, why in (("http://localhost:1", "unreadable"), (f"{storage.url}/elsewhere", "missing")):
+        text = config.read_text()
+        config.write_text(text.replace(f'url = "{storage.url}"', f'url = "{url}"'))
+        code, output = xcraft("verify", "--remote", "check", "--fix")
+        assert code == 1, output
+        assert f"✗ {source}: {why}" in output
+        assert "1 not repaired" in output
+        config.write_text(text)
+    assert xcraft("verify", "--remote", "check") == (0, "✓ nothing broken\n")
+    # nor when S3 does not answer either
+    unreachable = storage.model_copy(update={"s3_endpoint": "http://localhost:1"})
+    with pytest.raises(remote.RemoteError):
+        remote.lost(unreachable, source, sha256_of(archive))
+
+
+def should_take_what_a_storage_fails_to_give_for_lost_only_when_asked(root: Path) -> None:
+    class Failing(http.server.BaseHTTPRequestHandler):
+        """A storage having its files, but failing in the middle of them, like when it lost a block, or a node."""
+
+        def do_HEAD(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Length", "1000")
+            self.end_headers()
+
+        def do_GET(self) -> None:
+            self.do_HEAD()
+            self.wfile.write(b"the start")
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            pass
+
+    with http.server.ThreadingHTTPServer(("localhost", 0), Failing) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        storage = Project.find().config.remote["main"]
+        storage = storage.model_copy(update={"s3_endpoint": f"http://localhost:{server.server_port}"})
+        try:
+            with pytest.raises(remote.RemoteError, match="fails to give it: lost, or only for now"):
+                remote.lost(storage, "file", "a" * 64)
+            assert remote.lost(storage, "file", "a" * 64, unreadable=True)
+        finally:
+            server.shutdown()
+    code, output = xcraft("verify", "--delete-unreadable")
+    assert code == 2, output
+
+
 def should_verify_the_caches_and_remove_what_fails(root: Path) -> None:
     project = Project.find()
     good = project.source_cache / hashlib.sha256(b"good").hexdigest() / "good.tar.gz"

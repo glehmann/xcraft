@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import functools
+import hashlib
 import os
 import urllib.error
 from pathlib import Path
@@ -117,6 +118,36 @@ def _read_privately(storage: Remote, path: str, dest: Path | None) -> bool:
             if e.response.get("Error", {}).get("Code") in ("404", "NoSuchKey"):
                 return False
             raise
+    return True
+
+
+def lost(storage: Remote, path: str, digest: str, *, unreadable: bool = False) -> bool:
+    """Return whether the storage lost the contents of `path`, of SHA-256 `digest`: it has others, or none, or, with
+    `unreadable`, fails to give them, again and again, while it answers about it. Read through S3, with the credentials,
+    rather than the public URL, which may be another one, or cached. Raise a RemoteError when it cannot tell: without
+    an answer, or without `unreadable`, as a storage fails to give what it has too, like with a node down.
+    """
+    from botocore.exceptions import ClientError, IncompleteReadError, ResponseStreamingError  # noqa: PLC0415
+
+    with writing(storage, f"read {path}") as s3:
+        for _ in range(3):
+            try:
+                found = hashlib.sha256()
+                for chunk in s3.get_object(Bucket=storage.bucket, Key=path)["Body"].iter_chunks(_BLOCK):
+                    found.update(chunk)
+                return found.hexdigest() != digest
+            except ClientError as e:
+                if e.response.get("Error", {}).get("Code") == "NoSuchKey":
+                    return True
+                if e.response.get("ResponseMetadata", {}).get("HTTPStatusCode") != 500:  # noqa: PLR2004
+                    raise
+                break  # tried again by boto3 already
+            except (IncompleteReadError, ResponseStreamingError):
+                pass
+        s3.head_object(Bucket=storage.bucket, Key=path)
+    if not unreadable:
+        msg = f"the storage has {path}, but fails to give it: lost, or only for now"
+        raise RemoteError(msg)
     return True
 
 
