@@ -437,7 +437,7 @@ def on_builder(project: Project, name: str, builds: dict[str, Path]) -> OnBuilde
 
 def _copy_back(project: Project, name: str, copy: _Copy, marker: str) -> None:
     """Copy back from the copy of the checkout on the builder `name` its builds of the architecture, the logs of the
-    builds it made, the counters and xcraft.builds, as they are then.
+    builds it made, the counters, the lock and xcraft.builds, as they are then.
 
     The logs are those written since the start of the command, by their times there, newer than its `marker`, see
     _marker(): not those of earlier builds there, which would replace newer ones here, like those of another
@@ -459,7 +459,8 @@ def _copy_back(project: Project, name: str, copy: _Copy, marker: str) -> None:
         logs = [f"--include=/{log}" for log in process.run(host.ssh(written), capture=True).stdout.split()]
         _rsync(host, *logs, "--exclude=*", f"{destination}/.xcraft/logs/", f"{project.state}/logs/")
         _rsync(host, "--ignore-missing-args", f"{destination}/.xcraft/dev-builds.json", f"{project.state}/")
-        _rsync(host, "--ignore-missing-args", f"{destination}/xcraft.builds", f"{project.root}/")
+        locks = [f"{destination}/{name}" for name in ("xcraft.lock", "xcraft.builds")]
+        _rsync(host, "--ignore-missing-args", *locks, f"{project.root}/")
 
 
 _MISSING = """mkdir -p {cache} {incoming} && cd {cache} || exit 1
@@ -573,7 +574,7 @@ def iso(project: Project, name: str, args: list[str], key: Callable[[], str], de
     """Make the ISO with xcraft iso and its `args` on the builder `name` of the architecture of `project`, from a copy
     of the checkout, see _copied(), with the development builds of `dev` here, see _send_builds(), natively, rather
     than with the programs of its packages emulated here, and return
-    its exit code: copy back the builds it made, see _copy_back(), and its lock, which it may pin the ISO's packages
+    its exit code: copy back the builds it made, see _copy_back(), with its lock, which it may pin the ISO's packages
     in, then the cached ISO of the `key` of the ISO of the checkout here, computed with them.
     """
     with _copied(project, name) as copy:
@@ -581,7 +582,6 @@ def iso(project: Project, name: str, args: list[str], key: Callable[[], str], de
         _send_builds(project, name, copy, dev)
         code = copy.run("iso", *args, marker=(marker := _marker()))
         _copy_back(project, name, copy, marker)
-        _rsync(copy.host, f"{copy.destination}/xcraft.lock", f"{project.root}/")
         if code == 0:
             tree = cached_iso(project, made := key())
             tree.parent.mkdir(parents=True, exist_ok=True)

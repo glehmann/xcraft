@@ -91,8 +91,8 @@ Through one SSH connection, with its control socket, like `xcraft repo --host`:
    resolutions from the remote storage, its credentials not needed for that; the compiler caches too. It keeps its
    caches: the next build of the kernel finds its objects.
 6. **The results.** The build trees of aarch64, in `.xcraft/cache/builds/<fingerprint>/aarch64/`, are copied back
-   with rsync, with the logs of the builds, `.xcraft/dev-builds.json` and `xcraft.builds`, with what the builds
-   recorded, see [Recording](#recording). `xcraft keys` gives the cache keys of the builds there, which the local side
+   with rsync, with the logs of the builds, `.xcraft/dev-builds.json`, the lock and `xcraft.builds`, with what the builds
+   pinned and recorded, see [Recording](#recording). `xcraft keys` gives the cache keys of the builds there, which the local side
    checks came back: without preparing the project, nor building the image of the host, which a slow machine would
    take long to. The local commands find the builds in the cache, under their keys.
 

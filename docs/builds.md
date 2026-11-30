@@ -299,7 +299,7 @@ aarch64 = "ssh://builder@arm64.example"
 `xcraft build --arch aarch64` then copies the checkout to the builder with rsync, uncommitted changes included, with
 the counters of the development builds and the developer's key, runs the same xcraft there, with `uv tool run`, a
 wheel of the local one for a development version, or `$XCRAFT_BUILDER_XCRAFT`, and copies its builds back into the
-cache, with their logs and `xcraft.builds`: the same builds as local ones, of the same keys, which the other commands
+cache, with their logs, the lock and `xcraft.builds`: the same builds as local ones, of the same keys, which the other commands
 use as they are. The development builds here the builder lacks, of the keys the packages have there, are sent to it
 first, rather than made again there, like those of the dependencies built here: the remote storage never has them. So
 are the source archives here it lacks that the remote storage does not have either, like those of the packages

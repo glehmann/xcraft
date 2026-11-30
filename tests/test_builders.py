@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from tests import ARCH, TOML, cache_image, commit_base, copy_project, edit, git, needs_gpg, xcraft
+from xcraft.buildenv.lock import load_lock
 from xcraft.builds import buildid
 from xcraft.builds.cache import cache_keys, cached_build
 from xcraft.distribution.iso import iso_name
@@ -68,6 +69,13 @@ def should_build_on_the_builder_of_the_architecture_with_this_xcraft(
     code, output = xcraft("status", "--full", "trivial")
     assert code == 0, output
     assert " ready" in output
+    # what it locked and recorded comes back together
+    (root / "xcraft.toml").write_text(f'{TOML}\n[publish]\nextra = ["bc"]\n')
+    code, output = xcraft("build", "trivial")
+    assert code == 0, output
+    assert "bc" in load_lock(Project.find()).binaries[ARCH]
+    code, output = xcraft("build", "--ids", "--locked")
+    assert code == 0, output
     # a dry run brings nothing back
     (copy / "xcraft.builds").write_text((builds := (root / "xcraft.builds").read_text()) + "# changed there\n")
     (root / "base/trivial/trivial.spec").write_text(f"# changed\n{(root / 'base/trivial/trivial.spec').read_text()}")
