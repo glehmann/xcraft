@@ -56,6 +56,7 @@ from xcraft.builds import ccache
 from xcraft.builds.cache import build_path, cache_keys
 from xcraft.builds.rpmbuild import prepare_tree
 from xcraft.distribution.iso import checkout_iso, fetch_isos, iso_key, iso_path
+from xcraft.distribution.pushing import copy_packages
 from xcraft.packaging.sources import SourceError, cache_source, source_path, write_manifest
 from xcraft.process import sha256_of
 from xcraft.project import Project, Remote
@@ -721,13 +722,20 @@ def should_keep_embargoed_builds_in_the_private_storage(
     path = build_path(project, "trivial", cache_keys(project)["trivial"], build_signer[0])
     assert not trees.tree_exists(project.config.remote["main"], path)
     assert xcraft("push", "--from", "private", "--to", "main", "builds")[0] == 2
+    # but incomplete, without with-deps
     code, output = xcraft("push", "--from", "private", "--to", "main")
-    assert code == 0, output
-    assert output.splitlines()[-1] == "0 source archives and 1 builds copied"
+    assert code == 1, output
+    assert output.splitlines()[-2] == "0 source archives and 1 builds copied"
+    assert output.splitlines()[-1] == "in neither the private nor the main remote storage: with-deps"
     assert trees.tree_exists(project.config.remote["main"], path)
-    assert (
-        xcraft("push", "--from", "private", "--to", "main")[1].splitlines()[-1]
-        == "0 source archives and 0 builds copied"
+    # nor to a storage trusting no key, which no build can be copied to
+    untrusting = project.config.remote["main"].model_copy(update={"trusted_keys": []})
+    assert copy_packages(project, project.config.remote["private"], untrusting) == ["trivial", "with-deps"]
+    code, output = xcraft("push", "builds", "with-deps", "--key", build_signer[0], "--to", "private")
+    assert code == 0, output
+    assert xcraft("push", "--from", "private", "--to", "main") == (
+        0,
+        "↑ with-deps\n0 source archives and 1 builds copied\n",
     )
 
 

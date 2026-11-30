@@ -313,7 +313,8 @@ in: the builds tested in private are those released. From the tested tip of the 
 
 1. **The copy.** In the clone of the private repository, on the embargo branch, at T: the builds of T which the
    private bucket has, and the source archives of its manifests, are copied to the main bucket, server-side, as they
-   are, `xcraft push --from private --to main`, for each architecture, those signed by a key main trusts. It is
+   are, `xcraft push --from private --to main`, for each architecture, those signed by a key main trusts, failing on
+   what neither has, which would be built again rather than released. It is
    allowed on the embargo branch, as the copy of the release. A job of a protected environment can do it, with the
    credentials reading the private bucket and writing the main one.
 2. **The branch, public, renamed.** `git push public T:refs/heads/maint/xsa-123`: the push of the public repository,

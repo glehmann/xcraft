@@ -79,9 +79,10 @@ def everything(
         return
     project = prepared_project(arch=arch)
     if from_:
-        copy_packages(
-            project, remote_storage(project, from_, write=False), remote_storage(project, to, write=from_ != "private")
-        )
+        source = remote_storage(project, from_, write=False)
+        if missing := copy_packages(project, source, remote_storage(project, to, write=from_ != "private")):
+            msg = f"in neither the {from_} nor the {to} remote storage: {', '.join(missing)}"
+            raise RuntimeError(msg)
         return
     storage = remote_storage(project, to)
     copy_to_private(project, storage)

@@ -84,17 +84,20 @@ def push_builds(
 
 def copy_packages(
     project: Project, source: Remote, storage: Remote, packages: list[str] | None = None, *, builds: bool = True
-) -> None:
+) -> list[str]:
     """Copy from `source` to `storage`, server-side, the source archives and the final builds of `packages`, all those
     of the checkout by default, `storage` does not have, those signed by a key it trusts: the builds of a maintenance
     branch, made in private, released as they are, or those of the release it starts from, which its private bucket
     has as well, see docs/embargo-design.md. Without `builds`, the source archives only, of the packages of all the
-    architectures by default, without preparing the project.
+    architectures by default, without preparing the project. Return the archives, and the packages whose builds, neither
+    has.
     """
     names = packages or sorted(project.packages if builds else project.package_dirs)
-    archives = sorted(source_path(*archive) for archive in package_archives(project, names))
+    paths_of = {source_path(*archive): archive[0] for archive in package_archives(project, names)}
     with activity("checking the remote storages"):
-        archives = sorted(remote.existing(source, sorted(set(archives) - remote.existing(storage, archives))))
+        absent = sorted(paths_of.keys() - remote.existing(storage, sorted(paths_of)))
+        archives = sorted(remote.existing(source, absent))
+    missing = [paths_of[path] for path in absent if path not in archives]
     if archives:
         with activity(f"copying {len(archives)} source archives"):
             remote.transfer(storage, {path: remote.Located(source, path) for path in archives})
@@ -123,6 +126,8 @@ def copy_packages(
                 project, storage, [*(f"{p.rsplit('/', 1)[0]}/" for p in archives), *(f"{p}/" for p in copied)]
             )
     console.print(f"{len(archives)} source archives and {len(copied)} builds copied")
+    stored = {name for (name, _), path in paths.items() if path in present or path in copied}
+    return missing + sorted({name for name in names if name in keys} - stored)
 
 
 def copy_to_private(
