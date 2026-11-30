@@ -1143,7 +1143,9 @@ def should_pin_the_host_image_when_the_project_is_of_other_architectures(root: P
     assert pinned.ident(pinned.pins(native)) in container.checkout_repositories(project)
 
 
-def should_rebuild_dependents_when_a_lock_update_changes_implicit_deps(root: Path) -> None:
+def should_rebuild_dependents_when_a_lock_update_changes_implicit_deps(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # a script run by toyrun, upstream, which rpm generates a requirement on
     spec = root / "base/trivial/trivial.spec"
     spec.write_text(
@@ -1165,6 +1167,28 @@ def should_rebuild_dependents_when_a_lock_update_changes_implicit_deps(root: Pat
         1,
         "toyrun 1-1 -> 2-1\n1 to update\nhint: xcraft lock --update updates them\n",
     )
+    # nothing of an update which fails, like when a repository does once the versions are known
+    files = {path: path.read_text() for path in (root / "xcraft.lock", root / "xcraft.builds")}
+    with monkeypatch.context() as failing:
+
+        def prepare(*_: object, **__: object) -> None:
+            assert load_lock(Project.find()).sources["toyrun"] == "2-1"
+            msg = "the repository failed"
+            raise RuntimeError(msg)
+
+        failing.setattr(resolution, "prepare", prepare)
+        code, output = xcraft("lock", "--update", "toyrun")
+    assert code == 1
+    assert "the repository failed" in output
+    assert {path: path.read_text() for path in files} == files
+    # nor of one of an unknown package, known so once the image is prepared, with what it needs now
+    config = (root / "xcraft.toml").read_text()
+    (root / "xcraft.toml").write_text(config.replace('"bash", "bzip2"', '"bc", "bash", "bzip2"'))
+    code, output = xcraft("lock", "--update", "no-such-package")
+    assert code == 1
+    assert "not locked: no-such-package" in output
+    assert {path: path.read_text() for path in files} == files
+    (root / "xcraft.toml").write_text(config)
     # through trivial, with-deps was built against toyrun: its key changes
     assert xcraft("lock", "--update", "toyrun") == (0, "toyrun 1-1 -> 2-1\nbuild IDs: with-deps 1\n1 updated\n")
 

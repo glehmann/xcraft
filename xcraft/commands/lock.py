@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+import contextlib
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
@@ -13,7 +14,26 @@ from xcraft.buildenv.resolution import latest_versions, upstream_sources
 from xcraft.builds.scheduler import update_build_ids
 from xcraft.commands import complete_upstream
 from xcraft.display import console, hint
-from xcraft.project import Project
+from xcraft.project import Project, write_atomically
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
+
+
+@contextlib.contextmanager
+def _unchanged_on_failure(project: Project) -> Generator[None]:
+    """Put the lock and xcraft.builds back as they were when what is done meanwhile fails, or is interrupted."""
+    paths = (lock_path(project), builds_path(project))
+    before = {path: path.read_text() for path in paths if path.exists()}
+    try:
+        yield
+    except BaseException:
+        for path in paths:
+            if path in before:
+                write_atomically(path, before[path])
+            else:
+                path.unlink(missing_ok=True)
+        raise
 
 
 def _update(project: Project, packages: list[str], *, write: bool) -> int:
@@ -45,7 +65,7 @@ def _update(project: Project, packages: list[str], *, write: bool) -> int:
     current = load_lock(project)  # which may have locked new ones
     current.sources |= changed
     save_lock(project, current)
-    resolution.prepare(project, repin=set(sources))  # the images and build roots of the updated packages, pinned again
+    resolution.prepare(project, repin=set(sources))  # the images and build roots of the updated packages, again
     update_build_ids(project)  # the packages built with them get new numbers
     pins = {arch: dict(pins) for arch, pins in current.binaries.items()}
     repinned = sorted(
@@ -91,7 +111,7 @@ def lock(
     project = Project.find()
     if update or outdated:
         project.frozen = not update  # --outdated only reads the lock, like for CI
-        with project.exclusive():
+        with project.exclusive(), _unchanged_on_failure(project):
             changed = _update(project, packages or [], write=update)
         if outdated:
             raise typer.Exit(1 if changed else 0)
