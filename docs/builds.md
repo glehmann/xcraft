@@ -87,8 +87,10 @@ package or resolving a merge conflict, to commit them; `xcraft status` shows the
 
 With `--locked`, the builds fail instead of changing the build IDs; on the main branch, they also fail when a package
 gets the number of the previous commit, its first parent, for another key, like when a merge conflict is resolved by
-keeping one side: CI needs that commit, with `fetch-depth: 2` for `actions/checkout`. Official builds are only made by
-CI on the main branch, so the history of its build IDs is the record of the official numbers.
+keeping one side, or by a rebase keeping a stale `xcraft.builds`: CI needs that commit, with `fetch-depth: 2` for
+`actions/checkout`. Such numbers are not kept by the next commits: they are numbered after those of the commit before,
+so that `xcraft build --ids` fixes them, to commit, and `xcraft status` names them, in its hint. Official builds are
+only made by CI on the main branch, so the history of its build IDs is the record of the official numbers.
 
 ## Reusing builds
 

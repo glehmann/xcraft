@@ -142,7 +142,10 @@ def should_change_nothing_with_xcraft_status(root: Path) -> None:
     assert code == 0, shown
     assert {path: path.read_text() for path in files} == files
     # but tells how to save them, the build IDs too, with the keys it gets then
-    hinted = "hint: xcraft build --ids saves the changes of xcraft.builds and xcraft.lock\n"
+    hinted = (
+        "hint: xcraft build --ids saves the changes of xcraft.builds and xcraft.lock: the build IDs of trivial, "
+        "with-deps\n"
+    )
     assert shown.endswith(hinted)
     assert xcraft("build", "--ids")[0] == 0
     assert "bc" in load_lock(Project.find()).binaries[ARCH]
@@ -676,9 +679,18 @@ def should_refuse_numbers_given_again_on_the_main_branch(root: Path) -> None:
     git(root, "checkout", "-q", "--theirs", "--", ".")
     git(root, "commit", "-qam", "merged")
     with pytest.raises(
-        buildid.BuildIdError, match=r"given again to other builds, since the previous commit: trivial, with-deps$"
+        buildid.BuildIdError, match=r"given again to other builds, since the previous commit: trivial, with-deps; "
     ):
         locked()
+    # which xcraft status names, and the next update numbers after those of the previous commit, to commit
+    code, output = xcraft("status", "--local")
+    assert code == 0, output
+    assert output.endswith(
+        "hint: xcraft build --ids saves the changes of xcraft.builds: the build IDs of trivial, with-deps\n"
+    )
+    assert update() == {"trivial": 3, "with-deps": 3}
+    git(root, "commit", "-qam", "numbered again")
+    locked()
 
 
 def should_number_from_1_again_for_a_new_release(root: Path) -> None:

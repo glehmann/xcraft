@@ -165,8 +165,9 @@ def status(
     if with_inputs:
         _show_inputs(project, sorted(set(packages or project.packages)))
         return
+    renumbered: list[str] = []
     try:
-        buildid.update(project)
+        renumbered = buildid.update(project)
     except buildid.BuildIdError as e:
         messages.print(f"[yellow]warning:[/] {escape(str(e))}")
     keys = dev_keys(project, ident, buildkey.directories(project))[0]
@@ -204,5 +205,6 @@ def status(
         hint(
             "",
             f"xcraft build --ids{f' --arch {arch}' if arch else ''}",
-            f" saves the changes of {' and '.join(changed)}",
+            f" saves the changes of {' and '.join(changed)}"
+            + (f": the build IDs of {', '.join(renumbered)}" if renumbered else ""),
         )

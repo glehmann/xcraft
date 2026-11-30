@@ -40,10 +40,12 @@ class Base(NamedTuple):
 
     ids: dict[str, BuildId]
     """Those of the fork point, see branches.fork_point()."""
-    maintenance: bool = False
+    maintenance: bool
     """Whether they are of a maintenance branch, numbered +b<n>.<m>."""
-    others: tuple[dict[str, BuildId], ...] = ()
+    others: tuple[dict[str, BuildId], ...]
     """Those of the maintenance branches merged, kept for the same keys."""
+    previous: dict[str, BuildId]
+    """Those of the first parent of the fork point, see compute()."""
 
 
 def read(project: Project) -> dict[str, BuildId]:
@@ -65,15 +67,6 @@ def _at(project: Project, commit: str) -> dict[str, BuildId]:
     return _commits[str(project.root), commit]
 
 
-def base(project: Project) -> Base | None:
-    """Return the build IDs of the official branch where the current one forks from it, see branches.fork_point(), or
-    None out of a git repository, or without the main branch.
-    """
-    if not (fork := branches.fork_point(project)):
-        return None
-    return Base(_at(project, fork.commit), fork.maintenance, tuple(_at(project, c) for c in fork.others))
-
-
 def _evr(project: Project, name: str) -> str | None:
     """Return the epoch-version-release of the package `name`, without %dist, if its spec is parsed."""
     package = project.parsed.get(name)
@@ -83,6 +76,35 @@ def _evr(project: Project, name: str) -> str | None:
 def _newer(evr: str | None, than: str | None) -> bool:
     """Return whether the epoch-version-release `evr` is greater than `than`, both known: its builds start at 1."""
     return bool(evr and than) and evr_compare(evr, than) > 0
+
+
+def _given_again(i: BuildId, previous: BuildId | None) -> bool:
+    """Return whether the build ID `i` gives the number of `previous`, of a commit before, to another build."""
+    return bool(previous) and previous.key != i.key and i.order <= previous.order and not _newer(i.evr, previous.evr)
+
+
+def _next(known: BuildId | None, evr: str | None, *, maintenance: bool) -> tuple[int, int]:
+    """Return the number after `known`, the build ID of the fork, for a build of the epoch-version-release `evr`:
+    +b<n+1> on the main branch, +b<n>.<m+1> on a maintenance one, and 1, or 0.1, for a greater epoch-version-release.
+    """
+    if not known or _newer(evr, known.evr):
+        return (0, 1) if maintenance else (1, 0)
+    return (known.number, known.sub + 1) if maintenance else (known.number + 1, 0)
+
+
+def base(project: Project) -> Base | None:
+    """Return the build IDs of the official branch where the current one forks from it, see branches.fork_point(), or
+    None out of a git repository, or without the main branch.
+    """
+    if not (fork := branches.fork_point(project)):
+        return None
+    parent = branches.git(project, "rev-parse", "-q", "--verify", f"{fork.commit}^")
+    return Base(
+        _at(project, fork.commit),
+        fork.maintenance,
+        tuple(_at(project, c) for c in fork.others),
+        _at(project, parent) if parent else {},
+    )
 
 
 def _check_first_parent(project: Project, ids: dict[str, BuildId]) -> None:
@@ -101,12 +123,11 @@ def _check_first_parent(project: Project, ids: dict[str, BuildId]) -> None:
     main = project.config.main_branch
     previous = _at(project, parents[0])
     merged = [_at(project, p) for p in parents[1:] if branches.owner(project, p) not in (None, main)]
-    if reused := sorted(
-        name
-        for name, i in ids.items()
-        if (p := previous.get(name)) and p.key != i.key and i.order <= p.order and not _newer(i.evr, p.evr)
-    ):
-        msg = f"build numbers given again to other builds, since the previous commit: {', '.join(reused)}"
+    if reused := sorted(name for name, i in ids.items() if _given_again(i, previous.get(name))):
+        msg = (
+            f"build numbers given again to other builds, since the previous commit: {', '.join(reused)}; "
+            "xcraft build --ids numbers them again, to commit"
+        )
         raise BuildIdError(msg)
     if owner == main and (
         unmerged := sorted(
@@ -140,10 +161,10 @@ def update(project: Project, reuse: Callable[[str, dict[str, BuildId]], bool] | 
         )
         raise BuildIdError(msg)
     if project.frozen:
+        _check_first_parent(project, current)  # first: compute() numbers those it refuses again
         if changed:
             msg = f"the build IDs would change, which --locked forbids: {', '.join(changed)}"
             raise BuildIdError(msg)
-        _check_first_parent(project, ids)
     if changed:
         with project.exclusive():
             builds = load_builds(project)
@@ -213,15 +234,6 @@ def reuse(project: Project, names: list[str], sources: list[str], ours: list[str
     return update(project, reusable)
 
 
-def _next(known: BuildId | None, evr: str | None, *, maintenance: bool) -> tuple[int, int]:
-    """Return the number after `known`, the build ID of the fork, for a build of the epoch-version-release `evr`:
-    +b<n+1> on the main branch, +b<n>.<m+1> on a maintenance one, and 1, or 0.1, for a greater epoch-version-release.
-    """
-    if not known or _newer(evr, known.evr):
-        return (0, 1) if maintenance else (1, 0)
-    return (known.number, known.sub + 1) if maintenance else (known.number + 1, 0)
-
-
 def compute(
     project: Project,
     fork: Base | None,
@@ -243,7 +255,9 @@ def compute(
     fork, accepting the key; and the others get the next number of the fork's, see _next(), or 1, or 0.1, for a greater
     epoch-version-release than the fork's, which tells its builds apart already: a lower one, whose numbers may have
     been given before, fails update(). The numbers the main branch gave since the fork do not count: giving
-    one again conflicts on merge, in the lines of the package.
+    one again conflicts on merge, in the lines of the package. A build ID of the fork giving the number of the commit
+    before it to another build, which --locked refuses there, see _check_first_parent(), is that commit's instead: the
+    next commit numbers it again.
     Without the main branch, the numbers are those of the working tree, 1 for new packages: there is nothing to number
     them against.
     """
@@ -256,6 +270,8 @@ def compute(
             if shown is not None:
                 shown[name] = of
             known = (current if fork is None else fork.ids).get(name)
+            if fork and known and _given_again(known, p := fork.previous.get(name)):
+                known = p  # its number given again to another build by the fork point, which --locked refuses there
             # still the fork's build
             reused = [
                 i for i in (current.get(name),) if i and i.accepts and (fork is None or i.same(fork.ids.get(name)))
