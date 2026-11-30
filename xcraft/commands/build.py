@@ -10,7 +10,7 @@ from typing import Annotated
 import typer
 
 from xcraft.buildenv.graph import dependents
-from xcraft.builds import buildkey, scheduler
+from xcraft.builds import buildid, buildkey, scheduler
 from xcraft.builds.cache import cached_build, previous_duration
 from xcraft.builds.devbuilds import dev_keys
 from xcraft.commands import (
@@ -208,11 +208,12 @@ def build(
         }
         _build_remotely(project, host, packages, options, ident)
         return
-    project = prepared_project(packages, locked=locked, arch=arch)
+    project = prepared_project(packages, locked=locked, arch=arch, readonly=dry_run)
     names = list(packages or sorted(project.packages))
     if with_dependents:
         names += sorted(dependents(project.deps, names) - set(names))
     if dry_run:
+        buildid.update(project)  # in memory, or checked with --locked, like the builds
         plan = scheduler.planned(project, names, with_deps=not no_deps, dev=ident, nocheck=nocheck, fetch=fetch)
         _show_plan(project, plan)
         return

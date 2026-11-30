@@ -337,7 +337,7 @@ def record_rpm_deps(
         _record_new_rpm_deps(project, new, supplied, context, quiet=quiet)
     if not quiet:
         _log_waiting([kept for build in builds.values() if (kept := found(build))])
-    # what dry runs do too, without holding the project otherwise
+    # what dry runs do too, in memory only
     with project.exclusive():
         lock = load_builds(project)
         before = lock.model_dump()

@@ -556,14 +556,16 @@ def build(project: Project, name: str, args: list[str], keys: list[str], dev: st
     """Build with xcraft build and its `args` on the builder `name` of the architecture of `project`, from a copy of
     the checkout, see _copied(), with the development builds of `dev` here, see _send_builds(), and copy back what it
     made, see _copy_back(): return its exit code, and once built, the cache keys of the builds of the packages `keys`
-    there, the `args` of xcraft keys.
+    there, the `args` of xcraft keys. Without `keys`, for a dry run, nothing comes back.
     """
     with _copied(project, name) as copy:
         _send_sources(project, name, copy)
         _send_builds(project, name, copy, dev)
+        if not keys:
+            return copy.run("build", *args), {}
         code = copy.run("build", *args, marker=(marker := _marker()))
         _copy_back(project, name, copy, marker)
-        built = copy.keys(*keys)["keys"] if code == 0 and keys else {}
+        built = copy.keys(*keys)["keys"] if code == 0 else {}
     return code, built
 
 

@@ -68,6 +68,12 @@ def should_build_on_the_builder_of_the_architecture_with_this_xcraft(
     code, output = xcraft("status", "--full", "trivial")
     assert code == 0, output
     assert " ready" in output
+    # a dry run brings nothing back
+    (copy / "xcraft.builds").write_text((builds := (root / "xcraft.builds").read_text()) + "# changed there\n")
+    (root / "base/trivial/trivial.spec").write_text(f"# changed\n{(root / 'base/trivial/trivial.spec').read_text()}")
+    code, output = xcraft("build", "trivial", "--dry-run")
+    assert code == 0, output
+    assert (root / "xcraft.builds").read_text() == builds
 
 
 def should_send_the_builder_the_development_builds_and_the_source_archives_it_lacks(

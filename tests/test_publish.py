@@ -233,7 +233,7 @@ def should_publish_releases_with_the_builds_of_main_signed_again_by_the_release_
 def should_lock_what_is_published_when_preparing(root: Path) -> None:
     # what our packages need at runtime, like the build roots
     (root / "xcraft.toml").write_text(f'{REMOTE}extra = ["bc"]\n')
-    assert xcraft("build", "--dry-run")[0] == 0
+    assert xcraft("build", "--ids")[0] == 0
     buildid.update(Project.find())  # and the build IDs
     (root / "xcraft.toml").write_text(REMOTE)
     # the options of publish apply to its subcommands too, given before them

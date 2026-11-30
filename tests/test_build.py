@@ -636,7 +636,7 @@ def should_lock_only_versions_whose_source_packages_are_published(root: Path) ->
     toys = f'baseurl = "file://{TOYS}/{{arch}}/"\n'
     toml = f'{TOML.replace(toys, f'{toys}source_baseurl = "file://{TOYS}/Source/"\n')}\n[publish]\nextra = ["toyrun"]\n'
     (root / "xcraft.toml").write_text(toml)
-    assert xcraft("build", "--dry-run")[0] == 0
+    assert xcraft("build", "--ids")[0] == 0
     assert load_lock(Project.find()).sources["toyrun"] == "1-1"
     # not updated to a version whose source package is not published
     expected = "toyrun 2-1: its source package is not published, kept at 1-1\n"
@@ -655,20 +655,20 @@ def should_lock_only_versions_whose_source_packages_are_published(root: Path) ->
 
 def should_pin_what_is_published_on_all_the_architectures(root: Path) -> None:
     (root / "xcraft.toml").write_text(f'{TOML}\n[publish]\nextra = ["bc"]\n')
-    assert xcraft("build", "--dry-run")[0] == 0
+    assert xcraft("build", "--ids")[0] == 0
     lock = load_lock(Project.find())
     # what is published, pinned when preparing, for all the architectures
     assert lock.runtime.keys() == {"x86_64_v2", "aarch64"}
     assert {"bc", "glibc"} <= set(lock.runtime[ARCH]) <= lock.binaries[ARCH].keys()
     # what the lock has, until it can be resolved, which publishing needs
     (root / "xcraft.toml").write_text(f'{TOML}\n[publish]\nextra = ["no-such-package"]\n')
-    assert xcraft("build", "--dry-run")[0] == 0
+    assert xcraft("build", "--ids")[0] == 0
     assert load_lock(Project.find()).runtime == lock.runtime
     with pytest.raises(ResolutionError, match=f"cannot install, on {ARCH}: no-such-package"):
         resolution.published(Project.find())
     # the sources of what is published no more leave the lock, the others keep their versions
     (root / "xcraft.toml").write_text(TOML)
-    assert xcraft("build", "--dry-run")[0] == 0
+    assert xcraft("build", "--ids")[0] == 0
     sources = load_lock(Project.find()).sources
     assert "bc" in lock.sources
     assert "bc" not in sources
@@ -680,7 +680,7 @@ def should_pin_and_install_the_tools_making_the_iso(root: Path, monkeypatch: pyt
     # with bc, which nothing else needs, in the repository of the ISO: published, for the snapshot to have it
     iso = 'installer = ["bash"]\npackages = ["bc"]\n'
     (root / "xcraft.toml").write_text(f"{TOML}{iso}")
-    assert xcraft("build", "--dry-run")[0] == 0
+    assert xcraft("build", "--ids")[0] == 0
     project = Project.find()
     lock = load_lock(project)
     # pinned when preparing, with what the installer needs
@@ -696,7 +696,7 @@ def should_pin_and_install_the_tools_making_the_iso(root: Path, monkeypatch: pyt
     with monkeypatch.context() as patch:
         patch.setattr(resolution, "ISO_TOOLS", [*ISO_TOOLS, "no-such-package"])
         (root / "xcraft.toml").write_text(f'{TOML}{iso}\n[publish]\nextra = ["toyrun"]\n')
-        assert xcraft("build", "--dry-run")[0] == 0
+        assert xcraft("build", "--ids")[0] == 0
     updated = load_lock(project)
     assert "toyrun" in updated.runtime[ARCH]
     assert updated.iso == lock.iso
@@ -741,12 +741,12 @@ def should_publish_image_packages_that_our_packages_require(root: Path) -> None:
                  "install -m 755 %{name}-%{version}/hello.sh %{buildroot}/usr/share/%{name}/")
         .replace("/usr/share/%{name}/hello.txt", "/usr/share/%{name}/hello.sh")
     )  # fmt: skip
-    assert xcraft("build", "--dry-run")[0] == 0
+    assert xcraft("build", "--ids")[0] == 0
     assert "bash" not in load_lock(Project.find()).runtime.get(ARCH, [])
     code, output = xcraft("build", "trivial")
     assert code == 0, output
     assert load_builds(Project.find()).requires.of(ARCH)["trivial"] == ["bash"]
-    assert xcraft("build", "--dry-run")[0] == 0
+    assert xcraft("build", "--ids")[0] == 0
     assert "bash" in load_lock(Project.find()).runtime[ARCH]
 
 
@@ -1266,7 +1266,7 @@ def should_build_distinct_images_for_pins_of_other_contents(root: Path, tmp_path
     shutil.copytree(rpms / "a", repo)
     config = (root / "xcraft.toml").read_text().replace('"bash", "bzip2"', '"toypayload", "bash", "bzip2"')
     (root / "xcraft.toml").write_text(f'{config}\n[repos.payload]\nbaseurl = "file://{repo}/"\ngpgcheck = false\n')
-    assert xcraft("build", "--dry-run")[0] == 0
+    assert xcraft("build", "--ids")[0] == 0
     images = []
 
     def payload() -> str:
@@ -1305,13 +1305,13 @@ def should_parse_the_specs_with_the_image_pins_only(root: Path, store: Path) -> 
     # a build root with a pin the image does not have
     spec = root / "base/trivial/trivial.spec"
     spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: lzo-devel"))
-    assert xcraft("build", "--dry-run")[0] == 0
+    assert xcraft("build", "--ids")[0] == 0
     lock = load_lock(Project.find())
     pins = lock.binaries[ARCH]
     assert "lzo-devel" in pins
     # parsed again, once pinned
     shutil.rmtree(root / ".xcraft/cache/specs")
-    assert xcraft("build", "--dry-run")[0] == 0
+    assert xcraft("build", "--ids")[0] == 0
     stored = {path.name for path in (store / "rpms").glob("*/*.rpm")}
     assert stored <= {pinned.file_name(name, pins[name]) for name in lock.image[ARCH]}
 
@@ -1418,7 +1418,7 @@ def should_lock_the_image_and_the_build_roots(root: Path) -> None:
     spec = root / "base/trivial/trivial.spec"
     original = spec.read_text()
     spec.write_text(original.replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: lzo-devel"))
-    assert xcraft("build", "--dry-run")[0] == 0
+    assert xcraft("build", "--ids")[0] == 0
     lock = load_lock(Project.find())
     image = set(lock.image[ARCH])
     assert "glibc" in image
@@ -1433,7 +1433,7 @@ def should_lock_the_image_and_the_build_roots(root: Path) -> None:
     assert code == 1
     assert "--locked forbids: " in output
     assert "-roots.trivial lzo" in output
-    assert xcraft("build", "--dry-run")[0] == 0
+    assert xcraft("build", "--ids")[0] == 0
     assert "lzo" not in load_lock(Project.find()).roots.shared.get("trivial", [])
 
 
@@ -1441,5 +1441,5 @@ def should_drop_the_recordings_of_packages_removed_from_the_project(root: Path) 
     gone = 'gone.requires."gone" = ["bash"]\ngone.aarch64.provides."gone" = ["zsh"]\ngone.buildrequires = ["bash"]\n'
     with builds_path(Project.find()).open("a") as f:
         f.write(f"\n# gone\n{gone}")
-    assert xcraft("build", "--dry-run")[0] == 0
+    assert xcraft("build", "--ids")[0] == 0
     assert "gone" not in builds_path(Project.find()).read_text()

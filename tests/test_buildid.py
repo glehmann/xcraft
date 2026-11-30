@@ -130,7 +130,7 @@ def should_number_the_builds_until_locked(root: Path) -> None:
         checkout_iso(project)
 
 
-def should_change_nothing_with_xcraft_status(root: Path) -> None:
+def should_change_nothing_with_xcraft_status_nor_dry_runs(root: Path) -> None:
     assert xcraft("build", "trivial")[0] == 0
     # bc, needed but not locked, which the lock gets by the next command changing the project
     spec = root / "base/trivial/trivial.spec"
@@ -141,6 +141,23 @@ def should_change_nothing_with_xcraft_status(root: Path) -> None:
         code, shown = xcraft("status", "--full")
     assert code == 0, shown
     assert {path: path.read_text() for path in files} == files
+    # nor the previews of a build and of a cleanup, though they know what it would change
+    for command in (["build", "--dry-run"], ["clean", "--dry-run"]):
+        code, output = xcraft(*command)
+        assert code == 0, output
+        assert {path: path.read_text() for path in files} == files
+    code, output = xcraft("build", "--dry-run", "--locked")
+    assert code == 1, output
+    assert "upstream packages not locked, which --locked forbids: bc" in " ".join(output.split())
+    # nor with build IDs to change only
+    changed = spec.read_text()
+    spec.write_text(changed.replace("BuildRequires: bc\n", "").replace("Version: 1.0", "Version: 1.1"))
+    assert xcraft("build", "--dry-run")[0] == 0
+    assert {path: path.read_text() for path in files} == files
+    code, output = xcraft("build", "--dry-run", "--locked")
+    assert code == 1, output
+    assert "the build IDs would change, which --locked forbids" in " ".join(output.split())
+    spec.write_text(changed)
     # but tells how to save them, the build IDs too, with the keys it gets then
     hinted = (
         "hint: xcraft build --ids saves the changes of xcraft.builds and xcraft.lock: the build IDs of trivial, "

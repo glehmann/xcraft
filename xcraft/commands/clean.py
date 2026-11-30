@@ -94,7 +94,7 @@ def clean(
     Keep the current final and last-built development builds, the ISOs of the checkout, the source archives and the
     compiler caches, unless additional cleanup is requested.
     """
-    project = prepared_project(packages, arch=arch)
+    project = prepared_project(packages, arch=arch, readonly=dry_run)
     names = packages or None
     keys = [cache_keys(project), cache_keys(project, built_dev_suffixes(project))]  # the development ones as last built
     isos = checkout_iso_keys(project, os.environ.get("XCRAFT_DEV") or "dev")

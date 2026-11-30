@@ -887,7 +887,7 @@ def should_not_reuse_resolutions_of_other_package_contents(root: Path, tmp_path:
     config = REMOTE.replace('"bash", "bzip2"', '"toypayload", "bash", "bzip2"')
     config = config.replace("[publish]\n", '[publish]\nextra = ["toyrun"]\n')
     (root / "xcraft.toml").write_text(f'{config}\n[repos.payload]\nbaseurl = "file://{repo}/"\ngpgcheck = false\n')
-    assert xcraft("build", "--dry-run")[0] == 0
+    assert xcraft("build", "--ids")[0] == 0
     sources = load_lock(Project.find()).sources
     assert xcraft("push", "resolutions")[0] == 0
     # published again: the update pins it again, from the repositories rather than the storage
@@ -1495,7 +1495,7 @@ def should_copy_the_pinned_upstream_packages_to_the_storage_once(
     try:
         # dnf only gets the copies the storages have: rather than ignoring them, with a message
         assert "[xcraft-upstream-dev]" not in upstream_copy.repo_file(Project.find())
-        assert xcraft("build", "--dry-run")[0] == 0  # the lock, with bc
+        assert xcraft("build", "--ids")[0] == 0  # the lock, with bc
         code, output = xcraft("push", "upstream", "--to", "dev")
         assert code == 0, output
         assert "[xcraft-upstream-dev]" in upstream_copy.repo_file(Project.find())
