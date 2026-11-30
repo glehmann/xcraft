@@ -175,10 +175,25 @@ def should_build_from_the_tree_on_a_builder(root: Path, tree: Path, builder: Pat
     copy = builder / builders.ROOT / Project.find().id
     copy_project(copy, build_environment)
     sources = copy / ".xcraft/build/trivial/BUILD/trivial-1.0"
-    assert xcraft("link", str(tree))[0] == 0
+    # a worktree, of a repository the builder does not have, with a file git has and ignores, and one it ignores here
+    # only
+    git(tree, "worktree", "add", "-q", str(worktree := tree.with_name("worktree")))
+    gitdir = Path((worktree / ".git").read_text().removeprefix("gitdir: ").strip())
+    (worktree / ".git").write_text(f"gitdir: {os.path.relpath(gitdir, worktree)}\n")
+    (worktree / "kept.o").write_text("kept\n")
+    git(worktree, "add", ".")
+    git(worktree, "commit", "-qm", "kept.o")
+    (worktree / ".gitignore").write_text("*.o\n")
+    (tree / ".git/info").mkdir(exist_ok=True)
+    (tree / ".git/info/exclude").write_text("scratch\n")
+    (worktree / "scratch").write_text("scratch\n")
+    tree = worktree
+    assert xcraft("link", str(tree), "--package", "trivial")[0] == 0
     code, output = xcraft("build", "trivial")
     assert code == 0, output
     assert (sources / "hello.txt").read_text() == "hello from the tree\n"
+    assert (sources / "kept.o").exists()
+    assert not (sources / "scratch").exists()
     # built there under the key it has here: the tree the same commit there
     assert " ready" in xcraft("status", "--full", "trivial")[1]
     # its files as they are, committed or not
@@ -257,25 +272,34 @@ def should_build_the_tree_as_it_is_for_each_rpmbuild_of_the_shell(root: Path, tr
     assert (sources / "kept.txt").read_text() == ""  # from built-before, of the first build
 
 
-def should_copy_the_tree_to_the_builder_as_it_changes_during_its_shell(
-    root: Path, tree: Path, builder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def should_build_the_tree_as_it_is_for_each_rpmbuild_of_the_shell_of_a_builder(
+    root: Path, tree: Path, builder: Path, build_environment: Path
 ) -> None:
     assert xcraft("link", str(tree))[0] == 0
-    copy = builder / builders.ROOT / Project.find().id / ".xcraft/source-trees/trivial"
-    # the xcraft of the builder waiting, in its shell, for the copy of the tree edited here meanwhile
-    fake = tmp_path / "xcraft-there"
-    fake.write_text(
-        f'#!/bin/sh\n[ "$1" = shell ] && {{ touch {builder}/opened\n'
-        f"for _ in $(seq 3000); do grep -qs edited {copy}/hello.in && exit 0; sleep 0.1; done; exit 1; }}\n"
-        f'exec {sys.executable} -m xcraft "$@"\n'
+    copy = builder / builders.ROOT / Project.find().id
+    copy_project(copy, build_environment)
+    build = copy / ".xcraft/build/trivial"
+
+    def unlink_once_built() -> None:
+        _wait_for(build / "built")
+        subprocess.run([sys.executable, "-m", "xcraft", "unlink"], check=True, capture_output=True)
+        (build / "unlinked").touch()
+
+    edit, unlink = _edited_once(build / "opened", tree), threading.Thread(target=unlink_once_built)
+    unlink.start()
+    # built as edited just before, then not at all, rather than as it was, once the tree cannot be had anymore
+    code, output = _shell(
+        "touch /build/opened; while [ ! -e /build/edited ]; do sleep 0.1; done;"
+        " rpmbuild -ba SPECS/trivial.spec </dev/null >/dev/null 2>&1; touch /build/built;"
+        " while [ ! -e /build/unlinked ]; do sleep 0.1; done;"
+        " rpmbuild -ba SPECS/trivial.spec </dev/null 2>/build/error >/dev/null || touch /build/failed; exit\n"
     )
-    fake.chmod(0o755)
-    monkeypatch.setenv("XCRAFT_BUILDER_XCRAFT", str(fake))
-    edit = _edited_once(builder / "opened", tree)
-    code, output = xcraft("shell", "trivial")
     edit.join()
+    unlink.join()
     assert code == 0, output
-    assert (copy / "hello.in").read_text() == "hello, edited in the shell\n"
+    assert (build / "BUILD/trivial-1.0/hello.txt").read_text() == "hello, edited in the shell\n"
+    assert (build / "error").read_text() == "trivial is not linked to a source tree anymore\n"
+    assert (build / "failed").exists()
 
 
 def should_not_change_the_links_under_a_build_or_a_shell(root: Path, tree: Path) -> None:

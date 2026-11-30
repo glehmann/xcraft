@@ -273,8 +273,8 @@ files of its `export-ignore` attributes: the builds do not have them, unlike a b
 
 `xcraft shell` of such a package prepares its build tree the same way, and its `rpmbuild` archives the tree again, as
 it is then, before running: the edits of the tree during the shell are unpacked by the next `rpmbuild -ba`, or
-`-bp`, which keep the directory of the sources too, and overwrite those made in `BUILD/` meanwhile. On a builder, xcraft copies the tree there again whenever it
-changes, while the shell runs.
+`-bp`, which keep the directory of the sources too, and overwrite those made in `BUILD/` meanwhile. On a builder, each `rpmbuild` of the shell first has the tree
+pushed there again, and fails when it cannot be.
 
 The tree is an input of the cache key of the builds of the package, but not of its build ID, which never changes
 `xcraft.builds`: they are development builds, and so are those of the packages built against it. The links are a
@@ -304,9 +304,9 @@ use as they are. The development builds here the builder lacks, of the keys the 
 first, rather than made again there, like those of the dependencies built here: the remote storage never has them. So
 are the source archives here it lacks that the remote storage does not have either, like those of the packages
 imported here, from git LFS, not pushed yet. The source trees the packages are linked to, see
-[Linking a package to its source tree](#linking-a-package-to-its-source-tree), are copied too, the same way, in the
-state of the copy there, which their builds use: the same files and HEAD make the same commits there, and so the same
-keys. The builder keeps its caches, and needs podman, rootless, gpg, git, uv, rsync and flock only, which
+[Linking a package to its source tree](#linking-a-package-to-its-source-tree), are pushed there by git, as the commits
+their builds take, to repositories in the state of the copy there, whatever the trees are, like worktrees: the first
+time with their history, then what changed. The same commits make the same keys. The builder keeps its caches, and needs podman, rootless, gpg, git, uv, rsync and flock only, which
 xcraft checks first, and `xcraft doctor` too. `xcraft doctor --fix` provisions the builders that lack them, from an
 SSH account with sudo only: it installs uv for the account, with the installer of uv, then runs the same xcraft there,
 `xcraft doctor --fix --builder`, which installs the rest with the package manager of the builder, asking for the

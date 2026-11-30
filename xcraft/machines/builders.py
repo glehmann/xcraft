@@ -17,17 +17,16 @@ import tomllib
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from threading import Event, Thread
+from threading import Thread
 from typing import TYPE_CHECKING, NamedTuple
 
-import watchfiles
 from pydantic import BaseModel, ConfigDict
 
 import xcraft
 from xcraft import branches, process
 from xcraft.builds import buildkey
 from xcraft.builds.cache import cached_builds, is_dev_build
-from xcraft.display import activity, console
+from xcraft.display import activity
 from xcraft.distribution.iso import cached_iso
 from xcraft.machines.hosts import Host, connected, ssh_host
 from xcraft.packaging import links
@@ -35,7 +34,7 @@ from xcraft.packaging.sources import package_archives, source_path
 from xcraft.storage import remote
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterator
+    from collections.abc import Callable, Generator
 
     from xcraft.project import Project
 
@@ -165,79 +164,91 @@ def provision(name: str) -> None:
         )
 
 
-def _copy_source_tree(host: Host, tree: Path, path: str) -> None:
-    """Copy the source tree `tree` to `path` on `host`, like the checkout: its files git has and those it does not
-    ignore, with .git, for the commit of its files, see xcraft.packaging.links.source_tree().
-    """
-    _rsync(host, "--delete", "--exclude=/.jj/", "--filter=:- .gitignore", f"{tree}/", f"{host.destination}:{path}/")
+def _push_source_tree(project: Project, host: Host, name: str, path: str) -> None:
+    """Push the source tree `name` is linked to, as it is now, to its repository `path` on `host`."""
+    if not (source_tree := links.source_tree(project, name)):
+        msg = f"{name} is not linked to a source tree anymore"
+        raise links.LinkError(msg)
+    links.push(source_tree, f"{host.destination}:{path}", shlex.join(["ssh", *host.options]))
+
+
+_REPOSITORIES = """cd {remote}/.xcraft && mkdir -p source-trees && cd source-trees || exit 1
+for tree in *; do
+    case $tree in *.git) ;; *) rm -rf "$tree";; esac
+done
+for name in {names}; do
+    git init -q --bare "$name.git" && git -C "$name.git" config receive.shallowUpdate true || exit 1
+done
+pwd
+"""
+"""Make the repositories of the source trees, in the state of a copy, without the copies of their files, of an xcraft of
+before, and tell where they are."""
 
 
 def _copy_source_trees(project: Project, host: Host, remote: str) -> dict[str, str]:
-    """Copy the source trees the packages of `project` are linked to, see xcraft.packaging.links, to `host`, in the
-    state of its copy of the checkout, `remote`, which it keeps, and point its links.json to them, or remove it without
-    any, and return where they are there, by package: with the same files and HEAD, the trees are the same commits
-    there, and their builds have the same keys.
+    """Push the source trees the packages of `project` are linked to, see xcraft.packaging.links, to `host`, to
+    repositories in the state of its copy of the checkout, `remote`, which it keeps, and point its links.json to them,
+    or remove it without any, and return where they are there, by package: the same commits there, whose builds have
+    the same keys.
     """
     if not (linked := links.links(project)):
         process.run(host.ssh(f"rm -f {remote}/.xcraft/links.json"), capture=True)
         return {}
-    there = process.run(host.ssh(f"cd {remote} && pwd"), capture=True).stdout.strip()
-    paths = {name: f"{there}/.xcraft/source-trees/{name}" for name in linked}
-    process.run(host.ssh(shlex.join(["mkdir", "-p", *paths.values()])), capture=True)
-    for name, tree in linked.items():
-        _copy_source_tree(host, tree, paths[name])
+    script = _REPOSITORIES.format(remote=remote, names=shlex.join(linked))
+    there = process.run(host.ssh(script), capture=True).stdout.strip()
+    paths = {name: f"{there}/{name}.git" for name in linked}
+    for name, path in paths.items():
+        _push_source_tree(project, host, name, path)
     with tempfile.TemporaryDirectory(prefix="xcraft-link-") as tmp:
         (Path(tmp) / "links.json").write_text(json.dumps(paths, indent=1, sort_keys=True))
-        _rsync(host, f"{tmp}/links.json", f"{host.destination}:{there}/.xcraft/links.json")
+        _rsync(host, f"{tmp}/links.json", f"{host.destination}:{remote}/.xcraft/links.json")
     return paths
 
 
-def _changes(trees: list[Path], stop: Event, *, polling: bool | None) -> Iterator[set[tuple[watchfiles.Change, str]]]:
-    """Return the changes of the files of `trees` until `stop`, by batches, polled, or else watched with inotify, unless
-    `polling` says: .git too, which the default filter of watchfiles ignores, as a commit changes the archive.
-    """
-    return watchfiles.watch(
-        *trees, watch_filter=None, debounce=300, stop_event=stop, raise_interrupt=False, force_polling=polling
-    )
-
-
-def _copy_changed(
-    host: Host, trees: dict[Path, str], paths: dict[str, str], changes: set[tuple[watchfiles.Change, str]]
-) -> None:
-    """Copy the trees of `changes` to `host`, see _syncing(), warning about those that cannot be."""
-    for tree in {t for _, path in changes for t in trees if Path(path).is_relative_to(t)}:
-        try:
-            _copy_source_tree(host, tree, paths[trees[tree]])
-        except (OSError, subprocess.CalledProcessError) as e:
-            console.print(f"[yellow]warning[/]: {tree} not copied to the builder: {e}")
+_REQUESTS = f"""cd {{trees}} || exit 1
+while echo; do
+    for request in *.git/{links.REQUEST}; do
+        [ -e "$request" ] && mv "$request" "$request.taken" && echo "${{{{request%%.git/*}}}}"
+    done
+    sleep 0.2
+done
+"""
+"""Tell the packages whose source trees the builder asks for, see links.REQUEST, and nothing otherwise, to stop once
+nobody reads it."""
 
 
 @contextmanager
-def _syncing(project: Project, host: Host, paths: dict[str, str]) -> Generator[None]:
-    """Copy the source tree of each linked package to its copy on `host`, at `paths`, see _copy_source_tree(), whenever
-    its files change, meanwhile: for the shell of the builder, which archives it again for each rpmbuild, see
-    xcraft.builds.rpmbuild.REFRESH. The changes are polled when inotify cannot watch them, like with too many of its
-    instances.
+def _pushing(project: Project, host: Host, paths: dict[str, str]) -> Generator[None]:
+    """Push the source tree of a linked package to its repository on `host`, at `paths`, see _push_source_tree(),
+    whenever its shell there asks for it meanwhile, see links.pushed_again(), telling it once done, or the error.
     """
-    trees, stop = {Path(t).resolve(): name for name, t in links.links(project).items() if name in paths}, Event()
+    if not paths:
+        yield
+        return
+    trees = shlex.quote(str(Path(next(iter(paths.values()))).parent))
+    watcher = process.popen(host.ssh(_REQUESTS.format(trees=trees)), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
 
-    def sync() -> None:
-        try:
-            for changes in _changes([*trees], stop, polling=None):
-                _copy_changed(host, trees, paths, changes)
-        except (OSError, RuntimeError):  # RuntimeError: what watchfiles raises without inotify instances left
-            for changes in _changes([*trees], stop, polling=True):
-                _copy_changed(host, trees, paths, changes)
+    def answer() -> None:
+        for name in filter(None, (line.strip() for line in watcher.stdout or [])):
+            error = ""
+            try:
+                _push_source_tree(project, host, name, paths[name])
+            except (links.LinkError, OSError, ValueError) as e:
+                error = str(e) or repr(e)
+            request = shlex.quote(f"{paths[name]}/{links.REQUEST}")
+            done = f"rm -f {request}.taken"
+            if error:
+                done = f"cat > {request}.error && {done}"
+            process.run(host.ssh(done), check=False, capture=True, input=error)
 
-    thread = Thread(target=sync, daemon=True)
-    if trees:
-        thread.start()
+    thread = Thread(target=answer, daemon=True)
+    thread.start()
     try:
         yield
     finally:
-        stop.set()
-        if trees:
-            thread.join()
+        watcher.terminate()
+        thread.join()
+        watcher.wait()
 
 
 def _copy_git(project: Project, host: Host, remote: str) -> list[str]:
@@ -272,7 +283,7 @@ class _Copy(NamedTuple):
     maintenance: str | None
     """The branch the builds are numbered against, when one is named, see xcraft.branches.named()."""
     source_trees: dict[str, str]
-    """Where the source trees the packages are linked to are copied there, by package, see _copy_source_trees()."""
+    """Where the source trees the packages are linked to are pushed there, by package, see _copy_source_trees()."""
 
     @property
     def destination(self) -> str:
@@ -587,9 +598,9 @@ def reproduce(project: Project, name: str, args: list[str], dev: str | None) -> 
 def shell(project: Project, name: str, package: str) -> int:
     """Open xcraft shell for `package` on the builder `name` of the architecture of `project`, in a copy of the
     checkout, see _copied(), with the source archives here, see _send_sources(), and return its exit code: its build
-    tree is the one of the builder, which keeps it. The source trees the packages are linked to are copied there again
-    whenever they change, see _syncing().
+    tree is the one of the builder, which keeps it. The source trees the packages are linked to are pushed there again
+    for each rpmbuild of the shell, see _pushing().
     """
-    with _copied(project, name) as copy, _syncing(project, copy.host, copy.source_trees):
+    with _copied(project, name) as copy, _pushing(project, copy.host, copy.source_trees):
         _send_sources(project, name, copy)
         return copy.run("shell", package, "--arch", project.arch, "--local")

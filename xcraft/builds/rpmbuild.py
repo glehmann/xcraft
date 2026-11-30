@@ -204,7 +204,7 @@ asks for its archive again, see _refreshing(), and the host tells its error, in 
 REFRESHED_RPMBUILD = f"""
 rpmbuild() {{{{
     : > /build/{REFRESH}
-    for _ in $(seq 600); do [ -e /build/{REFRESH} ] || break; sleep 0.1; done
+    for _ in $(seq 3600); do [ -e /build/{REFRESH} ] || break; sleep 0.1; done
     if [ -e /build/{REFRESH} ]; then
         echo "the archive of the tree was not made again: xcraft shell no longer running?" >&2
         return 1
@@ -228,7 +228,7 @@ it is then, its directories synchronized with it, and kept, like a build."""
 def _refreshing(project: Project, name: str, tree: Path) -> Generator[None]:
     """Make the archive of the source tree of `name` in its build tree `tree` again, whenever its shell asks,
     meanwhile, see REFRESH: with the files of the tree as they are then, like a build, rather than as they were when
-    the shell opened.
+    the shell opened, pushed again to a builder, see links.pushed_again().
     """
     request, stop = tree / REFRESH, threading.Event()
 
@@ -237,9 +237,8 @@ def _refreshing(project: Project, name: str, tree: Path) -> Generator[None]:
             if not request.exists():
                 continue
             try:
-                if source_tree := links.source_tree(project, name):
-                    links.archive(source_tree, tree / "SOURCES")
-            except links.LinkError as e:
+                links.archive(links.pushed_again(project, name, stop), tree / "SOURCES")
+            except (links.LinkError, OSError, ValueError) as e:
                 request.with_name(f"{REFRESH}.error").write_text(f"{e}\n")
             request.unlink(missing_ok=True)
 

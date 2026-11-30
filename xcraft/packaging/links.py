@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -29,6 +30,8 @@ from xcraft.display import messages
 from xcraft.project import write_atomically
 
 if TYPE_CHECKING:
+    from threading import Event
+
     from xcraft.project import Project
 
 ARCHIVE = "xcraft-tree.tar"
@@ -36,6 +39,12 @@ ARCHIVE = "xcraft-tree.tar"
 SYNC = "sync.py"
 """The script of BUILDENV synchronizing the directory of the sources with the archive before rpmbuild, out of the
 root, on the directories %prep names, see _setup()."""
+PUSHED = "refs/xcraft/tree"
+"""The ref of the commit of a source tree in the bare repository of a builder it is pushed to, see push()."""
+REQUEST = "xcraft-request"
+"""The file of that repository by which the builder asks the machine of the tree to push it as it is now, see
+pushed_again(): renamed REQUEST.taken once seen there, removed once pushed, with the error in REQUEST.error, if any."""
+_PUSH_TIMEOUT = 300
 FORMAT = 3
 """The version of how a tree is staged, in the keys of its builds: changed with it, to build them again."""
 _TREES = TypeAdapter(dict[str, str])
@@ -105,10 +114,14 @@ class SourceTree(NamedTuple):
 
 def source_tree(project: Project, name: str) -> SourceTree | None:
     """Return the state of the source tree `name` is linked to, if any: its files, untracked ones too, but those git
-    ignores, as a commit, the same for the same files and HEAD, which git archive makes the same archive of.
+    ignores, as a commit, the same for the same files and HEAD, which git archive makes the same archive of. On a
+    builder, the commit pushed to it, see push().
     """
     if not (path := links(project).get(name)):
         return None
+    if _git(path, "rev-parse", "--is-bare-repository") == "true":
+        commit = _git(path, "rev-parse", "--verify", f"{PUSHED}^{{commit}}")
+        return SourceTree(path, commit, commit[:12])
     head = _git(path, "rev-parse", "--verify", "HEAD^{commit}")
     with tempfile.TemporaryDirectory(prefix="xcraft-link-") as tmp:
         index = Path(tmp) / "index"
@@ -129,6 +142,39 @@ def source_tree(project: Project, name: str) -> SourceTree | None:
     except LinkError:
         describe = head[:12]
     return SourceTree(path, commit, describe)
+
+
+def push(source_tree: SourceTree, repository: str, ssh: str) -> None:
+    """Push the commit of `source_tree` to the bare `repository` of a builder, through the command `ssh`: its history
+    once, then what changed, whatever the repository of the tree is, like a worktree, without its hooks.
+    """
+    options = ["--quiet", "--force", "--no-verify", "--no-signed", "--no-follow-tags", "--recurse-submodules=no"]
+    env = {**os.environ, "GIT_SSH_COMMAND": ssh, "GIT_SSH_VARIANT": "ssh"}
+    _git(source_tree.path, "push", *options, repository, f"{source_tree.commit}:{PUSHED}", env=env)
+
+
+def pushed_again(project: Project, name: str, stop: Event) -> SourceTree:
+    """Return the state of the source tree `name` is linked to, as it is now: on a builder, once the machine of the tree
+    pushed it there, see REQUEST, unless `stop` is set meanwhile. Raise a LinkError when it cannot be.
+    """
+    if not (found := source_tree(project, name)):
+        msg = f"{name} is not linked to a source tree anymore"
+        raise LinkError(msg)
+    if _git(found.path, "rev-parse", "--is-bare-repository") != "true":
+        return found
+    request, taken, error = (found.path / f"{REQUEST}{suffix}" for suffix in ("", ".taken", ".error"))
+    for left in (taken, error):  # by a shell interrupted
+        left.unlink(missing_ok=True)
+    request.touch()
+    deadline = time.monotonic() + _PUSH_TIMEOUT
+    while request.exists() or taken.exists():  # in this order: one becomes the other
+        if stop.wait(0.1) or time.monotonic() > deadline:
+            request.unlink(missing_ok=True)
+            msg = f"the source tree of {name} was not copied to the builder as it is now"
+            raise LinkError(msg)
+    if error.exists():
+        raise LinkError(error.read_text().strip())
+    return source_tree(project, name) or found
 
 
 def directory_hash(plain: str, source_tree: SourceTree | None) -> str:
