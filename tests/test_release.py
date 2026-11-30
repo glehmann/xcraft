@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from functools import partial
 from typing import TYPE_CHECKING
 
 import pytest
@@ -103,30 +102,50 @@ def should_group_the_packages_of_the_same_version() -> None:
     assert same_version(groups, "xen") == ["xen"]
 
 
-def should_change_nothing_when_a_bump_fails(tmp_path: Path, build_environment: Path) -> None:
+def _project(tmp_path: Path, build_environment: Path, specs: dict[str, str]) -> Project:
+    """Return a project with the `specs`, by package."""
     root = tmp_path / "project"
     copy_project(root, build_environment)
+    for name, spec in specs.items():
+        (root / "base" / name).mkdir()
+        (root / "base" / name / f"{name}.spec").write_text(spec)
+    return Project(root, config()).on_host()
+
+
+def _bump(project: Project, names: list[str], version: str = "") -> None:
+    update_specs(project, project.parsed, names, version=version, author="Me", message="", day=date(2026, 10, 19))
+
+
+def _spec(name: str, lines: str, release: str = "Release: 1%{?dist}\n") -> str:
+    return (
+        f"Name: {name}\nVersion: 1\n{release}Summary: {name}\nLicense: MIT\n{lines}"
+        f"%description\n{name}\n%files\n/{name}\n%changelog\n"
+    )
+
+
+def should_refuse_a_bump_which_does_not_increase_the_release(tmp_path: Path, build_environment: Path) -> None:
+    spec = _spec("a", "", "%if 0\nRelease: 1%{?dist}\n%else\nRelease: 7%{?dist}\n%endif\n")
+    project = _project(tmp_path, build_environment, {"a": spec})
+    with pytest.raises(ValueError, match="a: its version and release did not increase, 1-7 then 1-7"):
+        _bump(project, ["a"])
+    assert (project.root / "base/a/a.spec").read_text() == spec
+
+
+def should_change_nothing_when_a_bump_fails(tmp_path: Path, build_environment: Path) -> None:
     (tmp_path / "a-2.tar.gz").write_bytes(b"new")
     specs = {
         "a": f"Source0: file://{tmp_path}/a-%{{version}}.tar.gz\n",
         # no Source0, and rpm cannot parse it once bumped
         "b": '%if "%{release}" != "1%{?dist}"\n%{error:bad spec}\n%endif\n',
     }
-    for name, lines in specs.items():
-        (root / "base" / name).mkdir()
-        specs[name] = (
-            f"Name: {name}\nVersion: 1\nRelease: 1%{{?dist}}\nSummary: {name}\nLicense: MIT\n{lines}"
-            f"%description\n{name}\n%files\n%changelog\n"
-        )
-        (root / "base" / name / f"{name}.spec").write_text(specs[name])
-    project = Project(root, config()).on_host()
-
-    bump = partial(update_specs, project, project.parsed, ["a", "b"], author="Me", message="", day=date(2026, 10, 19))
+    specs = {name: _spec(name, lines) for name, lines in specs.items()}
+    project = _project(tmp_path, build_environment, specs)
+    root = project.root
     # the archive of a downloaded, but b has none
     with pytest.raises(ValueError, match="the Source0 of b is not a URL"):
-        bump(version="2")
+        _bump(project, ["a", "b"], "2")
     assert not (root / "base/a/sources").exists()
     assert {name: (root / "base" / name / f"{name}.spec").read_text() for name in specs} == specs
     with pytest.raises(RuntimeError, match=r"the specs cannot be parsed: b: .*bad spec"):
-        bump(version="")
+        _bump(project, ["a", "b"])
     assert {name: (root / "base" / name / f"{name}.spec").read_text() for name in specs} == specs

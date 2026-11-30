@@ -92,6 +92,17 @@ def _check_parsed(packages: dict[str, Package], names: list[str]) -> None:
         raise RuntimeError(msg)
 
 
+def _check_increased(before: dict[str, Package], after: dict[str, Package], names: list[str]) -> None:
+    """Raise when the epoch-version-release of one of `names` did not increase, like with a Release in an %if not
+    taken.
+    """
+    for name in names:
+        old, new = before[name].binaries, after[name].binaries
+        if old and new and evr_compare(new[0].evr, old[0].evr) <= 0:
+            msg = f"{name}: its version and release did not increase, {evr(before[name])} then {evr(after[name])}"
+            raise ValueError(msg)
+
+
 def evr(package: Package) -> str:
     """Return the EVR of the binaries of `package`, without its dist tag, or ? when it has none."""
     return package.binaries[0].evr.removesuffix(package.dist) if package.binaries else "?"
@@ -164,6 +175,7 @@ def update_specs(
         # parse them again, for their new releases with their macros expanded
         after = load_packages(project)
         _check_parsed(after, names)
+        _check_increased(before, after, names)
         if version:
             _download_archives(project, before, after, names)
         for package, spec in specs.items():
