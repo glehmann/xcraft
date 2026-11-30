@@ -214,16 +214,20 @@ def page_log(lines: Iterable[str]) -> None:
             out.print(_colorize(line))
 
 
-def follow_log(path: Path, running: Callable[[], bool], interval: float = 0.3) -> Iterator[str]:
-    """Yield the lines added to `path` from now on, until `running()` is false and nothing is added anymore."""
-    offset = path.stat().st_size if path.exists() else 0
+def follow_log(path: Path, offset: int, running: Callable[[], bool], interval: float = 0.3) -> Iterator[str]:
+    """Yield the lines of `path` from the `offset` on, as they are added, until `running()` is false and nothing is
+    added anymore.
+    """
     pending = b""
     while True:
+        alive = running()  # before the size: what it adds last is read
         size = path.stat().st_size if path.exists() else 0
         if size < offset:  # a new build started over
             offset, pending = 0, b""
         if size == offset:
-            if not running():
+            if not alive:
+                if pending:  # without an end of line
+                    yield pending.decode(errors="replace")
                 return
             time.sleep(interval)
             continue

@@ -36,6 +36,13 @@ def _read_lines(path: Path) -> Iterator[str]:
             yield from (line.rstrip("\n") for line in f)
 
 
+def _complete_lines(path: Path) -> tuple[list[str], int]:
+    """Return the complete lines of `path`, if it exists, and where they end, to follow it from there."""
+    text = path.read_bytes() if path.exists() else b""
+    end = text.rfind(b"\n") + 1
+    return [line.decode(errors="replace") for line in text[:end].split(b"\n")[:-1]], end
+
+
 def _ready_log(
     ctx: typer.Context, project: Project, package: str, dev: str | None, *, final: bool, arch: str | None
 ) -> Path | None:
@@ -79,7 +86,8 @@ def log(
     if not path.exists() and not follow:
         msg = f"{package} has no build log"
         raise RuntimeError(msg)
-    lines: Iterable[str] = _read_lines(path)
+    lines: Iterable[str]
+    lines, offset = _complete_lines(path) if follow else (_read_lines(path), 0)
     running = None
     if step:
         all_lines = list(lines)
@@ -96,7 +104,7 @@ def log(
         return
     for line in lines:
         print_log_line(line)
-    added = follow_log(path, lambda: progress.building(project, package))
+    added = follow_log(path, offset, lambda: progress.building(project, package))
     for line in in_step(added, step, running) if step else added:
         if not grep or re.search(grep, line):
             print_log_line(line)

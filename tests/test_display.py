@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import TOML, config, xcraft
+from xcraft import display
 from xcraft.builds import scheduler
 from xcraft.display import TreeProgress, activity, console, diagnostics, for_package
 from xcraft.process import read_tail
@@ -130,6 +131,21 @@ def should_follow_a_build_log_until_the_build_ends(log: Path, options: list[str]
     # returns once the build is over, with the lines it added
     assert xcraft("log", "foo", "--follow", *options) == (0, shown)
     thread.join()
+
+
+def should_follow_a_build_log_from_where_it_was_read(log: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # more of it, and the rest of a line, written by the build while what was read is shown
+    log.write_text(f"{LOG}a li")
+    shown = display.print_log_line
+    added = iter(["ne\nanother\nthe end"])
+
+    def show(line: str) -> None:
+        shown(line)
+        with log.open("a") as f:
+            f.write(next(added, ""))
+
+    monkeypatch.setattr("xcraft.commands.log.print_log_line", show)
+    assert xcraft("log", "foo", "--follow") == (0, f"{LOG}a line\nanother\nthe end\n")
 
 
 def should_read_the_last_complete_lines_of_a_file(tmp_path: Path) -> None:
