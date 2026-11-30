@@ -13,7 +13,7 @@ from xcraft.builds import buildkey, progress
 from xcraft.builds.cache import cached_build
 from xcraft.builds.devbuilds import dev_keys
 from xcraft.commands import Arch, Dev, Final, Maintenance, dev_ident, package_argument, prepared_project
-from xcraft.display import follow_log, log_step, log_steps, page_log, print_log_line
+from xcraft.display import follow_log, in_step, log_step, log_steps, page_log, print_log_line, running_step
 from xcraft.project import Project
 
 if TYPE_CHECKING:
@@ -80,9 +80,11 @@ def log(
         msg = f"{package} has no build log"
         raise RuntimeError(msg)
     lines: Iterable[str] = _read_lines(path)
+    running = None
     if step:
         all_lines = list(lines)
-        if not (lines := log_step(all_lines, step)):
+        running = running_step(all_lines)
+        if not (lines := log_step(all_lines, step)) and not follow:  # which may come
             msg = f"no {step} step in the log of {package}, it has: {', '.join(log_steps(all_lines)) or 'none'}"
             raise RuntimeError(msg)
     if grep:
@@ -94,6 +96,7 @@ def log(
         return
     for line in lines:
         print_log_line(line)
-    for line in follow_log(path, lambda: progress.building(project, package)):
+    added = follow_log(path, lambda: progress.building(project, package))
+    for line in in_step(added, step, running) if step else added:
         if not grep or re.search(grep, line):
             print_log_line(line)

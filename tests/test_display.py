@@ -105,24 +105,30 @@ def should_refuse_the_log_of_a_package_never_built() -> None:
     assert xcraft("log", "bar") == (1, "bar has no build log")
 
 
-def should_follow_a_build_log_until_the_build_ends(log: Path) -> None:
+@pytest.mark.parametrize(
+    ("options", "shown"),
+    [
+        (["--grep", "Wrote|Error"], "make: *** [all] Error 1\nWrote: foo-1.0-1.x86_64.rpm\n"),
+        (["--step", "build", "--last", "1"], "make: *** [all] Error 1\nmore\nExecuting(%build): sh\nagain\n"),
+        # not started yet
+        (["--step", "install"], "Executing(%install): sh\nWrote: foo-1.0-1.x86_64.rpm\n"),
+    ],
+)
+def should_follow_a_build_log_until_the_build_ends(log: Path, options: list[str], shown: str) -> None:
     turn = (log.parent.parent / "build/foo.turn").open("w")
     fcntl.flock(turn, fcntl.LOCK_EX)  # the lock a running build holds on it
 
     def build() -> None:
         time.sleep(0.5)
         with log.open("a") as f:
-            f.write("Wrote: foo-1.0-1.x86_64.rpm\nnot a match\n")
+            f.write("more\nExecuting(%install): sh\nWrote: foo-1.0-1.x86_64.rpm\nExecuting(%build): sh\nagain\n")
         time.sleep(0.5)
         turn.close()  # like when its process ends, even killed, leaving the file
 
     thread = threading.Thread(target=build)
     thread.start()
     # returns once the build is over, with the lines it added
-    assert xcraft("log", "foo", "--follow", "--grep", "Wrote|Error") == (
-        0,
-        "make: *** [all] Error 1\nWrote: foo-1.0-1.x86_64.rpm\n",
-    )
+    assert xcraft("log", "foo", "--follow", *options) == (0, shown)
     thread.join()
 
 

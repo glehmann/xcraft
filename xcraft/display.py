@@ -235,6 +235,22 @@ def follow_log(path: Path, running: Callable[[], bool], interval: float = 0.3) -
         yield from (line.decode(errors="replace") for line in lines)
 
 
+def running_step(lines: list[str]) -> str | None:
+    """Return the rpmbuild step running at the end of the `lines` of a log, if any."""
+    return next((m.group(1) for line in reversed(lines) if (m := _STEP_RE.match(line))), None)
+
+
+def in_step(lines: Iterable[str], step: str, running: str | None) -> Iterator[str]:
+    """Yield those of the `lines` of a log, as they come, of the rpmbuild step `step`, or of all of them for the last
+    one, the step `running` before them.
+    """
+    for line in lines:
+        if m := _STEP_RE.match(line):
+            running = m.group(1)
+        if step in ("last", running):
+            yield line
+
+
 def log_steps(lines: list[str]) -> list[str]:
     """Return the names of the rpmbuild steps in a log, in order."""
     return list(dict.fromkeys(m.group(1) for line in lines if (m := _STEP_RE.match(line))))
