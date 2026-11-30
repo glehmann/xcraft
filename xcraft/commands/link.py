@@ -49,7 +49,6 @@ def link(
     push refuse them. See docs/builds.md.
     """
     project = Project.find()
-    linked = links.links(project)
     if package and len(trees or []) != 1:
         msg = "--package names the package of one tree"
         raise typer.BadParameter(msg)
@@ -60,13 +59,16 @@ def link(
             msg = f"{tree} is not a git tree"
             raise typer.BadParameter(msg) from e
         name = _package(project, root, package)
-        if name not in linked:  # what a build left, of other files than the tree's
-            remove_tree(project, name)
-        linked[name] = root
-        links.save(project, linked)
+        with project.exclusive():  # not under a build, nor a shell
+            linked = links.links(project)
+            if linked.get(name) != root:  # what a build left, of other files than the tree's
+                links.save(project, {n: t for n, t in linked.items() if n != name})
+                remove_tree(project, name)
+                links.save(project, linked | {name: root})
         console.print(f"[bold]{name}[/]: linked to {escape(str(root))}")
     if trees:
         return
+    linked = links.links(project)
     for name, path in linked.items():
         state = links.source_tree(project, name)
         console.print(f"[bold]{name}[/] ← {escape(str(path))}" + (f" {escape(state.describe)}" if state else ""))
@@ -79,10 +81,11 @@ def unlink(
 ) -> None:
     """Build packages from their archives and patches again, rather than from their linked trees."""
     project = Project.find()
-    linked = links.links(project)
-    if unknown := sorted(set(packages or []) - linked.keys()):
-        msg = f"not linked to a source tree: {', '.join(unknown)}"
-        raise typer.BadParameter(msg)
-    unlinked = packages or list(linked)
-    links.save(project, {n: t for n, t in linked.items() if n not in unlinked})
+    with project.exclusive():
+        linked = links.links(project)
+        if unknown := sorted(set(packages or []) - linked.keys()):
+            msg = f"not linked to a source tree: {', '.join(unknown)}"
+            raise typer.BadParameter(msg)
+        unlinked = packages or list(linked)
+        links.save(project, {n: t for n, t in linked.items() if n not in unlinked})
     console.print(f"unlinked {', '.join(unlinked)}" if unlinked else "no package linked")

@@ -6,6 +6,7 @@ import contextlib
 import os
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -15,7 +16,7 @@ import pytest
 
 from tests import commit_base, copy_project, git, xcraft
 from xcraft.machines import builders
-from xcraft.packaging.links import ARCHIVE, LinkError, spec_text
+from xcraft.packaging.links import ARCHIVE, LinkError, links, spec_text
 from xcraft.project import Project
 
 SPEC = """\
@@ -263,6 +264,38 @@ def should_copy_the_tree_to_the_builder_as_it_changes_during_its_shell(
     edit.join()
     assert code == 0, output
     assert (copy / "hello.in").read_text() == "hello, edited in the shell\n"
+
+
+def should_not_change_the_links_under_a_build_or_a_shell(root: Path, tree: Path) -> None:
+    def run(*args: str) -> tuple[int, str]:
+        """Run xcraft in a process of its own, which does not hold the project."""
+        found = subprocess.run([sys.executable, "-m", "xcraft", *args], capture_output=True, text=True, check=False)
+        return found.returncode, found.stdout + found.stderr
+
+    (spec := root / ".xcraft/build/trivial/SPECS/trivial.spec").parent.mkdir(parents=True)
+    spec.write_text("edited in the shell\n")
+    held = "another xcraft command is building or changing this project"
+    with Project.find().exclusive():
+        code, output = run("link", str(tree))
+    assert code == 1, output
+    assert held in " ".join(output.split())
+    assert spec.exists()
+    assert links(Project.find()) == {}
+    assert run("link", str(tree))[0] == 0
+    assert not spec.exists()
+    with Project.find().exclusive():
+        code, output = run("unlink")
+    assert code == 1, output
+    assert held in " ".join(output.split())
+    assert links(Project.find()) == {"trivial": tree}
+    # linked to another tree: nothing is left of the first one
+    (left := root / ".xcraft/build/trivial/BUILD/left").mkdir(parents=True)
+    assert run("link", str(tree))[0] == 0
+    assert left.exists()
+    git(tree, "worktree", "add", "-q", str(other := tree.with_name("other")))
+    code, output = run("link", str(other), "--package", "trivial")
+    assert code == 0, output
+    assert not left.exists()
 
 
 def should_refuse_final_builds_until_unlinked(root: Path, tree: Path) -> None:
