@@ -567,6 +567,19 @@ def should_refuse_to_push_without_the_dev_bucket(root: Path) -> None:
     assert "remote.dev" in output
 
 
+def should_read_the_files_whose_names_urls_encode(root: Path, tmp_path: Path) -> None:
+    (root / "xcraft.toml").write_text(REMOTE)
+    storage = Project.find().config.remote["main"]
+    (tmp_path / "file").write_text("contents")
+    path = f".xcraft/sources/{secrets.token_hex(32)}/a#b?c%41 d+e~f^g é.tar.gz"
+    assert not remote.exists(storage, path)
+    remote.upload(storage, path, tmp_path / "file")
+    assert remote.exists(storage, path)
+    assert remote.modified(storage, path)
+    assert remote.download(storage, path, tmp_path / "downloaded")
+    assert (tmp_path / "downloaded").read_text() == "contents"
+
+
 def should_keep_embargoed_builds_in_the_private_storage(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, build_signer: tuple[str, Path]
 ) -> None:

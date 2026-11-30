@@ -20,7 +20,7 @@ import os
 import urllib.error
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from xcraft import branches, process
 from xcraft.display import download_progress
@@ -48,7 +48,8 @@ class RemoteError(RuntimeError):
 
 
 def _url(storage: Remote, path: str) -> str:
-    return f"{storage.url.rstrip('/')}/{path}"
+    """Return the public URL of `path`, only the characters a path of a URL cannot have being encoded."""
+    return f"{storage.url.rstrip('/')}/{quote(path, safe="/!$&'()*+,;=:@^")}"
 
 
 def _s3_url(storage: Remote, path: str) -> str:
