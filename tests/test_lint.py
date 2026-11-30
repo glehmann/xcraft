@@ -184,3 +184,11 @@ def should_serve_the_findings_of_the_specs_to_the_editors(root: Path) -> None:
     send("shutdown", None, 4)
     send("exit", None)
     assert server.wait(timeout=30) == 0
+
+
+def should_fail_to_lint_specs_that_cannot_be_parsed(root: Path) -> None:
+    (root / "base/trivial/trivial.spec").write_text("%if\n")
+    code, output = xcraft("lint", "trivial")
+    assert code == 1, output
+    assert "specs that cannot be parsed: trivial" in output
+    assert "without errors" not in output
