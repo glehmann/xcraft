@@ -877,6 +877,11 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     assert "is up to date" in output
     # a new publication: the files it did not change are hard links to those of the previous version, kept
     first = link.resolve()
+    # damaged here meanwhile, of the same size and date
+    damaged = first / next(f for f in manifest if f.startswith("RPM-GPG-KEY"))
+    stat = damaged.stat()
+    damaged.write_bytes(b"x" * stat.st_size)
+    os.utime(damaged, ns=(stat.st_atime_ns, stat.st_mtime_ns))
     spec.write_text(spec.read_text().replace("Version: 1.0", "Version: 1.1"))
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
     assert code == 0, output
@@ -885,7 +890,9 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     assert link.resolve() != first
     assert first.exists()
     key = next(f for f in trees.read_manifest(storage, latest) if f.startswith("RPM-GPG-KEY"))
-    assert (link / key).stat().st_ino == (first / key).stat().st_ino
+    assert sha256_of(link / key) == manifest[key]
+    kept = next(f for f, d in trees.read_manifest(storage, latest).items() if manifest.get(f) == d and f != key)
+    assert (link / kept).stat().st_ino == (first / kept).stat().st_ino
     # made again from scratch, the copy is the same for rsync
     again = tmp_path / "again"
     code, output = xcraft("mirror", str(again), "--stage", stage)

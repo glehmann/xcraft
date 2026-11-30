@@ -4,8 +4,8 @@ The copy has the paths of the storage, `<dir>/<kind>/<release>/<stage>/latest`, 
 own, `.latest-<generation>`, made from the public endpoint of the storage, its signed manifest checked first, then
 switched at once: an rsync session sees one complete tree. A file has the date of the storage, its Last-Modified, and
 fixed modes, so a copy made again from scratch is the same for rsync, which compares sizes and dates: the mirrors
-transfer nothing again. A file of the previous version, of the same path, SHA-256 and date, is hard linked rather than
-downloaded.
+transfer nothing again. A file of the previous version, of the same path, SHA-256, checked again, and date, is hard
+linked rather than downloaded.
 """
 
 from __future__ import annotations
@@ -90,7 +90,8 @@ def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> boo
         (part / f).parent.mkdir(parents=True, exist_ok=True)
         old = previous[0] / f if previous else None
         same = previous and old and old.exists() and previous[1].get(f) == files[f]
-        if same and old and old.stat().st_mtime == date.timestamp():
+        # hashed too: damaged since, it is downloaded again, rather than in the next copies too
+        if same and old and old.stat().st_mtime == date.timestamp() and sha256_of(old) == files[f]:
             os.link(old, part / f)
         else:
             _fetch(storage, sources[f], part / f, files[f], date)
