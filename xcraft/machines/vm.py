@@ -499,7 +499,8 @@ def wait(proc: subprocess.Popen[bytes], directory: Path, events: Monitor | None 
     """
     reason = None
     panicked, done = threading.Event(), threading.Event()
-    threading.Thread(target=_stop_on_panic, args=(directory, panicked, done), daemon=True).start()
+    watcher = threading.Thread(target=_stop_on_panic, args=(directory, panicked, done), daemon=True)
+    watcher.start()
     try:
         if events:
             reason = _stop_reason(events)
@@ -513,6 +514,7 @@ def wait(proc: subprocess.Popen[bytes], directory: Path, events: Monitor | None 
         raise
     finally:
         done.set()
+        watcher.join()
     return "guest-panic" if panicked.is_set() else reason
 
 
@@ -531,7 +533,8 @@ def _stop_on_panic(directory: Path, panicked: threading.Event, done: threading.E
             data = log.read()
             if PANIC.search(data):
                 panicked.set()
-                time.sleep(2)  # the rest of its message
+                if done.wait(2):  # the rest of its message: not once its VM stopped, another may run there
+                    return
                 with contextlib.suppress(OSError), Monitor(directory) as monitor:
                     monitor.execute("quit")
                 return

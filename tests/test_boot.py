@@ -438,6 +438,19 @@ def should_control_a_background_vm_and_collect_its_logs(unprepared_root: Path, t
     assert (bundle / "serial.log").exists()
 
 
+def should_not_stop_the_next_vm_of_a_directory_for_the_panic_of_the_previous_one(tmp_path: Path) -> None:
+    # a VM whose panic is seen, which stops by itself before the rest of its message
+    (tmp_path / "serial.log").write_text("Kernel panic - not syncing: test")
+    with socket.socket(socket.AF_UNIX) as monitor, subprocess.Popen(["sleep", "1.5"]) as proc:
+        # what the next VM would listen on
+        monitor.bind(str(tmp_path / "qmp.sock"))
+        monitor.listen()
+        assert vm.wait(proc, tmp_path) == "guest-panic"
+        monitor.settimeout(0)
+        with pytest.raises(BlockingIOError):  # nobody connected, nor will
+            monitor.accept()
+
+
 @pytest.mark.skipif(not (shutil.which("qemu-system-x86_64") and shutil.which("qemu-img")), reason="needs QEMU")
 def should_destroy_the_vm_but_keep_a_given_disk(unprepared_root: Path, tmp_path: Path, echo_disk: Path) -> None:
     directory = unprepared_root / "vm"
