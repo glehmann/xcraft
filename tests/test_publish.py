@@ -694,7 +694,7 @@ def should_publish_metalinks_with_mirrors_and_previous_metadata(
 
 
 @needs_gpg
-def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> None:
+def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> None:  # noqa: PLR0915
     # a bucket of its own: the others have the builds of the tests running meanwhile
     garage("bucket", "create", bucket := f"xcraft-prune-{secrets.token_hex(4)}")
     garage("bucket", "allow", "--read", "--write", bucket, "--key", "test")
@@ -739,6 +739,32 @@ def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> No
     dated, latest = re.findall(r"published (repos/\S+), and as (repos/\S+)", published_output)[0]
     upload.remove_trees(project, storage, [dated])
     remote.delete(storage, [f"{latest}/{trees.MANIFEST}"])
+    # a publication which cannot be read may need any build: nothing is removed
+    unreadable = f"repos/9.0/unreadable/{trees.MANIFEST}"
+    (tmp_path / "unreadable").write_text("not a manifest")
+    remote.upload(storage, unreadable, tmp_path / "unreadable")
+    code, output = xcraft("prune", "--to", "main", "--keep-days", "0")
+    assert code == 1
+    assert f"{unreadable} cannot be read" in " ".join(output.split())
+    remote.delete(storage, [unreadable])
+    with pytest.raises(BuildError, match=r"manifest.asc cannot be read"):  # listed, but not read, by another URL
+        prune.pruned(storage.model_copy(update={"url": f"{web}/elsewhere"}), 0, datetime.now(UTC))
+    inputs = upload.inputs_tree(latest)
+    files = remote.listing(storage, f"{inputs}/")
+    moved = next(f for f in files if f.endswith(upload.INPUTS))
+    assert remote.download(storage, f"{inputs}/{moved}", tmp_path / upload.INPUTS)
+    remote.delete(storage, [f"{inputs}/{moved}"])
+    code, output = xcraft("prune", "--to", "main", "--keep-days", "0")
+    assert code == 1
+    assert f"{upload.INPUTS} cannot be read" in " ".join(output.split())
+    # nor with those of other contents than its manifest says
+    (tmp_path / "other.json").write_text(upload.SnapshotInputs(keys={}, files={}).model_dump_json())
+    remote.upload(storage, f"{inputs}/{moved}", tmp_path / "other.json")
+    code, output = xcraft("prune", "--to", "main", "--keep-days", "0")
+    assert code == 1
+    assert f"{upload.INPUTS} cannot be read" in " ".join(output.split())
+    remote.upload(storage, f"{inputs}/{moved}", tmp_path / upload.INPUTS)
+    assert remote.listing(storage, f"{unpublished}/")
     # without grace, what no publication has goes: the published builds stay
     code, output = xcraft("prune", "--to", "main", "--keep-days", "0")
     assert code == 0, output

@@ -32,7 +32,7 @@ def prune(
     latest, are kept, a starting point for a fix, as long as the snapshots are, see snapshot_days, and the ISOs of the
     snapshots of the ISOs; and so are those pushed in the last --keep-days days, for a publication failing. The files of
     the generations of the trees their manifests do not have anymore go too. It must not run during a publication, which
-    may copy a build it removes.
+    may copy a build it removes. It fails, removing nothing, when a publication listed cannot be read.
 
     Run it as a scheduled job of CI.
     """

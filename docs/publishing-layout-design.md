@@ -358,6 +358,8 @@ rebuilds only the patched package.
     running meanwhile, or failing, its builds waiting for the next one, over a weekend or holidays. What must last
     longer is published, and kept by the retention of its stage, the embargoed builds included, in their private
     bucket;
+  - **a publication listed but not readable,** its manifest or its inputs, fails the pruning, which removes nothing:
+    what it needs is unknown, and the listing and the reads have different URLs;
   - **removed:** the other build trees, their manifest, their generations and their public key, and the generations
     of the kept trees that their last manifest does not have, which are garbage already;
   - **the ISOs pushed,** `isos/` of the internal tree, which the snapshots of the ISOs copy, the same way: kept by

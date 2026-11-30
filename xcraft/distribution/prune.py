@@ -15,12 +15,12 @@ from __future__ import annotations
 import datetime as dt
 import tempfile
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, NoReturn
 
-from xcraft.builds.cache import BUILDS
+from xcraft.builds.cache import BUILDS, BuildError
 from xcraft.distribution import upload
 from xcraft.distribution.iso import ISOS
-from xcraft.process import thread_pool
+from xcraft.process import sha256_of, thread_pool
 from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
@@ -60,31 +60,40 @@ def _packages(files: dict[str, str], suffix: str) -> set[str]:
     return {digest for f, digest in files.items() if f.endswith(suffix)}
 
 
+def _unreadable(path: str) -> NoReturn:
+    msg = f"{path} cannot be read: nothing is removed, as it may need any build or ISO"
+    raise BuildError(msg)
+
+
+def _snapshot(storage: Remote, tree: str) -> dict[str, str]:
+    """Return the files of the snapshot `tree`, without checking its signature."""
+    found = trees.unverified_manifest(storage, tree) or _unreadable(f"{tree}/{trees.MANIFEST}")
+    return found[1]
+
+
 def _inputs(storage: Remote, tree: str) -> dict[str, str]:
     """Return the files of what the latest snapshot of the tree of inputs `tree` was made from, without checking its
-    signature, or none.
+    signature.
     """
-    if not (found := trees.unverified_manifest(storage, tree)):
-        return {}
+    root, files = trees.unverified_manifest(storage, tree) or _unreadable(f"{tree}/{trees.MANIFEST}")
     with tempfile.TemporaryDirectory(prefix="xcraft-inputs-") as tmp:
+        found = remote.download(storage, f"{root}/{upload.INPUTS}", path := Path(tmp) / upload.INPUTS)
+        if not found or sha256_of(path) != files.get(upload.INPUTS):
+            _unreadable(f"{root}/{upload.INPUTS}")
         try:
-            if not remote.download(storage, f"{found[0]}/{upload.INPUTS}", path := Path(tmp) / upload.INPUTS):
-                return {}
             return upload.SnapshotInputs.model_validate_json(path.read_bytes()).files
         except ValueError:
-            return {}
+            _unreadable(f"{root}/{upload.INPUTS}")
 
 
 def _published(storage: Remote, published: str, suffix: str) -> set[str]:
     """Return the SHA-256 of the packages, or ISOs, by their `suffix`, of the publications of the storage, `published`
-    below, and of what their latest snapshots were made from.
+    below, and of what their latest snapshots were made from: it raises when one of those listed cannot be read.
     """
     tree_paths = trees_of(listing(storage, f"{published}/"))
     inputs = trees_of(listing(storage, f"{upload.inputs_tree(published)}/"))
     with thread_pool(remote.REQUESTS) as pool:
-        manifests = [
-            found[1] for found in pool.map(lambda tree: trees.unverified_manifest(storage, tree), tree_paths) if found
-        ]
+        manifests = list(pool.map(lambda tree: _snapshot(storage, tree), tree_paths))
         made = list(pool.map(lambda tree: _inputs(storage, tree), inputs))
     return {digest for files in [*manifests, *made] for digest in _packages(files, suffix)}
 
@@ -99,7 +108,8 @@ def pruned(storage: Remote, keep_days: int, now: dt.datetime) -> Pruned:
     of the ISOs has, pushed more than `keep_days` ago, and the files of the generations of the others their manifests
     do not have anymore, or of no tree, written more than `keep_days` ago.
 
-    A tree whose manifest cannot be read is pruned too: no command uses it.
+    A build or an ISO whose manifest cannot be read is pruned too: no command uses it. It raises when the publications
+    cannot all be read.
     """
     since = now - dt.timedelta(days=keep_days)
     found = [_pruned(storage, prefix, *kind, since) for prefix, kind in _KINDS.items()]
