@@ -26,6 +26,7 @@ from rich.markup import escape
 
 from xcraft import process
 from xcraft.buildenv import repodata, upstream_copy
+from xcraft.builds import ccache
 from xcraft.display import console
 from xcraft.distribution import prune, upstream_signed
 from xcraft.distribution.iso import Image
@@ -226,10 +227,12 @@ def cache_problems(project: Project) -> list[Problem]:
 def _cached(project: Project, tree: str, name: str, digest: str) -> Path | None:
     """Return the file of the caches with the contents of the file `name` of the tree `tree` of a storage, or of the
     source archives with no tree, of SHA-256 `digest`, if any: the trees of .xcraft/ are under the same paths in the
-    caches, .xcraft/cache/, without their generation.
+    caches, .xcraft/cache/, without their generation, but the compiler caches.
     """
     if tree == SOURCES:
         found = project.source_cache / name
+    elif tree.startswith(f"{remote.CCACHE}/"):
+        found = ccache.local_path(project, tree.rsplit("/", 1)[1]) / name
     else:
         found = project.state / "cache" / tree.removeprefix(f"{INTERNAL}/") / name
     return found if found.is_file() and sha256_of(found) == digest else None
@@ -252,7 +255,8 @@ def repair(
     """Repair the `problems` of `storage`, see remote_problems(), and return those sent again from the caches, and
     those removed, the storage having lost them, see remote.lost(): the trees with a trusted manifest, and the source
     archives; the others, untrusted or published, are left, to remove or publish again, and so are those which only
-    could not be read, but with `unreadable` those the storage fails to give while it answers about them.
+    could not be read, but with `unreadable` those the storage fails to give while it answers about them. Of a
+    compiler cache, only the entries lost are, for the next push to upload them again.
     """
     sent, removed = [], []
     for problem in problems:
@@ -266,9 +270,18 @@ def repair(
             root, manifest = trees.read_tree(storage, tree, trusted=project.signer or dev_signer(project))
         names = [f.removeprefix(f"{root}/") for f in problem.files]
         cached = {f"{root}/{n}": _cached(project, tree, n, manifest[n]) for n in names if n in manifest}
+        here = {f: path for f, path in cached.items() if path}
         if cached and all(cached.values()):
-            remote.transfer(storage, {f: path for f, path in cached.items() if path})
+            remote.transfer(storage, here)
             sent.append(problem.path)
+        elif tree.startswith(f"{remote.CCACHE}/"):
+            # not its other entries, which no other machine may have: the next push repairs it
+            remote.transfer(storage, here)
+            lost = [n for n in names if f"{root}/{n}" not in here and n in manifest]
+            remote.delete(
+                storage,
+                [f for n in lost if _lost(storage, f := f"{root}/{n}", manifest[n], unreadable=unreadable)],
+            )
         elif not any(_lost(storage, f"{root}/{n}", manifest[n], unreadable=unreadable) for n in names if n in manifest):
             continue
         elif problem.path.startswith(SOURCES):

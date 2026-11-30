@@ -366,6 +366,35 @@ def should_tell_the_missing_files_of_the_trees_updated_in_place(
     assert f"✗ {snapshot}: a: missing" in output
 
 
+def should_repair_a_compiler_cache_without_removing_its_other_entries(
+    root: Path, tmp_path: Path, build_signer: tuple[str, Path]
+) -> None:
+    storage, signer = _check_storage(root, build_signer), release_signer(Project.find())
+    tree, cache = f".xcraft/ccache/9.0/{ARCH}/trivial", root / ".xcraft/ccache/trivial"
+    (cache / "0").mkdir(parents=True)
+    names = ["0/healthy", "0/here", "0/lost", "0/altered"]
+    for name in names:
+        (cache / name).write_text(name)
+        remote.upload(storage, f"{tree}/{name}", cache / name)
+    trees.write_manifest(storage, tree, {n: sha256_of(cache / n) for n in names}, signer=signer)
+    (tmp_path / "other").write_text("other")
+    remote.delete(storage, [f"{tree}/0/here", f"{tree}/0/lost"])
+    remote.upload(storage, f"{tree}/0/altered", tmp_path / "other")
+    for name in ("0/healthy", "0/lost", "0/altered"):  # on another machine only
+        (cache / name).unlink()
+    code, output = xcraft("verify", "--remote", "check", "--fix")
+    assert code == 1, output
+    assert "see xcraft push ccache" in " ".join(output.split())
+    assert sorted(remote.listing(storage, f"{tree}/")) == ["0/healthy", "0/here", trees.MANIFEST]
+    # all of them here
+    for name in names:
+        (cache / name).write_text(name)
+    code, output = xcraft("verify", "--remote", "check", "--fix")
+    assert code == 0, output
+    assert f"↑ {tree} uploaded again from the caches" in output
+    assert xcraft("verify", "--remote", "check") == (0, "✓ nothing broken\n")
+
+
 def should_not_remove_what_could_only_not_be_read(root: Path, tmp_path: Path, build_signer: tuple[str, Path]) -> None:
     storage = _check_storage(root, build_signer)
     (archive := tmp_path / "archive.tar.gz").write_text("archive")
