@@ -41,10 +41,10 @@ def should_build_the_packages_again_and_find_them_the_same(root: Path) -> None:
     assert built("trivial").exists()
     assert not (root / ".xcraft/reproduce/trivial/again").exists()
     assert not (root / ".xcraft/reproduce/trivial/aside").exists()
-    # or with its compiler cache, quicker
-    code, output = xcraft("reproduce", "trivial", "--with-caches")
+    # or with its compiler cache, quicker, several times, for the differences that come only sometimes
+    code, output = xcraft("reproduce", "trivial", "--with-caches", "--times", "2")
     assert code == 0, output
-    assert "✓ trivial: built again the same" in output
+    assert "✓ trivial: built again the same 2 times" in output
     assert cached.read_text() == "from the builds before"
 
 

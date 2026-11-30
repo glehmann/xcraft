@@ -139,8 +139,10 @@ anything fetched, then compared with its build as the reuses of the rebuilds com
 `buildenv/scripts/same.py`. `--with-caches` keeps the compiler caches, for a quick check of the rest, like the links and
 the packaging: what they cache is the same by construction, copied from them, the compilations whose determinism a cache
 relies on. Its build stays; the rebuild is dropped, or kept in `.xcraft/reproduce/<package>/again` when it differs,
-which fails. On the builder of the architecture, if any, unless `--local`, like `xcraft build`. What makes builds
-differ, and how xcp-ng-dist's are made the same, is in [identical-rebuilds-design.md](identical-rebuilds-design.md).
+which fails. `--times <n>` builds each package again that many times, until a rebuild differs: some differences come
+only sometimes, like those of an order of the files of a directory, or of threads. On the builder of the architecture,
+if any, unless `--local`, like `xcraft build`. What makes builds differ, and how xcp-ng-dist's are made the same, is
+in [identical-rebuilds-design.md](identical-rebuilds-design.md).
 
 ## Maintenance branches
 

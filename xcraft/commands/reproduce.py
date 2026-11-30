@@ -44,6 +44,13 @@ def reproduce(
             "packaging: what they cache is the same by construction.",
         ),
     ] = False,
+    times: Annotated[
+        int,
+        typer.Option(
+            min=1,
+            help="How many times to build each package again, until it differs: a difference may come only sometimes.",
+        ),
+    ] = 1,
     arch: Arch = None,
     key: Key = None,
     local: Local = False,
@@ -56,7 +63,8 @@ def reproduce(
     the packages it is built against, without its compiler caches, unless --with-caches, nor anything fetched, with the
     same key and release, then compared with its build: the same packages, files, by their paths, digests, modes,
     owners, groups, flags and link targets, not their times, dependencies and scriptlets. Its build stays; the rebuild
-    is dropped, or kept in .xcraft/reproduce/<package>/again when it differs, which fails.
+    is dropped, or kept in .xcraft/reproduce/<package>/again when it differs, which fails. With --times, it is built
+    again that many times, until a rebuild differs: some differences come only sometimes.
 
     On the builder of the architecture, if any, unless --local, like xcraft build.
     """
@@ -64,7 +72,7 @@ def reproduce(
     if not local and (host := builders.builders().get((project := unprepared_project(packages, arch=arch)).arch)):
         flags = [*(["--verbose"] if verbose else []), *(["--locked"] if locked else [])]
         flags += [*(["--nocheck"] if nocheck else []), *(["--dev", ident] if ident else ["--final"])]
-        flags += ["--with-caches"] if with_caches else []
+        flags += [*(["--with-caches"] if with_caches else []), "--times", str(times)]
         code = builders.reproduce(project, host, [*(packages or []), *flags, "--arch", project.arch, "--local"], ident)
         raise typer.Exit(code)
     project = prepared_project(packages, locked=locked, arch=arch)
@@ -77,10 +85,11 @@ def reproduce(
             nocheck=nocheck,
             verbose=verbose,
             with_caches=with_caches,
+            times=times,
         )
     for name, differences in found.items():
         if not differences:
-            console.print(f"[bold green]✓[/] {name}: built again the same")
+            console.print(f"[bold green]✓[/] {name}: built again the same{f' {times} times' if times > 1 else ''}")
             continue
         if (project.state / DIR / name / "again").exists():
             console.print(f"[bold red]✗[/] {name}: built again differently, see .xcraft/{DIR}/{name}/again")

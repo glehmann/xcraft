@@ -19,12 +19,20 @@ DIR = "reproduce"
 
 
 def reproduce(
-    project: Project, names: list[str], *, dev: str | None, nocheck: bool, verbose: bool, with_caches: bool = False
+    project: Project,
+    names: list[str],
+    *,
+    dev: str | None,
+    nocheck: bool,
+    verbose: bool,
+    with_caches: bool = False,
+    times: int = 1,
 ) -> dict[str, list[str]]:
-    """Build the packages `names` again, each alone, against the same builds of their dependencies, without their
-    compiler caches, but `with_caches`, and return how the rebuild of each differs from its build, see
-    checks.compare(): nothing when the same. With the caches, what they cache is the same by construction, copied
-    from them: only the rest is checked, like the links and the packaging, quickly.
+    """Build the packages `names` again, each alone, `times` times, or until a rebuild differs, against the same
+    builds of their dependencies, without their compiler caches, but `with_caches`, and return how the rebuild of
+    each differs from its build, see checks.compare(): nothing when the same each time. With the caches, what they
+    cache is the same by construction, copied from them: only the rest is checked, like the links and the packaging,
+    quickly.
 
     Their builds, and those of what they need, must be ready: cached, or in the remote storage, which they are fetched
     from, with the development builds `dev`, if any, and without the tests of their specs with `nocheck`. They are
@@ -35,10 +43,15 @@ def reproduce(
     if failed := sorted(r.name for r in results if r.failed):
         msg = f"not ready, neither cached nor in the remote storage: {', '.join(failed)}; see xcraft build"
         raise BuildError(msg)
-    return {
-        name: _again(project, name, keys[name], dev=dev, nocheck=nocheck, verbose=verbose, with_caches=with_caches)
-        for name in build_order(project.deps, names, with_deps=False)
-    }
+    found: dict[str, list[str]] = {}
+    for name in build_order(project.deps, names, with_deps=False):
+        for _ in range(times):
+            found[name] = _again(
+                project, name, keys[name], dev=dev, nocheck=nocheck, verbose=verbose, with_caches=with_caches
+            )
+            if found[name]:
+                break
+    return found
 
 
 def _again(
