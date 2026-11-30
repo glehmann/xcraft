@@ -616,6 +616,102 @@ def should_keep_embargoed_builds_in_the_private_storage(
     )
 
 
+def _refusal(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Return why nothing goes to the main storage from `checkout`, if so."""
+    monkeypatch.setenv("XCRAFT_PROJECT", str(checkout))
+    try:
+        remote.named_storage(Project.find(), "main")
+    except remote.RemoteError as e:
+        return str(e)
+    return ""
+
+
+def should_keep_from_the_public_storages_what_has_commits_under_embargo(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    branches = 'maintenance_branches = ["maint/*", "embargo/*"]\nembargo_branches = ["embargo/*"]\n'
+    (root / "xcraft.toml").write_text(f"{branches}{REMOTE}")
+    (root / ".gitignore").write_text(".xcraft/\n")
+    commit_base(root)
+
+    def refusal(checkout: Path = root) -> str:
+        return _refusal(checkout, monkeypatch)
+
+    def commit(name: str) -> None:
+        (root / name).write_text(name)
+        git(root, "add", name)
+        git(root, "commit", "-qm", name)
+
+    under = "on an embargo branch, nothing goes to the main remote storage: --to private"
+    unknown = (
+        "nothing goes to the main remote storage without knowing whether the checkout is under embargo: fetch master"
+    )
+    git(root, "checkout", "-qb", "embargo/xsa-123")
+    # whatever the builds are numbered against
+    monkeypatch.setenv("XCRAFT_MAINTENANCE", "master")
+    assert refusal() == under
+    monkeypatch.delenv("XCRAFT_MAINTENANCE")
+    # a branch of it, without commits of its own yet, master having moved since, but not master
+    git(root, "checkout", "-q", "master")
+    commit("master")
+    assert refusal() == ""
+    git(root, "checkout", "-qb", "early", "embargo/xsa-123")
+    commit("early")
+    assert refusal() == under
+    git(root, "checkout", "-q", "embargo/xsa-123")
+    commit("fix")
+    # a branch of it, master merged into it or it into another one, the merge in progress too
+    git(root, "checkout", "-qb", "developer")
+    commit("developer")
+    assert refusal() == under
+    git(root, "merge", "-q", "--no-edit", "master")
+    assert refusal() == under
+    git(root, "checkout", "-qb", "feature", "master")
+    assert refusal() == ""
+    git(root, "merge", "-q", "--no-commit", "--no-ff", "embargo/xsa-123")
+    assert refusal() == under
+    git(root, "merge", "--abort")
+    # the one of the target only, like in the CI of its pull requests
+    monkeypatch.setenv("XCRAFT_MAINTENANCE", "embargo/xsa-123")
+    assert refusal() == under
+    monkeypatch.delenv("XCRAFT_MAINTENANCE")
+    # checkouts without master, or the history since: told by the name of the branch, or not
+    git(root, "branch", "other", "developer")
+    clones = [["-b", "embargo/xsa-123"], ["-b", "other"], ["-b", "other", "--depth=1", "--no-single-branch"]]
+    for i, options in enumerate(clones):
+        git(root, "clone", "-q", "--single-branch", *options, f"file://{root}", str(tmp_path / f"{i}/xcraft"))
+    assert refusal(tmp_path / "0/xcraft") == under
+    assert [refusal(tmp_path / f"{i}/xcraft")[: len(unknown)] for i in (1, 2)] == [unknown] * 2
+    assert remote.named_storage(Project.find(), "main", remove=True)  # nothing goes there
+    # released: the commits are public, by another name
+    git(root, "branch", "maint/xsa-123", "embargo/xsa-123")
+    git(root, "checkout", "-q", "maint/xsa-123")
+    assert refusal() == ""
+
+
+@pytest.mark.skipif(not shutil.which("jj"), reason="needs jj")
+def should_keep_from_the_public_storages_a_jj_merge_of_a_branch_under_embargo(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (settings := tmp_path / "jj.toml").write_text('user.name = "test"\nuser.email = "test@example.com"\n')
+    monkeypatch.setenv("JJ_CONFIG", str(settings))
+    branches = 'maintenance_branches = ["maint/*", "embargo/*"]\nembargo_branches = ["embargo/*"]\n'
+    (root / "xcraft.toml").write_text(f"{branches}{REMOTE}")
+    (root / ".gitignore").write_text(".xcraft/\n")
+    commit_base(root)
+    git(root, "checkout", "-qb", "embargo/xsa-123")
+    git(root, "commit", "-q", "--allow-empty", "-m", "fix")
+    git(root, "checkout", "-qb", "developer")
+    git(root, "commit", "-q", "--allow-empty", "-m", "developer")
+    git(root, "checkout", "-q", "master")
+    git(root, "commit", "-q", "--allow-empty", "-m", "master")
+    for args in (["git", "init", "--colocate"], ["new", "master", "developer"]):
+        subprocess.run(["jj", *args], cwd=root, capture_output=True, check=True)
+    # the second parent of the working copy, which git does not have
+    assert git(root, "rev-parse", "HEAD") == git(root, "rev-parse", "master")
+    assert "on an embargo branch" in _refusal(root, monkeypatch)
+
+
 def should_copy_to_the_private_storage_what_the_main_one_has(
     root: Path, monkeypatch: pytest.MonkeyPatch, build_signer: tuple[str, Path]
 ) -> None:

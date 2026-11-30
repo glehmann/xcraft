@@ -317,7 +317,8 @@ class Config(BaseModel):
 
     embargo_branches: list[str] = []
     """The maintenance branches of fixes under embargo, as patterns of maintenance_branches, like embargo/*: on them,
-    and their branches, the builds go to the private remote storage only, see remote.private."""
+    and with their commits, the builds go to the private remote storage only, see remote.private and
+    branches.embargoed()."""
 
     @field_validator("maintenance_branches", "embargo_branches", mode="before")
     @classmethod

@@ -248,7 +248,7 @@ maintenance branches and the release tags: the first-parent chains tell whose co
 with a key reading it and writing the main one: the credentials are by server, see
 [Remote storage](remote-storage.md). Its configuration is in `xcraft.toml`, like the others: it holds no secret, the
 bucket is private, and its credentials are. It is used on the embargo branches only, `embargo_branches`, maintenance
-branches too, and their branches, as told for their numbers, see above: elsewhere, like on master, which has the same
+branches too, and on the branches with their commits: elsewhere, like on master, which has the same
 `xcraft.toml`, it is neither read nor written, as public CI and developers have no credentials for it.
 
 ```toml
@@ -267,7 +267,11 @@ The private bucket is read through S3, with the credentials of its server, rathe
 
 **No leak.** On an embargo branch, the commands write to no other bucket, configured or not: `push`, `publish` and
 `unpublish` to main or dev fail, but the copies of `xcraft push --from private`. So the guard follows the branch: a
-developer cannot forget it. The builds, the compiler caches and the resolutions are fetched from the main bucket first,
+developer cannot forget it. It is told apart from the numbers: a branch with commits of an embargo branch, which no
+other official branch nor release tag has, is under embargo, with master merged into it, or `--maintenance master`,
+too. Nothing but removals goes to the others from a checkout whose history cannot tell, without a fork point with an
+official branch, like a shallow one. A branch of an embargo branch not fetched, with master, is not told from one of
+master: the credentials, and the repository, are its barrier. The builds, the compiler caches and the resolutions are fetched from the main bucket first,
 then from the private one. So are the sources: a new upstream
 archive, like the release fixing the vulnerability, is pushed to the private bucket only. `xcraft push --to private`
 first copies from the main bucket, server-side, the sources and the builds of the checkout the private one does not

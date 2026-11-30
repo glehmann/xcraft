@@ -464,7 +464,7 @@ def storages(project: Project) -> list[Remote]:
     """
     keys = sorted({key for storage in project.config.remote.values() for key in storage.trusted_keys})
     if "private" in project.config.remote and str(project.root) not in _embargoed:
-        _embargoed[str(project.root)] = branches.embargoed(project)
+        _embargoed[str(project.root)] = bool(branches.embargoed(project))
     names = ["main", "dev", *(["private"] if _embargoed.get(str(project.root)) else [])]
     return [
         storage.model_copy(update={"trusted_keys": keys})
@@ -473,13 +473,21 @@ def storages(project: Project) -> list[Remote]:
     ]
 
 
-def named_storage(project: Project, name: StorageName, *, write: bool = True) -> Remote:
-    """Return the storage `name` of the project, to `write` to it: only the private one on an embargo branch, for
-    nothing under embargo to go to the others. Raises a RemoteError otherwise, or when the project has no such storage.
+def named_storage(project: Project, name: StorageName, *, write: bool = True, remove: bool = False) -> Remote:
+    """Return the storage `name` of the project, to `write` to it, or only `remove` from it: only the private one on an
+    embargo branch, for nothing under embargo to go to the others, nor anything the history fetched cannot tell it is
+    not. Raises a RemoteError otherwise, or when the project has no such storage.
     """
-    if write and name != "private" and branches.embargoed(project):
-        msg = f"on an embargo branch, nothing goes to the {name} remote storage: --to private"
-        raise RemoteError(msg)
+    if write and name != "private":
+        if embargoed := branches.embargoed(project):
+            msg = f"on an embargo branch, nothing goes to the {name} remote storage: --to private"
+            raise RemoteError(msg)
+        if embargoed is None and not remove:
+            msg = (
+                f"nothing goes to the {name} remote storage without knowing whether the checkout is under embargo: "
+                f"fetch {project.config.main_branch}, and the history since the checkout forked from it"
+            )
+            raise RemoteError(msg)
     if not (found := project.config.remote.get(name)):
         msg = f"no {name} remote storage: see [remote.{name}] in xcraft.toml"
         raise RemoteError(msg)

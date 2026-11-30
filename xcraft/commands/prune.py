@@ -37,7 +37,7 @@ def prune(
     Run it as a scheduled job of CI.
     """
     project = unprepared_project()
-    storage = remote_storage(project, to)
+    storage = remote_storage(project, to, remove=True)
     with activity("finding the builds and ISOs no publication has"):
         found = pruner.pruned(storage, keep_days, dt.datetime.now(dt.UTC))
     for tree in found.trees:

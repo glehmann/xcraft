@@ -26,7 +26,7 @@ def unpublish(
     refers to: the other stages, the builds and the upstream copy are left as they are.
     """
     project = staged(unprepared_project(), stage)
-    storage, release = remote_storage(project, to), project.config.publish.release
+    storage, release = remote_storage(project, to, remove=True), project.config.publish.release
     if not release:
         msg = "no release: see [publish] in xcraft.toml"
         raise typer.BadParameter(msg)

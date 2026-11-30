@@ -118,12 +118,12 @@ def prepared_project(
     return project
 
 
-def remote_storage(project: Project, to: StorageName = "main", *, write: bool = True) -> Remote:
-    """Return the remote storage of the project, which the command needs, to `write` to it, see
-    remote.named_storage().
+def remote_storage(project: Project, to: StorageName = "main", *, write: bool = True, remove: bool = False) -> Remote:
+    """Return the remote storage of the project, which the command needs, to `write` to it, or only `remove` from it,
+    see remote.named_storage().
     """
     try:
-        return remote.named_storage(project, to, write=write)
+        return remote.named_storage(project, to, write=write, remove=remove)
     except remote.RemoteError as e:
         raise typer.BadParameter(str(e)) from e
 

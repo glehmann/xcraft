@@ -8,6 +8,7 @@ docs/embargo-design.md.
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import shutil
@@ -32,8 +33,6 @@ class Fork(NamedTuple):
     """Whether it is a commit of a maintenance branch, rather than of the main branch."""
     others: tuple[str, ...] = ()
     """The fork points with the maintenance branches the current branch merges, whose build IDs it may keep."""
-    embargoed: bool = False
-    """Whether it is a commit of an embargo branch, see embargo_branches of xcraft.toml."""
     branch: str = ""
     """The branch it is a commit of: the main one, or a maintenance one, or a release tag."""
 
@@ -168,13 +167,12 @@ def fork_point(project: Project) -> Fork | None:
         return None
     branches = maintenance(project)
     name = named(project, branches)
-    embargoes = _branches(project, project.config.embargo_branches).keys()
     if name and name != project.config.main_branch:
         if name not in branches or name.startswith(_RELEASE_TAGS):
             msg = f"no maintenance branch {name}, of {', '.join(project.config.maintenance_branches)}, fetched"
             raise BranchError(msg)
         forked = git(project, "merge-base", branches[name], *heads) or fork
-        return Fork(forked, maintenance=True, embargoed=name in embargoes, branch=name)
+        return Fork(forked, maintenance=True, branch=name)
     maintained: dict[str, set[str]] = {}
     for ref, c in branches.items():
         if (f := git(project, "merge-base", c, *heads)) and (
@@ -185,7 +183,7 @@ def fork_point(project: Project) -> Fork | None:
     if not name and (after := [f for f in maintained if _ancestor(project, fork, f)]):
         forked = next(f for f in sorted(after) if all(_ancestor(project, g, f) for g in after))
         refs = sorted(maintained[forked], key=lambda ref: (ref.startswith(_RELEASE_TAGS), ref))  # branches first
-        return Fork(forked, maintenance=True, embargoed=bool(maintained[forked] & embargoes), branch=refs[0])
+        return Fork(forked, maintenance=True, branch=refs[0])
     return Fork(
         fork,
         maintenance=False,
@@ -194,11 +192,49 @@ def fork_point(project: Project) -> Fork | None:
     )
 
 
-def embargoed(project: Project) -> bool:
-    """Return whether the current branch is an embargo branch, or one of its branches, see fork_point(): its builds go
-    to the private remote storage only.
+def _embargoes(project: Project, name: str) -> bool:
+    """Return whether `name` is the one of an embargo branch, fetched or not."""
+    patterns = project.config.embargo_branches
+    return any(fnmatch.fnmatchcase(name, p) or name.startswith(f"{p.rstrip('/')}/") for p in patterns)
+
+
+def embargoed(project: Project) -> bool | None:
+    """Return whether the checkout is under embargo, its builds going to the private remote storage only, whatever they
+    are numbered against: on an embargo branch, or with one as `target`, or $XCRAFT_MAINTENANCE; with commits of one
+    which no other official branch, nor release tag, has; or forking from the tip of one without commits of its own yet,
+    but the tip of the main branch, or on another official branch. None when the history fetched cannot tell: without a
+    fork point with an official branch under no embargo.
     """
-    return bool((fork := fork_point(project)) and fork.embargoed)
+    if not project.config.embargo_branches:
+        return False
+    current = _current(project)
+    if any(_embargoes(project, name) for name in (*current, target, os.environ.get("XCRAFT_MAINTENANCE")) if name):
+        return True
+    main = _main(project)
+    public = {name: c for name, c in maintenance(project).items() if not _embargoes(project, name)}
+    public |= {project.config.main_branch: main} if main else {}
+    # with jj, the parents of its working copy too, of which git has the first one only
+    merged = [git(project, "rev-parse", "-q", "--verify", "MERGE_HEAD"), _jj(project, "@", "commit_id")]
+    heads = ["HEAD", *filter(None, merged)]
+    forks = {
+        f
+        for name, c in public.items()
+        if not name.startswith(_RELEASE_TAGS) and (f := git(project, "merge-base", c, *heads))
+    }
+    if not forks:
+        return None
+    # those of all the remotes, and the local ones, which may have more commits
+    refs = [f"{r}/{p}" for p in project.config.embargo_branches for r in ("refs/heads", "refs/remotes/*")]
+    tips = (git(project, "for-each-ref", "--format=%(objectname)", *refs) or "").split()
+
+    def unpublished(*commits: str) -> set[str]:
+        return set((git(project, "rev-list", *commits, "--not", *public.values()) or "").split())
+
+    if tips and unpublished(*heads) & unpublished(*tips):
+        return True
+    if any(name in public for name in current):
+        return False
+    return any(tip != main and tip in forks and all(_ancestor(project, f, tip) for f in forks) for tip in tips)
 
 
 def fork_branch(project: Project) -> str | None:
