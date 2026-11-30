@@ -165,7 +165,8 @@ def update_specs(
 
     The specs and the sources manifests are written back as they were on errors.
     """
-    specs = {package: main_spec(project.package_dirs[package]) for package in names}
+    # the files of links, which stay links
+    specs = {package: main_spec(project.package_dirs[package]).resolve() for package in names}
     texts = {package: spec.read_text() for package, spec in specs.items()}
     bumped = {
         package: reset_release(set_version(text, version)) if version else bump_release(text)

@@ -145,6 +145,20 @@ def should_keep_the_archives_a_new_version_still_uses(tmp_path: Path, build_envi
     assert read_manifest(project.root / "base/b/sources").keys() == {"b-2.tar.gz"}
 
 
+def should_bump_the_file_of_a_linked_spec(tmp_path: Path, build_environment: Path) -> None:
+    project = _project(tmp_path, build_environment, {"a": _spec("a", "")})
+    link = project.root / "base/a/a.spec"
+    link.rename(file := project.root / "shared.spec")
+    link.symlink_to("../../shared.spec")  # as the container of the specs resolves it
+    with pytest.raises(ValueError, match="the Source0 of a is not a URL"):
+        _bump(project, ["a"], "2")
+    assert link.is_symlink()
+    assert file.read_text() == _spec("a", "")
+    _bump(project, ["a"])
+    assert link.is_symlink()
+    assert "Release: 2%{?dist}" in file.read_text()
+
+
 def should_change_nothing_when_a_bump_fails(tmp_path: Path, build_environment: Path) -> None:
     (tmp_path / "a-2.tar.gz").write_bytes(b"new")
     specs = {
