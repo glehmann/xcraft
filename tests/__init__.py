@@ -18,6 +18,7 @@ from typer.testing import CliRunner
 
 from xcraft import branches
 from xcraft.__main__ import app
+from xcraft.buildenv import container
 from xcraft.buildenv.resolution import Resolved
 from xcraft.builds import buildid
 from xcraft.distribution.iso import Image, cached_iso, iso_key
@@ -131,6 +132,37 @@ def write_spec(root: Path, name: str, requires: str = "", files: str = "/usr/sha
         + f"%description\ntest\n%install\nmkdir -p %{{buildroot}}{files.rsplit('/', 1)[0]}\n"
         + f"touch %{{buildroot}}{files}\n%files\n{files}\n"
     )
+
+
+def toypayloads(tmp_path: Path, needs: dict[str, bool]) -> Path:
+    """Return the directory of a repository of toypayload-1-1.noarch by payload of `needs`, of the same name, version
+    and architecture, but other contents, which requires toyrun when `needs` tells: built reproducibly, so that the
+    images pinning them are the same from a run to the next, rather than new ones.
+    """
+    (specs := tmp_path / "specs").mkdir()
+    (specs / "toypayload.spec").write_text(
+        "Name: toypayload\nVersion: 1\nRelease: 1\nSummary: test\nLicense: MIT\nBuildArch: noarch\n"
+        "%if %{needs}\nRequires: toyrun\n%endif\n%description\ntest\n"
+        "%install\nmkdir -p %{buildroot}/usr/share\necho %{payload} > %{buildroot}/usr/share/toypayload\n"
+        "%files\n/usr/share/toypayload\n"
+    )
+    (rpms := tmp_path / "rpms").mkdir()
+    reproducible = " ".join(
+        f"--define '{m}'"
+        for m in ("_buildhost xcraft", "use_source_date_epoch_as_buildtime 1", "clamp_mtime_to_source_date_epoch 1")
+    )
+    # in the build environment, which has rpmbuild and createrepo_c
+    container.run(
+        Project.find(), "payloads",
+        " && ".join(
+            f"SOURCE_DATE_EPOCH=0 rpmbuild -bb {reproducible} --define '_topdir /tmp/{payload}'"
+            f" --define '_rpmdir /out/{payload}' --define 'payload {payload}' --define 'needs {int(needs[payload])}'"
+            f" /specs/toypayload.spec && createrepo_c -q /out/{payload}"
+            for payload in needs
+        ),
+        volumes=[f"{specs}:/specs:ro", f"{rpms}:/out"],
+    )  # fmt: skip
+    return rpms
 
 
 def edit(root: Path, line: str, *, name: str = "trivial", top: bool = True) -> None:

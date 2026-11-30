@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from tests import ARCH, TOML, TOYS, copy_project, edit, git, results, runner, write_spec, xcraft
+from tests import ARCH, TOML, TOYS, copy_project, edit, git, results, runner, toypayloads, write_spec, xcraft
 from xcraft import process
 from xcraft.__main__ import app
 from xcraft.buildenv import container, localrepo, pinned, resolution
@@ -1261,23 +1261,7 @@ def should_refuse_builds_when_pinned_packages_have_other_contents(root: Path) ->
 
 def should_build_distinct_images_for_pins_of_other_contents(root: Path, tmp_path: Path) -> None:
     # two RPMs of a package the base image does not have, of the same name, version and architecture, but other contents
-    (specs := tmp_path / "specs").mkdir()
-    (specs / "toypayload.spec").write_text(
-        "Name: toypayload\nVersion: 1\nRelease: 1\nSummary: test\nLicense: MIT\nBuildArch: noarch\n%description\ntest\n"
-        "%install\nmkdir -p %{buildroot}/usr/share\necho %{payload} > %{buildroot}/usr/share/toypayload\n"
-        "%files\n/usr/share/toypayload\n"
-    )
-    (rpms := tmp_path / "rpms").mkdir()
-    # in the build environment, which has rpmbuild and createrepo_c
-    container.run(
-        Project.find(), "payloads",
-        " && ".join(
-            f"rpmbuild -bb --define '_topdir /tmp/{payload}' --define '_rpmdir /out/{payload}'"
-            f" --define 'payload {payload}' /specs/toypayload.spec && createrepo_c -q /out/{payload}"
-            for payload in ("a", "b")
-        ),
-        volumes=[f"{specs}:/specs:ro", f"{rpms}:/out"],
-    )  # fmt: skip
+    rpms = toypayloads(tmp_path, {"a": False, "b": False})
     repo = tmp_path / "repo"
     shutil.copytree(rpms / "a", repo)
     config = (root / "xcraft.toml").read_text().replace('"bash", "bzip2"', '"toypayload", "bash", "bzip2"')

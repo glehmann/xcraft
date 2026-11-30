@@ -44,6 +44,7 @@ from tests import (
     pushed_iso,
     results,
     runner,
+    toypayloads,
     unsigned,
     write_spec,
     xcraft,
@@ -713,24 +714,7 @@ def should_not_reuse_resolutions_of_other_package_contents(root: Path, tmp_path:
     of the same versions, nor another machine with the lock it made, get those of the former contents.
     """
     # two RPMs of the same name, version and architecture, the second requiring a package whose source is locked
-    (specs := tmp_path / "specs").mkdir()
-    (specs / "toypayload.spec").write_text(
-        "Name: toypayload\nVersion: 1\nRelease: 1\nSummary: test\nLicense: MIT\nBuildArch: noarch\n"
-        "%if %{needs}\nRequires: toyrun\n%endif\n%description\ntest\n"
-        "%install\nmkdir -p %{buildroot}/usr/share\necho %{payload} > %{buildroot}/usr/share/toypayload\n"
-        "%files\n/usr/share/toypayload\n"
-    )
-    (rpms := tmp_path / "rpms").mkdir()
-    container.run(
-        Project.find(), "payloads",
-        " && ".join(
-            f"rpmbuild -bb --define '_topdir /tmp/{payload}' --define '_rpmdir /out/{payload}'"
-            f" --define 'payload {payload}' --define 'needs {needs}' /specs/toypayload.spec"
-            f" && createrepo_c -q /out/{payload}"
-            for payload, needs in (("a", 0), ("b", 1))
-        ),
-        volumes=[f"{specs}:/specs:ro", f"{rpms}:/out"],
-    )  # fmt: skip
+    rpms = toypayloads(tmp_path, {"a": False, "b": True})
     shutil.copytree(rpms / "a", repo := tmp_path / "repo")
     config = REMOTE.replace('"bash", "bzip2"', '"toypayload", "bash", "bzip2"')
     config = config.replace("[publish]\n", '[publish]\nextra = ["toyrun"]\n')
