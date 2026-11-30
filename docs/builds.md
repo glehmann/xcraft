@@ -273,7 +273,7 @@ files of its `export-ignore` attributes: the builds do not have them, unlike a b
 
 `xcraft shell` of such a package prepares its build tree the same way, and its `rpmbuild` archives the tree again, as
 it is then, before running: the edits of the tree during the shell are unpacked by the next `rpmbuild -ba`, or
-`-bp`, which overwrite those made in `BUILD/` meanwhile. On a builder, xcraft copies the tree there again whenever it
+`-bp`, which keep the directory of the sources too, and overwrite those made in `BUILD/` meanwhile. On a builder, xcraft copies the tree there again whenever it
 changes, while the shell runs.
 
 The tree is an input of the cache key of the builds of the package, but not of its build ID, which never changes

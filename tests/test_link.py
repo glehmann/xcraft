@@ -214,19 +214,20 @@ def _shell(typed: str) -> tuple[int, str]:
             os.close(fd)
 
 
-def should_unpack_the_tree_as_it_is_for_each_rpmbuild_of_the_shell(root: Path, tree: Path) -> None:
+def should_build_the_tree_as_it_is_for_each_rpmbuild_of_the_shell(root: Path, tree: Path) -> None:
     assert xcraft("link", str(tree))[0] == 0
     build = root / ".xcraft/build/trivial"
     edit = _edited_once(build / "opened", tree)
-    # edited once the shell is open, then unpacked by its rpmbuild, on one line
+    # edited once the shell is open, then built by its rpmbuild, on one line, and again, from what it left
     code, output = _shell(
         "touch /build/opened; while [ ! -e /build/edited ]; do sleep 0.1; done;"
-        " rpmbuild -bp SPECS/trivial.spec </dev/null >/dev/null 2>&1; cp BUILD/trivial-1.0/hello.in /build/unpacked;"
-        " exit\n"
+        " for n in 1 2; do rpmbuild -ba SPECS/trivial.spec </dev/null >/dev/null 2>&1; done; exit\n"
     )
     edit.join()
     assert code == 0, output
-    assert (build / "unpacked").read_text() == "hello, edited in the shell\n"
+    sources = build / "BUILD/trivial-1.0"
+    assert (sources / "hello.txt").read_text() == "hello, edited in the shell\n"
+    assert (sources / "kept.txt").read_text() == ""  # from built-before, of the first build
 
 
 def should_copy_the_tree_to_the_builder_as_it_changes_during_its_shell(

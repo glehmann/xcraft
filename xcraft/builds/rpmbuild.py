@@ -208,11 +208,11 @@ rpmbuild() {{{{
     local undefined parsed
     undefined=$(sed 's/^/--undefine /' /etc/xcraft/undefined.list)
     parsed=$(python3 /xcraft/chroot.py rpmspec -P $undefined /build/SPECS/{{spec}} </dev/null) \\
-        && printf '%s\\n' "$parsed" | python3 /xcraft/{links.SYNC} && command rpmbuild "$@"
+        && printf '%s\\n' "$parsed" | python3 /xcraft/{links.SYNC} && command rpmbuild --noclean "$@"
 }}}}
 """
 """The rpmbuild of the shell of a package linked to its source tree, with its `{spec}`: with the archive of the tree as
-it is then, its directories synchronized with it, like a build."""
+it is then, its directories synchronized with it, and kept, like a build."""
 
 
 @contextlib.contextmanager
