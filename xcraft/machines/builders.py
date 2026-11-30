@@ -264,25 +264,25 @@ def _pushing(project: Project, host: Host, source_trees: dict[str, tuple[Path, s
         watcher.wait()
 
 
-def _copy_git(project: Project, host: Host, remote: str) -> list[str]:
-    """Copy the repository of git of the checkout of `project` to its copy `remote` on `host`, when it is a worktree,
-    like a workspace of jj, and return the filters of the copy of the checkout: its .git is then a file naming the
-    directory of the worktree, in the repository, which the copy would not have, nor the history the build IDs are
-    numbered against. The copy gets the repository, but its worktrees, as its .git, with the HEAD and the index of the
-    worktree.
+def _copy_git(project: Project, host: Host, remote: str) -> None:
+    """Copy the .git of the checkout of `project` to its copy `remote` on `host`, or the repository of git, when it is a
+    worktree, like a workspace of jj: its .git is then a file naming the directory of the worktree, in the repository,
+    which the copy would not have, nor the history the build IDs are numbered against. The copy gets the repository, but
+    its worktrees, as its .git, with the HEAD and the index of the worktree.
     """
     found = process.run(
         ["git", "-C", str(project.root), "rev-parse", "--absolute-git-dir", "--git-common-dir"],
         check=False,
         capture=True,
     )
-    if found.returncode or not (project.root / ".git").is_file():
-        return []
+    if found.returncode or not (project.root / ".git").exists():
+        process.run(host.ssh(f"rm -rf {remote}/.git"), capture=True)
+        return
     git_dir, common = (Path(project.root, line) for line in found.stdout.splitlines())
     process.run(host.ssh(f"cd {remote} && if [ -f .git ]; then rm .git; fi"), capture=True)
     _rsync(host, "--delete", "--exclude=/worktrees/", f"{common}/", f"{host.destination}:{remote}/.git/")
-    _rsync(host, f"{git_dir}/HEAD", f"{git_dir}/index", f"{host.destination}:{remote}/.git/")
-    return ["--exclude=/.git"]
+    if (project.root / ".git").is_file():
+        _rsync(host, f"{git_dir}/HEAD", f"{git_dir}/index", f"{host.destination}:{remote}/.git/")
 
 
 class _Copy(NamedTuple):
@@ -378,11 +378,18 @@ def _copied(project: Project, name: str) -> Generator[_Copy]:
                 # what the builds are copied back from, even before the first one
                 process.run(host.ssh(f"mkdir -p {remote}/.xcraft/cache/builds {remote}/.xcraft/logs"), capture=True)
                 destination = f"{host.destination}:{remote}"
-                filters = ["--delete", "--exclude=/.xcraft/", "--exclude=/.jj/", "--filter=:- .gitignore"]
-                filters += _copy_git(project, host, remote)
-                _rsync(host, *filters, f"{project.root}/", f"{destination}/")
+                # by their contents: an edit may keep the size of a file, and its time, to the second rsync compares
+                filters = ["--exclude=/.xcraft/", "--exclude=/.jj/", "--exclude=/.git", "--filter=:- .gitignore"]
+                _rsync(host, "--delete", "--checksum", *filters, f"{project.root}/", f"{destination}/")
+                _copy_git(project, host, remote)
                 if state := [p for p in ("dev-builds.json", "key") if (project.state / p).exists()]:
-                    _rsync(host, "--relative", *(f"{project.root}/./.xcraft/{p}" for p in state), f"{destination}/")
+                    _rsync(
+                        host,
+                        "--checksum",
+                        "--relative",
+                        *(f"{project.root}/./.xcraft/{p}" for p in state),
+                        f"{destination}/",
+                    )
                 source_trees = _copy_source_trees(project, host, remote)
                 xcraft_command = _xcraft(host, Path(tmp))
             copy = _Copy(host, remote, xcraft_command, env, source_trees)
@@ -492,9 +499,11 @@ def _copy_back(project: Project, name: str, copy: _Copy, marker: str) -> None:
         written += f" -printf '%f\\n' 2>/dev/null; rm -f {marker}; }}"  # none when the command never started
         logs = [f"--include=/{log}" for log in process.run(host.ssh(written), capture=True).stdout.split()]
         _rsync(host, *logs, "--exclude=*", f"{destination}/.xcraft/logs/", f"{project.state}/logs/")
-        _rsync(host, "--ignore-missing-args", f"{destination}/.xcraft/dev-builds.json", f"{project.state}/")
+        _rsync(
+            host, "--checksum", "--ignore-missing-args", f"{destination}/.xcraft/dev-builds.json", f"{project.state}/"
+        )
         locks = [f"{destination}/{name}" for name in ("xcraft.lock", "xcraft.builds")]
-        _rsync(host, "--ignore-missing-args", *locks, f"{project.root}/")
+        _rsync(host, "--checksum", "--ignore-missing-args", *locks, f"{project.root}/")
 
 
 _MISSING = """mkdir -p {cache} {incoming} && cd {cache} || exit 1

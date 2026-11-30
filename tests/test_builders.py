@@ -69,6 +69,16 @@ def should_build_on_the_builder_of_the_architecture_with_this_xcraft(
     code, output = xcraft("status", "--full", "trivial")
     assert code == 0, output
     assert " ready" in output
+    # edited, of the same size and time
+    spec = root / "base/trivial/trivial.spec"
+    stat = spec.stat()
+    spec.write_text(spec.read_text().replace("Version: 1.0", "Version: 1.1"))
+    os.utime(spec, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    code, output = xcraft("build", "trivial")
+    assert code == 0, output
+    assert "Version: 1.1" in (copy / "base/trivial/trivial.spec").read_text()
+    project = Project.find()
+    assert cached_build(project, "trivial", cache_keys(project)["trivial"]).exists()
     # what it locked and recorded comes back together
     (root / "xcraft.toml").write_text(f'{TOML}\n[publish]\nextra = ["bc"]\n')
     code, output = xcraft("build", "trivial")

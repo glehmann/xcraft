@@ -68,7 +68,8 @@ Through one SSH connection, with its control socket, like `xcraft repo --host`:
    it, the copy would have nothing to number its builds against, which would be final ones rather than development
    ones, silently, under the keys the builder gives. gpg would fail only once built, when signing.
 1. **The checkout.** The working tree is copied with rsync, in `~/.cache/xcraft/builders/<project id>/` on the host:
-   the files git has, and the untracked ones not ignored, which the keys cover, with `--delete`, but not `.xcraft/`.
+   the files git has, and the untracked ones not ignored, which the keys cover, with `--delete`, and by their contents,
+   `--checksum`, but not `.xcraft/`.
    The project ID tells apart the checkouts of a developer, and the user those of the developers sharing a host.
 2. **The state.** `.xcraft/dev-builds.json`, the counters of the development builds, for the same suffixes, and the
    developer's key, see [Signing](#signing). The locks and `xcraft.builds` are in the working tree.
