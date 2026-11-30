@@ -104,11 +104,13 @@ def plan(
 ) -> Plan:
     """Return what to read back of `storage`, see Plan: its source archives and its trees, the published repositories
     and ISOs too with `published`, or those `under` some paths only, whose manifests are read, each given to `on_line`;
-    the trees signed by a trusted key of the storage, or by the developer's key.
+    the trees signed by a trusted key of the storage, or by the developer's key. Raise when there is nothing to check
+    under one of them, like inside a tree, without its manifest.
     """
     files: dict[str, remote.Entry] = {}
     for prefix in under or (f"{INTERNAL}/", *(PUBLISHED if published else ())):
-        files |= prune.listing(storage, prefix)
+        found = prune.listing(storage, f"{prefix.rstrip('/')}/")
+        files |= found or {f: e for f, e in prune.listing(storage, prefix).items() if f == prefix}  # of one file
     # the source archives, which are their own trees: <sha256>/<file>, but the pages of the directories
     expected = {
         f: (f, f, digest)
@@ -131,6 +133,12 @@ def plan(
                 expected[path] = (tree, root, digest)
             else:
                 missing[path] = (tree, root)
+    for path in under or []:
+        if not any(
+            f"{f}/".startswith(f"{path.rstrip('/')}/") for f in (*expected, *missing, *(p.path for p in problems))
+        ):
+            msg = f"nothing to check under {path}: give a source archive, the directory of a tree, or one above"
+            raise RuntimeError(msg)
     return Plan(expected, {f: files[f][0] for f in expected}, missing, problems)
 
 

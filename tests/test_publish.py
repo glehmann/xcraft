@@ -861,6 +861,9 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     code, output = xcraft("mirror", str(again), "--stage", stage)
     assert code == 0, output
     assert _stats((again / latest).resolve()) == _stats(link.resolve())
+    code, output = xcraft("mirror", str(tmp_path / "nowhere"), "--stage", stage, "--check")
+    assert code == 1
+    assert "no copy of the latest snapshots of the stage in" in " ".join(output.split())
     # checked against its manifests: the damaged files downloaded again, the others reported
     code, output = xcraft("mirror", str(copy), "--stage", stage, "--check")
     assert code == 0, output

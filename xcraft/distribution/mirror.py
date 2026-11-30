@@ -147,9 +147,11 @@ def mirrored(project: Project, storage: Remote, dest: Path, trusted: Signer | No
 def checked(project: Project, storage: Remote, dest: Path, trusted: Signer | None, *, repair: bool = True) -> list[str]:
     """Return the problems of the copy of the latest snapshots of the stage of `project` in `dest`: its manifests
     not signed by a key the storage trusts, its files missing or damaged, downloaded again unless not `repair`, and
-    those the manifests do not have.
+    those the manifests do not have, or that it has none of them.
     """
     problems = []
+    if not any((dest / snapshot_tree(project, kind, "latest")).is_symlink() for kind in KINDS):
+        problems.append(f"no copy of the latest snapshots of the stage in {dest}")
     for kind in KINDS:
         tree = snapshot_tree(project, kind, "latest")
         if not (link := dest / tree).is_symlink():

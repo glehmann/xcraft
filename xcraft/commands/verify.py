@@ -83,8 +83,7 @@ def verify(
     else:
         storage = remote_storage(project, remote, write=fix)
         with activity(f"reading the manifests of {remote}") as on_line:
-            under = [p if p.endswith("/") else f"{p}/" for p in paths or []]
-            planned = verifier.plan(project, storage, published=published, under=under, on_line=on_line)
+            planned = verifier.plan(project, storage, published=published, under=paths, on_line=on_line)
         with transfers(f"Checking {len(planned.expected)} files of {remote}", planned.size, verifier.READS) as shown:
             problems = verifier.remote_problems(storage, planned, lambda path, size: shown(_short(path), size))
     for problem in problems:

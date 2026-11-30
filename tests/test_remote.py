@@ -290,6 +290,13 @@ def should_verify_a_storage_and_repair_it_from_the_caches(
     source = f".xcraft/sources/{sha256_of(archive)}/{archive.name}"
     remote.upload(storage, source, archive)
     assert xcraft("verify", "--remote", "check") == (0, "✓ nothing broken\n")
+    for path in (tree, source, source.rsplit("/", 1)[0], ".xcraft/"):
+        assert xcraft("verify", path, "--remote", "check") == (0, "✓ nothing broken\n")
+    # inside a tree, or nowhere, there is nothing to check
+    for path in (trees.read_tree(storage, tree)[0], ".xcraft/nothing"):
+        code, output = xcraft("verify", path, "--remote", "check")
+        assert code == 1, output
+        assert f"nothing to check under {path}:" in " ".join(output.split())
     # what the storage lost, or altered
     root_of_tree = trees.read_tree(storage, tree)[0]
     remote.delete(storage, [f"{root_of_tree}/a"])
