@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import os
 import re
+import shutil
 import sys
 import threading
 import time
@@ -112,6 +113,10 @@ def should_build_from_the_tree_as_it_is(root: Path, tree: Path) -> None:
     code, output = xcraft("link")
     assert code == 0, output
     assert f"trivial ← {tree} v1.0" in output
+    (tree / "config").write_text("a file\n")
+    for name in ("first", "second"):
+        (tree / name).mkdir()
+        (tree / name / "file").write_text(f"{name}\n")
     code, output = xcraft("build", "trivial")
     assert code == 0, output
     assert not (sources / "configure").exists()
@@ -123,6 +128,12 @@ def should_build_from_the_tree_as_it_is(root: Path, tree: Path) -> None:
     (tree / "new.in").write_text("new\n")
     (tree / ".gitignore").write_text("*.o\n")
     (tree / "ignored.o").write_text("ignored\n")
+    # a file now a directory, and a directory a link to another one
+    (tree / "config").unlink()
+    (tree / "config").mkdir()
+    (tree / "config/defaults").write_text("a directory\n")
+    shutil.rmtree(tree / "first")
+    (tree / "first").symlink_to("second")
     code, output = xcraft("build", "trivial")
     assert code == 0, output
     assert "✓ trivial built" in output
@@ -130,6 +141,9 @@ def should_build_from_the_tree_as_it_is(root: Path, tree: Path) -> None:
     assert (sources / "kept.txt").read_text() == ""  # from built-before, of the previous build
     assert (sources / "new.in").exists()
     assert not (sources / "ignored.o").exists()
+    assert (sources / "config/defaults").read_text() == "a directory\n"
+    assert (sources / "first").is_symlink()
+    assert (sources / "second/file").read_text() == "second\n"
     assert (sources / "unchanged.in").stat().st_mtime_ns == unchanged
     # the same files: cached
     code, output = xcraft("build", "trivial")

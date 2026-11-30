@@ -54,20 +54,26 @@ def _sync(archive_path: str) -> None:
     """Synchronize the current directory with the archive `archive_path`."""
     listing = Path("..") / f".xcraft-sync-{Path.cwd().name}.json"
     previous = set(json.loads(listing.read_text())) if listing.exists() else set()
-    files, written = set(), 0
+    written = 0
     with tarfile.open(archive_path) as archive:
-        for member in archive.getmembers():
-            if (name := os.path.normpath(member.name)) in (".", "pax_global_header") or name.startswith(("/", "..")):
-                continue
+        members = [
+            (name, member)
+            for member in archive.getmembers()
+            if (name := os.path.normpath(member.name)) not in (".", "pax_global_header")
+            and not name.startswith(("/", ".."))
+        ]
+        files = {name for name, member in members if member.isfile() or member.issym()}
+        # first: a file may be a directory now, and a directory a link to another one, not to remove files through
+        for name in sorted(previous - files):
+            if not any(p.is_symlink() for p in Path(name).parents):
+                _remove(Path(name))
+        for name, member in members:
             if member.isdir():
                 if (path := Path(name)).is_symlink() or (path.exists() and not path.is_dir()):
                     _remove(path)
                 path.mkdir(parents=True, exist_ok=True)
             elif member.isfile() or member.issym():
-                files.add(name)
                 written += _synced(archive, member, Path(name))
-    for name in sorted(previous - files):
-        _remove(Path(name))
     listing.write_text(json.dumps(sorted(files)))
     sys.stdout.write(f"xcraft sync: {written} files written, {len(previous - files)} removed, of {len(files)}\n")
 
