@@ -1528,7 +1528,7 @@ def _pins_from_the_copy(caplog: pytest.LogCaptureFixture) -> None:
     caplog.clear()
 
 
-def should_copy_the_pinned_upstream_packages_to_the_storage_once(
+def should_copy_the_pinned_upstream_packages_to_the_storage_once(  # noqa: PLR0915
     root: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The pinned upstream packages are copied to the storage once, with their metadata, and publishing copies them
@@ -1582,6 +1582,20 @@ def should_copy_the_pinned_upstream_packages_to_the_storage_once(
         assert bc.sha256 in _copied(storage, ARCH, tmp_path / "4")
         # the metadata of before the previous update is gone, but not that of the previous one
         assert len([f for f in remote.listing(storage, f"{prefix}/{ARCH}/repodata/") if "primary" in f]) == 2
+        # those the storage lost, which verify tells, are copied again
+        lost = [
+            f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}",
+            f"{prefix}/Source/bc-{bc.evr.split(':')[-1]}.src.rpm",
+        ]
+        assert xcraft("verify", prefix, "--remote", "dev") == (0, "✓ nothing broken\n")
+        remote.delete(storage, lost)
+        code, output = xcraft("verify", prefix, "--remote", "dev", "--fix")
+        assert code == 1, output
+        for path in lost:
+            assert f"✗ {path.rsplit('/', 1)[0]}: {path.rsplit('/', 1)[1]}: missing" in output
+        code, output = xcraft("push", "upstream", "--to", "dev")
+        assert code == 0, output
+        assert xcraft("verify", prefix, "--remote", "dev") == (0, "✓ nothing broken\n")
         # publishing in dev mode copies them from the copy, as they are, while final mode signs them again
         caplog.clear()
         with caplog.at_level(logging.DEBUG, logger="xcraft"):

@@ -1,7 +1,8 @@
 """Checking that the files xcraft stored are intact, see xcraft verify.
 
 In a remote storage, each file is downloaded and compared with the checksum recorded for it: a source archive with
-the SHA-256 in its name, the other files with the signed manifest of their tree, like a build or an ISO. That finds
+the SHA-256 in its name, the copies of the upstream packages with their metadata, the other files with the signed
+manifest of their tree, like a build or an ISO. That finds
 what the storage lost or altered, like a block Garage lost when its disk filled up. The published repositories and
 ISOs are trees too, checked on demand: they are mostly copies of the others. In the local caches, the source archives,
 the ISOs, by their image.json, and the RPMs of the builds, by their digests.
@@ -24,8 +25,9 @@ from typing import TYPE_CHECKING, NamedTuple
 from rich.markup import escape
 
 from xcraft import process
+from xcraft.buildenv import repodata, upstream_copy
 from xcraft.display import console
-from xcraft.distribution import prune
+from xcraft.distribution import prune, upstream_signed
 from xcraft.distribution.iso import Image
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import INTERNAL
@@ -94,6 +96,22 @@ class Plan(NamedTuple):
         return sum(self.sizes.values())
 
 
+def _copies(files: dict[str, remote.Entry]) -> list[str]:
+    """Return the copies of the upstream packages of `files`, which have metadata rather than a manifest."""
+    repomd, prefixes = "/repodata/repomd.xml", (f"{upstream_copy.PREFIX}/", f"{upstream_signed.PREFIX}/")
+    return sorted(f.removesuffix(repomd) for f in files if f.startswith(prefixes) and f.endswith(repomd))
+
+
+def _entries(storage: Remote, directory: str) -> dict[str, str]:
+    """Return the packages of the copy `directory`, by SHA-256, with their paths in it, as its metadata says: that they
+    are as copied, which nothing signs.
+    """
+    prefix, name = directory.rsplit("/", 1)
+    with tempfile.TemporaryDirectory(prefix="xcraft-copy-") as tmp:
+        entries = upstream_copy.read(storage, name, Path(tmp), prefix)[0]
+    return {digest: repodata.location(entry) for digest, entry in entries.items()}
+
+
 def plan(
     project: Project,
     storage: Remote,
@@ -104,7 +122,8 @@ def plan(
 ) -> Plan:
     """Return what to read back of `storage`, see Plan: its source archives and its trees, the published repositories
     and ISOs too with `published`, or those `under` some paths only, whose manifests are read, each given to `on_line`;
-    the trees signed by a trusted key of the storage, or by the developer's key. Raise when there is nothing to check
+    the trees signed by a trusted key of the storage, or by the developer's key, and the copies of the upstream
+    packages. Raise when there is nothing to check
     under one of them, like inside a tree, without its manifest.
     """
     files: dict[str, remote.Entry] = {}
@@ -127,12 +146,18 @@ def plan(
             why = "manifest not signed by a trusted key" if trees.unverified_manifest(storage, tree) else "unreadable"
             problems.append(Problem(tree, why))
             continue
-        for name, digest in manifest.items():
-            path = f"{root}/{name}"
-            if path in files:
-                expected[path] = (tree, root, digest)
-            else:
-                missing[path] = (tree, root)
+        listed = {f"{root}/{name}": digest for name, digest in manifest.items()}
+        expected |= {f: (tree, root, digest) for f, digest in listed.items() if f in files}
+        missing |= {f: (tree, root) for f in listed if f not in files}
+    for directory in _copies(files):
+        on_line(directory)
+        try:
+            copied = {f"{directory}/{name}": digest for digest, name in _entries(storage, directory).items()}
+        except (upstream_copy.UpstreamError, remote.RemoteError) as e:
+            problems.append(Problem(directory, str(e)))
+            continue
+        expected |= {f: (directory, directory, digest) for f, digest in copied.items() if f in files}
+        missing |= {f: (directory, directory) for f in copied if f not in files}
     for path in under or []:
         if not any(
             f"{f}/".startswith(f"{path.rstrip('/')}/") for f in (*expected, *missing, *(p.path for p in problems))

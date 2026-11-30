@@ -19,6 +19,8 @@ from xcraft.process import thread_pool
 from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from xcraft.buildenv.lock import Pin
     from xcraft.buildenv.repodata import Entry
     from xcraft.buildenv.upstream_copy import Copies
@@ -171,11 +173,20 @@ def _wanted(
     )
 
 
+def _copied(storage: Remote, directory: str, work: Path) -> tuple[dict[str, Entry], list[str]]:
+    """Return the metadata entries of the upstream copy `directory`, see upstream_copy.read(), but of the packages the
+    storage lost, and the paths of its metadata files.
+    """
+    entries, hrefs = upstream_copy.read(storage, directory, work)
+    stored = set(remote.listing(storage, f"{upstream_copy.PREFIX}/{directory}/")) if entries else set()
+    return {digest: entry for digest, entry in entries.items() if repodata.location(entry) in stored}, hrefs
+
+
 def push_upstream(project: Project, storage: Remote) -> list[str]:
-    """Copy to `storage` the pinned packages of the architecture of `project` its copy misses, and the source packages
-    of those the snapshots publish, from the store of the pinned RPMs of the machine, signed, the latest snapshot, or
-    else the upstream repositories, and return the problems: the packages found nowhere, and those of the file names of
-    others. The pages of the directories of the copy are updated when it changes.
+    """Copy to `storage` the pinned packages of the architecture of `project` its copy misses, or lost, and the source
+    packages of those the snapshots publish, from the store of the pinned RPMs of the machine, signed, the latest
+    snapshot, or else the upstream repositories, and return the problems: the packages found nowhere, and those of the
+    file names of others. The pages of the directories of the copy are updated when it changes.
     """
     pins = pinned.pins(project)
     snapshot: list[tuple[dict[str, tuple[Entry, str]], dict[str, str]]] = []
@@ -186,7 +197,7 @@ def push_upstream(project: Project, storage: Remote) -> list[str]:
         return snapshot[0]
 
     with project.tmp_dir("upstream") as work:
-        entries, hrefs = upstream_copy.read(storage, project.arch, work / "metadata")
+        entries, hrefs = _copied(storage, project.arch, work / "metadata")
         wanted, problems = _wanted(entries, {pinned.file_name(n, p): (n, p) for n, p in pins.items()})
         copies: Copies = {f: (rpm, None) for f, (n, p) in wanted.items() if (rpm := pinned.pinned_rpm(n, p))}
         if left := [f for f in wanted if f not in copies]:
@@ -205,7 +216,7 @@ def push_upstream(project: Project, storage: Remote) -> list[str]:
         # the source packages of those the snapshots publish, from their metadata
         binaries = {pins[n].sha256: f"{n}-{pins[n].evr}.{pins[n].arch}" for n in _published(project)}
         srpms = {repodata.sourcerpm(e): binaries[s] for s, e in entries.items() if s in binaries}
-        entries, hrefs = upstream_copy.read(storage, upstream_copy.SOURCE, work / "source-metadata")
+        entries, hrefs = _copied(storage, upstream_copy.SOURCE, work / "source-metadata")
         have = {repodata.location(e) for e in entries.values()}
         if missing := {f: nevra for f, nevra in srpms.items() if f not in have}:
             known, sources = latest()
