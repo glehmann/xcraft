@@ -301,6 +301,15 @@ def _dnf_cache(project: Project) -> str:
     return "xcraft-dnf-" + re.sub(r"[^a-z0-9]+", "-", project.platform)
 
 
+def _own_metadata(url: str, cache: str = "/var/cache/dnf") -> list[str]:
+    """Return the options of podman run for a container not to share the metadata of the repository of the pinned
+    packages at `url`, the same for all the pins, in the dnf `cache`, in the directory dnf names after its URL: dnf
+    would keep those another container read in the last second, of other pins, even with metadata_expire=0.
+    """
+    directory = f"{cache}/{pinned.REPO_ID}-{hashlib.sha256(url.encode()).hexdigest()[:16]}"
+    return ["--tmpfs", f"{directory}:notmpcopyup"]  # not a copy of the one of the cache, with the dates of now
+
+
 def kill(container: str) -> None:
     """Kill `container` and remove it at once, if it runs."""
     # bash, the init process of the container, ignores the signals stopping podman: killed, and removed at once,
@@ -351,7 +360,7 @@ def _podman_build(
             _extract_tool(name, tool, context)
         build_args = [arg for name, value in args.items() for arg in ("--build-arg", f"{name}={value}")]
         # the metadata of the dnf cache, which the containers solved, slow to solve again under emulation, in an
-        # overlay, in which the build changes nothing
+        # overlay, in which the build changes nothing, without those of the pinned packages, see _own_metadata()
         cache = pinned.volume(_dnf_cache(project))
         cmd = ["podman", "build", "--platform", _tools_project(project).platform, "--security-opt", "label=disable"]
         volumes = [f"{cache}:/var/cache/dnf:O", f"{repository}:/pinned:ro"]
@@ -376,6 +385,7 @@ def run_container(
     on_line: Callable[[str], None] | None = None,
     image: str = "",
     install: bool = False,
+    options: Sequence[str] = (),
 ) -> None:
     """Run a bash `script` in a container called `container`, of the build environment image, or of `image`, without
     the network, but with `network`: what it installs is on /pinned, and the code of the builds, of the specs and of
@@ -384,10 +394,11 @@ def run_container(
     The volumes are mounted with the scripts of the build environment, in
     /xcraft, the repository of the pinned packages with `install`, for the
     scripts installing packages, all of them downloaded first, and a volume keeping the dnf cache
-    between containers. The output goes to `log`, or else to the output of xcraft, with its input, through a terminal
-    when it is one, and `on_line` is called with each line written to the
-    log. The container is stopped when interrupted, or when its log gets larger
-    than MAX_LOG_SIZE.
+    between containers, but the metadata of that repository, see _own_metadata(),
+    with the other `options` of podman. The output goes to `log`, or else to the
+    output of xcraft, with its input, through a terminal when it is one, and
+    `on_line` is called with each line written to the log. The container is
+    stopped when interrupted, or when its log gets larger than MAX_LOG_SIZE.
     """
     image = image or built_image(project)
     volumes = [*volumes, f"{BUILDENV}:/xcraft:ro", *([f"{pinned.repository(project)}:/pinned:ro"] if install else [])]
@@ -399,6 +410,7 @@ def run_container(
         # a terminal for a terminal only: the end of commands given otherwise ends the shell
         *(["--interactive", *(["--tty"] if sys.stdin.isatty() else [])] if log is None else []),
         *(arg for volume in [f"{_dnf_cache(project)}:/var/cache/dnf", *volumes] for arg in ("--volume", volume)),
+        *_own_metadata(pinned.URL), *options,
         image, "bash", "-c", script,
     ]  # fmt: skip
     try:
@@ -424,6 +436,7 @@ def run(
     network: bool = False,
     image: str = "",
     install: bool = False,
+    options: Sequence[str] = (),
 ) -> None:
     """Run a bash `script` for the `step` of xcraft, in a container, logged in .xcraft/logs/_<step>.log.
 
@@ -443,6 +456,7 @@ def run(
                 on_line=progress,
                 image=image,
                 install=install,
+                options=options,
             )
         except ContainerError as e:
             msg = f"{e}{_tail(log)}"
@@ -541,7 +555,8 @@ def run_dnf(
     with project.tmp_dir(f"{step}-dnf") as work:
         (work / "repos").mkdir()
         # the host's is on /pinned
-        repo = f"[{pinned.REPO_ID}]\nname={pinned.REPO_ID}\nbaseurl=file:///platform-pinned\ngpgcheck=0\nmetadata_expire=0\n"
+        url = "file:///platform-pinned"
+        repo = f"[{pinned.REPO_ID}]\nname={pinned.REPO_ID}\nbaseurl={url}\ngpgcheck=0\nmetadata_expire=0\n"
         for name, text in {"pinned.repo": repo, **(repos or {})}.items():
             (work / "repos" / name).write_text(text)
         run(
@@ -556,6 +571,7 @@ def run_dnf(
                 *(volumes or []),
             ],
             show=show,
+            options=_own_metadata(url, cache),
         )
 
 

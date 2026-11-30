@@ -1475,6 +1475,27 @@ def should_lock_the_image_and_the_build_roots(root: Path) -> None:
     assert "lzo" not in load_lock(Project.find()).roots.shared.get("trivial", [])
 
 
+def should_not_install_from_the_pinned_packages_another_checkout_read_just_before(root: Path) -> None:
+    def named(query: str) -> str:
+        """Return the output of a dnf query of bc among the pinned packages, as if another one read them since."""
+        project = Project.find()
+        with project.tmp_dir("query") as work:
+            script = (
+                f"{container.DNF_LOCK} dnf -q --disablerepo='*' --enablerepo={pinned.REPO_ID} {query} >/work/found\n"
+                "sudo find /var/cache/dnf -path '*/repodata/*' -exec touch -d '+1 hour' {} +"
+            )
+            container.run(project, "query", script, volumes=[f"{work}:/work"], install=True)
+            return (work / "found").read_text()
+
+    query = "repoquery --qf '%{name}' bc"
+    assert xcraft("build", "--ids")[0] == 0
+    assert named(query) == ""
+    # of other pins, with bc
+    (root / "xcraft.toml").write_text(f'{TOML}\n[publish]\nextra = ["bc"]\n')
+    assert xcraft("build", "--ids")[0] == 0
+    assert named(query) == "bc\n"
+
+
 def should_drop_the_recordings_of_packages_removed_from_the_project(root: Path) -> None:
     gone = 'gone.requires."gone" = ["bash"]\ngone.aarch64.provides."gone" = ["zsh"]\ngone.buildrequires = ["bash"]\n'
     with builds_path(Project.find()).open("a") as f:
