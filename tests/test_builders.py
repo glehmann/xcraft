@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from tests import ARCH, cache_image, commit_base, copy_project, edit, git, needs_gpg, xcraft
+from tests import ARCH, TOML, cache_image, commit_base, copy_project, edit, git, needs_gpg, xcraft
 from xcraft.builds import buildid
 from xcraft.builds.cache import cache_keys, cached_build
 from xcraft.distribution.iso import iso_name
@@ -74,6 +74,22 @@ def should_build_on_the_builder_of_the_architecture_with_this_xcraft(
     code, output = xcraft("build", "trivial", "--dry-run")
     assert code == 0, output
     assert (root / "xcraft.builds").read_text() == builds
+
+
+def should_refuse_on_the_builder_the_lock_changes_locked_forbids(
+    root: Path, builder: Path, build_environment: Path
+) -> None:
+    copy_project(builder / builders.ROOT / Project.find().id, build_environment)
+    assert xcraft("build", "--ids")[0] == 0
+    code, output = xcraft("build", "trivial", "--locked")
+    assert code == 0, output
+    # bc to lock
+    (root / "xcraft.toml").write_text(f'{TOML}\n[publish]\nextra = ["bc"]\n')
+    files = {path: path.read_text() for path in (root / "xcraft.lock", root / "xcraft.builds")}
+    for options in ([], ["--dry-run"]):
+        code, output = xcraft("build", "trivial", "--locked", *options)
+        assert code == 1, output
+        assert {path: path.read_text() for path in files} == files
 
 
 def should_send_the_builder_the_development_builds_and_the_source_archives_it_lacks(

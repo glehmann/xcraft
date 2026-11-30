@@ -107,11 +107,11 @@ def keys(
     recipe: Annotated[bool, typer.Option("--recipe", help="Only the hash of the recipe, without the keys.")] = False,
 ) -> None:
     """Print, as JSON, the hash of the recipe of the builds, and the cache keys of the builds of the packages, all by
-    default, with the development builds of --dev: for the builders, see xcraft.machines.builders.
+    default, with the development builds of --dev: for the builders, see xcraft.machines.builders. It changes nothing.
     """
     found: dict[str, object] = {"recipe": buildkey.recipe(unprepared_project(packages, arch=arch))}
     if not recipe:
-        project = prepared_project(packages, arch=arch)
+        project = prepared_project(packages, arch=arch, readonly=True)  # what the builds lock, or refuse to
         cache_keys = dev_keys(project, dev)[0]
         found["keys"] = {name: cache_keys[name] for name in packages or sorted(project.packages)}
     sys.stdout.write(json.dumps(found) + "\n")
