@@ -8,7 +8,7 @@ The repositories and the ISOs of a snapshot are published as ``<kind>/<release>/
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
@@ -218,6 +218,8 @@ class Uploader:
     build: bool
     dev: bool = False
     """Whether the snapshots are of dev mode, whose packages keep the signatures of their builds."""
+    _told: set[str] = field(default_factory=set, init=False)
+    """The files lost by the storage told already, see _stored()."""
 
     @property
     def _signing(self) -> Signer | None:
@@ -388,16 +390,26 @@ class Uploader:
                 links[path] = metalink.text(urls, repomd, before)
         return links
 
+    def _stored(self, tree: str, manifest: dict[str, str]) -> dict[str, str]:
+        """Return the files of the `manifest` of the snapshot `tree` the storage has, telling once those it
+        lost.
+        """
+        stored = set(remote.listing(self.storage, f"{tree}/")) if manifest else set()
+        if lost := sorted(manifest.keys() - stored - self._told):
+            self._told.update(lost)
+            console.print(f"[yellow]lost by the storage in {tree}[/]: {escape(', '.join(lost))}")
+        return {f: digest for f, digest in manifest.items() if f in stored}
+
     def _update_latest(
         self, kind: str, tree: str, manifest: dict[str, str], keys: dict[str, str], on_line: Callable[[str], None]
     ) -> None:
         """Make the latest snapshot of `kind` of an exact stage the snapshot `tree`, with its `manifest`, made from the
-        input `keys`, with metalinks of its own, writing only the files changed.
+        input `keys`, with metalinks of its own, writing only the files changed, or which the storage lost.
 
         It is without its manifest while it changes: a latest snapshot left incomplete is copied entirely next time.
         """
         latest = snapshot_tree(self.project, kind, "latest")
-        previous = trees.read_manifest(self.storage, latest, trusted=self._trusted)
+        previous = self._stored(latest, trees.read_manifest(self.storage, latest, trusted=self._trusted))
         with self.project.tmp_dir("latest") as work:
             links = (
                 self._metalinks(latest, self._repomds(tree, manifest), previous) | self._latest_repo_files(manifest)
@@ -427,10 +439,12 @@ class Uploader:
         from the input `keys`, and the older versions of the previous latest one that its `retention` keeps, with the
         metadata of all of them.
 
-        A package of the snapshot replaces an older one of the same path, with other contents.
+        A package of the snapshot replaces an older one of the same path, with other contents. The older ones the
+        storage lost leave it.
         """
         latest, now = snapshot_tree(self.project, "repos", "latest"), datetime.now(UTC).replace(microsecond=0)
-        previous, history, complete = self._previous(latest)
+        listed_before, history, complete = self._previous(latest)
+        previous = self._stored(latest, listed_before)
         known = published_packages(self.project, self.storage, self.signer, latest, previous)[0] if previous else {}
         new = published_packages(self.project, self.storage, self.signer, tree)[0]
         entries = {f: new[d][0] for f, d in manifest.items() if f.endswith(".rpm") and d in new}
@@ -454,7 +468,10 @@ class Uploader:
             listed, unchanged = entries | {f: older[f] for f in kept}, []
             for repo in repos:
                 packages = {f: d for f, d in files.items() if f.rsplit("/", 1)[0] == repo}
-                if complete and packages == {f: d for f, d in previous.items() if f.rsplit("/", 1)[0] == repo}:
+                # the same as listed, the metadata all there
+                before = {f: d for f, d in listed_before.items() if f.startswith(f"{repo}/")}
+                listing = {f: d for f, d in before.items() if "/repodata/" not in f}
+                if complete and packages == listing and before.keys() - listing.keys() <= previous.keys():
                     # the same metadata, rather than a new repomd.xml, which the hosts would download for nothing
                     files |= {f: d for f, d in previous.items() if f.startswith(f"{repo}/repodata/")}
                     unchanged.append(f"{repo}/repodata/repomd.xml")
@@ -605,7 +622,7 @@ class Uploader:
             for path, text in self._metalinks(tree, repomds, {}).items():
                 (src / path).write_text(text)
         manifest = _manifest(src, stored)
-        previous = trees.read_manifest(self.storage, latest, trusted=self._trusted)
+        previous = self._stored(latest, trees.read_manifest(self.storage, latest, trusted=self._trusted))
         candidates = {f: StoredFile(f"{latest}/{f}", digest) for f, digest in previous.items()} | stored
         copies = {f: s.path for f, s in candidates.items() if manifest.get(f) == s.digest}
         with activity(f"publishing {tree}", log=True) as on_line:

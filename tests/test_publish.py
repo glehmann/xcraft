@@ -578,6 +578,51 @@ def _versions(storage: Remote, tree: str) -> list[str]:
 
 
 @needs_gpg
+def should_publish_again_what_the_storage_lost_of_the_latest_snapshot(root: Path) -> None:
+    stage = f"lost-{secrets.token_hex(4)}"
+    (root / "xcraft.toml").write_text(f'{REMOTE}extra = ["bc"]\n')
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
+    assert code == 0, output
+    storage, latest = Project.find().config.remote["main"], f"repos/9.0/{stage}/latest"
+    manifest = trees.read_manifest(storage, latest)
+    # a package of ours, an upstream one, and metadata
+    lost = [
+        next(f for f in manifest if re.match(pattern, f))
+        for pattern in (rf"base/{ARCH}/trivial-", rf"base/{ARCH}/bc-", rf"base/{ARCH}/repodata/.*-filelists")
+    ]
+    for files in (lost[:1], lost):
+        remote.delete(storage, [f"{latest}/{f}" for f in files])
+        code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
+        assert code == 0, output
+        assert "lost by the storage" in output
+        assert files[0] in output
+        assert trees.read_manifest(storage, latest).keys() <= set(remote.listing(storage, f"{latest}/"))
+        assert files[0] in trees.read_manifest(storage, latest)
+
+
+@needs_gpg
+def should_drop_the_older_versions_the_storage_lost_from_cumulative_stages(root: Path) -> None:
+    stage = f"lost-{secrets.token_hex(4)}"
+    (root / "xcraft.toml").write_text(f"{REMOTE}\n[publish.stages.{stage}]\nretention = {{}}\n")
+    spec = root / "base/trivial/trivial.spec"
+    storage, latest = Project.find().config.remote["main"], f"repos/9.0/{stage}/latest"
+    for version in ("1.0", "1.1", "1.2"):
+        spec.write_text(re.sub(r"^Version: .*$", f"Version: {version}", spec.read_text(), flags=re.MULTILINE))
+        code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
+        assert code == 0, output
+    assert _versions(storage, latest) == ["1.0", "1.1", "1.2"]
+    # an older version, and the current one, which is published again
+    lost = [f for f in remote.listing(storage, f"{latest}/") if re.match(rf"base/{ARCH}/trivial-1\.[02]-", f)]
+    assert len(lost) == 2
+    remote.delete(storage, [f"{latest}/{f}" for f in lost])
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
+    assert code == 0, output
+    assert all(f in output for f in lost)
+    assert _versions(storage, latest) == ["1.1", "1.2"]
+    assert trees.read_manifest(storage, latest).keys() <= set(remote.listing(storage, f"{latest}/"))
+
+
+@needs_gpg
 def should_keep_older_versions_in_cumulative_stages(root: Path) -> None:  # noqa: PLR0915
     stage = f"cumulative-{secrets.token_hex(4)}"
     (root / "xcraft.toml").write_text(f"{REMOTE}\n[publish.stages.{stage}]\nretention = {{ days = 30, keep = 2 }}\n")

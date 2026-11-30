@@ -700,12 +700,14 @@ def published_packages(
 
     Only the metadata matching its trusted manifest, or the `manifest` given, is read, for the packages with the
     SHA-256 of the manifest: none of a repository whose metadata Python cannot decompress, like zstd before Python
-    3.14. A repository whose repomd.xml is not the manifest's anymore is read from the metadata files it lists.
+    3.14. A repository whose repomd.xml is not the manifest's anymore is read from the metadata files it lists. Not
+    the packages the storage lost.
     """
     latest = tree or snapshot_tree(project, "repos", "latest")
     if manifest is None:
         manifest = trees.read_manifest(storage, latest, trusted=trusted_key(project, signer))
     known = {}
+    stored = set(remote.listing(storage, f"{latest}/")) if manifest else set()
     with project.tmp_dir("previous") as work, activity(f"reading the metadata of {latest}", log=True):
 
         def fetch(path: str) -> bool:
@@ -729,10 +731,12 @@ def published_packages(
             known |= {
                 digest: (entry, f"{latest}/{path}")
                 for digest, entry in (repodata.read(work / repo, hrefs) or {}).items()
-                if manifest.get(path := f"{repo}/{repodata.location(entry)}") == digest
+                if manifest.get(path := f"{repo}/{repodata.location(entry)}") == digest and path in stored
             }
     sources = {
-        Path(f).name: digest for f, digest in manifest.items() if f.startswith((f"{REPO}/Source/", f"{BUILD}/Source/"))
+        Path(f).name: digest
+        for f, digest in manifest.items()
+        if f.startswith((f"{REPO}/Source/", f"{BUILD}/Source/")) and f in stored
     }
     return known, sources
 

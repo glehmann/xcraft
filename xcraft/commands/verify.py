@@ -105,7 +105,8 @@ def verify(
         console.print(f"[yellow]-[/] {escape(path)} deleted, for the next push to upload it again")
     if left := len(problems) - len(sent) - len(removed):
         console.print(
-            f"{left} not repaired: not signed by a trusted key, or published, to delete or publish again, "
+            f"{left} not repaired: not signed by a trusted key, or published, to publish again when files are missing, "
+            "or else to remove first, "
             "or not confirmed lost, to check again, or see --delete-unreadable"
         )
         raise typer.Exit(1)
