@@ -29,7 +29,7 @@ from xcraft.process import log, thread_pool
 from xcraft.project import INTERNAL
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping
+    from collections.abc import Callable, Generator, Iterable, Mapping
 
     import urllib3
     from mypy_boto3_s3 import S3Client
@@ -455,6 +455,32 @@ def delete(storage: Remote, paths: list[str]) -> None:
             if errors := [e for e in deleted.get("Errors", []) if e.get("Code") != "NoSuchKey"]:
                 msg = f"cannot delete {', '.join(f'{e.get("Key")}: {e.get("Message")}' for e in errors)}"
                 raise RemoteError(msg)
+
+
+class Unfinished(NamedTuple):
+    """An upload in parts not completed nor cancelled, whose parts the storage keeps, but does not list as a file."""
+
+    path: str
+    upload_id: str
+
+
+def unfinished_uploads(storage: Remote, before: dt.datetime) -> list[Unfinished]:
+    """Return the uploads to the storage unfinished, started before the date `before`: those after it may be running."""
+    with writing(storage, "list the unfinished uploads") as s3:
+        return [
+            Unfinished(u["Key"], u["UploadId"])  # pyright: ignore[reportTypedDictNotRequiredAccess]
+            for page in s3.get_paginator("list_multipart_uploads").paginate(Bucket=storage.bucket)
+            for u in page.get("Uploads", [])
+            if u["Initiated"] < before  # pyright: ignore[reportTypedDictNotRequiredAccess]
+        ]
+
+
+def cancel(storage: Remote, uploads: Iterable[Unfinished]) -> None:
+    """Cancel the unfinished `uploads` to the storage, which removes their parts, but those gone meanwhile."""
+    for path, upload_id in uploads:
+        log.debug("cancelling the upload to %s", _s3_url(storage, path))
+        with writing(storage, f"cancel the upload to {path}") as s3, contextlib.suppress(s3.exceptions.NoSuchUpload):
+            s3.abort_multipart_upload(Bucket=storage.bucket, Key=path, UploadId=upload_id)
 
 
 def modified(storage: Remote, path: str) -> dt.datetime | None:

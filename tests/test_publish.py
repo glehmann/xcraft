@@ -787,6 +787,29 @@ def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> No
     assert "removed 0 builds, 0 ISOs, 0 files" in output
 
 
+def should_cancel_the_uploads_unfinished_for_a_day_when_pruning(root: Path) -> None:
+    garage("bucket", "create", bucket := f"xcraft-prune-{secrets.token_hex(4)}")
+    garage("bucket", "allow", "--read", "--write", bucket, "--key", "test")
+    garage("bucket", "website", "--allow", bucket)
+    web = f"http://{bucket}.web.garage.localhost:{WEB_PORT}"
+    (root / "xcraft.toml").write_text(REMOTE.replace(WEB, web).replace('bucket = "xcraft"\n', f'bucket = "{bucket}"\n'))
+    project = Project.find()
+    storage = project.config.remote["main"]
+    path = f"{prune.ISOS}/{ARCH}/key/image.iso"
+    with remote.writing(storage, "upload") as s3:  # like one whose cancellation fails too, the disk being full
+        upload_id = s3.create_multipart_upload(Bucket=bucket, Key=path)["UploadId"]
+        s3.upload_part(Bucket=bucket, Key=path, UploadId=upload_id, PartNumber=1, Body=b"part")
+    now = datetime.now(UTC)
+    # it may be running
+    assert prune.pruned(storage, 0, now).uploads == ()
+    found = prune.pruned(storage, 15, now + timedelta(days=prune.UNFINISHED, minutes=1))
+    assert found.uploads == (remote.Unfinished(path, upload_id),)
+    prune.prune(project, storage, found)
+    assert remote.unfinished_uploads(storage, now + timedelta(minutes=1)) == []
+    # gone meanwhile, cancelled by another command
+    remote.cancel(storage, found.uploads)
+
+
 @needs_gpg
 def should_prune_the_pushed_isos_no_snapshot_has(root: Path, tmp_path: Path) -> None:
     garage("bucket", "create", bucket := f"xcraft-prune-{secrets.token_hex(4)}")

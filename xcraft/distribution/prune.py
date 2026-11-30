@@ -31,18 +31,21 @@ if TYPE_CHECKING:
 
 GRACE = 15
 """The days the builds and the ISOs are kept after their push, published or not."""
+UNFINISHED = 1
+"""The days after which an unfinished upload is not running anymore, but failed, with its cancellation."""
 _KINDS = {BUILDS: ("repos", ".rpm"), ISOS: ("isos", ".iso")}
 """The publications of the trees of each prefix, their snapshots by release and stage, and the files they copy."""
 
 
 class Pruned(NamedTuple):
     """What pruning removes: the trees of the builds and of the ISOs, and the files of the storage, with their total
-    size.
+    size; and what it cancels, the unfinished uploads, whose size is unknown.
     """
 
     trees: list[str]
     files: list[str]
     size: int
+    uploads: tuple[remote.Unfinished, ...] = ()
 
 
 def listing(storage: Remote, prefix: str) -> dict[str, remote.Entry]:
@@ -129,14 +132,20 @@ def _published(storage: Remote, published: str, suffix: str) -> tuple[set[str], 
 def pruned(storage: Remote, keep_days: int, now: dt.datetime) -> Pruned:
     """Return what pruning the storage removes: the builds whose packages no publication has, and the ISOs no snapshot
     of the ISOs has, pushed more than `keep_days` ago, and the files of the generations of the others their manifests
-    do not have anymore, or of no tree, written more than `keep_days` ago.
+    do not have anymore, or of no tree, written more than `keep_days` ago; and the uploads unfinished since more than
+    UNFINISHED days, to any path.
 
     A build or an ISO whose manifest cannot be read is pruned too: no command uses it. It raises when the publications
     cannot all be read.
     """
     since = now - dt.timedelta(days=keep_days)
     found = [_pruned(storage, prefix, *kind, since) for prefix, kind in _KINDS.items()]
-    return Pruned([t for f in found for t in f.trees], [x for f in found for x in f.files], sum(f.size for f in found))
+    return Pruned(
+        [t for f in found for t in f.trees],
+        [x for f in found for x in f.files],
+        sum(f.size for f in found),
+        tuple(remote.unfinished_uploads(storage, now - dt.timedelta(days=UNFINISHED))),
+    )
 
 
 def _pruned(storage: Remote, prefix: str, published_in: str, suffix: str, since: dt.datetime) -> Pruned:
@@ -173,6 +182,7 @@ def prune(project: Project, storage: Remote, pruning: Pruned) -> None:
     """Remove from the storage what `pruning` has, the manifests first: an interrupted pruning must not leave a tree
     trusted without all its files; with the pages of the directories emptied, and those of their parents updated.
     """
+    remote.cancel(storage, pruning.uploads)
     manifests = [f for f in pruning.files if f.endswith(f"/{trees.MANIFEST}")]
     remote.delete(storage, manifests)
     remote.delete(storage, [f for f in pruning.files if f not in manifests])

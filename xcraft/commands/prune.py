@@ -31,8 +31,9 @@ def prune(
     What is published is the reference: the builds of the snapshots of the repositories of all the stages, dated or
     latest, are kept, a starting point for a fix, as long as the snapshots are, see snapshot_days, and the ISOs of the
     snapshots of the ISOs; and so are those pushed in the last --keep-days days, for a publication failing. The files of
-    the generations of the trees their manifests do not have anymore go too. It must not run during a publication, which
-    may copy a build it removes. It fails, removing nothing, when a publication listed cannot be read.
+    the generations of the trees their manifests do not have anymore go too, and the uploads unfinished for more than a
+    day are cancelled. It must not run during a publication, which may copy a build it removes. It fails, removing
+    nothing, when a publication listed cannot be read.
 
     Run it as a scheduled job of CI.
     """
@@ -42,8 +43,12 @@ def prune(
         found = pruner.pruned(storage, keep_days, dt.datetime.now(dt.UTC))
     for tree in found.trees:
         console.print(f"{'would remove' if dry_run else 'removing'} {tree}")
+    for upload in found.uploads:
+        console.print(f"{'would cancel' if dry_run else 'cancelling'} the unfinished upload to {upload.path}")
     isos = sum(tree.startswith(f"{pruner.ISOS}/") for tree in found.trees)
     summary = f"{len(found.trees) - isos} builds, {isos} ISOs, {len(found.files)} files, {amount(found.size)}"
+    if found.uploads:
+        summary += f", {len(found.uploads)} unfinished uploads"
     if dry_run:
         console.print(f"would remove {summary}")
         return

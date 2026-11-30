@@ -69,7 +69,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft maint start [<release>] [--stage stable] [--from main] [--at <commit>] [--name <branch>]` | Make the maintenance branch of a release, `maint/<release>` or `--name`, at the commit of its latest snapshot, see [Maintenance branches](builds.md#maintenance-branches) |
 | `xcraft mirror DIR --stage s [--check] [--from main\|dev]` | Copy the latest snapshots of a stage to DIR, for the mirrors to sync from by rsync, or check the copy against its manifests |
 | `xcraft unpublish --stage s [--to main\|dev]` | Remove a stage of the remote storage, all its snapshots, like that of a closed pull request |
-| `xcraft prune [--keep-days DAYS] [-n] [--to main\|dev]` | Remove the builds of the remote storage no publication has, and the ISOs pushed no snapshot of the ISOs has, pushed more than DAYS days ago, 15 by default, like a weekly job of CI |
+| `xcraft prune [--keep-days DAYS] [-n] [--to main\|dev]` | Remove the builds of the remote storage no publication has, and the ISOs pushed no snapshot of the ISOs has, pushed more than DAYS days ago, 15 by default, and cancel the uploads unfinished for more than a day, like a weekly job of CI |
 
 ## Machines
 

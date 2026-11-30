@@ -209,7 +209,8 @@ snapshot without its manifest, while a cumulative one changes, keeps its builds 
 keep no builds of their own: they are made from the packages of a snapshot of the repositories, and one kept longer
 than it is not a starting point anymore. The ISOs pushed, by `xcraft push isos`, go the same way, but those the
 snapshots of the ISOs copy, dated or latest, and those pushed in the grace period: each expired snapshot would leave
-its ISOs otherwise, the largest files of the storage. The files of the earlier generations of the trees go too. `-n` shows what
+its ISOs otherwise, the largest files of the storage. The files of the earlier generations of the trees go too, and the uploads in parts unfinished for more than a day,
+like when the storage was full, are cancelled: their parts use its disk, without being listed. `-n` shows what
 would go, and the space it would free. Like two publications, it must not run during one, which may copy a build it
 removes.
 
