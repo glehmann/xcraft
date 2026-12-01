@@ -78,7 +78,8 @@ class Resolved(BaseModel):
     """What dnf resolved for an architecture."""
 
     packages: dict[str, Locked] = {}
-    """The upstream binary packages of the locked source packages, in their locked versions."""
+    """The upstream binary packages of the locked source packages, in their locked versions: those chosen(), as dnf
+    chose them, and the latest of each other name."""
     image: list[str] = []
     """The upstream packages of the build environment image."""
     root: list[str] = []
@@ -137,6 +138,11 @@ class Resolved(BaseModel):
     def images(self) -> set[str]:
         """Return the upstream packages of the image, of its root and of its side images."""
         return {*self.image, *self.root, *self.sign, *self.lint}
+
+    def chosen(self) -> set[str]:
+        """Return the upstream packages of all that was resolved, those dnf chose."""
+        roots = (n for names in self.buildroots.values() for n in names)
+        return {*self.images(), *roots, *self.runtime, *self.tools}
 
 
 def _run(project: Project, data: dict, *, show: str, rpms: Sequence[Path] = (), quiet: bool = False) -> Resolved:
@@ -633,11 +639,12 @@ def _pins(
     """
     resolved: dict[str, Pin] = {}
     for resolution in resolutions:
-        for name, p in resolution.packages.items():
-            pin = Pin(evr=p.evr, arch=p.arch, sha256=p.sha256, source=p.source)
-            if resolved.setdefault(name, pin) != pin:
+        for name in resolution.chosen() & resolution.packages.keys():
+            if resolved.setdefault(name, pin := resolution.packages[name].pin()) != pin:
                 msg = f"{name} resolved for {arch} as {resolved[name].text()}, and as {pin.text()}"
                 raise ResolutionError(msg)
+    for resolution in resolutions:  # for those the lock keeps from before, which nothing resolved chose
+        resolved = {name: p.pin() for name, p in resolution.packages.items()} | resolved
     pins = {}
     for name in sorted(names):
         old, new = recorded.binaries.get(arch, {}).get(name), resolved.get(name)

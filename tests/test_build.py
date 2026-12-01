@@ -625,6 +625,28 @@ def should_refuse_to_pin_upstream_packages_of_several_architectures(root: Path) 
     assert "upstream packages of several architectures, which the lock cannot pin: toymulti" in output, output
 
 
+def should_pin_the_upstream_packages_chosen_among_those_of_a_name(root: Path) -> None:
+    # toylib, of toylib-2 too, locked, in a later version than the one required
+    spec = root / "base/trivial/trivial.spec"
+    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: toylib = 1-1"))
+    lock = load_lock(Project.find())
+    lock.sources |= {"toylib-1": "1-1", "toylib-2": "2-1"}
+    save_lock(Project.find(), lock)
+    code, output = xcraft("build", "trivial")
+    assert code == 0, output
+    pins = load_lock(Project.find()).binaries
+    assert {arch: (p["toylib"].evr, p["toylib"].source) for arch, p in pins.items()} == dict.fromkeys(
+        pins, ("1-1", "toylib-1")
+    )
+    # one by name
+    spec = root / "base/with-deps/with-deps.spec"
+    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: toylib = 2-1"))
+    code, output = xcraft("build", "with-deps")
+    assert code == 1
+    expected = "resolved in several versions, of which the lock can pin one only: toylib 1-1.noarch and 2-1.noarch"
+    assert expected in " ".join(output.split())
+
+
 def should_lock_versions_that_all_the_architectures_have(root: Path) -> None:
     # toyarch 2 is only for x86_64: toyarch is locked in the version all the architectures have
     spec = root / "base/trivial/trivial.spec"

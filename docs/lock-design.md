@@ -73,8 +73,8 @@ The pinned RPMs are downloaded once by machine, into a store the projects share,
 and before use, and installed from a repository of the pins only, see `xcraft.buildenv.pinned`. Our copy of the upstream
 packages keeps those the repositories drop, see `xcraft.buildenv.upstream_copy`.
 
-A table has one pin by name: another architecture of the same name, like a multilib i686 package, needs another
-format.
+A table has one pin by name, of the package dnf chose: another architecture of the same name, like a multilib i686
+package, or another version, which another build root needs, is refused, as it needs another format.
 
 ### What is pinned: `[image]`, `[roots]`, `[runtime]`, `[iso]`, `[sign]`, `[lint]`
 

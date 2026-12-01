@@ -50,7 +50,7 @@ try:
 except ImportError:  # out of the build environment, for the tests of the helpers
     pass
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
     from dnf.package import Package
     from dnf.query import Query
@@ -223,12 +223,29 @@ class Resolver:
         self.ours = {p.name: p for p in base.sack.query().available().filter(reponame="xcraft-ours")}
         self.needed: set[str] = set()
         """The upstream source packages of what was resolved."""
+        self.chosen: dict[str, Package] = {}
+        """The upstream packages to pin of those resolved, by name: see choose()."""
+        self.conflicts: set[str] = set()
+        """The upstream packages resolved in several versions, which the lock cannot pin, with them."""
         self.excluded_from_weak = base.sack.query().filter(empty=True)
         base._set_excludes_from_weak_to_goal = self._set_excludes_from_weak  # noqa: SLF001
 
     def canonical(self, sourcerpm: str) -> tuple[str, str]:
         """Return the name and the version-release of a source package, as locked."""
         return canonical(sourcerpm, self.data["suffixes"])
+
+    def choose(self, packages: Iterable[Package]) -> None:
+        """Pin the upstream ones of `packages`, resolved: not the latest of their names, when they are others."""
+        for p in packages:
+            if p.reponame in OURS:
+                continue
+            # any of the repositories having the same one, the same each time, whatever the one dnf gets it from
+            same = (latest := self.binaries.get(p.name)) is not None and str(latest) == str(p)
+            chosen = self.chosen.setdefault(p.name, latest if same else p)
+            if str(chosen) != str(p) and {self.canonical(c.sourcerpm)[0] for c in (chosen, p)} <= {
+                *self.data["sources"]
+            }:
+                self.conflicts.add(f"{p.name} {' and '.join(sorted(f'{c.evr}.{c.arch}' for c in (chosen, p)))}")
 
     def add(self, dep: str) -> None:
         """Add a requirement to the goal, like dnf builddep: by provides, or else by file."""
@@ -319,12 +336,14 @@ class Resolver:
             if missing := sorted({n for n in wanted if n not in self.binaries}):
                 errors[what] = f"not in the repositories, in the locked version: {', '.join(missing)}"
                 return []
-            return self.resolve([self.binaries[n] for n in wanted], [], weak=False)
+            installed = self.resolve([self.binaries[n] for n in wanted], [], weak=False)
         except dnf.exceptions.Error as e:
             errors[what] = str(e)
             return []
         finally:
             self.base.sack.remove_excludes(ours)
+        self.choose(installed)
+        return installed
 
     def buildroot(
         self, root: list[Package], build: dict, unmet_weak: list[Package], swappable: set[str]
@@ -350,12 +369,14 @@ class Resolver:
             if not (new := {p.name for p in root if p.reponame not in OURS and p.name in swappable} - allowed - kept):
                 return root, swapped
             more = [*packages, *(self.ours[n] for n in sorted(new))]
+            replaced = [p for p in root if p.name in new]
             try:
                 root = self._buildroot(more, deps, installed, allowed | new, unmet_weak)
             except dnf.exceptions.Error:
                 # those ours cannot replace yet, like for a file they are not known to have: see checks.resolved_root()
                 kept |= new
                 continue
+            self.choose(replaced)  # pinned too
             allowed, swapped, packages = allowed | new, swapped | new, more
 
     def _buildroot(
@@ -398,6 +419,7 @@ class Resolver:
                     [packages[n] for n in group if n in packages], [n for n in group if n not in packages], weak=False
                 )
                 needed |= {p.name for p in installed if p.reponame not in OURS}
+                self.choose(installed)
                 resolved[name] = (installed, group)
             except dnf.exceptions.Error as e:
                 errors[name] = str(e)
@@ -446,6 +468,7 @@ class Resolver:
             return [], str(e)
         finally:
             self.base.sack.remove_excludes(ours)
+        self.choose(installed)
         return sorted({p.name for p in installed} - {p.name for p in image}), ""
 
     def generated(self, root: list[Package], name: str, declared: dict) -> tuple[list[str], list[str]]:
@@ -544,6 +567,23 @@ def _published_sets(
     return sets, why
 
 
+def _packages(resolver: Resolver, locked: dict[str, str]) -> dict[str, dict]:
+    """Return the binary packages of the `locked` source packages: those chosen, and the latest of each other name.
+    Exit when the lock cannot pin them.
+    """
+    packages = {
+        name: {"evr": p.evr, "arch": p.arch, "source": source, "repo": p.reponame, "sha256": _sha256(p)}
+        for name, p in {**resolver.binaries, **resolver.chosen}.items()
+        if (source := resolver.canonical(p.sourcerpm)[0]) in locked
+    }
+    if multiarch := sorted(resolver.multiarch & packages.keys()):
+        sys.exit(f"upstream packages of several architectures, which the lock cannot pin: {', '.join(multiarch)}")
+    if resolver.conflicts:
+        problem = "upstream packages resolved in several versions, of which the lock can pin one only"
+        sys.exit(f"{problem}: {', '.join(sorted(resolver.conflicts))}")
+    return packages
+
+
 def _unsigned(resolver: Resolver, unchecked: list[str], packages: dict[str, dict]) -> list[str]:
     """Return the locked binary `packages` the `unchecked` repositories have, of the same checksums."""
     if not unchecked:
@@ -589,6 +629,7 @@ def main() -> None:
             result["errors"][name] = str(e)
             continue
         roots[name] = installed
+        resolver.choose(installed)
         # with the upstream packages ours replace, like the root has those ours replace in the builds
         result["buildroots"][name] = sorted({*(p.name for p in installed if p.reponame not in OURS), *swapped})
         result["ours"][name] = sorted(p.name for p in installed if p.reponame in OURS)
@@ -607,14 +648,8 @@ def main() -> None:
         if runtime["tools"]:
             result["tools"], result["tools_error"] = resolver.tools(image, runtime["tools"])
     locked = data["sources"]
-    result["packages"] = {
-        name: {"evr": p.evr, "arch": p.arch, "source": source, "repo": p.reponame, "sha256": _sha256(p)}
-        for name, p in resolver.binaries.items()
-        if (source := resolver.canonical(p.sourcerpm)[0]) in locked
-    }
+    result["packages"] = _packages(resolver, locked)
     result["unsigned"] = _unsigned(resolver, data.get("unchecked", []), result["packages"])
-    if multiarch := sorted(resolver.multiarch & result["packages"].keys()):
-        sys.exit(f"upstream packages of several architectures, which the lock cannot pin: {', '.join(multiarch)}")
     result["unlocked"] = sorted(resolver.needed - locked.keys())
     if "builds" in data:  # see xcraft.buildenv.resolution._unversioned()
         result["versioned"] = resolver.versioned()

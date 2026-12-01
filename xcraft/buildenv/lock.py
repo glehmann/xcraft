@@ -44,6 +44,10 @@ class Locked(BaseModel):
     repo: str
     sha256: str
 
+    def pin(self) -> Pin:
+        """Return its pin in the lock."""
+        return Pin(evr=self.evr, arch=self.arch, sha256=self.sha256, source=self.source)
+
 
 FORMAT = 4
 """The version of the format of the lock."""
