@@ -85,7 +85,9 @@ What is installed, by name, each pinned:
 - `[image]`: the packages of `packages` of `xcraft.toml` and those xcraft needs, over the base image, without weak
   dependencies, like the Containerfile installs them;
 - `[roots]`: for each package of ours, what `dnf builddep` installs for its BuildRequires and dynamic BuildRequires,
-  but the image's and ours, with what our packages it gets require;
+  but the image's and ours, with what our packages it gets require. With weak dependencies, but a recommendation of one
+  of our own packages alone does not put it in a build root: the packages built before another are those it requires,
+  and a build needing more has a BuildRequires on it;
 - `[runtime]`: what the published repositories need for our packages, the extra ones of `[publish]`, and those of the
   installer of `[iso]`, each resolved alone, the installer's together;
 - `[iso]`: the tools making the ISO, by architecture: on x86_64, it boots with isolinux, on BIOS, and GRUB's x86-64
