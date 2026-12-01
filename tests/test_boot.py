@@ -355,8 +355,22 @@ def should_require_a_project_for_vm_commands(tmp_path: Path, monkeypatch: pytest
     assert "no xcraft.toml" in output
 
 
+def should_select_the_vm_before_or_after_the_subcommand(unprepared_root: Path, tmp_path: Path) -> None:
+    before, after = tmp_path / "before", tmp_path / "after"
+    for args, selected in {
+        ("--vm-dir", str(before), "status"): before,
+        ("status", "--vm-dir", str(after)): after,
+        ("--vm-dir", str(before), "status", "--vm-dir", str(after)): after,
+        ("--arch", "x86_64_v2", "logs", "there"): unprepared_root / ".xcraft/vm/x86_64_v2",
+        ("logs", "there", "--arch", "x86_64_v2"): unprepared_root / ".xcraft/vm/x86_64_v2",
+        # but after the command of the guest, whose options are its own
+        ("ssh", "--vm-dir", str(after), "ls", "--vm-dir", "guest", "--help"): after,
+    }.items():
+        assert xcraft("vm", *args) == (1, f"no VM session in {selected}: run xcraft boot first")
+
+
 def stop_vm(directory: Path) -> None:
-    assert xcraft("vm", "--vm-dir", str(directory), "stop")[0] == 0
+    assert xcraft("vm", "stop", "--vm-dir", str(directory))[0] == 0
     for _ in range(100):
         if not vm.running(directory):
             break

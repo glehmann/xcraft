@@ -20,28 +20,31 @@ from xcraft.project import Project
 app = typer.Typer(name="vm", help="Inspect and control a local installer VM.", no_args_is_help=True)
 
 
+VmDir = Annotated[
+    Path | None, typer.Option("--vm-dir", help="VM session directory, even outside a project.", show_default=False)
+]
+
+
 @app.callback()
-def options(
-    ctx: typer.Context,
-    arch: Arch = None,
-    vm_dir: Annotated[Path | None, typer.Option(help="VM session directory, even outside a project.")] = None,
-) -> None:
+def options(ctx: typer.Context, arch: Arch = None, vm_dir: VmDir = None) -> None:  # noqa: ARG001
     """Inspect and control the VM of xcraft boot."""
-    # the session of the subcommand: its directory, or the architecture of the project's, found then, not to need one
-    # for --help
-    ctx.obj = vm_dir.absolute() if vm_dir else arch
+    if ctx.invoked_subcommand:
+        # all the options given before the subcommand are its defaults: those given after it win
+        ctx.default_map = {ctx.invoked_subcommand: {k: v for k, v in ctx.params.items() if v is not None}}
 
 
-def directory(ctx: typer.Context) -> Path:
-    """Get the selected session, validating that a launch has been recorded."""
-    if not isinstance(ctx.obj, Path):
-        project = Project.find(ctx.obj)
-        ctx.obj = project.state / "vm" / project.arch
-    if not (ctx.obj / "session.json").is_file():
-        msg = f"no VM session in {ctx.obj}: run xcraft boot first"
+def directory(arch: str | None, vm_dir: Path | None) -> Path:
+    """Return the session directory `vm_dir`, or else that of `arch` in the project, checking that a launch has been
+    recorded.
+    """
+    if vm_dir is None:
+        project = Project.find(arch)
+        vm_dir = project.state / "vm" / project.arch
+    if not (vm_dir := vm_dir.absolute()).joinpath("session.json").is_file():
+        msg = f"no VM session in {vm_dir}: run xcraft boot first"
         raise RuntimeError(msg)
-    vm.Session.model_validate_json((ctx.obj / "session.json").read_text())
-    return ctx.obj
+    vm.Session.model_validate_json((vm_dir / "session.json").read_text())
+    return vm_dir
 
 
 def check_port(port: int | None) -> None:
@@ -66,7 +69,6 @@ def show(root: Path, session: vm.Session) -> None:
 
 @app.command()
 def start(
-    ctx: typer.Context,
     memory: Annotated[int | None, typer.Option(min=512, help="VM memory in MiB, the session's by default.")] = None,
     cpus: Annotated[int | None, typer.Option(min=1, help="Number of virtual CPUs, the session's by default.")] = None,
     ssh_port: Annotated[
@@ -85,12 +87,14 @@ def start(
     background: Annotated[
         bool, typer.Option("--background", help="Launch without a window and return when ready.")
     ] = False,
+    arch: Arch = None,
+    vm_dir: VmDir = None,
 ) -> None:
     """Start the VM again from its disk, without the ISO, like an installed host, with its firmware variables and the
     options of xcraft boot, but those given.
     """
     check_port(ssh_port)
-    root = directory(ctx)
+    root = directory(arch, vm_dir)
     session = vm.Session.model_validate_json((root / "session.json").read_text())
     if not session.launch:
         msg = f"the VM of {root} was launched by an older xcraft, without its options: run xcraft boot again"
@@ -113,7 +117,10 @@ def start(
         vm.wait(proc, root)
 
 
-@app.command(context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
+# the options after the command are the guest's
+@app.command(
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True, "allow_interspersed_args": False}
+)
 def ssh(
     ctx: typer.Context,
     command: Annotated[
@@ -122,22 +129,25 @@ def ssh(
             help="Command to run in the VM, with its arguments: a login shell by default.", show_default=False
         ),
     ] = None,
+    arch: Arch = None,
+    vm_dir: VmDir = None,
 ) -> None:
     """Log in as root in the running VM, or run a command in it, with ssh, exiting with its code: without checking its
     host key, as each installation changes it. See xcraft vm ssh-copy-id, not to type its password each time.
     """
-    port = vm.ssh_port(directory(ctx))
+    port = vm.ssh_port(directory(arch, vm_dir))
     result = process.run(["ssh", *vm.ssh_options(port), vm.SSH_DESTINATION, *(command or []), *ctx.args], check=False)
     raise typer.Exit(result.returncode)
 
 
 @app.command("ssh-copy-id")
 def ssh_copy_id(
-    ctx: typer.Context,
     identity: Annotated[
         Path | None,
         typer.Option("--identity", "-i", help="Public key to install, rather than the one ssh-copy-id chooses."),
     ] = None,
+    arch: Arch = None,
+    vm_dir: VmDir = None,
 ) -> None:
     """Install your SSH public key for root in the running VM, asking for its password once: ssh, and xcraft repo --vm,
     then need none, until the next installation. Its host key is not checked, as each installation changes it.
@@ -146,15 +156,15 @@ def ssh_copy_id(
     by default: sshd penalizes the address of failed logins, 127.0.0.1, and would then close the connection asking for
     the password. Installing them again adds them again.
     """
-    port = vm.ssh_port(directory(ctx))
+    port = vm.ssh_port(directory(arch, vm_dir))
     keys = ["-i", str(identity)] if identity else []
     process.run(["ssh-copy-id", "-f", *keys, *vm.ssh_options(port), vm.SSH_DESTINATION])
 
 
 @app.command()
-def status(ctx: typer.Context) -> None:
+def status(arch: Arch = None, vm_dir: VmDir = None) -> None:
     """Print launch details and current QEMU status as JSON."""
-    root = directory(ctx)
+    root = directory(arch, vm_dir)
     session = vm.Session.model_validate_json((root / "session.json").read_text())
     state: dict[str, object] = session.model_dump(mode="json")
     state["directory"] = str(root)
@@ -167,9 +177,9 @@ def status(ctx: typer.Context) -> None:
 
 
 @app.command()
-def stop(ctx: typer.Context) -> None:
+def stop(arch: Arch = None, vm_dir: VmDir = None) -> None:
     """Stop QEMU immediately, retaining its disk, firmware variables, and logs."""
-    _stopped(directory(ctx))
+    _stopped(directory(arch, vm_dir))
     typer.echo("stopped")
 
 
@@ -188,13 +198,14 @@ def _stopped(root: Path) -> None:
 
 @app.command()
 def destroy(
-    ctx: typer.Context,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Without asking for confirmation.")] = False,
+    arch: Arch = None,
+    vm_dir: VmDir = None,
 ) -> None:
     """Stop the VM, and delete its session directory, with its disk, firmware variables, and logs: the next xcraft boot
     installs on a new disk. A disk given with --disk, out of the directory, is kept.
     """
-    root = directory(ctx)
+    root = directory(arch, vm_dir)
     disk = vm.Session.model_validate_json((root / "session.json").read_text()).disk
     if not yes:
         typer.confirm(f"Delete the VM of {root}{', with its disk' if disk.is_relative_to(root) else ''}?", abort=True)
@@ -206,13 +217,14 @@ def destroy(
 
 @app.command()
 def screenshot(
-    ctx: typer.Context,
     output: Annotated[
         Path | None, typer.Argument(help="PNG destination. Defaults to screen.png in the VM directory.")
     ] = None,
+    arch: Arch = None,
+    vm_dir: VmDir = None,
 ) -> None:
     """Save the VM's graphical display as a PNG."""
-    root = directory(ctx)
+    root = directory(arch, vm_dir)
     output = (output or root / "screen.png").absolute()
     with vm.Monitor(root) as monitor:
         monitor.execute("screendump", {"filename": str(output), "format": "png"})
@@ -221,16 +233,17 @@ def screenshot(
 
 @app.command()
 def text(
-    ctx: typer.Context,
     value: Annotated[str, typer.Argument(help="Text to send.")],
     enter: Annotated[bool, typer.Option("--enter", help="Press Enter after the text.")] = False,
     escape: Annotated[
         bool, typer.Option("--escape", help=r"Decode backslash escapes such as \t, \r, and \x1b.")
     ] = False,
     physical: Annotated[bool, typer.Option("--physical", help="Type through the US-layout physical keyboard.")] = False,
+    arch: Arch = None,
+    vm_dir: VmDir = None,
 ) -> None:
     """Send serial input, or type into a graphical diagnostic terminal with --physical."""
-    root = directory(ctx)
+    root = directory(arch, vm_dir)
     if escape:
         value = codecs.escape_decode(value.encode())[0].decode()
     if physical:
@@ -242,19 +255,22 @@ def text(
 
 @app.command()
 def key(
-    ctx: typer.Context, keys: Annotated[list[str], typer.Argument(help="QEMU key codes, e.g. ctrl alt f2.")]
+    keys: Annotated[list[str], typer.Argument(help="QEMU key codes, e.g. ctrl alt f2.")],
+    arch: Arch = None,
+    vm_dir: VmDir = None,
 ) -> None:
     """Send a physical keyboard chord through QMP."""
-    with vm.Monitor(directory(ctx)) as monitor:
+    with vm.Monitor(directory(arch, vm_dir)) as monitor:
         vm.press(monitor, keys)
 
 
 @app.command()
 def console(
-    ctx: typer.Context,
     wait: Annotated[str | None, typer.Option(help="Wait for this text on the rendered screen.")] = None,
     timeout: Annotated[float, typer.Option(min=0.1, help="Maximum wait in seconds.")] = 30,
     stable: Annotated[float, typer.Option(min=0, help="Required seconds without serial output.")] = 0.2,
+    arch: Arch = None,
+    vm_dir: VmDir = None,
 ) -> None:
     """Render the current 80x24 serial screen; optionally wait for text and output stability."""
     import pyte  # noqa: PLC0415, imported once needed, not at each start, like the completions'
@@ -263,7 +279,7 @@ def console(
     stream = pyte.ByteStream(screen)
     deadline = time.monotonic() + timeout
     changed = time.monotonic()
-    root = directory(ctx)
+    root = directory(arch, vm_dir)
     with (root / "serial.log").open("rb") as log:
         while True:
             if data := log.read():
@@ -284,8 +300,10 @@ def console(
 
 @app.command()
 def logs(
-    ctx: typer.Context, output: Annotated[Path, typer.Argument(help="New directory for the diagnostics bundle.")]
+    output: Annotated[Path, typer.Argument(help="New directory for the diagnostics bundle.")],
+    arch: Arch = None,
+    vm_dir: VmDir = None,
 ) -> None:
     """Collect serial/QEMU logs, launch details, and a screenshot. Guest files require guest access."""
-    vm.collect(directory(ctx), output.absolute())
+    vm.collect(directory(arch, vm_dir), output.absolute())
     typer.echo(output.absolute())

@@ -157,8 +157,8 @@ saves a diagnostics bundle in the session directory, and fails. Physical typing 
 is useful for diagnostic shells that do not read serial input.
 
 Use `boot --vm-dir /tmp/my-vm` for a separate session, then `xcraft vm --vm-dir /tmp/my-vm <command>` to attach,
-even outside the project. Otherwise both commands select `.xcraft/vm/<arch>`; use `--arch` before the VM subcommand
-to select another architecture. A custom `--disk` changes the disk path, not the session directory.
+even outside the project. Otherwise both commands select `.xcraft/vm/<arch>`; use `--arch`
+to select another architecture. Both options can also follow the subcommand. A custom `--disk` changes the disk path, not the session directory.
 
 `vm logs` creates a new directory with the launch details, raw logs, rendered console, and a screenshot/status when
 the VM is reachable. It also works after QEMU exits. Guest files such as `/tmp/install-log` require access inside the
