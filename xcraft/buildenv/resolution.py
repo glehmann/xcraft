@@ -881,17 +881,27 @@ def rpm_deps_context(project: Project, builds: dict[str, str]) -> str:
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
 
+def _pin_sources(lock: Lock) -> dict[str, set[str]]:
+    """Return the source packages of the pinned binary packages of `lock`, on all the architectures, by name."""
+    sources: dict[str, set[str]] = {}
+    for pins in lock.binaries.values():
+        for name, pin in pins.items():
+            sources.setdefault(name, set()).add(pin.source)
+    return sources
+
+
 def upstream_sources(project: Project, names: list[str]) -> list[str]:
-    """Return the locked upstream source packages of `names`, binary or source names, which the images of all the
-    architectures are prepared for, to know the binary ones.
+    """Return the locked upstream source packages of `names`, binary or source names: the binary ones as pinned, or
+    else as the repositories have them, which the images of all the architectures are prepared for.
     """
     lock = load_lock(project)
-    platforms = project.all_platforms() if set(names) - lock.sources.keys() else []
+    platforms = project.all_platforms() if set(names) - lock.sources.keys() - _pin_sources(lock).keys() else []
     for platform in platforms:
         prepare(platform, roots=False)
     lock = load_lock(project)  # with the sources prepare() locked
-    binaries = {n: p.source for platform in platforms for n, p in resolve_image(platform).packages.items()}
-    if unknown := sorted(n for n in names if n not in lock.sources and n not in binaries):
+    found = {n: {p.source} for platform in platforms for n, p in resolve_image(platform).packages.items()}
+    found |= _pin_sources(lock) | {source: {source} for source in lock.sources}
+    if unknown := sorted(n for n in names if n not in found):
         msg = f"not locked: {', '.join(unknown)}"
         raise ResolutionError(msg)
-    return sorted({n if n in lock.sources else binaries[n] for n in names})
+    return sorted({source for n in names for source in found[n]})

@@ -20,7 +20,7 @@ from xcraft.buildenv.lock import (
     lock_path,
     save_lock,
 )
-from xcraft.buildenv.resolution import ResolutionError, Resolved, lock_sources
+from xcraft.buildenv.resolution import ResolutionError, Resolved, lock_sources, upstream_sources
 from xcraft.commands import complete_upstream
 from xcraft.project import Project
 
@@ -286,6 +286,15 @@ def should_keep_the_build_roots_that_cannot_be_resolved(project: Project, monkey
     )
     with pytest.raises(ResolutionError, match="cannot be resolved for x86_64_v2: no glibc"):
         resolution._record(project)
+
+
+def should_name_upstream_packages_by_those_pinned(project: Project) -> None:
+    # without the repositories, which may not have the binary package any more
+    pin = Pin(evr="2-1", arch="noarch", sha256="ab" * 32, source="toyrun")
+    binaries = {"aarch64": {"toyrun-bin": pin}, "x86_64_v2": {"zlib": pin.model_copy(update={"source": "zlib-ng"})}}
+    save_lock(project, Lock(sources={"toyrun": "2-1", "zlib-ng": "2-1", "zlib": "1-1"}, binaries=binaries))
+    # a source package rather than a binary one of its name
+    assert upstream_sources(project, ["toyrun-bin", "zlib"]) == ["toyrun", "zlib"]
 
 
 def should_complete_the_names_of_upstream_packages(project: Project) -> None:
