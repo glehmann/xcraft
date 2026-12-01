@@ -53,7 +53,7 @@ def made_iso(
         if ident is None or key:
             msg = "a builder makes the ISO of the developer's key: --final and --key make it here, with --local"
             raise typer.BadParameter(msg)
-        flags = [*(["--netinstall"] if netinstall else []), *(["-V", volid] if volid else [])]
+        flags = [*(["--netinstall"] if netinstall else []), *(["--volume-id", volid] if volid else [])]
         flags += [*(["--nocheck"] if nocheck else []), *(["--locked"] if project.frozen else [])]
         args = [*(only or []), *flags, "--dev", ident, "--arch", project.arch, "--local"]
 
@@ -92,7 +92,9 @@ def iso(
         Path | None,
         typer.Option(help="Path of the ISO. .xcraft/iso/<name>-<version>-<id>-<arch>\\[-netinstall].iso by default."),
     ] = None,
-    volid: Annotated[str | None, typer.Option("-V", help="Volume id. \\[iso] volid of xcraft.toml by default.")] = None,
+    volid: Annotated[
+        str | None, typer.Option("--volume-id", "-V", help="Volume id. \\[iso] volid of xcraft.toml by default.")
+    ] = None,
     locked: Locked = False,
     arch: Arch = None,
     key: Key = None,
