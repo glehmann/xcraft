@@ -49,7 +49,7 @@ from xcraft.builds import buildid
 from xcraft.builds.cache import BuildError
 from xcraft.distribution import metalink, mirror, prune, upload, upstream_signed
 from xcraft.distribution import publish as publisher
-from xcraft.distribution.iso import iso_name, push_isos, pushed_isos
+from xcraft.distribution.iso import iso_name, iso_path, push_isos, pushed_isos
 from xcraft.process import sha256_of
 from xcraft.project import Project, Remote, Retention
 from xcraft.signing import (
@@ -75,9 +75,14 @@ def should_copy_pushed_isos_to_snapshots_rather_than_upload_them(
     root: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     project = Project.find()
-    signer, image, _ = pushed_iso(project, tmp_path)
+    signer, image, cached = pushed_iso(project, tmp_path)
     assert "0 ISOs pushed, 1 already" in xcraft("push", "isos")[1]
     storage = project.config.remote["dev"]
+    # nor is one the storage lost taken for there
+    directory, _ = trees.read_tree(storage, iso_path(project, cached.name), trusted=signer)
+    remote.delete(storage, [f"{directory}/image.iso"])
+    assert "1 ISOs pushed, 0 already" in xcraft("push", "isos")[1]
+    assert remote.exists(storage, f"{directory}/image.iso")
     snapshot = tmp_path / "snapshot"
     published = snapshot / "iso" / iso_name(project, netinstall=False, signer=signer)
     published.parent.mkdir(parents=True)

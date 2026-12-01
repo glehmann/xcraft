@@ -244,8 +244,16 @@ def manifest_bytes(storage: Remote, prefix: str) -> bytes | None:
 
 
 def tree_exists(storage: Remote, prefix: str, *, trusted: Signer | None = None, signer: str | None = None) -> bool:
-    """Return whether the storage has the complete tree `prefix`, signed by `signer`, with one."""
+    """Return whether the storage has the tree `prefix`, signed by `signer`, with one, from its manifest only."""
     return _manifest(storage, prefix, trusted, signer) is not None
+
+
+def tree_complete(storage: Remote, prefix: str, *, trusted: Signer | None = None, signer: str | None = None) -> bool:
+    """Return whether the storage has the tree `prefix`, signed by `signer`, with one, and all its files, whose contents
+    are not checked.
+    """
+    found = _manifest(storage, prefix, trusted, signer)
+    return found is not None and all(remote.exists(storage, f"{found[0]}/{name}") for name in found[1])
 
 
 def _own(project: Project) -> Signer | None:

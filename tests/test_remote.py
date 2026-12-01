@@ -788,6 +788,53 @@ def should_keep_embargoed_builds_in_the_private_storage(
     )
 
 
+def should_push_again_the_builds_the_storage_lost_files_of(root: Path) -> None:
+    code, output = xcraft("build", "--final")
+    assert code == 0, output
+    project = Project.find()
+    signer = release_signer(project)
+    assert signer
+    main, dev = project.config.remote["main"], project.config.remote["dev"]
+    keys = cache_keys(project)
+    tree = build_path(project, "trivial", keys["trivial"], signer.key)
+
+    def lose(storage: Remote) -> str:
+        trees.forget()  # for a new command
+        directory, files = trees.read_tree(storage, tree, trusted=signer)
+        lost = f"{directory}/{next(f for f in files if f.startswith('RPMS/'))}"
+        remote.delete(storage, [lost])
+        return lost
+
+    for storage in ("main", "dev"):
+        assert xcraft("push", "builds", "--final", "--to", storage)[0] == 0
+    # from the cache
+    lost = lose(main)
+    assert xcraft("push", "builds", "--final", "--to", "main") == (
+        0,
+        "↑ trivial\n1 pushed, 1 already in the remote storage\n",
+    )
+    assert remote.exists(main, lost)
+    # from another storage
+    lost = lose(main)
+    assert xcraft("push", "--from", "dev", "--to", "main") == (
+        0,
+        "↑ trivial\n0 source archives and 1 builds copied\n",
+    )
+    assert remote.exists(main, lost)
+    # which lost it too: the others are copied
+    lose(main)
+    lose(dev)
+    others = build_path(project, "with-deps", keys["with-deps"], signer.key)
+    remote.delete(main, [f"{others}/{trees.MANIFEST}"])
+    code, output = xcraft("push", "--from", "dev", "--to", "main")
+    assert code == 1, output
+    assert output.splitlines() == [
+        "↑ with-deps",
+        "0 source archives and 1 builds copied",
+        "in neither the dev nor the main remote storage: trivial",
+    ]
+
+
 def _refusal(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     """Return why nothing goes to the main storage from `checkout`, if so."""
     monkeypatch.setenv("XCRAFT_PROJECT", str(checkout))

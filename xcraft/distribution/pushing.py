@@ -50,7 +50,7 @@ def push_builds(
     # first: a build of xcraft build --fetch=needed may be in the storage only
     with activity("checking the remote storage"), thread_pool(remote.REQUESTS) as pool:
         found = pool.map(
-            lambda path: trees.tree_exists(storage, path, trusted=signer, signer=signer.key), paths.values()
+            lambda path: trees.tree_complete(storage, path, trusted=signer, signer=signer.key), paths.values()
         )
         present = [name for name, exists in zip(paths, found, strict=True) if exists]
     if without_tests := [n for n in paths if n not in present and untested(project, n, keys[n])]:
@@ -92,7 +92,7 @@ def copy_packages(
     branch, made in private, released as they are, or those of the release it starts from, which its private bucket
     has as well, see docs/embargo-design.md. Without `builds`, the source archives only, of the packages of all the
     architectures by default, without preparing the project. Return the archives, and the packages whose builds, neither
-    has.
+    has, whole.
     """
     names = packages or sorted(project.packages if builds else project.package_dirs)
     paths_of = {source_path(*archive): archive[0] for archive in package_archives(project, names)}
@@ -114,12 +114,14 @@ def copy_packages(
         for fingerprint in storage.trusted_keys
     }
     with activity("checking the remote storages"), thread_pool(remote.REQUESTS) as pool:
-        present = set(pool.map(lambda p: p if trees.tree_exists(storage, p) else None, paths.values()))
+        present = set(pool.map(lambda p: p if trees.tree_complete(storage, p) else None, paths.values()))
     copied = []
     for (name, fingerprint), path in paths.items():
         if path not in present:
             with activity(f"copying the build of {name}"):
-                if trees.copy_tree(trusted, storage, path, signer=fingerprint):
+                if trees.tree_complete(trusted, path, signer=fingerprint) and trees.copy_tree(
+                    trusted, storage, path, signer=fingerprint
+                ):
                     copied.append(path)
                     console.print(f"[green]↑[/] {name}")
     if archives or copied:

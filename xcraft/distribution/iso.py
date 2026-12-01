@@ -274,7 +274,7 @@ def push_isos(project: Project, storage: Remote, *, signer: Signer | None) -> di
             continue
         _verified_image(tree)
         trusted = signer or key_signer(project)
-        if trees.tree_exists(storage, path, trusted=trusted):
+        if trees.tree_complete(storage, path, trusted=trusted):
             present += 1
         else:
             files = ["image.iso", "image.json", *([SIGNATURE] if (tree / SIGNATURE).exists() else [])]
@@ -314,7 +314,7 @@ def pushed_isos(project: Project, storage: Remote, *, signer: Signer | None) -> 
     }
     try:
         with activity("looking for the ISOs in the remote storage"):
-            if not all(trees.tree_exists(storage, path, trusted=trusted) for path in paths.values()):
+            if not all(trees.tree_complete(storage, path, trusted=trusted) for path in paths.values()):
                 return {}
             return {
                 f: stored
