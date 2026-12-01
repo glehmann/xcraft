@@ -100,13 +100,14 @@ def _ended(run: Path, home: Path) -> bool:
 @pytest.fixture(scope="session", autouse=True)
 def stop_gpg_agents(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     """Stop at the end the gpg agents of the keyrings of the tests, in the temporary directory of the session, which gpg
-    starts and leaves running, and those of earlier sessions killed before stopping them, see _ended().
+    starts and leaves running, and those of earlier sessions killed before stopping them, see _ended(), but with
+    --basetemp.
     """
     yield
     if not shutil.which("gpgconf"):
         return
     base = tmp_path_factory.getbasetemp()
-    root = next(p for p in base.parents if p.name.startswith("pytest-of-"))
+    root = next((p for p in base.parents if p.name.startswith("pytest-of-")), None)
     for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
         try:
             args = cmdline.read_bytes().decode(errors="replace").split("\0")
@@ -116,7 +117,7 @@ def stop_gpg_agents(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
             home = Path(args[args.index("--homedir") + 1])
             if home.is_relative_to(base):
                 process.run(["gpgconf", "--homedir", str(home), "--kill", "gpg-agent"], check=False, capture=True)
-            elif home.is_relative_to(root) and _ended(root / home.relative_to(root).parts[0], home):
+            elif root and home.is_relative_to(root) and _ended(root / home.relative_to(root).parts[0], home):
                 with contextlib.suppress(ProcessLookupError):
                     os.kill(int(cmdline.parent.name), signal.SIGTERM)
 
