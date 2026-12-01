@@ -57,6 +57,9 @@
   the functions they call: `should_fetch_pushed_builds_rather_than_building_them`.
 - Check one behavior by test. Keep the steps of a scenario in one test when they need the state of the previous ones,
   or when separate tests would repeat expensive builds, publications or boots only to separate their checks.
+- Mind the time of the suite: no new test building, publishing or booting for a rare case, which a check of a function
+  can cover; what the containers make is shared by the tests, see `tests/shared.py`, but for those of the
+  `real_containers` fixture.
 - Keep the number of tests minimal: extend the test of the same scenario rather than adding one whose checks overlap
   it. Check a validation on its values directly, with one case through the CLI, and parametrize only the cases going
   through different code, not the rows of a table.

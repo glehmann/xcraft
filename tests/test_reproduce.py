@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import pytest
+
 from tests import commit_base, edit, git, xcraft
 from xcraft.builds import buildid, checks, scheduler
 from xcraft.builds.cache import cache_keys, cached_build
@@ -12,8 +14,6 @@ from xcraft.project import Project
 if TYPE_CHECKING:
     from pathlib import Path
 
-    import pytest
-
 
 def built(name: str) -> Path:
     """Return the cached build of `name`, of the current key."""
@@ -21,6 +21,7 @@ def built(name: str) -> Path:
     return cached_build(project, name, cache_keys(project)[name])
 
 
+@pytest.mark.usefixtures("real_containers")  # what differs each time
 def should_build_the_packages_again_and_find_them_the_same(root: Path) -> None:
     # not built yet: nothing to reproduce, and nothing built only to be compared with
     code, output = xcraft("reproduce", "trivial")
@@ -48,6 +49,7 @@ def should_build_the_packages_again_and_find_them_the_same(root: Path) -> None:
     assert cached.read_text() == "from the builds before"
 
 
+@pytest.mark.usefixtures("real_containers")
 def should_keep_the_rebuilds_which_differ_from_their_builds(root: Path) -> None:
     spec = root / "base/trivial/trivial.spec"
     spec.write_text(spec.read_text().replace('echo "hello" > hello.txt', "head -c 16 /dev/urandom > hello.txt"))
@@ -80,6 +82,7 @@ def should_find_what_controls_scriptlets_and_triggers_different(root: Path) -> N
     }
 
 
+@pytest.mark.usefixtures("real_containers")
 def should_build_again_the_builds_reused_from_the_main_branch(root: Path) -> None:
     assert xcraft("build")[0] == 0  # the builds of the main branch
     commit_base(root)

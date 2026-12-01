@@ -82,9 +82,10 @@ def copy_project(dest: Path, template: Path = PROJECT) -> None:
     """
 
     def ignored(directory: str, names: list[str]) -> list[str]:
-        kept = {".xcraft": ["cache"], ".xcraft/cache": ["base", "resolved", "specs"]}.get(
-            Path(directory).relative_to(template).as_posix()
-        )
+        kept = {
+            ".xcraft": ["cache"],
+            ".xcraft/cache": ["base", "checks", "keys", "resolved", "specs"],
+        }.get(Path(directory).relative_to(template).as_posix())
         return [name for name in names if kept is not None and name not in kept]
 
     shutil.copytree(template, dest, ignore=ignored)

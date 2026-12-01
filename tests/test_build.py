@@ -129,6 +129,7 @@ def should_show_the_log_of_the_build_ready_rather_than_of_the_last_one(root: Pat
     assert xcraft("log", "trivial") == (0, "interrupted\n")
 
 
+@pytest.mark.usefixtures("real_containers")  # for when they run
 def should_build_the_packages_independent_of_each_other_at_once(root: Path) -> None:
     _timed(root, "first")
     _timed(root, "second")
@@ -143,6 +144,7 @@ def should_build_the_packages_independent_of_each_other_at_once(root: Path) -> N
     assert after[0] > first[1]  # once what it is built against is built
 
 
+@pytest.mark.usefixtures("real_containers")  # for when they run
 def should_show_the_warnings_of_builds_running_at_once_after_their_names(root: Path) -> None:
     _timed(root, "first", build="echo 'warning: from first'")
     _timed(root, "second", build="echo 'warning: from second'")
@@ -243,6 +245,7 @@ def should_refuse_a_binary_package_made_by_two_packages(root: Path) -> None:
     assert re.search(r"binary packages of several packages for \S+: trivial \(trivial, twin\)", output)
 
 
+@pytest.mark.usefixtures("real_containers")  # of the runtime of the host, each time
 def should_build_without_network_privileges_or_broken_pipes(root: Path) -> None:
     # without network but its loopback interface, without privileges, and with the pipes closed by their reader killing
     # their writer, as outside of rpmbuild; with sudo, which the root has not either, to try
@@ -272,6 +275,7 @@ def should_build_without_network_privileges_or_broken_pipes(root: Path) -> None:
     assert '"no new privileges" flag is set' in log
 
 
+@pytest.mark.usefixtures("real_containers")  # of the runtime of the host, each time
 def should_build_in_a_root_of_the_build_requirements_only(root: Path) -> None:
     # python3, which the image has for xcraft, only in the build roots requiring it
     write_spec(root, "needy")
@@ -672,7 +676,9 @@ def publish_again(repos: Path, toylib: str) -> None:
     container.run(
         Project.find().on_host(),
         "republish",
-        "rpmbuild -bb --define '_topdir /tmp/b' --define 'toyver 2' /repos/toylib.spec && for d in /repos/*64*; do"
+        # the same each time, for what is resolved from it to be shared
+        "SOURCE_DATE_EPOCH=0 rpmbuild -bb --define '_buildhost xcraft' --define 'use_source_date_epoch_as_buildtime 1'"
+        " --define '_topdir /tmp/b' --define 'toyver 2' /repos/toylib.spec && for d in /repos/*64*; do"
         " cp /tmp/b/RPMS/noarch/*.rpm $d && createrepo_c -q $d; done",
         volumes=[f"{repos}:/repos"],
         show="publishing toylib again",

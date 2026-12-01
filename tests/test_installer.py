@@ -29,6 +29,9 @@ GRUB = '"grub2-efi-x64-cdboot", "grub2-efi-x64-modules"'
 
 @pytest.fixture
 def root(root: Path) -> Path:
+    # the root filesystems of the installer, by what they install, once for all the tests, and the next sessions
+    (kept := Path(os.environ["XCRAFT_TEST_SHARED"]) / "installroots").mkdir(exist_ok=True)
+    (root / ".xcraft/cache/installroots").symlink_to(kept)
     (root / "xcraft.toml").write_text(f'{TOML}{INSTALLER}packages = ["with-deps"]\n\n[publish]\nextra = [{GRUB}]\n')
     return root
 

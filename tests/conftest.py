@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
-import functools
 import hashlib
-import json
 import os
 import re
 import secrets
@@ -20,19 +18,30 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import ARCH, GARAGE, PROJECT, REMOTE, S3_PORT, TOML, TOYS, UPSTREAM, WEB_PORT, config, copy_project, garage
+from tests import (
+    ARCH,
+    GARAGE,
+    PROJECT,
+    REMOTE,
+    S3_PORT,
+    TOML,
+    TOYS,
+    UPSTREAM,
+    WEB_PORT,
+    config,
+    copy_project,
+    garage,
+    shared,
+)
 from xcraft import process
-from xcraft.buildenv import container, resolution, upstream_copy
-from xcraft.buildenv.container import BUILDENV, built_image, repo_file, run_natively
-from xcraft.buildenv.localrepo import extra_rpms
-from xcraft.buildenv.resolution import Resolved
+from xcraft.buildenv import container, pinned, resolution
+from xcraft.buildenv.container import built_image, run_natively
 from xcraft.builds.cache import cache_keys
-from xcraft.process import sha256_of
-from xcraft.project import Project, write_atomically
+from xcraft.project import Project
 from xcraft.signing import Signer
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Iterator
 
 os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"  # never the developer's
 os.environ["XCRAFT_BUILDERS"] = "x86_64_v2=,aarch64="  # nor its builders, see xcraft.machines.builders.builders()
@@ -140,54 +149,20 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(pytest.mark.skip(reason="needs podman"))
 
 
-def _shared_resolutions(kept: Path, session: Path) -> Callable[..., Resolved]:
-    """Return resolution._run(), resolving once for all the workers what the tests resolve the same, by what it is
-    resolved from: the built RPMs too, by SHA-256, and the metadata of the local repositories, which some tests change,
-    with the pins of the lock then. Not those of packages published again, which depend on the rest of the lock.
-    Those resolved from neither, but the toys, are `kept` for the next sessions; the others, which their signatures,
-    timestamps and temporary paths make different each time, are for the `session` only. The original is its
-    __wrapped__, for the tests of the resolutions.
-    """
-    run = resolution._run
-
-    @functools.wraps(run)
-    def shared(project: Project, data: dict, *, show: str, rpms: Sequence[Path] = (), quiet: bool = False) -> Resolved:
-        local = [Path(volume.split(":")[0]) / "repodata/repomd.xml" for volume in container.local_repos(project)]
-        directory = session if rpms or not all(f.is_relative_to(TOYS) for f in local) else kept
-        inputs = [
-            (BUILDENV / "resolve.py").read_text(), repo_file(project), upstream_copy.repo_file(project), project.arch,
-            project.config.base_image, data, sorted(sha256_of(f) for f in [*rpms, *extra_rpms(project)]),
-            [sha256_of(f) if f.exists() else "" for f in local],
-            resolution._contents(project) if directory == session else {},
-        ]  # fmt: skip
-        path = directory / f"{hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()}.json"
-        if path.exists():
-            os.utime(path)  # used, see build_environment()
-            return Resolved.model_validate_json(path.read_text())
-        resolved = run(project, data, show=show, rpms=rpms, quiet=quiet)
-        if not resolved.republished:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            write_atomically(path, resolved.model_dump_json())
-        return resolved
-
-    return shared
-
-
 @pytest.fixture(scope="session")
 def build_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     """Build the image of the build environment of the test projects first, and resolve their lock, once for all the
     workers of pytest-xdist, rather than all of them at once, and return that prepared project: the tests in
     containers copy that template, the others do not need it.
 
-    From then on, until the end of the session, the resolutions are shared by all the workers, and each worker has its
-    own dnf caches.
+    From then on, until the end of the session, the resolutions, and what the containers make, are shared by all the
+    workers, see tests.shared, and each worker has its own dnf caches.
     """
     basetemp = tmp_path_factory.getbasetemp()
     xdist = "PYTEST_XDIST_WORKER" in os.environ
-    shared = basetemp.parent if xdist else basetemp  # of all the workers of the session
-    # of all the sessions, those CI keeps the ones used of, and those of this one only
+    directory = basetemp.parent if xdist else basetemp  # of all the workers of the session
+    # what the tests share, of all the sessions, which CI keeps what was used of
     kept = Path(os.environ.get("XCRAFT_TEST_RESOLUTIONS", Path(__file__).parent / "resolutions"))
-    resolutions = _shared_resolutions(kept, shared / "resolutions")
     # Workers run real dnf transactions, with separate caches so their locks do not serialize the tests: in volumes,
     # with the others, rather than in the temporary files, often in memory, which the copies of all the workers fill
     cache_name = container._dnf_cache
@@ -207,14 +182,16 @@ def build_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path
         return volumes[source]
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(resolution, "_run", resolutions)
-        with (shared / "build-environment.lock").open("w") as f:
+        patch.setattr(resolution, "_run", shared.resolutions(kept))
+        patch.setattr(container, "_run_logged", shared.containers(kept / "containers"))
+        patch.setenv("XCRAFT_TEST_SHARED", str(kept))  # for the builders, see UV
+        with (directory / "build-environment.lock").open("w") as f:
             fcntl.flock(f, fcntl.LOCK_EX)
-            _build_toys(shared)
-            root = shared / "template"
+            _build_toys(directory)
+            root = directory / "template"
             if not (root / "xcraft.lock").exists():
-                for path in kept.glob("*.json"):  # unused for a month, like those of other versions of the tests
-                    if path.stat().st_mtime < time.time() - 30 * 86400:
+                for path in kept.rglob("*"):  # unused for a week, like those of other versions of the tests
+                    if path.is_file() and path.stat().st_mtime < time.time() - 7 * 86400:
                         path.unlink(missing_ok=True)
                 shutil.rmtree(root, ignore_errors=True)
                 shutil.copytree(PROJECT, root)
@@ -223,6 +200,7 @@ def build_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path
                 resolution.prepare(native)
                 built_image(native)
                 cache_keys(native)
+                pinned.repository(native)  # with the signatures of its packages checked
         try:
             if xdist:
                 patch.setattr(container, "_dnf_cache", worker_cache)
@@ -231,6 +209,14 @@ def build_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path
         finally:
             for volume in volumes.values():
                 process.run(["podman", "volume", "rm", "-f", volume], check=False, capture=True)
+
+
+@pytest.fixture
+def real_containers(monkeypatch: pytest.MonkeyPatch, build_environment: Path) -> None:
+    """Run the builds and the other containers for real, rather than sharing what they make, see tests.shared: for the
+    tests of their duration, or of what differs each time.
+    """
+    monkeypatch.setattr(container, "_run_logged", getattr(container._run_logged, "__wrapped__", container._run_logged))
 
 
 @pytest.fixture
@@ -254,7 +240,7 @@ def s3(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, str]]:
         '[s3_api]\ns3_region = "garage"\napi_bind_addr = "[::]:3900"\nroot_domain = ".s3.garage.localhost"\n'
         '[s3_web]\nbind_addr = "[::]:3902"\nroot_domain = ".web.garage.localhost"\nindex = "index.html"\n'
     )
-    subprocess.run(["podman", "rm", "-f", GARAGE], check=True, capture_output=True)
+    subprocess.run(["podman", "rm", "-f", "-t", "0", GARAGE], check=True, capture_output=True)
     subprocess.run(
         ["podman", "run", "-d", "--rm", "--name", GARAGE, "-p", f"127.0.0.1:{S3_PORT}:3900",
          "-p", f"127.0.0.1:{WEB_PORT}:3902", "-v", f"{garage_config}:/etc/garage.toml:ro,Z",
@@ -282,7 +268,7 @@ def s3(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, str]]:
         fields = dict(re.findall(r"^(Key ID|Secret key):\s+(\S+)$", key, re.MULTILINE))
         yield {"AWS_ACCESS_KEY_ID": fields["Key ID"], "AWS_SECRET_ACCESS_KEY": fields["Secret key"]}
     finally:
-        subprocess.run(["podman", "rm", "-f", GARAGE], check=True, capture_output=True)
+        subprocess.run(["podman", "rm", "-f", "-t", "0", GARAGE], check=True, capture_output=True)
 
 
 @pytest.fixture(scope="session")
@@ -319,7 +305,8 @@ def storage_root(
     copy_project(root, build_environment)
     monkeypatch.setenv("XCRAFT_PROJECT", str(root))
     spec = root / "base/trivial/trivial.spec"
-    spec.write_text(f"# {secrets.token_hex(4)}\n{spec.read_text()}")
+    # the same each time, for what is shared with the next sessions, see tests.shared
+    spec.write_text(f"# {hashlib.sha256(request.node.nodeid.encode()).hexdigest()}\n{spec.read_text()}")
     monkeypatch.setattr(request.module, "STAGE", stage := f"test-{secrets.token_hex(4)}")
     remote = REMOTE.replace(
         "[remote.main]",
@@ -366,12 +353,12 @@ done
 exec {rsync} "$@"
 """
 # uv tool run --from <wheel> xcraft on the builder: the xcraft of this process, once the wheel there, without installing
-# it; uv otherwise
+# it, with what the tests share; uv otherwise
 UV = """#!/bin/sh
 [ "$1 $2 $3 $4" = "--quiet tool run --from" ] || exec {uv} "$@"
 [ "$6" = xcraft ] && [ -f "$5" ] || { echo "unexpected: uv $*" >&2; exit 1; }
 shift 6
-exec {python} -m xcraft "$@"
+PYTHONPATH={tests} exec {python} -m tests.shared "$@"
 """
 
 
@@ -387,7 +374,10 @@ def builder(root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path
     for name, script in (
         ("ssh", SSH),
         ("rsync", RSYNC.replace("{rsync}", rsync)),
-        ("uv", UV.replace("{uv}", uv).replace("{python}", sys.executable)),
+        (
+            "uv",
+            UV.replace("{uv}", uv).replace("{python}", sys.executable).replace("{tests}", str(PROJECT.parent.parent)),
+        ),
     ):
         (tools / name).write_text(script)
         (tools / name).chmod(0o755)

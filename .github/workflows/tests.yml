@@ -45,8 +45,8 @@ jobs:
           done
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      # what the tests make the same each time: their upstream packages, by their specs, and the resolutions, by what
-      # they are resolved from, see conftest.py; those of the run only are saved again
+      # what the tests make the same each time: their upstream packages, by their specs, and the resolutions and what
+      # their containers make, by what they are given, see tests/shared.py; those of the run only are saved again
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
