@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,7 @@ from tests import TOML, config, xcraft
 from xcraft.commands import complete_arch
 from xcraft.commands.shell import package_of
 from xcraft.packages import Package
-from xcraft.project import Config, Project, ProjectLockedError, Publish
+from xcraft.project import Config, Project, ProjectLockedError, Publish, write_atomically
 
 
 @pytest.fixture
@@ -51,6 +52,12 @@ def should_refuse_sole_use_when_other_commands_use_the_project(project: Project)
         os.close(fd)
     with project.sole_use():  # released
         pass
+
+
+def should_write_a_file_from_several_threads_at_once(tmp_path: Path) -> None:
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda _: write_atomically(tmp_path / "cache", "text"), range(400)))
+    assert [(p.name, p.read_text()) for p in tmp_path.iterdir()] == [("cache", "text")]
 
 
 def should_complete_the_packages_while_cleaning(project: Project) -> None:

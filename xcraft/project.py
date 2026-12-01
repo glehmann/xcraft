@@ -35,22 +35,22 @@ def _sync(directory: Path) -> None:
         os.close(fd)
 
 
+def own_id() -> str:
+    """Return the id of this thread of this process, for what it makes at the same time as others: the threads of a
+    command, like the builds running at once, make the same ones.
+    """
+    return f"{os.getpid()}-{threading.get_native_id()}"
+
+
 def write_atomically(path: Path, text: str) -> None:
-    """Write `text` to `path`, in full or not at all, even on a power loss."""
-    tmp = path.with_name(f".{path.name}.{os.getpid()}")
+    """Write `text` to `path`, in full or not at all, even on a power loss, by several threads or commands at once."""
+    tmp = path.with_name(f".{path.name}.{own_id()}")
     with tmp.open("w") as f:
         f.write(text)
         f.flush()
         os.fsync(f.fileno())
     tmp.replace(path)
     _sync(path.parent)
-
-
-def own_id() -> str:
-    """Return the id of this thread of this process, for what it makes at the same time as others: the threads of a
-    command, like the builds running at once, make the same ones.
-    """
-    return f"{os.getpid()}-{threading.get_native_id()}"
 
 
 class ProjectLockedError(RuntimeError):
