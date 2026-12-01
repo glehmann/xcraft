@@ -106,6 +106,26 @@ def copy_templates(src: Path, dest: Path, *, symlinks: bool) -> None:
             (dest / path.relative_to(src)).chmod(0o755 if path.is_dir() or path.stat().st_mode & 0o111 else 0o644)
 
 
+def resolved(path: Path, root: Path) -> Path:
+    """Return the file `path`, in the filesystem `root`, is, as with `root` as /: absolute links are from it, and none
+    leaves it. A link in a loop is returned as is: it does not exist.
+    """
+    parts, found, links = list(path.relative_to(root).parts[::-1]), root, 0
+    while parts:
+        part = parts.pop()
+        if part == "..":
+            found = found.parent if found != root else root
+        elif (found / part).is_symlink():
+            if (links := links + 1) > 40:  # noqa: PLR2004, like Linux
+                return path
+            link = (found / part).readlink()
+            found = root if link.is_absolute() else found
+            parts += [p for p in link.parts[::-1] if p != link.anchor]
+        else:
+            found /= part
+    return found
+
+
 def prune_firmware(root: Path) -> None:
     """Remove the firmware files no driver names: the root filesystem would get too large to boot."""
     modules = [str(m) for m in (root / "usr/lib/modules").rglob("*.ko*") if m.is_file()]
@@ -120,12 +140,12 @@ def prune_firmware(root: Path) -> None:
         return f.name.removesuffix(".xz").removesuffix(".zst") in used
 
     firmware = root / "usr/lib/firmware"
-    targets = {f.resolve() for f in firmware.rglob("*") if f.is_symlink() and named(f)}
+    targets = {resolved(f, root) for f in firmware.rglob("*") if f.is_symlink() and named(f)}
     for f in firmware.rglob("*"):
-        if f.is_file() and not f.is_symlink() and not named(f) and f.resolve() not in targets:
+        if f.is_file() and not f.is_symlink() and not named(f) and resolved(f, root) not in targets:
             f.unlink()
     for f in firmware.rglob("*"):
-        if f.is_symlink() and not f.exists():
+        if f.is_symlink() and not resolved(f, root).exists():
             f.unlink()
 
 

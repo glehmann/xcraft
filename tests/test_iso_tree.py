@@ -28,13 +28,24 @@ def should_keep_only_the_firmware_the_drivers_need(tmp_path: Path) -> None:
     )  # fmt: skip
     (firmware / "v/revision.bin").touch()
     (firmware / "v/driver.bin").symlink_to("revision.bin")
+    # by absolute links, of the filesystem of the installer, through its /lib
+    (tmp_path / "lib").symlink_to("usr/lib")
+    (firmware / "v/absolute-revision.bin").touch()
+    (firmware / "w").mkdir()
+    (firmware / "w/driver.bin").symlink_to("/lib/firmware/v/absolute-revision.bin")
+    (firmware / "dangling-link.bin").symlink_to(tmp_path / "outside.bin")
+    (tmp_path / "outside.bin").touch()
+    (firmware / "loop.bin").symlink_to("loop.bin")
     (firmware / "other.bin").touch()
     (firmware / "other-link.bin").symlink_to("other.bin")
     prune_firmware(tmp_path)
     assert sorted(f.relative_to(firmware).as_posix() for f in firmware.rglob("*")) == [
         "v",
+        "v/absolute-revision.bin",
         "v/driver.bin",
         "v/revision.bin",
+        "w",
+        "w/driver.bin",
     ]
 
 
