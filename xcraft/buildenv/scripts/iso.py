@@ -55,7 +55,7 @@ def sh(
 
 
 def resolver(packages: list[str] | None = None) -> dnf.Base:
-    """Return a dnf base of the snapshot alone, on an empty system, with `packages` to install resolved."""
+    """Return a dnf base of the snapshot alone, on an empty system, with `packages`, if given, even none, resolved."""
     base = dnf.Base()
     base.conf.read()
     if forcearch := config.get("forcearch"):  # like dnf --forcearch
@@ -68,7 +68,7 @@ def resolver(packages: list[str] | None = None) -> dnf.Base:
     base.fill_sack(load_system_repo=False)
     for name in packages or []:
         base.install(name)
-    if packages:
+    if packages is not None:
         base.resolve()
     return base
 

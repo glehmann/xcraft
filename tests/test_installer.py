@@ -121,6 +121,9 @@ def should_have_the_development_builds_of_changed_packages(root: Path) -> None:
         assert code == 0, output
         assert re.findall(r"^✓ (\S+) built", output, re.MULTILINE) == built, output
         assert packages(root / "toy.iso") == [f"{p}.xcpng8.99.noarch.rpm" for p in expected]
+    # none, for an installer needing no repository
+    (root / "xcraft.toml").write_text(f"{TOML}{INSTALLER}\n[publish]\nextra = [{GRUB}]\n")
+    assert packages(made_iso(root)) == []
 
 
 def should_make_partial_isos_of_the_given_packages_built_only(root: Path) -> None:
