@@ -14,6 +14,7 @@ import lzma
 import re
 import shutil
 import time
+import zlib
 from typing import TYPE_CHECKING
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import quoteattr, unescape
@@ -44,22 +45,28 @@ type Entry = tuple[str, str, str]
 """The primary, filelists and other entries of a package."""
 
 
-def _decompress(path: Path) -> bytes | None:
-    """Return the content of `path`, or None when Python cannot decompress it: zstd before Python 3.14."""
+def _decompressed(path: Path) -> str | None:
+    """Return the content of `path`, or None when it is damaged, or when Python cannot decompress it: zstd before
+    Python 3.14.
+    """
     data = path.read_bytes()
-    match path.suffix:
-        case ".gz":
-            return gzip.decompress(data)
-        case ".xz":
-            return lzma.decompress(data)
-        case ".bz2":
-            return bz2.decompress(data)
-        case ".zst":
-            try:
-                return importlib.import_module("compression.zstd").decompress(data)
-            except ImportError:
-                return None
-    return data
+    try:
+        match path.suffix:
+            case ".gz":
+                data = gzip.decompress(data)
+            case ".xz":
+                data = lzma.decompress(data)
+            case ".bz2":
+                data = bz2.decompress(data)
+            case ".zst":
+                zstd = importlib.import_module("compression.zstd")
+                try:
+                    data = zstd.decompress(data)
+                except zstd.ZstdError:
+                    return None
+        return data.decode()
+    except (ImportError, EOFError, OSError, ValueError, zlib.error, lzma.LZMAError):
+        return None
 
 
 def location(entry: Entry) -> str:
@@ -110,10 +117,12 @@ def read(repo: Path, hrefs: dict[str, str] | None = None) -> dict[str, Entry] | 
     """
     found: dict[str, list[str]] = {}
     hrefs = hrefs or files((repo / "repodata/repomd.xml").read_bytes())
+    if not hrefs.keys() >= KINDS.keys():
+        return None
     for i, href in enumerate(hrefs[kind] for kind in KINDS):
-        if (data := _decompress(repo / href)) is None:
+        if (text := _decompressed(repo / href)) is None:
             return None
-        for package in _PACKAGE.findall(data.decode()):
+        for package in _PACKAGE.findall(text):
             if pkgid := _PKGID.search(package):
                 found.setdefault(pkgid[1] or pkgid[2], ["", "", ""])[i] = package
     return {pkgid: (p, f, o) for pkgid, (p, f, o) in found.items() if p and f and o}

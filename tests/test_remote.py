@@ -1675,6 +1675,40 @@ def should_reject_upstream_metadata_pointing_out_of_its_directory(
         remote.delete(storage, [f"{prefix}/repodata/repomd.xml", f"{prefix}/{outside.name}"])
 
 
+def should_reject_upstream_metadata_it_cannot_decode(
+    s3: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in s3.items():
+        monkeypatch.setenv(name, value)
+    storage = Remote(
+        url=f"http://xcraft-dev.web.garage.localhost:{WEB_PORT}",
+        s3_endpoint=f"http://localhost:{S3_PORT}",
+        bucket="xcraft-dev",
+    )
+    directory = f"damaged-{secrets.token_hex(4)}"
+    for i, (pattern, damaged) in enumerate(
+        [
+            ("repomd.xml", lambda data: data.replace(b'type="filelists"', b'type="other-kind"')),
+            ("*-primary.xml.gz", lambda data: data[:-12]),  # truncated
+            ("*-primary.xml.gz", lambda data: data[:10] + b"\xff" * 40),  # of no deflate block
+            ("*-primary.xml.gz", lambda _: b"not gzip"),
+        ]
+    ):
+        repodata.write(tmp_path / "made", {})
+        path = next((tmp_path / "made/repodata").glob(pattern))
+        path.write_bytes(damaged(path.read_bytes()))
+        remote.transfer(
+            storage,
+            {f"{upstream_copy.PREFIX}/{directory}/repodata/{f.name}": f for f in path.parent.iterdir()},
+        )
+        try:
+            with pytest.raises(upstream_copy.UpstreamError, match="cannot read the metadata of"):
+                upstream_copy.read(storage, directory, tmp_path / f"work-{i}")
+        finally:
+            files = [f"{upstream_copy.PREFIX}/{directory}/repodata/{f.name}" for f in path.parent.iterdir()]
+            remote.delete(storage, files)
+
+
 def _copied(storage: Remote, directory: str, work: Path) -> dict[str, str]:
     """Return the packages of the metadata of the upstream copy `directory` of `storage`, by SHA-256."""
     prefix = f"{upstream_copy.PREFIX}/{directory}"
