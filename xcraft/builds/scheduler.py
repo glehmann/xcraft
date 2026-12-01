@@ -59,7 +59,7 @@ from xcraft.display import (
     tagged,
 )
 from xcraft.packaging import links
-from xcraft.process import read_tail, thread_pool
+from xcraft.process import log, read_tail, thread_pool
 from xcraft.signing import KEY_FILE, run_signer
 from xcraft.storage import remote, trees
 
@@ -407,6 +407,8 @@ class _Run:
     """The packages built so far, for their step numbers."""
     steps: int = field(default=0, init=False)
     """The packages of the plan to build, as known so far, for their step numbers, see _to_build()."""
+    counted: dict[str, str] = field(default_factory=dict, init=False)
+    """The keys of the packages of the plan to build, as known at the start."""
     linted: dict[str, bool] = field(default_factory=dict, init=False)
     """Whether rpmlint found errors in the specs of the packages to build, see _lint_specs()."""
     board: Board | None = field(default=None, init=False)
@@ -434,7 +436,8 @@ class _Run:
         self._ask_storage(plan)
         self.recorded = _lock_state(project)
         self.step = 0
-        self.steps = sum(self._to_build(name) for name in plan)
+        self.counted = {name: self.keys[name] for name in plan if self._to_build(name)}
+        self.steps = len(self.counted)
         # those surely built, before their builds; the others at their turn, unless fetched
         self._lint_specs([n for n in plan if self._to_build(n) and (n in self.autorev or not self.use_remote)])
         self.tag = max(map(len, plan), default=0)
@@ -550,12 +553,12 @@ class _Run:
         turn.enter_context(progress.turn(project, name))
         try:
             self._refresh()
-            counted = self._to_build(name)
             if result := self._done(name) or self._from_storage(name) or self._not_built(name):
-                self.steps -= counted
+                self._show_kept(result)
+                self.steps -= name in self.counted
                 return result
             if result := self._lint_failed(name):
-                self.steps -= counted
+                self.steps -= name in self.counted
                 return result
             self.step += 1
             self.steps = max(self.steps, self.step)  # or more than counted, when the keys changed
@@ -568,6 +571,19 @@ class _Run:
             return launched
         finally:
             turn.close()
+
+    def _show_kept(self, result: Result) -> None:
+        """Show that the package of `result`, to build at the start, keeps the build of the main branch, as packages it
+        is built against, which are logged, reuse theirs since, see _reproduced().
+        """
+        project, name = self.project, result.name
+        if result.failed or self.counted.get(name) in (None, self.keys[name]) or not (fork := buildid.base(project)):
+            return
+        needed = reachable(project.deps, project.deps[name])
+        reused = sorted(n for n in needed if n in self.results and self.results[n].status == "reused")
+        if reused and (i := fork.ids.get(name)) and self.keys[name] == f"{i.key}+b{i.build}":
+            console.print(f"[green]=[/] {name} [green]keeps its build +b{i.build}[/]")
+            log.debug("%s not built, as %s reused", name, ", ".join(reused))
 
     def _failed(self, name: str, error: Exception) -> Result:
         """Show why the build of `name` failed, see _show_failure(), and return its result."""

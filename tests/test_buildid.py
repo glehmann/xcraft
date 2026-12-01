@@ -862,6 +862,7 @@ def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path) -> N
     spec.write_text(
         spec.read_text().replace("BuildArch:", "Provides: with-deps-alias = %{version}-%{release}\nBuildArch:")
     )
+    write_spec(root, "top", "with-deps")
     assert xcraft("build")[0] == 0  # the builds of the main branch
     commit_base(root)
     base = buildid.read(Project.find())
@@ -871,15 +872,18 @@ def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path) -> N
     code, output = xcraft("build")
     assert code == 0, output
     assert "✓ with-deps built the same as its build +b1, reused" in output
-    assert output.splitlines()[-1] == "1 built, 1 reused"
+    # top, built against with-deps only, keeps its build
+    assert "= top keeps its build +b1\n" in output
+    assert output.splitlines()[-1] == "1 built, 1 reused, 1 cached"
     ids = buildid.read(Project.find())
+    assert ids["top"] == base["top"]
     assert (ids["with-deps"].number, ids["with-deps"].key) == (1, base["with-deps"].key)
     assert ids["with-deps"].accepts
     # not trivial, which changed itself
     assert "trivial: not the same as its build +b1" in output
     assert (ids["trivial"].number, ids["trivial"].accepts) == (2, None)
     # nothing to build again
-    assert xcraft("build") == (0, "2 cached\n")
+    assert xcraft("build") == (0, "3 cached\n")
 
 
 def should_end_the_reuses_accepted_with_builds_not_used(root: Path) -> None:
