@@ -786,7 +786,7 @@ def should_read_the_files_whose_names_urls_encode(root: Path, tmp_path: Path) ->
     assert (tmp_path / "downloaded").read_text() == "contents"
 
 
-def should_keep_embargoed_builds_in_the_private_storage(
+def should_keep_embargoed_builds_in_the_private_storage(  # noqa: PLR0915
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, build_signer: tuple[str, Path]
 ) -> None:
     garage("bucket", "create", bucket := f"xcraft-private-{secrets.token_hex(4)}")
@@ -813,6 +813,20 @@ def should_keep_embargoed_builds_in_the_private_storage(
     )
     code, output = xcraft("push", "builds", "trivial", "--key", build_signer[0], "--to", "private")
     assert code == 0, output
+    # read off the branch when it is named only
+    entry = root / ".xcraft/ccache/trivial/0" / secrets.token_hex(4)
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    entry.write_text("cached object")
+    code, output = xcraft("push", "ccache", "trivial", "--key", build_signer[0], "--to", "private")
+    assert code == 0, output
+    entry.unlink()
+    git(root, "checkout", "-q", "master")
+    assert xcraft("fetch", "ccache", "trivial")[0] == 0
+    assert not entry.exists()
+    assert xcraft("fetch", "ccache", "trivial", "--maintenance", "embargo/xsa-123")[0] == 0
+    assert entry.read_text() == "cached object"
+    assert xcraft("fetch", "sources", "--maintenance", "embargo/xsa-123")[0] == 0
+    git(root, "checkout", "-q", "embargo/xsa-123")
     # fetched by another checkout of the branch, through S3
     other = tmp_path / "elsewhere" / "xcraft"
     shutil.copytree(root, other, ignore=shutil.ignore_patterns(".xcraft"))
@@ -1977,6 +1991,10 @@ def should_neither_push_nor_fetch_development_builds(root: Path) -> None:
     code, output = xcraft("push", "--final", "--to", "main")
     assert code == 0, output
     assert "↑ with-deps" in output
+    shutil.rmtree(root / ".xcraft/cache/builds")
+    code, output = xcraft("fetch", "--final")
+    assert code == 0, output
+    assert "2 fetched, 0 already cached" in output
 
 
 def should_fetch_the_builds_reused_from_the_main_branch(root: Path) -> None:

@@ -19,17 +19,18 @@ app = typer.Typer(name="fetch")
 
 
 @app.callback(invoke_without_command=True)
-def everything(ctx: typer.Context, arch: Arch = None, _maintenance: Maintenance = None) -> None:
+def everything(ctx: typer.Context, final: Final = False, arch: Arch = None, _maintenance: Maintenance = None) -> None:
     """Download what the caches do not have yet.
 
-    Without a command: the current builds of all the packages, when there is a remote storage, then their sources.
+    Without a command: the current builds of all the packages, when there is a remote storage, then their sources. The
+    packages with development builds are skipped, unless --final, which downloads their final builds, if any.
     """
     if ctx.invoked_subcommand:
         # all the options given before the subcommand are its defaults: those given after it win
         ctx.default_map = {ctx.invoked_subcommand: {k: v for k, v in ctx.params.items() if v is not None}}
         return
     if Project.find(arch).config.remote:
-        builds(arch=arch)
+        builds(final=final, arch=arch)
     sources(arch=arch)
 
 
@@ -39,6 +40,7 @@ def sources(
         list[str] | None, package_argument("Packages whose source archives to download, all by default.")
     ] = None,
     arch: Arch = None,
+    _maintenance: Maintenance = None,
 ) -> None:
     """Download the source archives of the packages, all by default, missing from the source cache: from the remote
     storage, or else from the URL in the spec.
@@ -66,6 +68,7 @@ def caches(
         list[str] | None, package_argument("Packages whose compiler caches to download, all by default.")
     ] = None,
     arch: Arch = None,
+    _maintenance: Maintenance = None,
 ) -> None:
     """Add to the local compiler caches of the given packages, all by default, the entries of the remote storage.
 

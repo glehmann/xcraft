@@ -95,7 +95,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft push resolutions` | Upload the resolutions of the project as it is, which new checkouts fetch rather than resolving, for CI |
 | `xcraft push index` | Make the `index.html` pages of all the directories of the remote storage |
 | `xcraft push ccache [<pkg>...]` | Update the compiler caches of the remote storage with those of the packages, for CI |
-| `xcraft fetch` | Download everything the caches miss: the current builds of all packages, then their source archives |
+| `xcraft fetch [--final]` | Download everything the caches miss: the current builds of all packages, but of those with development builds, unless `--final`, then their source archives |
 | `xcraft fetch sources [<pkg>...]` | Download the source archives missing from the source cache, from the remote storage, or else from the source of the spec with their URL |
 | `xcraft fetch builds [<pkg>...]` | Download the current builds missing from the build cache |
 | `xcraft fetch ccache [<pkg>...]` | Add to the local compiler caches of the packages the entries of the remote storage |
