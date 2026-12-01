@@ -431,7 +431,6 @@ class _Run:
         """
         project = self.project
         self.use_remote = self.fetch != "none" and bool(project.config.remote)
-        reused = {name for name, i in buildid.read(project).items() if i.accepts and not self.again}
         self._ask_storage(plan)
         self.recorded = _lock_state(project)
         self.step = 0
@@ -453,7 +452,7 @@ class _Run:
                     while len(running) < self.jobs and (name := self._startable(pending, set(plan), running)):
                         pending.remove(name)
                         progress.write_queue(project, pending)
-                        started = self._start(name, reused=name in reused)
+                        started = self._start(name)
                         if isinstance(started, Result):
                             self._done_with(started)
                         else:
@@ -540,9 +539,9 @@ class _Run:
                 f", [red]{failed} failed[/]" if failed else ""
             )
 
-    def _start(self, name: str, *, reused: bool) -> Result | _Started:
+    def _start(self, name: str) -> Result | _Started:
         """Return the result of `name`, unless it is to build: then start its build, and return it, see _finish(). It
-        is not built when it is done, in the remote storage, or not to build, like when `reused`, the build of the
+        is not built when it is done, in the remote storage, or not to build, like when it reuses the build of the
         main branch, made by CI. It counts in the steps the board shows, the packages to build: those counted to build
         but not built, like those fetched or skipped, are counted out.
         """
@@ -552,7 +551,7 @@ class _Run:
         try:
             self._refresh()
             counted = self._to_build(name)
-            if result := self._done(name) or self._from_storage(name) or self._not_built(name, reused=reused):
+            if result := self._done(name) or self._from_storage(name) or self._not_built(name):
                 self.steps -= counted
                 return result
             if result := self._lint_failed(name):
@@ -702,14 +701,21 @@ class _Run:
             self.use_remote = False
             return None
 
-    def _not_built(self, name: str, *, reused: bool) -> Result | None:
+    def _reused(self, name: str) -> bool:
+        """Return whether `name` reuses the build of the main branch, with its current key: what the builds recorded may
+        have ended its reuse since the build IDs were updated.
+        """
+        i = buildid.read(self.project).get(name)
+        return bool(i and i.accepts) and self.keys[name] == f"{i.key}+b{i.build}"
+
+    def _not_built(self, name: str) -> Result | None:
         """Return the result of `name` when it is not to build: skipped, as dependencies failed or are to build
-        again, or failed without `build_missing`, or when `reused`.
+        again, or failed without `build_missing`, or when it reuses the build of the main branch, but `again`.
         """
         if failed := sorted(dep for dep in self.project.deps[name] if dep in self.results and self.results[dep].failed):
             console.print(f"[yellow]-[/] {name} [yellow]skipped[/], needs {', '.join(failed)}")
             return Result(name, "skipped")
-        if self.build_missing and not reused:
+        if self.build_missing and (self.again or not self._reused(name)):
             return None
         why = "not in the remote storage" if self.use_remote else "not built, and the remote storage is not used"
         return self._failed(name, BuildError(f"{why}, for {self.project.arch}"))
@@ -821,7 +827,8 @@ class _Run:
         """Return the release suffix of the build of the main branch, see _forked(), which the build of `name` with
         `key` made again, when it reuses it now, as xcraft reuse would, see buildid.reuse(): with the same package
         directory, and the builds the same, see checks.differences(), on the architecture of the command. The keys of
-        those built against it follow, and its new build is dropped.
+        those built against it follow, and its new build is dropped. A reuse of one of them ends with the key it
+        accepted: the reused build has another release than the new one, which it was accepted with.
         """
         project = self.project
         if not (forked := self._forked(name)):
@@ -834,8 +841,15 @@ class _Run:
         if found:
             console.print(f"{name}: not the same as its build {release_suffix(forked)}: {escape(found[0])}")
             return None
-        if name not in buildid.reuse(project, [name], []) or not buildid.read(project)[name].accepts:
+        before = buildid.read(project)
+        changed, ids = buildid.reuse(project, [name], []), buildid.read(project)
+        if name not in changed or not ids[name].accepts:
             return None
+        for n in changed:
+            if n in ids and n in before and before[n].accepts and not ids[n].same(before[n]):
+                console.print(
+                    f"{n}: no longer reuses its build {before[n].build}, accepted with the new build of {name}, reused"
+                )
         shutil.rmtree(cached_build(project, name, key))
         self.keys, self.autorev = dev_keys(project, self.dev, self.hashes)
         self.recorded = _lock_state(project)
