@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -856,7 +857,8 @@ def should_reuse_the_builds_built_against_a_changed_package_of_ours(root: Path) 
     assert "reuses" not in output
 
 
-def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path) -> None:
+def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG, logger="xcraft")
     # with its own release in a dependency of another name, like the config() ones, or those of python3 packages, and
     # in that on a package it replaces
     spec = root / "base/with-deps/with-deps.spec"
@@ -885,13 +887,15 @@ def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path) -> N
     assert (ids["with-deps"].number, ids["with-deps"].key) == (1, base["with-deps"].key)
     assert ids["with-deps"].accepts
     # not trivial, which changed itself
-    assert "trivial: not the same as its build +b1" in output
+    assert "trivial: not the same as its build +b1" in caplog.text
+    assert "not the same" not in output
     assert (ids["trivial"].number, ids["trivial"].accepts) == (2, None)
     # nothing to build again
     assert xcraft("build") == (0, "3 cached\n")
 
 
-def should_end_the_reuses_accepted_with_builds_not_used(root: Path) -> None:
+def should_end_the_reuses_accepted_with_builds_not_used(root: Path, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG, logger="xcraft")
     # top, built against trivial and with-deps, differs when their releases do
     write_spec(root, "top", "trivial\nBuildRequires: with-deps")
     spec = root / "base/top/top.spec"
@@ -912,7 +916,7 @@ def should_end_the_reuses_accepted_with_builds_not_used(root: Path) -> None:
     code, output = xcraft("build")
     assert code == 0, output
     assert "top: no longer reuses its build 1, accepted with the new build of with-deps, reused" in output
-    assert "top: not the same as its build +b1: top.noarch: /usr/share/doc/top: FILEDIGESTS" in " ".join(output.split())
+    assert "top: not the same as its build +b1: top.noarch: /usr/share/doc/top: FILEDIGESTS" in caplog.text
     assert output.splitlines()[-1] == "2 built, 1 reused"
     assert update() == {"top": 2, "trivial": 2, "with-deps": 1}
 
@@ -942,7 +946,10 @@ def should_build_the_packages_whose_reuse_ends_during_the_builds(root: Path) -> 
     assert update() == {"trivial": 2, "with-deps": 1}
 
 
-def should_not_reuse_the_main_branch_build_requiring_another_build(root: Path) -> None:
+def should_not_reuse_the_main_branch_build_requiring_another_build(
+    root: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="xcraft")
     # trivial, of the same version and release as with-deps, whatever their builds
     spec = root / "base/with-deps/with-deps.spec"
     requires = "Requires: trivial = %{version}-%{release}\nBuildArch:"
@@ -953,7 +960,7 @@ def should_not_reuse_the_main_branch_build_requiring_another_build(root: Path) -
     edit(root, "changed")
     code, output = xcraft("build")
     assert code == 0, output
-    assert "with-deps: not the same as its build +b1: with-deps.noarch: require: trivial" in output
+    assert "with-deps: not the same as its build +b1: with-deps.noarch: require: trivial" in caplog.text
     assert update() == {"trivial": 2, "with-deps": 2}
 
 

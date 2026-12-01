@@ -855,7 +855,7 @@ class _Run:
             console.print(f"[yellow]{name}: not compared to its build {release_suffix(forked)}[/]: {escape(str(e))}")
             return None
         if found:
-            console.print(f"{name}: not the same as its build {release_suffix(forked)}: {escape(found[0])}")
+            log.debug("%s: not the same as its build %s: %s", name, release_suffix(forked), found[0])
             return None
         before = buildid.read(project)
         changed, ids = buildid.reuse(project, [name], []), buildid.read(project)
