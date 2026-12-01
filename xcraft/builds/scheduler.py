@@ -800,10 +800,11 @@ class _Run:
         console.print(f"[bold green]✓[/] {name} [green]built[/] in {took}")
         return Result(name, "built")
 
-    def _forked(self, name: str) -> str | None:
-        """Return the key of the build of `name` of the main branch, where the current one forks from it, when it has
-        another build ID now, cached, or fetched from the remote storage: one it may reuse, see _reproduced(). Not with
-        --locked, which forbids changing the build IDs, nor without `reuse`.
+    def _forked(self, name: str, built: str) -> str | None:
+        """Return the key of the build of `name` of the main branch, where the current one forks from it, when it is
+        not `built`, the key of the build just made, which the build IDs may not have yet. It is cached, or fetched from
+        the remote storage: one it may reuse, see _reproduced(). Not with --locked, which forbids changing the build
+        IDs, nor without `reuse`.
         """
         project = self.project
         if (
@@ -813,9 +814,8 @@ class _Run:
             or not (forked := fork.ids.get(name))
         ):
             return None
-        if (current := buildid.read(project).get(name)) is None or current.matches(forked.key):
+        if (key := f"{forked.key}+b{forked.build}") == built:
             return None
-        key = f"{forked.key}+b{forked.build}"
         try:
             if cached_build(project, name, key).exists() or (self.use_remote and fetch_build(project, name, key)):
                 return key
@@ -831,7 +831,7 @@ class _Run:
         accepted: the reused build has another release than the new one, which it was accepted with.
         """
         project = self.project
-        if not (forked := self._forked(name)):
+        if not (forked := self._forked(name, key)):
             return None
         try:
             found = checks.differences(project, name, key, forked)

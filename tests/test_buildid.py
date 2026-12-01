@@ -926,10 +926,11 @@ def should_build_the_packages_whose_reuse_ends_during_the_builds(root: Path) -> 
     code, output = xcraft("reuse", "with-deps")
     assert code == 0, output
     assert update() == {"trivial": 2, "with-deps": 1}
-    code, output = xcraft("build", "--no-reuse")
+    # built, rather than failing, and then compared: made the same, it reuses its build again
+    code, output = xcraft("build")
     assert code == 0, output
-    assert output.splitlines()[-1] == "2 built"
-    assert update() == {"trivial": 2, "with-deps": 2}
+    assert output.splitlines()[-1] == "1 built, 1 reused"
+    assert update() == {"trivial": 2, "with-deps": 1}
 
 
 def should_not_reuse_the_main_branch_build_with_no_reuse(root: Path) -> None:
