@@ -516,19 +516,22 @@ def forget() -> None:
     _embargoed.clear()
 
 
-def storages(project: Project) -> list[Remote]:
-    """Return the storages, main, dev, then the private one, on an embargo branch only, each trusting the keys of all:
-    a tree is as trusted in any.
+def trusting(project: Project, name: StorageName, storage: Remote) -> Remote:
+    """Return the `storage` named `name` with the keys its trees are trusted signed with: those of all the storages for
+    those the builds are read from, where a tree is as trusted in any, or else its own.
     """
-    keys = sorted({key for storage in project.config.remote.values() for key in storage.trusted_keys})
+    if name not in ("main", "dev", "private"):
+        return storage
+    keys = sorted({key for each in project.config.remote.values() for key in each.trusted_keys})
+    return storage.model_copy(update={"trusted_keys": keys})
+
+
+def storages(project: Project) -> list[Remote]:
+    """Return the storages, main, dev, then the private one, on an embargo branch only, see trusting()."""
     if "private" in project.config.remote and str(project.root) not in _embargoed:
         _embargoed[str(project.root)] = bool(branches.embargoed(project))
     names = ["main", "dev", *(["private"] if _embargoed.get(str(project.root)) else [])]
-    return [
-        storage.model_copy(update={"trusted_keys": keys})
-        for name in names
-        if (storage := project.config.remote.get(name))
-    ]
+    return [trusting(project, name, storage) for name in names if (storage := project.config.remote.get(name))]
 
 
 def named_storage(project: Project, name: StorageName, *, write: bool = True, remove: bool = False) -> Remote:

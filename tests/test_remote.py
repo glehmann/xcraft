@@ -368,6 +368,30 @@ def should_tell_the_missing_files_of_the_trees_updated_in_place(
     assert f"✗ {snapshot}: a: missing" in output
 
 
+def should_verify_with_the_keys_the_reads_of_the_storage_trust(
+    root: Path, tmp_path: Path, build_signer: tuple[str, Path]
+) -> None:
+    project, release = Project.find(), _check_storage(root, build_signer)
+    ci = release_signer(project)
+    assert ci
+    (tmp_path / "entry").write_text("entry")
+    tree = f".xcraft/ccache/9.0/{ARCH}/{secrets.token_hex(4)}"
+    # signed by the key of main in dev, which trusts none of its own
+    trees.upload_tree(project.config.remote["dev"], tree, tmp_path, ["entry"], signer=ci)
+    config = root / "xcraft.toml"
+    config.write_text(
+        re.sub(r"\n\[sign\]\nkey = .*\ngnupghome = .*\n", "\n", config.read_text()).replace(
+            f'build_keys = ["{ci.key}"]', f'build_keys = ["{"0" * 40}"]'
+        )
+    )
+    assert xcraft("verify", tree, "--remote", "dev") == (0, "✓ nothing broken\n")
+    # but not where only the key of the releases is
+    trees.upload_tree(release, tree, tmp_path, ["entry"], signer=ci)
+    code, output = xcraft("verify", tree, "--remote", "check")
+    assert code == 1, output
+    assert f"✗ {tree}: manifest not signed by a trusted key" in output
+
+
 def should_tell_the_trees_without_a_manifest(root: Path, tmp_path: Path, build_signer: tuple[str, Path]) -> None:
     project, storage = Project.find(), _check_storage(root, build_signer)
     signer = release_signer(project)

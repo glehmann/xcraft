@@ -12,6 +12,7 @@ from xcraft.commands import Maintenance, remote_storage, unprepared_project
 from xcraft.display import activity, console, transfers
 from xcraft.distribution import verify as verifier
 from xcraft.project import StorageName
+from xcraft.storage import remote as remotes
 
 
 def verify(
@@ -81,7 +82,7 @@ def verify(
             problems = verifier.cache_problems(project)
         storage = None
     else:
-        storage = remote_storage(project, remote, write=fix)
+        storage = remotes.trusting(project, remote, remote_storage(project, remote, write=fix))
         with activity(f"reading the manifests of {remote}") as on_line:
             planned = verifier.plan(project, storage, published=published, under=paths, on_line=on_line)
         with transfers(f"Checking {len(planned.expected)} files of {remote}", planned.size, verifier.READS) as shown:

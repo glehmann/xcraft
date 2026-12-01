@@ -148,10 +148,10 @@ def plan(
 ) -> Plan:
     """Return what to read back of `storage`, see Plan: its source archives and its trees, the published repositories
     and ISOs too with `published`, or those `under` some paths only, whose manifests are read, each given to `on_line`;
-    the trees signed by a trusted key of the storage, or by the developer's key, and the copies of the upstream
-    packages. Those without a manifest are problems, see _without_manifest(), but those written less than a day before
-    `now`, by an upload which may be running. Raise when there is nothing to check
-    under one of them, like inside a tree, without its manifest.
+    the trees signed by a trusted key of the storage, see remote.trusting(), or by the developer's key, and the copies
+    of the upstream packages. Those without a manifest are problems, see _without_manifest(), but those written less
+    than a day before `now`, by an upload which may be running. Raise when there is nothing to check under one of them,
+    like inside a tree, without its manifest.
     """
     files: dict[str, remote.Entry] = {}
     prefixes = under or [f"{INTERNAL}/", *(PUBLISHED if published else ())]
