@@ -1225,6 +1225,16 @@ def should_pin_the_host_image_when_the_project_is_of_other_architectures(root: P
     assert pinned.ident(pinned.pins(native)) in container.checkout_repositories(project)
 
 
+def should_lock_the_packages_only_the_host_has(root: Path) -> None:
+    foreign = "linux/arm64" if ARCH == "x86_64_v2" else "linux/amd64/v2"
+    toml = TOML.replace('["linux/amd64/v2", "linux/arm64"]', f'["{foreign}"]')
+    (root / "xcraft.toml").write_text(
+        toml.replace("gpgcheck = false", f'gpgcheck = false\narches = ["{os.uname().machine}"]')
+    )
+    resolution.lock_sources(Project.find(), ["toyrun"])
+    assert load_lock(Project.find()).sources["toyrun"] == "2-1"
+
+
 def should_rebuild_dependents_when_a_lock_update_changes_implicit_deps(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

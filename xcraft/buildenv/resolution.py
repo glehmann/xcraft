@@ -394,8 +394,9 @@ def published_sources(project: Project, repos: dict[str, set[str]]) -> dict[str,
 
 def latest_versions(project: Project, sources: list[str]) -> tuple[dict[str, str], dict[str, str]]:
     """Return the versions to lock of the upstream source packages `sources`, see choose_versions(), looked for on all
-    the architectures at the same time, and those held back: the latest versions whose source packages their source
-    repositories, if any, do not publish, which the published repositories could not have.
+    the architectures at the same time, then on the host for those none has, and those held back: the latest versions
+    whose source packages their source repositories, if any, do not publish, which the published repositories could not
+    have.
     """
     platforms = project.all_platforms()
     show = f"looking for the versions of the upstream packages of {', '.join(p.arch for p in platforms)}"
@@ -408,6 +409,10 @@ def latest_versions(project: Project, sources: list[str]) -> tuple[dict[str, str
                     strict=True,
                 )
             )
+        # those of the image of the host, which parses the specs, when it is none of the project's
+        others = [source for source in sources if not any(source in versions for versions, _ in found.values())]
+        if others and (native := project.on_host()).arch not in found:
+            found[native.arch] = available_versions(native, others)
         repos: dict[str, set[str]] = {}
         for _, by_source in found.values():
             for source, names in by_source.items():
