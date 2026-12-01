@@ -672,8 +672,8 @@ def _record_unsigned(arch: str, recorded: Lock, lock: Lock, resolutions: list[Re
 
 
 def _record_image(platform: Project, lock: Lock) -> Resolved:
-    """Record in the `lock` the upstream binary packages of the image of the `platform`, and return its resolution,
-    to pin them from.
+    """Record in the `lock` the upstream binary packages of the image of the `platform`, without build roots when it is
+    the host's, none of the project's, and return its resolution, to pin them from.
     """
     image = resolve_image(platform)
     for kind in SIDE_IMAGES:
@@ -683,6 +683,8 @@ def _record_image(platform: Project, lock: Lock) -> Resolved:
         getattr(lock, kind)[platform.arch] = getattr(image, kind)
     lock.image[platform.arch] = sorted(image.image)
     lock.root[platform.arch] = sorted(image.root)
+    if platform.arch not in {p.arch for p in platform.all_platforms()}:
+        lock.roots.record_none(platform.arch)
     return image
 
 

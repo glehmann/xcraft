@@ -100,6 +100,12 @@ def should_reject_invalid_locks(tmp_path: Path) -> None:
     ):
         with pytest.raises(ValueError, match=problem):
             Lock.model_validate({"sources": {"glibc": "1-1"}, **invalid})
+    # none written
+    invalid = Lock(sources={"glibc": "1-1"}, binaries={"aarch64": {"glibc": pin}})
+    invalid.image["aarch64"] = ["bash"]
+    with pytest.raises(ValueError, match="binary packages of aarch64 not pinned in the lock: bash"):
+        save_lock(project, invalid)
+    assert not lock_path(project).exists()
     # a lock of another xcraft
     lock_path(project).write_text('version = 5\n\n[sources]\n"glibc" = "1-1"\n')
     with pytest.raises(LockFormatError, match="the lock has the format 5, not 4: of another xcraft"):

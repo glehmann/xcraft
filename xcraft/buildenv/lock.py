@@ -118,6 +118,11 @@ class Recorded(BaseModel):
             self.arches.setdefault(arch, {})[name] = values
         self.arches = {a: entries for a, entries in self.arches.items() if entries}
 
+    def record_none(self, arch: str) -> None:
+        """Record that nothing is found on `arch`, rather than the shared entries: no package is built on it."""
+        self.arches[arch] = {name: [] for name in self.shared}
+        self.arches = {a: entries for a, entries in self.arches.items() if entries}
+
     def keep(self, names: set[str]) -> None:
         """Keep the entries of `names` only."""
         self.shared = {name: values for name, values in self.shared.items() if name in names}
@@ -310,4 +315,5 @@ def save_lock(project: Project, lock: Lock) -> None:
     lines += _tables("sign", lock.sign, "the upstream binary packages of the signing image, but the image's")
     lines += _tables("lint", lock.lint, "the upstream binary packages of the lint image, but the image's")
     lines += _tables("unsigned", lock.unsigned, "the pinned packages of the repositories of gpgcheck = false")
-    project.write(lock_path(project), "\n".join(lines) + "\n")
+    parse_lock(text := "\n".join(lines) + "\n")  # rather than write one no command could read
+    project.write(lock_path(project), text)

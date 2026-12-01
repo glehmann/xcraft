@@ -1143,9 +1143,16 @@ def should_pin_the_host_image_when_the_project_is_of_other_architectures(root: P
     # the image of the host parses the specs, and indexes the repositories, natively
     foreign = "linux/arm64" if ARCH == "x86_64_v2" else "linux/amd64/v2"
     (root / "xcraft.toml").write_text(TOML.replace('["linux/amd64/v2", "linux/arm64"]', f'["{foreign}"]'))
-    resolution.prepare(project := Project.find())
+    # with a build root of packages the image does not have
+    spec = root / "base/trivial/trivial.spec"
+    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: toyrun"))
+    for _ in (1, 2):  # from its lock too
+        resolution.prepare(project := Project.find())
     native = project.on_host()
     lock = load_lock(project)
+    assert "toyrun" in lock.roots.of(project.arch)["trivial"]
+    # none of the host's
+    assert not any(lock.roots.of(native.arch).values())
     assert native.arch not in {p.arch for p in project.all_platforms()}
     assert lock.image[native.arch]
     # and of its side images, which sign and lint natively
