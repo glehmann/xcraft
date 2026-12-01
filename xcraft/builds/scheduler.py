@@ -254,7 +254,9 @@ def planned(
     stored = set()
     if fetch != "none" and project.config.remote:
         try:
-            stored = {name for name in to_build if _stored_build(project, name, keys[name])}
+            with thread_pool(remote.REQUESTS) as pool:
+                found = pool.map(lambda name: _stored_build(project, name, keys[name]), to_build)
+                stored = {name for name, has in zip(to_build, found, strict=True) if has}
         except remote.RemoteError as e:
             console.print(f"[yellow]remote storage unavailable[/]: {escape(str(e))}")
         to_build = [name for name in to_build if name not in stored]
@@ -267,7 +269,7 @@ def stored(project: Project, names: list[str], keys: dict[str, str]) -> dict[str
     concurrently: nothing when it cannot be asked, as each one is asked again then.
     """
     try:
-        with thread_pool(16) as pool:
+        with thread_pool(remote.REQUESTS) as pool:
             found = pool.map(lambda name: _stored_build(project, name, keys[name]), names)
             return {f"{name}/{keys[name]}": stored for name, stored in zip(names, found, strict=True)}
     except remote.RemoteError:

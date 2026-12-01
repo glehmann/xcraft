@@ -1204,6 +1204,17 @@ def should_fetch_only_the_builds_others_are_built_against(root: Path, monkeypatc
     shutil.rmtree(root / ".xcraft/cache/builds")
     assert xcraft("build", "--fetch=needed") == (0, "3 stored\n")
     assert not builds.exists() or not list(builds.iterdir())
+    # but those it lost files of
+    storage, keys = Project.find().config.remote["main"], cache_keys(Project.find())
+    directory, files = trees.read_tree(storage, build_path(Project.find(), "other", keys["other"], signer.key))
+    remote.delete(storage, [f"{directory}/{next(f for f in files if f.startswith('RPMS/'))}"])
+    code, output = xcraft("build", "--dry-run", "--fetch=needed")
+    assert code == 0, output
+    assert output.splitlines() == ["build    other", "1 to build, 2 in the remote storage"]
+    code, output = xcraft("build", "--fetch=needed")
+    assert code == 0, output
+    assert output.splitlines()[-1] == "1 built, 2 stored"
+    assert xcraft("push", "builds", "--to", "main") == (0, "↑ other\n1 pushed, 2 already in the remote storage\n")
 
 
 def ccache_hits(cache: Path) -> int:

@@ -279,10 +279,10 @@ def _first[T](project: Project, attempt: Callable[[Remote], T]) -> T | None:
 
 def tree_available(project: Project, prefix: str, fingerprint: str | None = None) -> bool:
     """Return whether main, dev, or else the private storage, has the trusted tree `prefix`, signed by `fingerprint`,
-    with one, from its manifest only.
+    with one, and all its files, see tree_complete().
     """
     trusted = _own(project)
-    return bool(_first(project, lambda s: tree_exists(s, prefix, trusted=trusted, signer=fingerprint)))
+    return bool(_first(project, lambda s: tree_complete(s, prefix, trusted=trusted, signer=fingerprint)))
 
 
 def _total(storage: Remote, prefix: str, names: list[str]) -> int | None:
