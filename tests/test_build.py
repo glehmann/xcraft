@@ -563,7 +563,7 @@ def should_refuse_a_bump_to_a_version_not_greater(root: Path, version: str) -> N
 def should_refuse_bumps_and_patchsets_of_no_known_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     copy_project(tmp_path / "project")
     monkeypatch.setenv("XCRAFT_PROJECT", str(tmp_path / "project"))
-    for args, error in [(["bump"], "no package given"),
+    for args, error in [(["bump"], "Missing argument 'PACKAGES...'"),
                         (["patchset", str(tmp_path), "--package", "nope"], "unknown package: nope")]:  # fmt: skip
         code, output = xcraft(*args)
         assert code == 2

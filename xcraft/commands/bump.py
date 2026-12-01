@@ -14,7 +14,7 @@ from xcraft.process import git
 
 
 def bump(
-    packages: Annotated[list[str] | None, package_argument("Packages to bump.")] = None,
+    packages: Annotated[list[str], package_argument("Packages to bump, one only with --version.")],
     message: Annotated[
         str,
         typer.Option(
@@ -36,9 +36,6 @@ def bump(
     ] = "",
 ) -> None:
     """Increase the release of packages, or update them to a new --version, with a changelog entry by the git user."""
-    if not packages:
-        msg = "no package given"
-        raise typer.BadParameter(msg)
     if version and len(packages) != 1:
         msg = "--version needs one package"
         raise typer.BadParameter(msg)
