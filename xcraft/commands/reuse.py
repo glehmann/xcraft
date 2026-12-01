@@ -55,14 +55,14 @@ def reuse(
                 continue
             if i.accepts and (arches := missing.get(name)):
                 console.print(
-                    f"[yellow]warning[/]: {name}: reuses its build {i.build}, which {branch} has not for "
+                    f"[yellow]warning[/]: {name}: reuses its build +b{i.build}, which {branch} has not for "
                     f"{', '.join(arches)}, neither cached nor in the remote storage: it fails to build there, as a "
                     "reused build is never made again; change its release rather than reuse it"
                 )
             elif i.accepts:
-                console.print(f"[bold]{name}[/]: reuses its build {i.build}")
+                console.print(f"[bold]{name}[/]: reuses its build +b{i.build}")
             elif i.same(forked.get(name)):
-                console.print(f"{name}: has the build of {branch} already, {i.build}")
+                console.print(f"{name}: has the build of {branch} already, +b{i.build}")
             elif name in packages and name not in forked:
                 console.print(f"[yellow]warning[/]: {name}: no build of {branch} to reuse, a new package")
             elif name in packages:
@@ -71,4 +71,4 @@ def reuse(
                     f"its builds keep the number +b{i.build}, only their key follows what they are built against"
                 )
             else:
-                console.print(f"{name}: build {i.build}")
+                console.print(f"{name}: build +b{i.build}")

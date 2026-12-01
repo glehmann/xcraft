@@ -1394,7 +1394,7 @@ def should_rebuild_dependents_when_a_lock_update_changes_implicit_deps(
     assert {path: path.read_text() for path in files} == files
     (root / "xcraft.toml").write_text(config)
     # through trivial, with-deps was built against toyrun: its key changes
-    updated = [LOCK_HEADER, "toyrun 1-1 2-1 toyrun", "build IDs: with-deps 1", "1 updated"]
+    updated = [LOCK_HEADER, "toyrun 1-1 2-1 toyrun", "updated the build IDs: with-deps +b1", "1 updated"]
     assert lock_lines("--update", "toyrun") == (0, updated)
 
     # trivial stays cached, but toyrun-bin has its interpreter now: with-deps is built against it

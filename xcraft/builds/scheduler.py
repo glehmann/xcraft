@@ -203,7 +203,8 @@ def update_build_ids(project: Project) -> list[str]:
     """
     if changed := buildid.update(project):
         ids = buildid.read(project)
-        console.print("build IDs: " + ", ".join(f"{name} {ids[name].build}" for name in changed if name in ids))
+        shown = (f"{name} +b{ids[name].build}" if name in ids else f"{name} removed" for name in changed)
+        console.print(f"updated the build IDs: {', '.join(shown)}")
     return changed
 
 
@@ -863,9 +864,8 @@ class _Run:
             return None
         for n in changed:
             if n in ids and n in before and before[n].accepts and not ids[n].same(before[n]):
-                console.print(
-                    f"{n}: no longer reuses its build {before[n].build}, accepted with the new build of {name}, reused"
-                )
+                ended = f"no longer reuses its build +b{before[n].build}"
+                console.print(f"{n}: {ended}, accepted with the new build of {name}, reused")
         shutil.rmtree(cached_build(project, name, key))
         self.keys, self.autorev = dev_keys(project, self.dev, self.hashes)
         self.recorded = _lock_state(project)

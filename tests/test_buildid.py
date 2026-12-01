@@ -107,7 +107,7 @@ def should_number_the_builds_until_locked(root: Path) -> None:
     (root / "xcraft.toml").write_text(f'{toml}installer = ["bash"]\n')  # for the ISO
     code, output = xcraft("build")
     assert code == 0, output
-    assert "build IDs: trivial 1, with-deps 1" in output
+    assert "updated the build IDs: trivial +b1, with-deps +b1" in output
     ids = buildid.read(Project.find())
     assert (
         f'\n# trivial\ntrivial.build = 1\ntrivial.key = "{ids["trivial"].key}"\n'
@@ -779,13 +779,13 @@ def should_reuse_the_main_branch_build_until_its_inputs_change(root: Path) -> No
     git(root, "checkout", "-qb", "feature")
     code, output = xcraft("reuse", "trivial")
     assert code == 0, output
-    assert output.splitlines()[-1] == "trivial: has the build of master already, 1"
+    assert output.splitlines()[-1] == "trivial: has the build of master already, +b1"
     edit(root, "changed")
     assert update() == {"trivial": 2, "with-deps": 2}
     # with-deps, built against trivial, reuses its build, accepting the change
     code, output = xcraft("reuse", "with-deps")
     assert code == 0, output
-    assert output.splitlines()[-1] == "with-deps: reuses its build 1"
+    assert output.splitlines()[-1] == "with-deps: reuses its build +b1"
     deps = buildid.read(Project.find())["with-deps"]
     assert (deps.number, deps.key) == (1, base["with-deps"].key)
     assert deps.accepts
@@ -837,7 +837,7 @@ def should_reuse_the_builds_built_against_a_changed_package_of_ours(root: Path) 
     project = Project.find()
     other = next(p for p in project.all_platforms() if p.arch != ARCH)
     assert output.splitlines()[-1].startswith(
-        f"warning: with-deps: reuses its build 1, which master has not for {other.arch}, neither cached nor in the "
+        f"warning: with-deps: reuses its build +b1, which master has not for {other.arch}, neither cached nor in the "
         "remote storage"
     ), output
     deps = buildid.read(project)["with-deps"]
@@ -878,6 +878,7 @@ def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path, capl
     # with-deps, built against trivial, built again the same: it reuses its build, accepting the change
     code, output = xcraft("build")
     assert code == 0, output
+    assert "updated the build IDs: top +b2, trivial +b2, with-deps +b2\n" in output
     assert "✓ with-deps built the same as its build +b1, reused" in output
     # top, built against with-deps only, keeps its build
     assert "= top keeps its build +b1\n" in output
@@ -915,7 +916,7 @@ def should_end_the_reuses_accepted_with_builds_not_used(root: Path, caplog: pyte
     # with-deps is made the same, and reused: top was not accepted with that build, and is not made the same with it
     code, output = xcraft("build")
     assert code == 0, output
-    assert "top: no longer reuses its build 1, accepted with the new build of with-deps, reused" in output
+    assert "top: no longer reuses its build +b1, accepted with the new build of with-deps, reused" in output
     assert "top: not the same as its build +b1: top.noarch: /usr/share/doc/top: FILEDIGESTS" in caplog.text
     assert output.splitlines()[-1] == "2 built, 1 reused"
     assert update() == {"top": 2, "trivial": 2, "with-deps": 1}
@@ -1052,7 +1053,7 @@ def should_reuse_builds_across_upstream_updates(root: Path, monkeypatch: pytest.
     update()
     code, output = xcraft("reuse", "--built-against", "toyrun")
     assert code == 0, output
-    assert output.splitlines()[-1] == "with-deps: reuses its build 1"
+    assert output.splitlines()[-1] == "with-deps: reuses its build +b1"
     assert update() == {"trivial": 1, "with-deps": 1}
     # and again, merged in the main branch, for the next update
     git(root, "commit", "-qam", "reused")
@@ -1075,7 +1076,7 @@ def should_update_the_build_ids_without_building(root: Path) -> None:
     code, output = xcraft("build", "--ids")
     assert code == 0, output
     assert set(load_builds(Project.find()).ids) == {"trivial", "with-deps"}
-    assert "build IDs: trivial 1, with-deps 1" in output
+    assert "updated the build IDs: trivial +b1, with-deps +b1" in output
     assert xcraft("build", "--ids")[1].endswith("the build IDs are up to date\n")
     # a change, which --locked refuses, then updates the IDs of trivial and of with-deps, built against it
     key = load_builds(Project.find()).ids["trivial"].key
@@ -1086,7 +1087,7 @@ def should_update_the_build_ids_without_building(root: Path) -> None:
     assert "the build IDs would change, which --locked forbids: trivial, with-deps" in output
     code, output = xcraft("build", "--ids")
     assert code == 0, output
-    assert "build IDs: trivial 1, with-deps 1" in output
+    assert "updated the build IDs: trivial +b1, with-deps +b1" in output
     assert load_builds(Project.find()).ids["trivial"].key != key
     assert not (root / ".xcraft/cache/builds").exists()  # nothing built
     code, output = xcraft("build", "trivial", "--ids")
