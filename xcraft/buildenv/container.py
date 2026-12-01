@@ -272,7 +272,11 @@ def checkout_images(project: Project) -> set[str]:
     return {
         tag
         for p in _with_host(project)
-        for tag in (image_tag(p), _tools_definition(_tools_project(p))[0], *(_side_tag(p, k) for k in SIDE_IMAGES))
+        for tag in (
+            image_tag(p),
+            _tools_definition(_tools_project(p))[0],
+            *(_side_definition(p, k)[0] for k in SIDE_IMAGES),
+        )
     }
 
 
@@ -660,19 +664,35 @@ def side_name(kind: str) -> str:
     return f"localhost/xcraft-{kind}"
 
 
-def _side_tag(project: Project, kind: str) -> str:
-    """Return the tag of the side image `kind` of the platform: of its build environment image, and of its pins."""
-    pins = sorted(f"{name} {pin.text()}" for name, pin in _pins(project, kind).items())
-    tools = sorted(f"{name} {tool.sha256}" for name, tool in _tools(kind).items())
-    checks = sorted(f"{path.name} {sha256_of(path)}" for path in _side_files(kind))
-    extra = [*([tools] if tools else []), *([checks] if checks else [])]
-    digest = hashlib.sha256(json.dumps([image_tag(project), pins, *extra]).encode()).hexdigest()[:16]
-    return f"{side_name(kind)}:{digest}"
-
-
 def _side_files(kind: str) -> list[Path]:
     """Return the files of xcraft installed in the side image `kind`: the checks of rpmlint in the lint image."""
     return sorted(p for p in RPMLINT_CHECKS.iterdir() if p.suffix in (".py", ".toml")) if kind == "lint" else []
+
+
+def _side_definition(project: Project, kind: str) -> tuple[str, dict[str, str]]:
+    """Return the tag of the side image `kind` of the platform, with its files: of its build environment image, its
+    pins, and its tools, by their SHA-256.
+    """
+    tools, checks = _tools(kind), _side_files(kind)
+    # rpmlint's checks in its package, their descriptions in its descriptions
+    install = (
+        "RUN d=$(python3 -c 'import os, rpmlint; print(os.path.dirname(rpmlint.__file__))')"
+        ' && mv /tmp/xcraft/*.py "$d/checks/" && mv /tmp/xcraft/*.toml "$d/descriptions/"\n'
+    )
+    containerfile = (
+        # the pins first, as in the Containerfile of the build environment image
+        f"FROM {image_tag(project)}\nUSER root\nCOPY pins.list /etc/xcraft/{kind}.list\n"
+        f"RUN dnf -y --disablerepo='*' --enablerepo={pinned.REPO_ID} --setopt=install_weak_deps=False install"
+        f" {' '.join(SIDE_IMAGES[kind])} && dnf clean all\n"
+        + (f"COPY {' '.join(tools)} /usr/local/bin/\n" if tools else "")
+        + (f"COPY {' '.join(p.name for p in checks)} /tmp/xcraft/\n{install}" if checks else "")
+        + "USER builder\n"
+    )
+    files = {"Containerfile": containerfile, "pins.list": _pins_list(_pins(project, kind))}
+    files |= {p.name: p.read_text() for p in checks}
+    sums = {name: tool.sha256 for name, tool in tools.items()}
+    digest = hashlib.sha256(json.dumps([files, sums], sort_keys=True).encode()).hexdigest()[:16]
+    return f"{side_name(kind)}:{digest}", files
 
 
 def side_image(project: Project, kind: str) -> str:
@@ -681,24 +701,11 @@ def side_image(project: Project, kind: str) -> str:
 
     It is apart from the build environment image, so as not to change it, and the cache keys with it.
     """
-    base, tag, tools, files = built_image(project), _side_tag(project, kind), _tools(kind), _side_files(kind)
+    built_image(project)
+    tag, files = _side_definition(project, kind)
     if not _exists(tag):
-        # rpmlint's checks in its package, their descriptions in its descriptions
-        install = (
-            "RUN d=$(python3 -c 'import os, rpmlint; print(os.path.dirname(rpmlint.__file__))')"
-            ' && mv /tmp/xcraft/*.py "$d/checks/" && mv /tmp/xcraft/*.toml "$d/descriptions/"\n'
-        )
-        containerfile = (
-            f"FROM {base}\nUSER root\n"
-            f"RUN dnf -y --disablerepo='*' --enablerepo={pinned.REPO_ID} --setopt=install_weak_deps=False install"
-            f" {' '.join(SIDE_IMAGES[kind])} && dnf clean all\n"
-            + (f"COPY {' '.join(tools)} /usr/local/bin/\n" if tools else "")
-            + (f"COPY {' '.join(p.name for p in files)} /tmp/xcraft/\n{install}" if files else "")
-            + "USER builder\n"
-        )
         _podman_build(
-            project, f"{kind}-image", tag,
-            {"Containerfile": containerfile} | {p.name: p.read_text() for p in files}, {}, show=f"the {kind} image",
-            repository=pinned.repository(project, _pins(project, kind)), tools=tools,
+            project, f"{kind}-image", tag, files, {}, show=f"the {kind} image",
+            repository=pinned.repository(project, _pins(project, kind)), tools=_tools(kind),
         )  # fmt: skip
     return tag

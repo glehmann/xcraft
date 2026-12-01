@@ -749,6 +749,27 @@ def should_pin_the_side_images_apart_from_the_build_image(root: Path, kind: str,
     assert all(installed[n].evr == lock.binaries[ARCH][n].evr for n in getattr(lock, kind)[ARCH])
 
 
+def should_install_the_packages_a_side_image_is_pinned_again_with(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # toyrun, of two versions, the only package of the signing image
+    monkeypatch.setitem(container.SIDE_IMAGES, "sign", ["toyrun"])
+    images = []
+
+    def installed() -> str:
+        images.append(container.side_image(project := Project.find(), "sign"))
+        return container.image_packages(project, images[-1])["toyrun"].evr
+
+    lock = load_lock(Project.find())
+    lock.sources["toyrun"] = "1-1"
+    save_lock(Project.find(), lock)
+    try:
+        assert xcraft("build", "--ids")[0] == 0
+        assert installed() == "1-1"
+        assert xcraft("lock", "--update", "toyrun")[0] == 0
+        assert installed() == "2-1"
+    finally:
+        process.run(["podman", "rmi", "--force", *images], check=False, capture=True)
+
+
 def should_publish_image_packages_that_our_packages_require(root: Path) -> None:
     # a script of trivial run by sh, of bash, in the image: published, as the snapshot does not have the image
     spec = root / "base/trivial/trivial.spec"
