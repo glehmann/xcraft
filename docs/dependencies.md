@@ -111,7 +111,9 @@ linking, OCaml module hashes or soname changes, `xcraft reuse --built-against` k
 **Limits.** What rpm generates for a package of ours, and its dynamic `BuildRequires`, are only known after its first
 build: until then, the keys of the packages built against it miss them, and that build corrects them. A file of ours a
 spec requires is only known once the package installing it is built: until then, the build roots needing it cannot be
-resolved, which their builds say.
+resolved, which their builds say. Two packages of ours replacing upstream ones, each in the build root of the other, are
+a cycle, which the builds refuse, though one of them could be built with the upstream package first: none of them is
+chosen.
 
 **Checking.** `xcraft repo` runs `dnf repoclosure` on the built packages, with all their requirements, generated
 ones included, against the local repository and the build environment's ones: it reports what nothing provides.
