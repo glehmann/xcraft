@@ -857,10 +857,15 @@ def should_reuse_the_builds_built_against_a_changed_package_of_ours(root: Path) 
 
 
 def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path) -> None:
-    # with its own release in a dependency of another name, like the config() ones, or those of python3 packages
+    # with its own release in a dependency of another name, like the config() ones, or those of python3 packages, and
+    # in that on a package it replaces
     spec = root / "base/with-deps/with-deps.spec"
     spec.write_text(
-        spec.read_text().replace("BuildArch:", "Provides: with-deps-alias = %{version}-%{release}\nBuildArch:")
+        spec.read_text().replace(
+            "BuildArch:",
+            "Provides: with-deps-alias = %{version}-%{release}\n"
+            "Obsoletes: with-deps-old < %{version}-%{release}\nBuildArch:",
+        )
     )
     write_spec(root, "top", "with-deps")
     assert xcraft("build")[0] == 0  # the builds of the main branch
@@ -935,6 +940,34 @@ def should_build_the_packages_whose_reuse_ends_during_the_builds(root: Path) -> 
     assert code == 0, output
     assert output.splitlines()[-1] == "1 built, 1 reused"
     assert update() == {"trivial": 2, "with-deps": 1}
+
+
+def should_not_reuse_the_main_branch_build_requiring_another_build(root: Path) -> None:
+    # trivial, of the same version and release as with-deps, whatever their builds
+    spec = root / "base/with-deps/with-deps.spec"
+    requires = "Requires: trivial = %{version}-%{release}\nBuildArch:"
+    spec.write_text(spec.read_text().replace("BuildArch:", requires))
+    assert xcraft("build")[0] == 0  # the builds of the main branch
+    commit_base(root)
+    git(root, "checkout", "-qb", "feature")
+    edit(root, "changed")
+    code, output = xcraft("build")
+    assert code == 0, output
+    assert "with-deps: not the same as its build +b1: with-deps.noarch: require: trivial" in output
+    assert update() == {"trivial": 2, "with-deps": 2}
+
+
+def should_not_reuse_the_main_branch_build_requiring_another_version_than_provided(root: Path) -> None:
+    spec = root / "base/with-deps/with-deps.spec"
+    requires = "Provides: with-deps-other = 999\nRequires: with-deps-other = %{version}-%{release}\nBuildArch:"
+    spec.write_text(spec.read_text().replace("BuildArch:", requires))
+    assert xcraft("build")[0] == 0  # the builds of the main branch
+    commit_base(root)
+    git(root, "checkout", "-qb", "feature")
+    edit(root, "changed")
+    code, output = xcraft("build")
+    assert code == 0, output
+    assert update() == {"trivial": 2, "with-deps": 2}
 
 
 def should_not_reuse_the_main_branch_build_with_no_reuse(root: Path) -> None:
