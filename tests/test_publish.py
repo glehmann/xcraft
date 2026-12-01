@@ -1239,12 +1239,22 @@ def should_sign_upstream_packages_once_in_final_mode(root: Path, tmp_path: Path)
     # their metadata signed by the key, as the bucket is not: another signature is refused
     signature = f".xcraft/upstream-signed/{signer.key}/{ARCH}/repodata/repomd.xml.asc"
     assert remote.download(storage, signature, tmp_path / "repomd.xml.asc")
+    repomd = signature.removesuffix(".asc")
+    assert remote.download(storage, repomd, tmp_path / "repomd.xml")
     (tmp_path / "other").write_text("other")
     remote.upload(storage, signature, signer.sign_file(tmp_path / "other"))
     try:
         with pytest.raises(upstream_copy.UpstreamError, match=f"is not signed by {signer.key}"):
             upstream_signed.read(Project.find(), storage, signer, tmp_path / "read")
+        # and the SHA-256 of their files, which the signature covers, all there
+        without = tmp_path / "without.xml"
+        without.write_text((tmp_path / "repomd.xml").read_text().replace('checksum type="sha256"', 'checksum type="x"'))
+        remote.upload(storage, repomd, without)
+        remote.upload(storage, signature, signer.sign_file(without))
+        with pytest.raises(upstream_copy.UpstreamError, match="of other contents than its repomd"):
+            upstream_signed.read(Project.find(), storage, signer, tmp_path / "without")
     finally:
+        remote.upload(storage, repomd, tmp_path / "repomd.xml")
         remote.upload(storage, signature, tmp_path / "repomd.xml.asc")
 
 

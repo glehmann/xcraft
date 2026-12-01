@@ -90,11 +90,8 @@ def read(
         if not all(pool.map(lambda href: remote.download(storage, f"{prefix}/{href}", work / href), hrefs)):
             msg = f"{prefix}/repodata/repomd.xml lists metadata the storage does not have"
             raise UpstreamError(msg)
-    if (
-        signer
-        and (sums := repodata.checksums(repomd.read_bytes()))
-        and any(sha256_of(work / href) != sums.get(href) for href in hrefs)
-    ):
+    sums = repodata.checksums(repomd.read_bytes())
+    if signer and any(sha256_of(work / href) != sums.get(href) for href in hrefs):
         msg = f"{prefix}: metadata of other contents than its repomd.xml says"
         raise UpstreamError(msg)
     if (entries := repodata.read(work)) is None:
