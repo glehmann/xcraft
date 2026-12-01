@@ -121,7 +121,8 @@ class Resolved(BaseModel):
     unsigned: list[str] = []
     """The locked binary packages of the repositories of gpgcheck = false, whose packages are not signed."""
     republished: list[str] = []
-    """The pinned packages the repositories have with other contents only, resolved from those."""
+    """The pinned packages the repositories have with other contents only, resolved from those: what it changes of the
+    lock cannot be resolved, see the errors."""
     versioned: dict[str, str] = {}
     """The binary packages of ours a package refers to with a version, or in a rich dependency, with their
     epoch-version-releases when resolved: another of them may resolve otherwise, see _unversioned(). Not those ours
@@ -154,6 +155,7 @@ def _run(project: Project, data: dict, *, show: str, rpms: Sequence[Path] = (), 
     cache = project.state / "cache"
     paths = sorted(f"/cache/{rpm.relative_to(cache)}" for rpm in [*rpms, *extra_rpms(project)])
     data = {"rpms": paths, "record": {}, "wanted": [], "versions": [], "pins": _contents(project), **data}
+    data["recorded"] = _recorded(project)
     if "base" not in data:  # by reference in the cache keys, see _cache()
         data["base"] = base_packages(project)
     with project.tmp_dir(f"resolve-{project.arch}") as work:
@@ -202,6 +204,15 @@ def _contents(project: Project) -> dict[str, list[str]]:
     """
     pins, repinned = cached_lock(project).binaries.get(project.arch, {}), _repinned.get(project.root, frozenset())
     return {name: [pin.evr, pin.arch, pin.sha256] for name, pin in pins.items() if pin.source not in repinned}
+
+
+def _recorded(project: Project) -> dict:
+    """Return the upstream packages the lock records for the architecture of the project, for resolve.py: those of
+    what it resolves from pinned packages published again, see Resolved.republished.
+    """
+    lock, arch = cached_lock(project), project.arch
+    recorded = {kind: getattr(lock, kind).get(arch, []) for kind in ("image", "root", "sign", "lint", "runtime")}
+    return {**recorded, "tools": lock.iso.get(arch, []), "buildroots": lock.roots.of(arch)}
 
 
 def _cache(project: Project, data: dict) -> Path:

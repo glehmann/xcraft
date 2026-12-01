@@ -666,10 +666,23 @@ def should_pin_the_upstream_packages_chosen_among_those_of_a_name(root: Path) ->
     assert expected in " ".join(output.split())
 
 
+def publish_again(repos: Path, toylib: str) -> None:
+    """Publish toylib 2-1 again in `repos`, from the spec `toylib`."""
+    (repos / "toylib.spec").write_text(toylib)
+    container.run(
+        Project.find().on_host(),
+        "republish",
+        "rpmbuild -bb --define '_topdir /tmp/b' --define 'toyver 2' /repos/toylib.spec && for d in /repos/*64*; do"
+        " cp /tmp/b/RPMS/noarch/*.rpm $d && createrepo_c -q $d; done",
+        volumes=[f"{repos}:/repos"],
+        show="publishing toylib again",
+    )
+
+
 def should_resolve_with_the_pinned_packages_when_published_again(root: Path, tmp_path: Path) -> None:
     repos, spec = tmp_path / "repos", root / "base/trivial/trivial.spec"
     shutil.copytree(TOYS, repos)
-    toml = TOML.replace(f"file://{TOYS}/", f"file://{repos}/")
+    toml = TOML.replace(f"file://{TOYS}/", f"file://{repos}/") + '\n[publish]\nextra = ["toylib"]\n'
     (root / "xcraft.toml").write_text(toml)
     spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: toylib"))
     code, output = xcraft("build", "trivial")
@@ -680,15 +693,7 @@ def should_resolve_with_the_pinned_packages_when_published_again(root: Path, tmp
     toylib = (
         (UPSTREAM / "toylib.spec").read_text().replace("%package -n toylib", "%package -n toylib\nRequires: toyrun")
     )
-    (repos / "toylib.spec").write_text(toylib)
-    container.run(
-        Project.find().on_host(),
-        "republish",
-        "rpmbuild -bb --define '_topdir /tmp/b' --define 'toyver 2' /repos/toylib.spec && for d in /repos/*64*; do"
-        " cp /tmp/b/RPMS/noarch/*.rpm $d && createrepo_c -q $d; done",
-        volumes=[f"{repos}:/repos"],
-        show="publishing toylib again",
-    )
+    publish_again(repos, toylib)
     # another repository has the pinned one
     old = f'[repos.old]\nbaseurl = "file://{TOYS}/{{arch}}/"\ngpgcheck = false\n\n[iso]'
     (root / "xcraft.toml").write_text(toml.replace("[iso]", old))
@@ -707,6 +712,7 @@ def should_resolve_with_the_pinned_packages_when_published_again(root: Path, tmp
         "the repositories have other contents of the pinned toylib-2: xcraft lock --update toylib-2 pins them again"
         in " ".join(output.split())
     ), output
+    assert load_lock(Project.find()) == before  # still, rather than with what the other one needs
     # until a repository has it again
     repos.rename(tmp_path / "again")
     shutil.copytree(TOYS, repos)
@@ -720,6 +726,40 @@ def should_resolve_with_the_pinned_packages_when_published_again(root: Path, tmp
     assert lock.binaries[ARCH]["toylib"].sha256 != before.binaries[ARCH]["toylib"].sha256
     code, output = xcraft("build", "trivial")
     assert code == 0, output
+
+
+def should_keep_the_build_roots_when_packages_of_the_root_are_published_again(root: Path, tmp_path: Path) -> None:
+    repos, spec = tmp_path / "repos", root / "base/trivial/trivial.spec"
+    shutil.copytree(TOYS, repos)
+    (root / "xcraft.toml").write_text(
+        TOML.replace(f"file://{TOYS}/", f"file://{repos}/").replace('"bash", "bzip2"', '"toylib", "bash", "bzip2"')
+    )
+    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: bc"))
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
+    before = load_lock(Project.find())
+    assert "toylib" in before.root[ARCH]
+    # toylib 2-1 again, which needs toyrun in the build root of trivial now
+    toylib = (UPSTREAM / "toylib.spec").read_text()
+    conditional = "%package -n toylib\nRequires: (toyrun if bc)"
+    publish_again(repos, toylib.replace("%package -n toylib", conditional))
+    shutil.rmtree(root / ".xcraft/cache/resolved")
+    code, output = xcraft("build", "trivial")
+    assert code == 1, output
+    expected = (
+        "the repositories have other contents of the pinned toylib-2: xcraft lock --update toylib-2 pins them again"
+    )
+    assert expected in " ".join(output.split())
+    assert load_lock(Project.find()) == before
+    # but not another change of a build root
+    with_deps = root / "base/with-deps/with-deps.spec"
+    with_deps.write_text(
+        with_deps.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: toyarch")
+    )
+    assert xcraft("build", "--ids")[0] == 0
+    lock = load_lock(Project.find())
+    assert lock.roots.of(ARCH)["with-deps"] == ["toyarch"]
+    assert lock.roots.of(ARCH)["trivial"] == before.roots.of(ARCH)["trivial"]
 
 
 def should_lock_versions_that_all_the_architectures_have(root: Path) -> None:

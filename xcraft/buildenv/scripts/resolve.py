@@ -176,6 +176,12 @@ def _providers(query: Query, dep: str) -> list[Package]:
         return []
 
 
+def _named(package: Package) -> set[str]:
+    """Return the names the dependencies of `package` refer to, those of rich ones too."""
+    deps = [str(d) for d in [*package.requires, *package.recommends]]
+    return {n for d in deps for n in (versioned_names(d) if d.startswith("(") else [d.split(" ", 1)[0]])}
+
+
 class Resolver:
     """dnf, on the repositories of the architecture of `data`, with the upstream packages of the locked versions only,
     and ours.
@@ -212,8 +218,8 @@ class Resolver:
             if source in data["sources"] and vr != data["sources"][source]:
                 excluded.append(p)
         base.sack.add_excludes(excluded)
-        self.republished: list[str] = []
-        """The pinned packages the repositories have with other contents only."""
+        self.republished: dict[str, str] = {}
+        """The pinned packages the repositories have with other contents only, with their source packages."""
         self._exclude_other_contents(data.get("pins", {}))
         # the latest of each name, of all its architectures
         latest = base.sack.query().available().filter(reponame__neq=OURS).latest()
@@ -253,8 +259,26 @@ class Resolver:
                     found.add(p.name)
                 else:
                     others.setdefault(p.name, []).append(p)
-        self.republished = sorted(others.keys() - found)
+        self.republished = {n: self.canonical(others[n][0].sourcerpm)[0] for n in sorted(others.keys() - found)}
         self.base.sack.add_excludes([p for name in found & others.keys() for p in others[name]])
+
+    def changed(self, names: list[str], recorded: list[str], base: Sequence[Package] = ()) -> str:
+        """Return why the packages `names`, resolved on the `base`, are not those to lock rather than the `recorded`
+        ones, if so: some were published again, with other contents than pinned, whose dependencies may be others, or
+        some of the base were, whose dependencies, like ``(foo if bar)``, name packages not recorded.
+        """
+        if set(names) == set(recorded):
+            return ""
+        added = [p for n in {*names} - {*recorded} if (p := self.chosen.get(n) or self.binaries.get(n))]
+        new = {c for p in added for c in [p.name, *(str(d).split(" ", 1)[0] for d in p.provides), *p.files]}
+        again = [p.name for p in base if p.name in self.republished and _named(p) & new]
+        sources = sorted({self.republished[n] for n in [*names, *again] if n in self.republished})
+        if not sources:
+            return ""
+        return (
+            f"the repositories have other contents of the pinned {', '.join(sources)}: xcraft lock --update "
+            f"{' '.join(sources)} pins them again"
+        )
 
     def canonical(self, sourcerpm: str) -> tuple[str, str]:
         """Return the name and the version-release of a source package, as locked."""
@@ -626,22 +650,41 @@ def _side_images(resolver: Resolver, image: list[Package], data: dict) -> dict:
     result = {}
     for kind in ("sign", "lint"):
         if data.get(kind):
-            result[kind], result[f"{kind}_error"] = resolver.tools(image, data[kind])
+            result[kind], result[f"{kind}_error"] = _tools(resolver, image, data, kind)
     return result
 
 
-def main() -> None:
-    """Resolve the input of the command line into its output."""
-    data = json.loads(Path(sys.argv[1]).read_text())
-    resolver = Resolver(data)
-    result: dict = {"buildroots": {}, "ours": {}, "errors": {}, "requires": {}, "provides": {}, "runtime_errors": {}}
-    image = resolver.image(result["errors"])
-    result["image"] = sorted(p.name for p in image)
-    if "image" not in result["errors"]:
-        result |= _side_images(resolver, image, data)
-    root = resolver.root(result["errors"])
-    result["root"] = sorted(p.name for p in root)
-    unmet_weak = resolver.unmet_weak(root)
+def _tools(resolver: Resolver, image: list[Package], data: dict, kind: str) -> tuple[list[str], str]:
+    """Return the upstream packages installed with the tools `kind` of the `data` on the `image`, or why they cannot be,
+    or are not those to lock.
+    """
+    needed = set(resolver.needed)
+    wanted = data["runtime"]["tools"] if kind == "tools" else data[kind]
+    names, error = resolver.tools(image, wanted)
+    if changed := resolver.changed(names, data["recorded"][kind], image):
+        resolver.needed = needed
+        return names, changed
+    return names, error
+
+
+def _base(resolver: Resolver, data: dict, kind: str, result: dict) -> list[Package]:
+    """Return the packages of the image, or of its root, as `kind` tells, and put them in the `result`, with why they
+    cannot be resolved, or are not those to lock.
+    """
+    needed = set(resolver.needed)
+    packages = (resolver.image if kind == "image" else resolver.root)(result["errors"])
+    result[kind] = sorted(p.name for p in packages)
+    if error := resolver.changed(result[kind], data["recorded"][kind]):
+        result["errors"][kind], resolver.needed = error, needed
+    return packages
+
+
+def _build_roots(
+    resolver: Resolver, data: dict, root: list[Package], unmet_weak: list[Package], result: dict
+) -> dict[str, list[Package]]:
+    """Return the packages of the build roots, on the `root` of the image, and put them in the `result`, with why they
+    cannot be resolved, or are not those to lock.
+    """
     owners = {b["name"]: b["package"] for b in data["ours"]}
     # the packages of ours each build may get: those of its dependencies, built before it
     needed = {name: {owners[b] for b in build["allowed"] if b in owners} for name, build in data["builds"].items()}
@@ -649,16 +692,36 @@ def main() -> None:
     for name, build in data["builds"].items():
         # ours of other packages than those needing it
         swappable = {b for b, owner in owners.items() if owner != name and name not in needed.get(owner, set())}
+        before = set(resolver.needed)
         try:
             installed, swapped = resolver.buildroot(root, build, unmet_weak, swappable)
         except dnf.exceptions.Error as e:
             result["errors"][name] = str(e)
             continue
+        upstream = {*(p.name for p in installed if p.reponame not in OURS), *swapped}
+        names = sorted(upstream - {*result["root"]})  # but the root's, as the lock has them
+        if error := resolver.changed(names, data["recorded"]["buildroots"].get(name, []), root):
+            result["errors"][name], resolver.needed = error, before
+            continue
         roots[name] = installed
         resolver.choose(installed)
         # with the upstream packages ours replace, like the root has those ours replace in the builds
-        result["buildroots"][name] = sorted({*(p.name for p in installed if p.reponame not in OURS), *swapped})
+        result["buildroots"][name] = sorted(upstream)
         result["ours"][name] = sorted(p.name for p in installed if p.reponame in OURS)
+    return roots
+
+
+def main() -> None:
+    """Resolve the input of the command line into its output."""
+    data = json.loads(Path(sys.argv[1]).read_text())
+    resolver = Resolver(data)
+    result: dict = {"buildroots": {}, "ours": {}, "errors": {}, "requires": {}, "provides": {}, "runtime_errors": {}}
+    image = _base(resolver, data, "image", result)
+    if "image" not in result["errors"]:
+        result |= _side_images(resolver, image, data)
+    root = _base(resolver, data, "root", result)
+    unmet_weak = resolver.unmet_weak(root)
+    roots = _build_roots(resolver, data, root, unmet_weak, result)
     for name, declared in data["record"].items():
         try:
             result["requires"][name], result["provides"][name] = resolver.generated(root, name, declared)
@@ -666,17 +729,20 @@ def main() -> None:
             result["errors"][name] = str(e)
     result["why"] = _why_build(resolver, data, root, roots) if roots else {}
     if runtime := data.get("runtime"):
+        needed = set(resolver.needed)
         result["runtime"], groups = resolver.runtime(
             runtime["extra"], runtime["installer"], runtime["iso"], result["runtime_errors"]
         )
+        if error := resolver.changed(result["runtime"], data["recorded"]["runtime"]):
+            result["runtime_errors"]["the published packages"], resolver.needed = error, needed
         result["sets"], why = _published_sets(resolver, groups, runtime["extra"])
         result["why"] |= why
         if runtime["tools"]:
-            result["tools"], result["tools_error"] = resolver.tools(image, runtime["tools"])
+            result["tools"], result["tools_error"] = _tools(resolver, image, data, "tools")
     locked = data["sources"]
     result["packages"] = _packages(resolver, locked)
     result["unsigned"] = _unsigned(resolver, data.get("unchecked", []), result["packages"])
-    result["republished"] = resolver.republished
+    result["republished"] = sorted(resolver.republished)
     result["unlocked"] = sorted(resolver.needed - locked.keys())
     if "builds" in data:  # see xcraft.buildenv.resolution._unversioned()
         result["versioned"] = resolver.versioned()

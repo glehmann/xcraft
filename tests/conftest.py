@@ -142,7 +142,8 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 def _shared_resolutions(kept: Path, session: Path) -> Callable[..., Resolved]:
     """Return resolution._run(), resolving once for all the workers what the tests resolve the same, by what it is
-    resolved from: the built RPMs too, by SHA-256, and the metadata of the local repositories, which some tests change.
+    resolved from: the built RPMs too, by SHA-256, and the metadata of the local repositories, which some tests change,
+    with the pins of the lock then. Not those of packages published again, which depend on the rest of the lock.
     Those resolved from neither, but the toys, are `kept` for the next sessions; the others, which their signatures,
     timestamps and temporary paths make different each time, are for the `session` only. The original is its
     __wrapped__, for the tests of the resolutions.
@@ -152,19 +153,21 @@ def _shared_resolutions(kept: Path, session: Path) -> Callable[..., Resolved]:
     @functools.wraps(run)
     def shared(project: Project, data: dict, *, show: str, rpms: Sequence[Path] = (), quiet: bool = False) -> Resolved:
         local = [Path(volume.split(":")[0]) / "repodata/repomd.xml" for volume in container.local_repos(project)]
+        directory = session if rpms or not all(f.is_relative_to(TOYS) for f in local) else kept
         inputs = [
             (BUILDENV / "resolve.py").read_text(), repo_file(project), upstream_copy.repo_file(project), project.arch,
             project.config.base_image, data, sorted(sha256_of(f) for f in [*rpms, *extra_rpms(project)]),
             [sha256_of(f) if f.exists() else "" for f in local],
+            resolution._contents(project) if directory == session else {},
         ]  # fmt: skip
-        directory = session if rpms or not all(f.is_relative_to(TOYS) for f in local) else kept
         path = directory / f"{hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()}.json"
         if path.exists():
             os.utime(path)  # used, see build_environment()
             return Resolved.model_validate_json(path.read_text())
         resolved = run(project, data, show=show, rpms=rpms, quiet=quiet)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        write_atomically(path, resolved.model_dump_json())
+        if not resolved.republished:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_atomically(path, resolved.model_dump_json())
         return resolved
 
     return shared
