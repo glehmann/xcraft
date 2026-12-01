@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 from rich.markup import escape
 from rich.text import Text
 
+from xcraft import branches
 from xcraft.buildenv import container, pinned, resolution
 from xcraft.buildenv.buildlock import load_builds
 from xcraft.buildenv.container import ContainerError, built_image
@@ -821,7 +822,7 @@ class _Run:
         """Return the key of the build of `name` of the main branch, where the current one forks from it, when it is
         not `built`, the key of the build just made, which the build IDs may not have yet. It is cached, or fetched from
         the remote storage: one it may reuse, see _reproduced(). Not with --locked, which forbids changing the build
-        IDs, nor without `reuse`.
+        IDs, nor without `reuse`, nor when the package directory changed since, as its build cannot be reused then.
         """
         project = self.project
         if (
@@ -832,6 +833,8 @@ class _Run:
         ):
             return None
         if (key := f"{forked.key}+b{forked.build}") == built:
+            return None
+        if not (point := branches.fork_point(project)) or buildid.directory_changed(project, name, point.commit):
             return None
         try:
             if cached_build(project, name, key).exists() or (self.use_remote and fetch_build(project, name, key)):

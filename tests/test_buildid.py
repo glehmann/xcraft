@@ -887,9 +887,8 @@ def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path, capl
     assert ids["top"] == base["top"]
     assert (ids["with-deps"].number, ids["with-deps"].key) == (1, base["with-deps"].key)
     assert ids["with-deps"].accepts
-    # not trivial, which changed itself
-    assert "trivial: not the same as its build +b1" in caplog.text
-    assert "not the same" not in output
+    # not trivial, which changed itself, and is not compared
+    assert "trivial: not the same" not in caplog.text
     assert (ids["trivial"].number, ids["trivial"].accepts) == (2, None)
     # nothing to build again
     assert xcraft("build") == (0, "3 cached\n")

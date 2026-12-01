@@ -25,7 +25,6 @@ from xcraft.display import console
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from xcraft.buildenv.buildlock import Builds
     from xcraft.project import Project
@@ -173,6 +172,19 @@ def update(project: Project, reuse: Callable[[str, dict[str, BuildId]], bool] | 
     return changed
 
 
+def directory_changed(project: Project, name: str, commit: str) -> bool:
+    """Return whether the directory of the package `name` changed since `commit`, its untracked files included, ignored
+    or not, with those its links point to, like those of another package: what its hash covers, see specs.hash_dir(),
+    but its origin.
+    """
+    path = project.package_dirs[name]
+    links = [p.resolve() for p in path.rglob("*") if p.is_symlink()]
+    paths = [p.relative_to(project.root).as_posix() for p in [path, *links]]
+    origin = (path / "origin").relative_to(project.root).as_posix()
+    untracked = (branches.git(project, "ls-files", "--others", "--", *paths) or "").splitlines()
+    return branches.git(project, "diff", "--quiet", commit, "--", *paths) is None or any(f != origin for f in untracked)
+
+
 def reuse(project: Project, names: list[str], sources: list[str], ours: list[str] | None = None) -> list[str]:
     """Reuse the builds of the main branch where the current one forks from it, despite changes, of the packages
     `names`, but those whose directories changed, and of those whose only changes are updates of the upstream source
@@ -200,21 +212,8 @@ def reuse(project: Project, names: list[str], sources: list[str], ours: list[str
             return False
         return forked[name].matches(buildkey.key(forked_inputs.of(component, forked), name))  # or reuses its build
 
-    def changed(path: Path) -> bool:
-        """Return whether the files of `path` changed since the fork, untracked ones included, ignored or not, with
-        those its links point to, like those of another package: what its hash covers, see specs.hash_dir(), but its
-        origin.
-        """
-        links = [p.resolve() for p in path.rglob("*") if p.is_symlink()]
-        paths = [p.relative_to(project.root).as_posix() for p in [path, *links]]
-        origin = (path / "origin").relative_to(project.root).as_posix()
-        untracked = (branches.git(project, "ls-files", "--others", "--", *paths) or "").splitlines()
-        return branches.git(project, "diff", "--quiet", fork, "--", *paths) is None or any(
-            f != origin for f in untracked
-        )
-
     def reusable(name: str, ids: dict[str, BuildId]) -> bool:
-        if changed(project.package_dirs[name]):
+        if directory_changed(project, name, fork):
             return False
         if name in names:
             return True
