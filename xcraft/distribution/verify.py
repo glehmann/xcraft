@@ -17,6 +17,7 @@ is deleted, to be built or downloaded again.
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import shutil
 import tempfile
 from pathlib import Path
@@ -27,9 +28,10 @@ from rich.markup import escape
 from xcraft import process
 from xcraft.buildenv import repodata, upstream_copy
 from xcraft.builds import ccache
+from xcraft.builds.cache import BUILDS
 from xcraft.display import console
 from xcraft.distribution import prune, upstream_signed
-from xcraft.distribution.iso import Image
+from xcraft.distribution.iso import ISOS, Image
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import INTERNAL
 from xcraft.signing import dev_signer
@@ -46,6 +48,9 @@ SOURCES = f"{INTERNAL}/sources/"
 
 PUBLISHED = ("repos/", "isos/")
 """The published repositories and ISOs of a storage, checked on demand."""
+
+_DEPTHS = {f"{BUILDS}/": 6, f"{ISOS}/": 4, **dict.fromkeys(PUBLISHED, 4)}
+"""The components of the paths of the trees of each prefix, see build_path(), iso_path() and snapshot_tree()."""
 
 READS = 4
 """The files read back at once: large ones, like the ISOs, whose time is in their transfer."""
@@ -103,6 +108,25 @@ def _copies(files: dict[str, remote.Entry]) -> list[str]:
     return sorted(f.removesuffix(repomd) for f in files if f.startswith(prefixes) and f.endswith(repomd))
 
 
+def _without_manifest(files: dict[str, remote.Entry], under: list[str], since: dt.datetime) -> list[str]:
+    """Return the builds, ISOs and snapshots of `files` without a manifest, which the storage lost, or their upload,
+    interrupted, did not write: of those whole in the directories `under`, last written before `since`.
+    """
+    written: dict[str, dt.datetime] = {}
+    for f, (_, date) in files.items():
+        depth = next((d for prefix, d in _DEPTHS.items() if f.startswith(prefix)), None)
+        if depth and len(parts := f.split("/")) > depth:
+            tree = "/".join(parts[:depth])
+            written[tree] = max(date, written.get(tree, date))
+    return sorted(
+        tree
+        for tree, date in written.items()
+        if date < since
+        and f"{tree}/{trees.MANIFEST}" not in files
+        and any(f"{tree}/".startswith(f"{path.rstrip('/')}/") for path in under)
+    )
+
+
 def _entries(storage: Remote, directory: str) -> dict[str, str]:
     """Return the packages of the copy `directory`, by SHA-256, with their paths in it, as its metadata says: that they
     are as copied, which nothing signs.
@@ -119,16 +143,19 @@ def plan(
     *,
     published: bool = False,
     under: list[str] | None = None,
+    now: dt.datetime | None = None,
     on_line: Callable[[str], None] = lambda _: None,
 ) -> Plan:
     """Return what to read back of `storage`, see Plan: its source archives and its trees, the published repositories
     and ISOs too with `published`, or those `under` some paths only, whose manifests are read, each given to `on_line`;
     the trees signed by a trusted key of the storage, or by the developer's key, and the copies of the upstream
-    packages. Raise when there is nothing to check
+    packages. Those without a manifest are problems, see _without_manifest(), but those written less than a day before
+    `now`, by an upload which may be running. Raise when there is nothing to check
     under one of them, like inside a tree, without its manifest.
     """
     files: dict[str, remote.Entry] = {}
-    for prefix in under or (f"{INTERNAL}/", *(PUBLISHED if published else ())):
+    prefixes = under or [f"{INTERNAL}/", *(PUBLISHED if published else ())]
+    for prefix in prefixes:
         found = prune.listing(storage, f"{prefix.rstrip('/')}/")
         files |= found or {f: e for f, e in prune.listing(storage, prefix).items() if f == prefix}  # of one file
     # the source archives, which are their own trees: <sha256>/<file>, but the pages of the directories
@@ -138,7 +165,12 @@ def plan(
         if f.startswith(SOURCES) and len(parts := f.removeprefix(SOURCES).split("/")) == len(("sha256", "file"))
         for digest in parts[:1]
     }
-    problems, missing = [], {}
+    since = (now or dt.datetime.now(dt.UTC)) - dt.timedelta(days=prune.UNFINISHED)
+    problems = [
+        Problem(tree, "no manifest: lost, or of an upload not finished")
+        for tree in _without_manifest(files, prefixes, since)
+    ]
+    missing = {}
     signer = project.signer or dev_signer(project)
     for tree in prune.trees_of(files):
         on_line(tree)

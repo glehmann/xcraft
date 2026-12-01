@@ -5,6 +5,7 @@ to it and fetched from it, whom it trusts, and its pages.
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import fcntl
 import hashlib
 import http.client
@@ -55,6 +56,7 @@ from xcraft.buildenv.lock import load_lock
 from xcraft.builds import ccache
 from xcraft.builds.cache import build_path, cache_keys
 from xcraft.builds.rpmbuild import prepare_tree
+from xcraft.distribution import verify
 from xcraft.distribution.iso import checkout_iso, fetch_isos, iso_key, iso_path
 from xcraft.distribution.pushing import copy_packages
 from xcraft.packaging.sources import SourceError, cache_source, source_path, write_manifest
@@ -364,6 +366,34 @@ def should_tell_the_missing_files_of_the_trees_updated_in_place(
     code, output = xcraft("verify", "--remote", "check", "--published")
     assert code == 1, output
     assert f"✗ {snapshot}: a: missing" in output
+
+
+def should_tell_the_trees_without_a_manifest(root: Path, tmp_path: Path, build_signer: tuple[str, Path]) -> None:
+    project, storage = Project.find(), _check_storage(root, build_signer)
+    signer = release_signer(project)
+    assert signer
+    (tmp_path / "a.rpm").write_text("a")
+    build = build_path(project, "trivial", "0" * 64, signer.key)
+    iso, snapshot = iso_path(project, "0" * 64), "repos/9.0/checked/2026-01-01"
+    whole = build_path(project, "with-deps", "0" * 64, signer.key)
+    for tree in (build, iso, snapshot, whole):
+        trees.upload_tree(storage, tree, tmp_path, ["a.rpm"], signer=signer)
+    inside = trees.read_tree(storage, build)[0]
+    remote.delete(storage, [f"{tree}/{trees.MANIFEST}" for tree in (build, iso, snapshot)])
+    later = dt.datetime.now(dt.UTC) + dt.timedelta(days=1, minutes=1)
+
+    def told(under: list[str] | None = None, *, published: bool = False) -> list[str]:
+        planned = verify.plan(project, storage, published=published, under=under, now=later)
+        return [f"{p.path}: {p.why.split(':')[0]}" for p in verify.remote_problems(storage, planned)]
+
+    assert told() == [f"{build}: no manifest", f"{iso}: no manifest"]
+    assert told(published=True) == [f"{build}: no manifest", f"{iso}: no manifest", f"{snapshot}: no manifest"]
+    assert told([build]) == [f"{build}: no manifest"]
+    # a part of one is not one
+    with pytest.raises(RuntimeError, match="nothing to check under"):
+        told([inside])
+    # nor is one just written broken: its upload may be running
+    assert xcraft("verify", "--remote", "check", "--published") == (0, "✓ nothing broken\n")
 
 
 def should_repair_a_compiler_cache_without_removing_its_other_entries(
