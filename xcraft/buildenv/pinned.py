@@ -262,5 +262,7 @@ def pinned_rpm(name: str, pin: Pin) -> Path | None:
 
 
 def download(project: Project, pinned: dict[str, Pin]) -> None:
-    """Download into the store the `pinned` packages it misses that the repositories still have, see pin.py."""
+    """Download into the store the `pinned` packages, which it misses, or has damaged, that the repositories still have,
+    see pin.py.
+    """
     _run_pin(project, pinned)

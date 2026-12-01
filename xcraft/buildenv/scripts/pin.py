@@ -7,7 +7,7 @@ SHA-256 of its pin; the directory has them all, hard-linked, for xcraft to make 
 package of other contents, or missing: the repositories do not have the pinned ones anymore.
 
 Without the directory, for the upstream copy of xcraft.buildenv.upstream_copy, those the repositories have are
-downloaded into the store, and the others only reported.
+downloaded into the store, even in place of damaged ones, and the others only reported.
 """
 
 import hashlib
@@ -79,10 +79,11 @@ def main() -> None:
     data = json.loads(Path(sys.argv[1]).read_text())
     (STORE / "rpms").mkdir(parents=True, exist_ok=True)
     pins = data["pins"]
-    if missing := {n: p for n, p in pins.items() if not pinned_rpm(n, p).exists()}:
-        download(data["arch"], missing, partial=len(sys.argv) < 3)  # noqa: PLR2004
     if len(sys.argv) < 3:  # noqa: PLR2004
+        download(data["arch"], pins, partial=True)
         return
+    if missing := {n: p for n, p in pins.items() if not pinned_rpm(n, p).exists()}:
+        download(data["arch"], missing)
     directory = STORE / sys.argv[2]
     directory.mkdir(parents=True)
     for name, pin in pins.items():

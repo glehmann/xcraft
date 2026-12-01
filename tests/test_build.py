@@ -1535,6 +1535,14 @@ def should_download_again_pinned_packages_damaged_in_the_store() -> None:
         assert pinned.repository(project) == repo
         # downloaded again
         assert hashlib.sha256(stored.read_bytes()).hexdigest() == pin.sha256
+    # or alone, without a repository, like for the upstream copy
+    stored.chmod(0o644)
+    stored.write_bytes(b"damaged")
+    assert pinned.pinned_rpm("bash", pin) is None
+    pinned.download(project, {"bash": pin})
+    assert pinned.pinned_rpm("bash", pin) == stored
+    pinned.forget()
+    assert pinned.repository(project) == repo
     # missing in the repository, which two commands check at once, one after the other
     (repo / pinned.file_name("bash", pin)).unlink()
     pinned.forget()
