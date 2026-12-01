@@ -9,7 +9,8 @@ same with:
 - the same dependencies, with the release suffix of the build replaced in those on the packages of the build only,
   by name, or by epoch-version-release, like config(<name>) or the python3.12-<name> of python3-<name>: a requirement
   on another build of a dependency is a difference. Not those rpm adds for the ~ or ^ of a release;
-- the same scriptlets and triggers, with the release suffix of the build replaced.
+- the same scriptlets and triggers, with their interpreters, flags, conditions and priorities, and the release suffix
+  of the build replaced.
 
 The rest is ignored: the release, the build time and host, and the signatures and digests of the headers and payloads.
 """
@@ -25,9 +26,13 @@ FILES = ["FILENAMES", "FILEDIGESTS", "FILEMODES", "FILEUSERNAME", "FILEGROUPNAME
 FILES += ["FILERDEVS", "FILECAPS"]
 DEPS = ["REQUIRE", "PROVIDE", "CONFLICT", "OBSOLETE", "RECOMMEND", "SUGGEST", "SUPPLEMENT", "ENHANCE", "ORDER"]
 SCRIPTS = ["PREIN", "POSTIN", "PREUN", "POSTUN", "PRETRANS", "POSTTRANS", "PREUNTRANS", "POSTUNTRANS", "VERIFYSCRIPT"]
-SCRIPTS += [f"{s}PROG" for s in SCRIPTS]
-TRIGGERS = ["TRIGGERSCRIPTS", "TRIGGERSCRIPTPROG", "TRIGGERNAME", "TRIGGERVERSION", "TRIGGERFLAGS", "TRIGGERINDEX"]
-TRIGGERS += ["FILETRIGGERSCRIPTS", "FILETRIGGERNAME", "TRANSFILETRIGGERSCRIPTS", "TRANSFILETRIGGERNAME"]
+SCRIPTS += [f"{s}{t}" for s in SCRIPTS for t in ("PROG", "FLAGS")]
+TRIGGERS = [
+    f"{kind}TRIGGER{t}"
+    for kind in ("", "FILE", "TRANSFILE")
+    for t in ("SCRIPTS", "SCRIPTPROG", "SCRIPTFLAGS", "NAME", "VERSION", "FLAGS", "INDEX")
+]
+TRIGGERS += ["FILETRIGGERPRIORITIES", "TRANSFILETRIGGERPRIORITIES"]
 
 RELEASED = {"rpmlib(TildeInVersions)", "rpmlib(CaretInVersions)"}
 """The requirements rpm adds for a ~ or a ^ in the release, like the suffixes of the development builds."""

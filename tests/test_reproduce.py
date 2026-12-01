@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from tests import commit_base, edit, git, xcraft
-from xcraft.builds import buildid, scheduler
+from xcraft.builds import buildid, checks, scheduler
 from xcraft.builds.cache import cache_keys, cached_build
 from xcraft.project import Project
 
@@ -61,6 +61,23 @@ def should_keep_the_rebuilds_which_differ_from_their_builds(root: Path) -> None:
     # its build is the one it was, and the rebuild is kept, to see how they differ
     assert sorted(p.read_bytes() for p in (built("trivial") / "RPMS").rglob("*.rpm")) == rpms
     assert list((root / ".xcraft/reproduce/trivial/again/RPMS").rglob("*.rpm"))
+
+
+def should_find_what_controls_scriptlets_and_triggers_different(root: Path) -> None:
+    spec = root / "base/trivial/trivial.spec"
+    text, keys = spec.read_text(), []
+    for priority, flag in ((100, ""), (200, "-e ")):
+        scripts = f"%post {flag}\n:\n\n%transfiletriggerin -P {priority} -- /usr/share/trivial\n:\n\n%files"
+        spec.write_text(text.replace("%files", scripts))
+        code, output = xcraft("build", "trivial")
+        assert code == 0, output
+        keys.append(cache_keys(Project.find())["trivial"])
+    differences = checks.differences(Project.find(), "trivial", *keys)
+    assert {d for d in differences if d.startswith("trivial.noarch: ")} == {
+        "trivial.noarch: postinflags",
+        "trivial.noarch: require: rpmlib(ScriptletExpansion) 16777226 4.9.0-1 only in one",  # of -e
+        "trivial.noarch: transfiletriggerpriorities",
+    }
 
 
 def should_build_again_the_builds_reused_from_the_main_branch(root: Path) -> None:
