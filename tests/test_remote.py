@@ -497,8 +497,9 @@ def should_take_what_a_storage_fails_to_give_for_lost_only_when_asked(root: Path
             assert remote.lost(storage, "file", "a" * 64, unreadable=True)
         finally:
             server.shutdown()
-    code, output = xcraft("verify", "--delete-unreadable")
-    assert code == 2, output
+    for args in (["--fix"], ["--remote", "main"]):  # without the storage, or the repair
+        code, output = xcraft("verify", "--delete-unreadable", *args)
+        assert code == 2, output
 
 
 def should_verify_the_caches_and_remove_what_fails(root: Path) -> None:

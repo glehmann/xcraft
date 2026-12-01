@@ -74,8 +74,8 @@ def verify(
     It fails when something is broken, unless --fix repairs it.
     """
     project = unprepared_project()
-    if (paths or delete_unreadable) and remote is None:
-        msg = "the paths, and --delete-unreadable, are for a remote storage: give it with --remote"
+    if (paths and remote is None) or (delete_unreadable and not (fix and remote)):
+        msg = "the paths need --remote, and --delete-unreadable both --remote and --fix"
         raise typer.BadParameter(msg)
     if remote is None:
         with activity("checking the caches"):
