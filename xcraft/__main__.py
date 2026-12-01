@@ -141,8 +141,12 @@ def _stop_agents() -> None:
 @app.callback()
 def options(
     ctx: typer.Context,
-    trace: Annotated[bool, typer.Option("--trace", help="Show stack traces on errors.")] = False,  # noqa: ARG001
-    debug: Annotated[bool, typer.Option("--debug", help="Show the commands xcraft runs.")] = False,  # noqa: ARG001
+    trace: Annotated[  # noqa: ARG001
+        bool, typer.Option("--trace", help="Show stack traces on errors. Anywhere on the command line.")
+    ] = False,
+    debug: Annotated[  # noqa: ARG001
+        bool, typer.Option("--debug", help="Show the commands xcraft runs. Anywhere on the command line.")
+    ] = False,
 ) -> None:
     """Build the XCP-ng distribution."""
     # --trace and --debug are handled in main(), they are declared here for --help
@@ -222,6 +226,17 @@ def _exit_interrupted() -> None:
     os._exit(130)
 
 
+def _own_args(args: list[str]) -> int:
+    """Return how many of `args` are xcraft's: those before --, or the command xcraft vm ssh runs in the guest."""
+    end = args.index("--") if "--" in args else len(args)
+    words = [
+        i
+        for i, arg in enumerate(args[:end])
+        if not arg.startswith("-") and (i == 0 or args[i - 1] not in ("--arch", "--vm-dir"))
+    ]
+    return words[2] if [args[i] for i in words[:2]] == ["vm", "ssh"] and len(words) > 2 else end  # noqa: PLR2004
+
+
 def main() -> None:
     """Run the command line, showing errors without a stack trace unless --trace is given, and exiting at once on
     Ctrl-C.
@@ -229,12 +244,12 @@ def main() -> None:
     socket.setdefaulttimeout(60)  # the downloads, from servers not answering anymore: boto3 has its own
     signal.signal(signal.SIGINT, _interrupt)
     args = sys.argv[1:]
-    end = args.index("--") if "--" in args else len(args)
+    end = _own_args(args)
     if "--debug" in args[:end]:
         process.log.addHandler(_Handler())
         process.log.setLevel(logging.DEBUG)
     try:
-        app(args=[arg for arg in args[:end] if arg != "--debug"] + args[end:])
+        app(args=[arg for arg in args[:end] if arg not in ("--debug", "--trace")] + args[end:])
     except KeyboardInterrupt:
         _exit_interrupted()
     except SystemExit:
@@ -242,7 +257,7 @@ def main() -> None:
             _exit_interrupted()
         raise
     except Exception as exc:
-        if "--trace" in sys.argv:
+        if "--trace" in args[:end]:
             raise
         messages.print(f"error: {exc}", style="red", markup=False)
         if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 import typer
@@ -11,6 +14,8 @@ from tests import xcraft
 from xcraft.__main__ import app
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     import pytest
     from typer._click.core import Command
 
@@ -30,3 +35,20 @@ def should_show_the_whole_help_of_every_command(monkeypatch: pytest.MonkeyPatch)
         texts = [command.help or "", *(getattr(p, "help", None) or "" for p in command.params)]
         for bracketed in {m for text in texts for m in re.findall(r"\[[^\]\s]+\]", text.replace("\\[", "["))}:
             assert bracketed in re.sub(r"\s+│?\s*", "", output), f"{' '.join(path)}: {bracketed} missing from {output}"
+
+
+def should_show_stack_traces_when_asked_anywhere_but_in_the_command_of_the_guest(tmp_path: Path) -> None:
+    for args, shown in {
+        ("--trace", "vm", "status"): True,
+        ("vm", "status", "--trace"): True,
+        ("vm", "ssh", "--trace", "--arch", "x86_64", "ls"): True,
+        ("vm", "ssh", "--arch", "x86_64", "ls", "--trace"): False,
+        ("vm", "ssh", "--", "ls", "--trace"): False,
+    }.items():
+        cmd = [sys.executable, "-m", "xcraft", *args]
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, check=False, cwd=tmp_path, env={**os.environ, "XCRAFT_PROJECT": "."}
+        )
+        assert result.returncode == 1, f"{args}: {result.stderr}"
+        assert "no xcraft.toml" in result.stderr, args
+        assert ("Traceback" in result.stderr) == shown, args

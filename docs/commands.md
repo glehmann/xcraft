@@ -112,4 +112,4 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 
 | Command | Description |
 |---|---|
-| `xcraft --trace <command>` | Show stack traces on errors |
+| `xcraft <command> --trace` | Show stack traces on errors |
