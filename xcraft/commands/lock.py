@@ -123,6 +123,9 @@ def lock(
     if packages and not (update or outdated):
         msg = "packages to update need --update or --outdated"
         raise typer.BadParameter(msg)
+    if update and outdated:
+        msg = "--update and --outdated cannot be used together"
+        raise typer.BadParameter(msg)
     project = Project.find()
     if update or outdated:
         project.frozen = not update  # --outdated only reads the lock, like for CI

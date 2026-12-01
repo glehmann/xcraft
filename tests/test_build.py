@@ -628,6 +628,8 @@ def should_lock_versions_that_all_the_architectures_have(root: Path) -> None:
     table = [LOCK_HEADER, "toyrun 1-1 2-1 toyrun"]
     assert lock_lines("--outdated", "toyarch", "toyrun") == (1, [*table, *TO_UPDATE])
     assert load_lock(Project.find()).sources["toyrun"] == "1-1"
+    assert lock_lines("--outdated", "--update", "toyrun")[0] == 2
+    assert load_lock(Project.find()).sources["toyrun"] == "1-1"
     assert lock_lines("--update", "toyarch", "toyrun") == (0, [*table, "1 updated"])
     assert load_lock(Project.find()).sources["toyrun"] == "2-1"
     # with all the binary packages locked of it
