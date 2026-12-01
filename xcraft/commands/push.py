@@ -30,7 +30,7 @@ from xcraft.project import Project, Remote, StorageName
 from xcraft.signing import key_signer
 from xcraft.storage import pages
 
-app = typer.Typer(name="push")
+app = typer.Typer(name="push", subcommand_metavar="[COMMAND] [ARGS]...")
 
 
 def _push_upstream(project: Project, storage: Remote) -> list[str]:
@@ -55,7 +55,8 @@ def everything(
         typer.Option(
             "--from",
             help="Copy from this remote storage instead, server-side, the source archives and the final builds of the "
-            "checkout the other one misses: those of a maintenance branch, made in private, for their release.",
+            "checkout the other one misses: those of a maintenance branch, made in private, for their release. Not "
+            "with a command. Both are buckets of the same S3 service.",
         ),
     ] = None,
     _maintenance: Maintenance = None,

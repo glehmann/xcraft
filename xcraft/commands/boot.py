@@ -17,6 +17,9 @@ from xcraft.display import console
 from xcraft.machines import vm
 from xcraft.project import Project
 
+_VM, _FIRMWARE, _INSTALLATION = "Virtual machine", "Firmware", "Installation"
+"""The panels of the options."""
+
 
 def _check_host(arch: str, accel: str, *, new_disk: bool, bios: bool) -> None:
     if accel not in {"kvm", "tcg"}:
@@ -84,10 +87,14 @@ def boot(
     iso: Annotated[
         Path | None, typer.Option(exists=True, dir_okay=False, help="Boot an existing ISO instead of generating one.")
     ] = None,
-    disk: Annotated[Path | None, typer.Option(help="Virtual disk. .xcraft/vm/<arch>/disk.qcow2 by default.")] = None,
-    disk_size: Annotated[str, typer.Option(help="Size of a new disk. Existing disks are not resized.")] = "80G",
-    memory: Annotated[int, typer.Option(min=512, help="VM memory in MiB.")] = 8192,
-    cpus: Annotated[int, typer.Option(min=1, help="Number of virtual CPUs.")] = 4,
+    disk: Annotated[
+        Path | None, typer.Option(help="Virtual disk. .xcraft/vm/<arch>/disk.qcow2 by default.", rich_help_panel=_VM)
+    ] = None,
+    disk_size: Annotated[
+        str, typer.Option(help="Size of a new disk. Existing disks are not resized.", rich_help_panel=_VM)
+    ] = "80G",
+    memory: Annotated[int, typer.Option(min=512, help="VM memory in MiB.", rich_help_panel=_VM)] = 8192,
+    cpus: Annotated[int, typer.Option(min=1, help="Number of virtual CPUs.", rich_help_panel=_VM)] = 4,
     ssh_port: Annotated[
         int | None,
         typer.Option(
@@ -95,21 +102,33 @@ def boot(
             max=65535,
             help="Localhost port forwarded to SSH in the VM, the first free one from 2222 by default. 0 disables it.",
             show_default=False,
+            rich_help_panel=_VM,
         ),
     ] = None,
     headless: Annotated[
-        bool, typer.Option("--headless", help="Disable the display window. Use xcraft vm for console access.")
+        bool,
+        typer.Option(
+            "--headless", help="Disable the display window. Use xcraft vm for console access.", rich_help_panel=_VM
+        ),
     ] = False,
     background: Annotated[
-        bool, typer.Option("--background", help="Launch without a window and return when ready.")
+        bool, typer.Option("--background", help="Launch without a window and return when ready.", rich_help_panel=_VM)
     ] = False,
-    vm_dir: Annotated[Path | None, typer.Option(help="Session directory. .xcraft/vm/<arch> by default.")] = None,
-    bios: Annotated[bool, typer.Option("--bios", help="Use legacy BIOS instead of UEFI, on x86 only.")] = False,
+    vm_dir: Annotated[
+        Path | None, typer.Option(help="Session directory. .xcraft/vm/<arch> by default.", rich_help_panel=_VM)
+    ] = None,
+    bios: Annotated[
+        bool, typer.Option("--bios", help="Use legacy BIOS instead of UEFI, on x86 only.", rich_help_panel=_FIRMWARE)
+    ] = False,
     firmware_code: Annotated[
-        Path | None, typer.Option(help="UEFI firmware CODE image, OVMF or AAVMF; pair with --firmware-vars.")
+        Path | None,
+        typer.Option(
+            help="UEFI firmware CODE image, OVMF or AAVMF; pair with --firmware-vars.", rich_help_panel=_FIRMWARE
+        ),
     ] = None,
     firmware_vars: Annotated[
-        Path | None, typer.Option(help="UEFI firmware VARS template, copied only for a new session.")
+        Path | None,
+        typer.Option(help="UEFI firmware VARS template, copied only for a new session.", rich_help_panel=_FIRMWARE),
     ] = None,
     accel: Annotated[
         str | None,
@@ -117,16 +136,21 @@ def boot(
             help="QEMU accelerator: kvm, or tcg for software emulation; kvm for the architecture of the host, tcg "
             "for the others, by default.",
             show_default=False,
+            rich_help_panel=_VM,
         ),
     ] = None,
     qemu_arg: Annotated[
-        list[str] | None, typer.Option("--qemu-arg", help="Extra QEMU argument, repeatable. Use --qemu-arg=-option.")
+        list[str] | None,
+        typer.Option(
+            "--qemu-arg", help="Extra QEMU argument, repeatable. Use --qemu-arg=-option.", rich_help_panel=_VM
+        ),
     ] = None,
     kernel_args: Annotated[
         str | None,
         typer.Option(
             help="Arguments added to the kernel command line of the ISO's default boot entry, in GRUB's editor, like "
-            "rt_answerfile=<url> for an installation with another answer file."
+            "rt_answerfile=<url> for an installation with another answer file. Not with --bios.",
+            rich_help_panel=_INSTALLATION,
         ),
     ] = None,
     unattended: Annotated[
@@ -134,7 +158,8 @@ def boot(
         typer.Option(
             "--unattended",
             help="Install unattended, with the answer file of unattended in \\[iso] of xcraft.toml, which the VM gets "
-            "from QEMU.",
+            "from QEMU. Not with --bios.",
+            rich_help_panel=_INSTALLATION,
         ),
     ] = False,
     answer: Annotated[
@@ -142,8 +167,10 @@ def boot(
         typer.Option(
             "--answer",
             help="NAME=VALUE sets the text of the element NAME of the unattended answer file, NAME.ATTR=VALUE an "
-            "attribute of it, each added when missing, like primary-disk.fs-type=ext4. Repeatable.",
+            "attribute of it, each added when missing, like primary-disk.fs-type=ext4. Repeatable. "
+            "Needs --unattended.",
             show_default=False,
+            rich_help_panel=_INSTALLATION,
         ),
     ] = None,
     locked: Locked = False,

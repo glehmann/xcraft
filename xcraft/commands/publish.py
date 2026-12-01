@@ -34,7 +34,7 @@ from xcraft.project import Project, Remote, StorageName
 from xcraft.signing import SigningError, snapshot_signer
 from xcraft.storage import trees
 
-app = typer.Typer(name="publish")
+app = typer.Typer(name="publish", subcommand_metavar="[COMMAND] [ARGS]...")
 
 Local = Annotated[
     bool, typer.Option("--local", help="Only make the snapshot locally, in --output, without publishing it.")

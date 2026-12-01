@@ -124,7 +124,8 @@ def ssh(
     command: Annotated[
         list[str] | None,
         typer.Argument(
-            help="Command to run in the VM, with its arguments: a login shell by default.", show_default=False
+            help="Command to run in the VM, with its arguments and options: a login shell by default.",
+            show_default=False,
         ),
     ] = None,
     arch: Arch = None,

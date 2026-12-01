@@ -78,7 +78,8 @@ def repo(
     baseurl: Annotated[
         str | None,
         typer.Option(
-            help="Where hosts find the repository of development builds, for its .repo file. Its directory by default."
+            help="Where hosts find the repository of development builds, for its .repo file. Its directory by default. "
+            "Not with --host or --vm."
         ),
     ] = None,
     hosts: Annotated[
@@ -86,7 +87,7 @@ def repo(
         typer.Option(
             "--host",
             help=f"Test host, as for ssh, or as ssh://\\[user@]host\\[:port], to copy the repository of development "
-            f"builds to, in {REMOTE}/<NAME>, with its .repo file. Can be repeated.",
+            f"builds to, in {REMOTE}/<NAME>, with its .repo file. Can be repeated. Needs packages, and not --final.",
             show_default=False,
             callback=_hosts,
         ),
@@ -95,14 +96,16 @@ def repo(
         bool,
         typer.Option(
             "--vm",
-            help="Use the running VM of xcraft boot as a test host, as root on its SSH port.",
+            help="Use the running VM of xcraft boot as a test host, as root on its SSH port. Needs packages, and "
+            "not --final.",
         ),
     ] = False,
     upgrade: Annotated[
         bool,
         typer.Option(
             "--upgrade",
-            help="Also upgrade, on the hosts, the packages they have installed, or replace those obsoleted.",
+            help="Also upgrade, on the hosts, the packages they have installed, or replace those obsoleted. "
+            "Needs --host or --vm.",
         ),
     ] = False,
     dev: Dev = None,

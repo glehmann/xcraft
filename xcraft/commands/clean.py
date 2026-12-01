@@ -85,7 +85,7 @@ def clean(
     arch: Arch = None,
     _maintenance: Maintenance = None,
 ) -> None:
-    """Remove build trees and outdated cached data.
+    """Remove build trees and outdated cached data, whatever its age without --keep-days.
 
     Package names limit the cleanup to their build trees and outdated builds. Without package names, also clean the
     temporary files, outdated ISOs and metadata, results of checks, downloaded upstream packages, and logs of removed

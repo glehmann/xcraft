@@ -23,12 +23,13 @@ from xcraft.packaging.sources import SourceError, fetch_sources
 from xcraft.process import thread_pool
 from xcraft.project import Project
 
-app = typer.Typer(name="fetch")
+app = typer.Typer(name="fetch", subcommand_metavar="[COMMAND] [ARGS]...")
 
 
 @app.callback(invoke_without_command=True)
 def everything(ctx: typer.Context, final: Final = False, arch: Arch = None, _maintenance: Maintenance = None) -> None:
-    """Download what the caches do not have yet.
+    """Download what the caches do not have yet, from the main remote storage, or else the dev one, or else, on an
+    embargo branch, the private one.
 
     Without a command: the current builds of all the packages, when there is a remote storage, then their sources. The
     packages with development builds are skipped, unless --final, which downloads their final builds, if any.
@@ -104,6 +105,7 @@ def builds(
     """Download from the remote storage the current builds of the packages, all by default, missing from the cache.
 
     The packages with development builds are skipped, unless --final, which downloads their final builds, if any.
+    Those the remote storage does not have are counted, without failing.
     """
     project = prepared_project(packages, arch=arch)
     if not project.config.remote:
