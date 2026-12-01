@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Annotated, ClassVar
 import typer
 from rich.text import Text
 from typer import _completion_shared
-from typer.core import TyperGroup
+from typer.core import TyperCommand, TyperGroup
 
 from xcraft import process
 from xcraft.commands import (
@@ -56,7 +56,8 @@ from xcraft.display import console, known_commands, messages
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from typer._click import Context
+    from rich.console import RenderableType
+    from typer._click import Context, HelpFormatter
 
 # Typer's Rich help does not use Click's max_content_width: its width, from $TERMINAL_WIDTH, which typer.rich_utils
 # reads once imported, for the help and the errors only, rather than at each start, like for each completion.
@@ -79,7 +80,39 @@ _ORDER: dict[str, int] = {}
 """The position of each command in its panel, by name, see _Group."""
 
 
-class _Group(TyperGroup):
+def _fold() -> None:
+    """Make the help of the options fold the words longer than its column, like paths, which typer has it cut: once it
+    is needed only, as typer.rich_utils is not imported for the rest.
+    """
+    from rich.columns import Columns  # noqa: PLC0415
+    from typer import rich_utils  # noqa: PLC0415
+
+    def folded(texts: list[RenderableType]) -> Columns:
+        for text in texts:
+            if isinstance(text, Text):
+                text.overflow = "fold"
+        return Columns(texts)
+
+    vars(rich_utils)["Columns"] = folded  # of the help of an option, which typer has no API to change
+
+
+class _Command(TyperCommand):
+    """A command whose help has its long words whole."""
+
+    def format_help(self, ctx: Context, formatter: HelpFormatter) -> None:
+        _fold()
+        super().format_help(ctx, formatter)
+
+
+class _Subcommands(TyperGroup):
+    """A group of commands whose help has its long words whole."""
+
+    def format_help(self, ctx: Context, formatter: HelpFormatter) -> None:
+        _fold()
+        super().format_help(ctx, formatter)
+
+
+class _Group(_Subcommands):
     """The commands in the order of their panels, rather than typer's, which lists the groups after the commands."""
 
     def list_commands(self, ctx: Context) -> list[str]:
@@ -123,7 +156,7 @@ for panel, commands in {
 }.items():
     for command in commands:
         if isinstance(command, typer.Typer):
-            app.add_typer(command, rich_help_panel=panel)
+            app.add_typer(command, cls=_Subcommands, rich_help_panel=panel)
             _ORDER[str(command.info.name)] = len(_ORDER)
         else:
             app.command(name := command.__name__.removesuffix("_"), rich_help_panel=panel)(command)
@@ -168,7 +201,9 @@ def _reflowed(doc: str | None) -> str | None:
 
 
 def _reflow(typer_app: typer.Typer) -> None:
-    """Reflow the help of the commands of `typer_app`, at all depths, see _reflowed()."""
+    """Reflow the help of the commands of `typer_app`, at all depths, see _reflowed(), and fold it, see _Command."""
+    for command in typer_app.registered_commands:
+        command.cls = _Command
     infos = [*typer_app.registered_commands, *filter(None, [typer_app.registered_callback])]
     for info in infos:
         info.help = info.help or _reflowed(getattr(info.callback, "__doc__", None))
