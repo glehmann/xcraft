@@ -197,12 +197,15 @@ def _pins_list(pins: dict[str, Pin]) -> str:
 
 
 def macro_files(project: Project) -> dict[str, str]:
-    """Return the texts of the macro_files of xcraft.toml, by path. Raise when one is missing."""
+    """Return the texts of the macro_files of xcraft.toml, by path, their last lines ended, as they are joined. Raise
+    when one is missing.
+    """
     try:
-        return {path: (project.root / path).read_text() for path in project.config.macro_files}
+        texts = {path: (project.root / path).read_text() for path in project.config.macro_files}
     except FileNotFoundError as e:
         msg = f"no macro file {e.filename}: see macro_files in xcraft.toml"
         raise RuntimeError(msg) from None
+    return {path: text if text.endswith("\n") else f"{text}\n" for path, text in texts.items()}
 
 
 def _macro_files(project: Project) -> dict[str, str]:

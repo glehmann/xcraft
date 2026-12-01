@@ -101,7 +101,7 @@ def should_forget_the_build_ids_in_merge_conflicts(tmp_path: Path, monkeypatch: 
 
 def should_number_the_builds_until_locked(root: Path) -> None:
     # the dist tag of a macro file, like the one a package of the project installs
-    (root / "macros.dist").write_text("%xcpng_version 8.99\n%dist %{?autorev}.xcpng%{xcpng_version}\n")
+    (root / "macros.dist").write_text("%xcpng_version 8.99\n%dist %{?autorev}.xcpng%{xcpng_version}")
     toml = f'macro_files = ["macros.dist"]\n{TOML.replace('dist = "%{?autorev}.xcpng8.99"\n', "")}'
     (root / "xcraft.toml").write_text(f'{toml}installer = ["bash"]\n')  # for the ISO
     code, output = xcraft("build")
