@@ -44,13 +44,14 @@ time {
     chrooted rpmbuild -bs --nodeps -D '_source_payload w0.ufdio' "${defines[@]}" "$spec" </dev/null >/dev/null
     $lock dnf -y "${installed[@]}" builddep /build/SRPMS/*.src.rpm
     rm -f /build/SRPMS/*.src.rpm
-    # the directories of the sources of a package linked to its source tree, synchronized with its archive before %prep:
-    # those of its spec as the root parses it, with the macros of the build dependencies, like rpmbuild
+    # the spec as the root parses it, with the macros of the build dependencies and the files it includes, like rpmbuild
+    undefined=$(sed 's/^/--undefine /' /etc/xcraft/undefined.list)
+    parsed=$(chrooted rpmspec -P $undefined "${defines[@]}" "$spec" </dev/null)
+    # the directories of the sources of a package linked to its source tree, synchronized with its archive before %prep
     if grep -q '^: xcraft sync ' "$spec"; then
-        undefined=$(sed 's/^/--undefine /' /etc/xcraft/undefined.list)
-        chrooted rpmspec -P $undefined "${defines[@]}" "$spec" </dev/null | python3 /xcraft/sync.py
+        python3 /xcraft/sync.py <<<"$parsed"
     fi
-    if grep -q '^%generate_buildrequires' "$spec"; then
+    if grep -q '^%generate_buildrequires' <<<"$parsed"; then
         # rpmbuild -br exits with 11 while some dynamic BuildRequires are missing
         while rc=0; chrooted rpmbuild -br "${defines[@]}" "$spec" </dev/null || rc=$?; [ $rc -eq 11 ]; do
             # all the BuildRequires, the dynamic ones included, which xcraft records, even when they cannot be installed

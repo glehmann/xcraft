@@ -66,6 +66,10 @@ _SAME_BUILDS: dict[str, str] = {
     "5859e61833f205a6f7555f5ee5fc454b9038c364aec9e0df01e454a36a31b8d9": (
         "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
     ),
+    # the dynamic BuildRequires of included files, whose builds failed
+    "3973157be103392a26f4916e3e553b72009cbb07c79f65aa9f6716da27279996": (
+        "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
+    ),
 }
 """Recipes making the same packages as an earlier one, by their hash, with the earliest one: their builds keep its
 keys."""

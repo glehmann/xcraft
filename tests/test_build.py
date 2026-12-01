@@ -326,8 +326,13 @@ def should_make_the_static_archives_as_ar_does_in_its_deterministic_mode(root: P
 
 def should_build_again_after_dynamic_buildrequires_on_ours(root: Path) -> None:
     spec = root / "base/with-deps/with-deps.spec"
-    spec.write_text(spec.read_text().replace("BuildRequires: trivial\n", "").replace(
-        "%prep", "%generate_buildrequires\necho trivial\n\n%prep"
+    # in a file the spec includes, with a macro of its BuildRequires
+    write_spec(root, "macros", files="/usr/lib/rpm/macros.d/macros.dynamic")
+    macros = root / "base/macros/macros.spec"
+    macros.write_text(macros.read_text().replace("touch ", "echo '%%dynamic 1' > "))
+    (root / "base/with-deps/dynamic.inc").write_text("%generate_buildrequires\necho trivial\n\n")
+    spec.write_text(spec.read_text().replace("trivial\n", "macros\nSource0: dynamic.inc\n", 1).replace(
+        "%prep", "%if 0%{?dynamic}\n%include %{SOURCE0}\n%endif\n%prep"
     ))  # fmt: skip
     write_spec(root, "user", "with-deps")
     # not known to need trivial: built alone, then again after it, and what needs it skipped meanwhile
@@ -336,6 +341,7 @@ def should_build_again_after_dynamic_buildrequires_on_ours(root: Path) -> None:
     assert "↻ with-deps: " in output
     assert "- user skipped, needs with-deps" in output
     assert [line.split(" built")[0] for line in results(output) if line[0] == "✓"] == [
+        "✓ macros",
         "✓ trivial",
         "✓ with-deps",
         "✓ user",
