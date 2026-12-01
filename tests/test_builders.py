@@ -99,8 +99,6 @@ def should_refuse_on_the_builder_the_lock_changes_locked_forbids(
 ) -> None:
     copy_project(builder / builders.ROOT / Project.find().id, build_environment)
     assert xcraft("build", "--ids")[0] == 0
-    code, output = xcraft("build", "trivial", "--locked")
-    assert code == 0, output
     # bc to lock
     (root / "xcraft.toml").write_text(f'{TOML}\n[publish]\nextra = ["bc"]\n')
     files = {path: path.read_text() for path in (root / "xcraft.lock", root / "xcraft.builds")}

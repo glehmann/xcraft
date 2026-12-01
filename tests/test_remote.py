@@ -1300,29 +1300,15 @@ def ccache_hits(cache: Path) -> int:
     return stats["direct_cache_hit"] + stats["preprocessed_cache_hit"]
 
 
-def _ci(root: Path, monkeypatch: pytest.MonkeyPatch, build_signer: tuple[str, Path]) -> list[str]:
-    """Configure the project like CI, with the key of the builds of the storage, and return the options to push."""
-    (root / "xcraft.toml").write_text(unsigned(REMOTE))
-    monkeypatch.setenv("GNUPGHOME", str(build_signer[1]))
-    return ["--key", build_signer[0]]
-
-
-def _developer(root: Path, *_: object) -> list[str]:
-    """Configure the project like a developer's, trusting no build key but theirs, and return the options to push."""
-    (root / "xcraft.toml").write_text(re.sub(r"trusted_keys = \[.*?\]", "trusted_keys = []", unsigned(REMOTE)))
-    create_dev_key(Project.find(), "Developer <dev@example.com>")
-    return []
-
-
-@pytest.mark.parametrize("signing", [_ci, _developer])
-def should_share_compiler_caches_through_the_storage(
+def should_share_compiler_caches_through_the_storage(  # noqa: PLR0915
     root: Path,
     monkeypatch: pytest.MonkeyPatch,
     build_signer: tuple[str, Path],
     caplog: pytest.LogCaptureFixture,
-    signing: Callable[[Path, pytest.MonkeyPatch, tuple[str, Path]], list[str]],
 ) -> None:
-    options = signing(root, monkeypatch, build_signer)
+    (root / "xcraft.toml").write_text(unsigned(REMOTE))
+    monkeypatch.setenv("GNUPGHOME", str(build_signer[1]))
+    options = ["--key", build_signer[0]]  # like CI, with the key of the builds of the storage
     write_spec(root, "compiled", files="/usr/lib/compiled/t.o")
     spec = root / "base/compiled/compiled.spec"
     build = "%build\necho 'int f(void) { return 0; }' > t.c\ngcc -c t.c -o t.o\n"
@@ -1386,6 +1372,11 @@ def should_share_compiler_caches_through_the_storage(
         spec.write_text(re.sub(r"Release: \d+", f"Release: {release}", spec.read_text()))
         assert xcraft("build", "compiled", *options)[0] == 0
         assert ccache_hits(cache) == hits
+    # signed by a developer's key, trusting no build key but theirs
+    (root / "xcraft.toml").write_text(re.sub(r"trusted_keys = \[.*?\]", "trusted_keys = []", unsigned(REMOTE)))
+    assert xcraft("push", "ccache", "compiled", "--to", "main") == (0, "↑ compiled\n1 pushed\n")
+    shutil.rmtree(cache)
+    assert xcraft("fetch", "ccache", "compiled") == (0, "↓ compiled\n1 fetched\n")
     # of its release only: the branches of another one build other packages
     toml = root / "xcraft.toml"
     toml.write_text(toml.read_text().replace('release = "9.0"', 'release = "9.1"'))

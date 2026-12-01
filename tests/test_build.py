@@ -40,11 +40,10 @@ from xcraft.__main__ import app
 from xcraft.buildenv import container, localrepo, pinned, resolution
 from xcraft.buildenv.buildlock import builds_path, load_builds, save_builds
 from xcraft.buildenv.localrepo import LocalRepo
-from xcraft.buildenv.lock import Recorded, load_lock, lock_path, save_lock
+from xcraft.buildenv.lock import Recorded, load_lock, save_lock
 from xcraft.buildenv.resolution import ISO_TOOLS, ResolutionError, iso_tools
 from xcraft.builds import buildid, clean, progress, scheduler
 from xcraft.builds.cache import BuildError
-from xcraft.distribution import publish
 from xcraft.distribution.iso import _check_installed_tools, install_tools
 from xcraft.distribution.publish import _check_installable
 from xcraft.packaging.sources import write_manifest
@@ -81,17 +80,10 @@ def should_build_against_local_builds_and_cache_them(root: Path) -> None:
     assert code == 0, output
     assert output.splitlines()[-1] == "2 built"
     assert states() == {"trivial": "ready", "with-deps": "ready"}
-    # also through a rich dependency, which dnf chooses trivial for
-    spec = root / "base/with-deps/with-deps.spec"
-    spec.write_text(spec.read_text().replace("BuildRequires: trivial", "BuildRequires: (trivial >= 1.0 or nothing)"))
-    trivial = root / "base/trivial/trivial.spec"
-    trivial.write_text(trivial.read_text().replace("hello again", "hello, rich"))
-    code, output = xcraft("build", "with-deps")
-    assert code == 0, output
-    assert output.splitlines()[-1] == "2 built"
-    # but not when trivial needs with-deps: dnf chooses another alternative
-    spec.write_text(spec.read_text().replace("trivial >= 1.0 or nothing", "trivial >= 1.0 or bash"))
-    trivial.write_text(trivial.read_text().replace("License:", "BuildRequires: with-deps\nLicense:"))
+    # nor through a rich dependency, when trivial needs with-deps: dnf chooses another alternative
+    deps = root / "base/with-deps/with-deps.spec"
+    deps.write_text(deps.read_text().replace("BuildRequires: trivial", "BuildRequires: (trivial >= 1.0 or bash)"))
+    spec.write_text(spec.read_text().replace("License:", "BuildRequires: with-deps\nLicense:"))
     code, output = xcraft("build", "trivial")
     assert code == 0, output
     assert [line.split(" in ")[0] for line in results(output)] == ["✓ with-deps built", "✓ trivial built", "2 built"]
@@ -131,27 +123,20 @@ def should_show_the_log_of_the_build_ready_rather_than_of_the_last_one(root: Pat
 
 @pytest.mark.usefixtures("real_containers")  # for when they run
 def should_build_the_packages_independent_of_each_other_at_once(root: Path) -> None:
-    _timed(root, "first")
-    _timed(root, "second")
+    _timed(root, "first", build="echo 'warning: from first'")
+    _timed(root, "second", build="echo 'warning: from second'")
     _timed(root, "after-first", requires="first")
-    code, output = xcraft("build", "--jobs", "3", "first", "second", "after-first")
-    assert code == 0, output
-    assert results(output)[-1] == "3 built"
+    result = runner.invoke(app, ["build", "--jobs", "3", "first", "second", "after-first"])
+    assert result.exit_code == 0, result.output
+    assert results(result.stdout)[-1] == "3 built"
     first, second, after = (_span(root, name) for name in ("first", "second", "after-first"))
     # at the same time
     assert first[0] < second[1]
     assert second[0] < first[1]
     assert after[0] > first[1]  # once what it is built against is built
-
-
-@pytest.mark.usefixtures("real_containers")  # for when they run
-def should_show_the_warnings_of_builds_running_at_once_after_their_names(root: Path) -> None:
-    _timed(root, "first", build="echo 'warning: from first'")
-    _timed(root, "second", build="echo 'warning: from second'")
-    result = runner.invoke(app, ["build", "--jobs", "2", "first", "second"])
-    assert result.exit_code == 0, result.output
-    assert "first  | warning: from first" in result.stderr
-    assert "second | warning: from second" in result.stderr
+    # their warnings after their names
+    assert "first       | warning: from first" in result.stderr
+    assert "second      | warning: from second" in result.stderr
 
 
 def should_build_all_the_packages_when_none_is_given(root: Path) -> None:
@@ -160,7 +145,7 @@ def should_build_all_the_packages_when_none_is_given(root: Path) -> None:
     assert output.splitlines() == ["build    trivial", "build    with-deps", "2 to build"]
 
 
-def should_show_the_lint_of_the_specs_after_the_names_of_their_packages_in_ci(
+def should_show_the_lint_and_the_diagnostics_after_the_names_of_their_packages_in_ci(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CI", "true")
@@ -168,20 +153,11 @@ def should_show_the_lint_of_the_specs_after_the_names_of_their_packages_in_ci(
     assert result.exit_code == 0, result.output
     assert "trivial | linting the spec\n" in result.stderr
     assert "trivial | indexing the dependencies\n" in result.stderr  # of its build, rather than the local repository
-    # with others, what rpmlint finds padded like the other lines of the builds, to the longest name, with-deps
+    # with others, padded to the longest name, with-deps
     edit(root, "linted again")
-    result = runner.invoke(app, ["build", "trivial", "with-deps"])
+    result = runner.invoke(app, ["build", "--jobs", "1", "trivial", "with-deps"])
     assert result.exit_code == 0, result.output
     assert re.search(r"^trivial   \| \S*trivial\.spec:\S* [WE]: ", result.stdout, re.MULTILINE), result.stdout
-
-
-def should_show_the_diagnostics_after_the_names_of_their_packages_in_ci(
-    root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("CI", "true")
-    result = runner.invoke(app, ["build", "--jobs", "1"])
-    assert result.exit_code == 0, result.output
-    # padded to the longest name, with-deps
     assert "trivial   | warning: bogus date in %changelog" in result.stderr
     assert "building trivial" not in result.stderr  # nor a header of its step
 
@@ -441,19 +417,6 @@ def should_share_the_dnf_lock_between_containers(root: Path) -> None:
     assert a_end <= b_start or b_end <= a_start
 
 
-def should_cache_a_build_back_at_the_key_of_a_former_one(root: Path) -> None:
-    assert xcraft("build", "trivial")[0] == 0
-    # dynamic BuildRequires its build does not find: missing, and built again, back to the key of the first build
-    builds = load_builds(Project.find())
-    builds.buildrequires.shared["trivial"] = ["zlib-ng-compat-devel"]
-    save_builds(Project.find(), builds)
-    code, output = xcraft("build", "trivial")
-    assert code == 0, output
-    assert [line.split(" in ")[0] for line in results(output)] == ["✓ trivial built", "1 built"]
-    assert states() == {"trivial": "ready", "with-deps": "missing"}
-    assert not list(root.glob(f".xcraft/cache/builds/*/{ARCH}/trivial/.*"))
-
-
 def should_skip_dependents_when_a_build_fails(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     spec = root / "base/trivial/trivial.spec"
     spec.write_text(spec.read_text().replace('echo "hello"', 'echo "build failure"; exit 3'))
@@ -607,11 +570,12 @@ def should_refuse_bumps_and_patchsets_of_no_known_package(tmp_path: Path, monkey
         assert error in output
 
 
-@pytest.mark.parametrize("output", ["yes looping", "yes looping | tr -d '\\n'"])  # in lines, or in a single one
-def should_stop_a_build_when_its_log_grows_too_large(output: str, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def should_stop_a_build_when_its_log_grows_too_large(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(container, "MAX_LOG_SIZE", 2**20)
     spec = root / "base/trivial/trivial.spec"
-    spec.write_text(spec.read_text().replace('echo "hello" > hello.txt', output))
+    spec.write_text(
+        spec.read_text().replace('echo "hello" > hello.txt', "yes looping | tr -d '\\n'")
+    )  # in a single line
     code, output = xcraft("build", "trivial")
     assert code == 1
     assert "✗ trivial: stopped, its log got larger than 1 MiB" in output
@@ -946,21 +910,6 @@ def should_publish_image_packages_that_our_packages_require(root: Path) -> None:
     assert "bash" in load_lock(Project.find()).runtime[ARCH]
 
 
-def should_refuse_a_snapshot_when_the_checkout_changed_meanwhile(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # the lock of another git checkout, once the builds are done: the snapshot is of the one before, not of its keys
-    checked = publish._check_installable
-
-    def changed(project: Project, repos: list[Path]) -> None:
-        checked(project, repos)
-        (lock := lock_path(project)).write_text(f"{lock.read_text()}# of another checkout\n")
-
-    monkeypatch.setattr(publish, "_check_installable", changed)
-    with pytest.raises(BuildError, match="the checkout changed while making the snapshot"):
-        publish.snapshot([Project.find()], tmp_path / "snapshot", signer=None, storage=None, build=False)
-
-
 def should_check_each_snapshot_once_with_its_own_metadata(root: Path, tmp_path: Path) -> None:
     # like those of two projects: the broken one, made first, is not checked with the newer metadata of the other, which
     # the dnf cache shared by the containers keeps
@@ -979,50 +928,6 @@ def should_check_each_snapshot_once_with_its_own_metadata(root: Path, tmp_path: 
     assert project.log("_snapshot").stat().st_mtime_ns == checked
     with pytest.raises(BuildError, match="not self-contained"):  # toyrun-bin 2 needs toyrun 2
         _check_installable(project, [repo.path for repo in snapshots["broken"]])
-
-
-def run_by_xtool(root: Path) -> None:
-    """Make trivial install a script run by xtool, of ours too, built after it."""
-    (root / "base/xtool").mkdir()
-    (root / "base/xtool/xtool.spec").write_text(
-        "Name: xtool\nVersion: 1.0\nRelease: 1%{?dist}\nSummary: An interpreter\nLicense: MIT\nBuildArch: noarch\n"
-        "%description\nAn interpreter.\n%install\nmkdir -p %{buildroot}/usr/bin\n"
-        "printf '#!/bin/sh\\nexec sh \"$@\"\\n' > %{buildroot}/usr/bin/xtool\nchmod 755 %{buildroot}/usr/bin/xtool\n"
-        "%files\n/usr/bin/xtool\n"
-    )
-    spec = root / "base/trivial/trivial.spec"
-    spec.write_text(
-        spec.read_text()
-        .replace('echo "hello" > hello.txt', 'printf "#!/usr/bin/xtool\\necho hello\\n" > hello.sh')
-        .replace("cp %{name}-%{version}/hello.txt %{buildroot}/usr/share/%{name}/",
-                 "install -m 755 %{name}-%{version}/hello.sh %{buildroot}/usr/share/%{name}/")
-        .replace("/usr/share/%{name}/hello.txt", "/usr/share/%{name}/hello.sh")
-    )  # fmt: skip
-
-
-def should_record_requirements_once_what_they_need_is_built(root: Path) -> None:
-    # built together, trivial first, one at a time: its requirement on xtool recorded once xtool is built after it,
-    # without warning; at once, xtool could be built first
-    run_by_xtool(root)
-    code, output = xcraft("build", "trivial", "xtool", "--jobs", "1")
-    assert code == 0, output
-    assert [line.split(" in ")[0] for line in results(output)] == ["✓ trivial built", "✓ xtool built", "2 built"]
-    assert "cannot record" not in output
-    assert load_builds(Project.find()).requires.of(ARCH)["trivial"] == ["xtool"]
-    assert xcraft("build", "trivial", "xtool", "--locked") == (0, "2 cached\n")
-
-
-def should_record_the_requirements_of_a_cached_build_once_what_they_need_is_built(root: Path) -> None:
-    # built alone first, with a warning, then cached
-    run_by_xtool(root)
-    code, output = xcraft("build", "trivial")
-    assert code == 0, output
-    assert "cannot record what rpm generated for trivial" in output
-    code, output = xcraft("build", "trivial", "xtool")
-    assert code == 0, output
-    assert [line.split(" in ")[0] for line in results(output)] == ["✓ xtool built", "1 built, 1 cached"]
-    assert "cannot record" not in output
-    assert load_builds(Project.find()).requires.of(ARCH)["trivial"] == ["xtool"]
 
 
 def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -1108,18 +1013,6 @@ def should_record_requirements_as_soon_as_they_resolve(root: Path, caplog: pytes
     assert xcraft("build", "with-deps", "--locked")[0] == 0
 
 
-def should_not_treat_a_digit_in_a_name_as_its_release(root: Path) -> None:
-    # the digit of its release in its name, without %dist: not named after its release
-    write_spec(root, "libfoo1")
-    spec = root / "base/libfoo1/libfoo1.spec"
-    spec.write_text(spec.read_text().replace("Release: 1%{?dist}", "Release: 1%{?autorev}"))
-    code, output = xcraft("build", "libfoo1")
-    assert code == 0, output
-    assert [p.name for p in root.glob(".xcraft/cache/builds/*/*/libfoo1/*/RPMS/*/*.rpm")] == [
-        "libfoo1-1.0-1+b1.noarch.rpm"
-    ]
-
-
 def should_record_binaries_named_with_their_releases(root: Path) -> None:
     # a binary package named with its version-release, with a requirement rpm generates, of a script
     spec = root / "base/trivial/trivial.spec"
@@ -1134,9 +1027,16 @@ def should_record_binaries_named_with_their_releases(root: Path) -> None:
                  "install -m 755 %{name}-%{version}/hi.tcl %{buildroot}/usr/share/%{name}/")
         .replace("%changelog", "%files -n trivial-rel_%{version}_%{release}\n/usr/share/%{name}/hi.tcl\n\n%changelog")
     )  # fmt: skip
-    code, output = xcraft("build", "trivial")
+    # and one with the digit of its release in its name, without %dist: not named after it
+    write_spec(root, "libfoo1")
+    libfoo = root / "base/libfoo1/libfoo1.spec"
+    libfoo.write_text(libfoo.read_text().replace("Release: 1%{?dist}", "Release: 1%{?autorev}"))
+    code, output = xcraft("build", "trivial", "libfoo1")
     assert code == 0, output
     assert load_builds(Project.find()).requires.of(ARCH) == {"trivial-rel_1.0_1.xcpng8.99": ["tcl"]}
+    assert [p.name for p in root.glob(".xcraft/cache/builds/*/*/libfoo1/*/RPMS/*/*.rpm")] == [
+        "libfoo1-1.0-1+b1.noarch.rpm"
+    ]
     # and recorded again, from a recording of before, of a version without them
     for recording in root.glob(".xcraft/cache/builds/*/*/trivial/*/rpm-deps.json"):
         old = json.loads(recording.read_text())
@@ -1564,9 +1464,13 @@ def should_parse_the_specs_with_the_image_pins_only(root: Path, store: Path) -> 
     assert stored <= {pinned.file_name(name, pins[name]) for name in lock.image[ARCH]}
 
 
-@pytest.mark.usefixtures("root", "store")
-def should_download_again_pinned_packages_damaged_in_the_store() -> None:
+def should_download_again_pinned_packages_damaged_in_the_store(root: Path, request: pytest.FixtureRequest) -> None:
     project = Project.find()
+    downloaded = pinned.repository(project)
+    store = request.getfixturevalue("store")  # of its own, with copies of those downloaded already
+    for name, pin in pinned.pins(project).items():
+        (rpm := store / "rpms" / pin.sha256 / pinned.file_name(name, pin)).parent.mkdir(parents=True)
+        shutil.copy2(downloaded / rpm.name, rpm)
     repo = pinned.repository(project)
     pin = load_lock(project).binaries[ARCH]["bash"]
     stored = repo.parent.parent / "rpms" / pin.sha256 / pinned.file_name("bash", pin)

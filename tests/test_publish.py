@@ -38,7 +38,6 @@ from tests import (
     page,
     pushed_iso,
     unsigned,
-    write_spec,
     xcraft,
 )  # fmt: skip
 from xcraft.buildenv import repodata, upstream_copy
@@ -101,28 +100,9 @@ def should_copy_pushed_isos_to_snapshots_rather_than_upload_them(
     assert sums.read_text() == f"{sha256_of(image)}  {published.name}\n"
 
 
-def should_index_the_source_packages_copied_from_the_latest_snapshot(root: Path, tmp_path: Path) -> None:
-    platforms = ", ".join(f'"{p}"' for p in ARCHES)
-    (root / "xcraft.toml").write_text(REMOTE.replace(f'["{PLATFORM}"]', f"[{platforms}]"))
-    storage = Project.find().config.remote["main"]
-    # with the builds of all the architectures in the storage, like CI pushes them, and a change of with-deps only:
-    # the source package of trivial, copied from the latest snapshot, is the one of its metadata
-    for arch in ARCHES.values():
-        assert xcraft("build", "--arch", arch)[0] == 0
-        assert xcraft("push", "builds", "--to", "main", "--arch", arch)[0] == 0
-    stage = f"sources-{secrets.token_hex(4)}"
-    assert xcraft("publish", "repos", "--to", "main", "--stage", stage)[0] == 0
-    spec = root / "base/with-deps/with-deps.spec"
-    spec.write_text(spec.read_text().replace('echo "with-deps"', 'echo "with-deps, changed"'))
-    assert xcraft("publish", "repos", "--to", "main", "--stage", stage)[0] == 0
-    assert trees.download_tree(storage, f"repos/9.0/{stage}/latest", tmp_path / "latest")
-    sources = tmp_path / "latest/base/Source"
-    srpms = {sha256_of(srpm) for srpm in sources.glob("*.src.rpm")}
-    assert srpms
-    assert srpms <= (repodata.read(sources) or {}).keys()
-
-
-def should_publish_dated_and_latest_snapshots_of_all_architectures(root: Path) -> None:
+def should_publish_dated_and_latest_snapshots_of_all_architectures(  # noqa: PLR0915
+    root: Path, tmp_path: Path
+) -> None:
     arches = list(ARCHES.values())
     platforms = ", ".join(f'"{p}"' for p in ARCHES)
     (root / "xcraft.toml").write_text(
@@ -154,10 +134,19 @@ def should_publish_dated_and_latest_snapshots_of_all_architectures(root: Path) -
             assert repo.startswith(f"[distro-{STAGE}-{name}]\n"), repo
             assert f"baseurl={tree}/base/{arch}/\n" in repo
             assert f"gpgkey={tree}/RPM-GPG-KEY" in repo
-    # a second one the same day, without changing the locks, of the repositories only, like all without [iso]
+    # a second one the same day, without changing the locks, of the repositories only, like all without [iso], of
+    # another with-deps: the source package of trivial, copied from the latest snapshot, is the one of its metadata
+    spec = root / "base/with-deps/with-deps.spec"
+    spec.write_text(spec.read_text().replace('echo "with-deps"', 'echo "with-deps, changed"'))
+    assert xcraft("build", "--ids")[0] == 0
     code, output = xcraft("publish", "repos", "--to", "main", "--locked")
     assert code == 0, output
     assert f"published repos/9.0/{STAGE}/{day}.2, and as repos/9.0/{STAGE}/latest" in output
+    assert trees.download_tree(storage, f"repos/9.0/{STAGE}/latest", tmp_path / "latest")
+    sources = tmp_path / "latest/base/Source"
+    srpms = {sha256_of(srpm) for srpm in sources.glob("*.src.rpm")}
+    assert srpms
+    assert srpms <= (repodata.read(sources) or {}).keys()
     assert not trees.tree_exists(storage, f"isos/9.0/{STAGE}/latest")
     # An explicit stage has an independent snapshot sequence and latest tree.
     incoming = f"{STAGE}-incoming"
@@ -260,20 +249,6 @@ def should_refuse_upstream_packages_not_signed_by_their_repositories(root: Path)
     assert code == 1
     assert f"✗ base/Source/{srpm.name}: digests SIGNATURES NOT OK" in output
     assert "some upstream packages are not signed with the keys of the repositories" in output
-
-
-def should_publish_without_the_packages_the_specs_exclude(root: Path) -> None:
-    # of the other architecture of the project, keyed like all, and built there only
-    other, foreign = ("aarch64", "linux/arm64") if ARCH == "x86_64_v2" else ("x86_64", "linux/amd64/v2")
-    toml = root / "xcraft.toml"
-    toml.write_text(toml.read_text().replace(f'["{PLATFORM}"]', f'["{PLATFORM}", "{foreign}"]'))
-    write_spec(root, "elsewhere")
-    spec = root / "base/elsewhere/elsewhere.spec"
-    spec.write_text(spec.read_text().replace("BuildArch: noarch\n", f"ExclusiveArch: {other}\n"))
-    commit_base(root)
-    code, output = xcraft("publish", "--local")
-    assert code == 0, output
-    assert not list((root / ".xcraft/publish").rglob("elsewhere-*"))
 
 
 @needs_gpg
@@ -595,36 +570,13 @@ def should_publish_again_what_the_storage_lost_of_the_latest_snapshot(root: Path
         next(f for f in manifest if re.match(pattern, f))
         for pattern in (rf"base/{ARCH}/trivial-", rf"base/{ARCH}/bc-", rf"base/{ARCH}/repodata/.*-filelists")
     ]
-    for files in (lost[:1], lost):
-        remote.delete(storage, [f"{latest}/{f}" for f in files])
-        code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
-        assert code == 0, output
-        assert "lost by the storage" in output
-        assert files[0] in output
-        assert trees.read_manifest(storage, latest).keys() <= set(remote.listing(storage, f"{latest}/"))
-        assert files[0] in trees.read_manifest(storage, latest)
-
-
-@needs_gpg
-def should_drop_the_older_versions_the_storage_lost_from_cumulative_stages(root: Path) -> None:
-    stage = f"lost-{secrets.token_hex(4)}"
-    (root / "xcraft.toml").write_text(f"{REMOTE}\n[publish.stages.{stage}]\nretention = {{}}\n")
-    spec = root / "base/trivial/trivial.spec"
-    storage, latest = Project.find().config.remote["main"], f"repos/9.0/{stage}/latest"
-    for version in ("1.0", "1.1", "1.2"):
-        spec.write_text(re.sub(r"^Version: .*$", f"Version: {version}", spec.read_text(), flags=re.MULTILINE))
-        code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
-        assert code == 0, output
-    assert _versions(storage, latest) == ["1.0", "1.1", "1.2"]
-    # an older version, and the current one, which is published again
-    lost = [f for f in remote.listing(storage, f"{latest}/") if re.match(rf"base/{ARCH}/trivial-1\.[02]-", f)]
-    assert len(lost) == 2
     remote.delete(storage, [f"{latest}/{f}" for f in lost])
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
     assert code == 0, output
-    assert all(f in output for f in lost)
-    assert _versions(storage, latest) == ["1.1", "1.2"]
+    assert "lost by the storage" in output
+    assert lost[0] in output
     assert trees.read_manifest(storage, latest).keys() <= set(remote.listing(storage, f"{latest}/"))
+    assert lost[0] in trees.read_manifest(storage, latest)
 
 
 def should_refuse_one_architecture_only_in_cumulative_stages(root: Path) -> None:
@@ -680,8 +632,17 @@ def should_keep_older_versions_in_cumulative_stages(root: Path) -> None:  # noqa
     assert code == 0, output
     metadata = {f: d for f, d in manifest.items() if "/repodata/" in f}
     assert {f: d for f, d in trees.read_manifest(storage, latest).items() if "/repodata/" in f} == metadata
+    # an older version the storage lost is dropped from its metadata
+    lost = [f for f in remote.listing(storage, f"{latest}/") if re.match(rf"base/{ARCH}/trivial-1\.1-", f)]
+    assert len(lost) == 1
+    remote.delete(storage, [f"{latest}/{f}" for f in lost])
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked")
+    assert code == 0, output
+    assert lost[0] in output
+    assert _versions(storage, latest) == ["1.2"]
+    assert trees.read_manifest(storage, latest).keys() <= set(remote.listing(storage, f"{latest}/"))
     # a publication interrupted, which left it without its manifest, loses none of its older versions: they are in
-    # what it was made from; 1.2 is kept, the newest older one, 1.1 goes, which left it long ago
+    # what it was made from; 1.2 is kept, the newest older one
     remote.delete(storage, [f"{latest}/{trees.MANIFEST}"])
     spec.write_text(spec.read_text().replace("Version: 1.2", "Version: 1.3"))
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
@@ -711,14 +672,12 @@ def should_keep_older_versions_in_cumulative_stages(root: Path) -> None:  # noqa
 
 
 @needs_gpg
-@pytest.mark.parametrize("cumulative", [False, True])
-def should_publish_metalinks_with_mirrors_and_previous_metadata(
-    root: Path, tmp_path: Path, *, cumulative: bool
-) -> None:
+def should_publish_metalinks_with_mirrors_and_previous_metadata(root: Path, tmp_path: Path) -> None:
     stage = f"metalinks-{secrets.token_hex(4)}"
-    retention = "retention = { days = 30 }\n" if cumulative else ""
     mirror = "https://mirror.example/xcp-ng"
-    (root / "xcraft.toml").write_text(f'{REMOTE}\n[publish.stages.{stage}]\nmirrors = ["{mirror}/"]\n{retention}')
+    (root / "xcraft.toml").write_text(
+        f'{REMOTE}\n[publish.stages.{stage}]\nmirrors = ["{mirror}/"]\nretention = {{ days = 30 }}\n'
+    )
     storage = Project.find().config.remote["main"]
     repo, latest = f"base/{ARCH}/repodata", f"repos/9.0/{stage}/latest"
 

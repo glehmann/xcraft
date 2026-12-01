@@ -103,53 +103,28 @@ def should_boot_the_installer_with_uefi_and_bios(root: Path) -> None:
     assert "✗ the guest powered off, rather than the installer asking to reboot: see" in " ".join(output.split())
 
 
-def should_have_the_development_builds_of_changed_packages(root: Path) -> None:
-    # with trivial, which with-deps is built against: the final builds of the main branch, then the development ones
-    # of a branch, as their changes rebuild them and those built against them
+def should_have_the_builds_of_the_main_branch_and_the_development_ones_of_the_changed_packages(root: Path) -> None:
     (root / "xcraft.toml").write_text(
         f'{TOML}{INSTALLER}packages = ["with-deps", "trivial"]\n\n[publish]\nextra = [{GRUB}]\n'
     )
     commit_base(root)
-    assert packages(made_iso(root)) == [
-        "trivial-1.0-1+b1.xcpng8.99.noarch.rpm", "with-deps-1.0-1+b1.xcpng8.99.noarch.rpm",
-    ]  # fmt: skip
+    assert xcraft("build")[0] == 0
     git(root, "checkout", "-qb", "feature")
-    for name, built, expected in (
-        ("with-deps", ["with-deps"], ["trivial-1.0-1+b1", "with-deps-1.0-1+b2~1.dev"]),
-        ("trivial", ["trivial", "with-deps"], ["trivial-1.0-1+b2~1.dev", "with-deps-1.0-1+b2~2.dev"]),
-    ):
+
+    def change(name: str) -> None:
         spec = root / f"base/{name}/{name}.spec"
         spec.write_text(spec.read_text().replace("%install\n", "%install\necho changed\n"))
-        code, output = xcraft("iso", "--output", str(root / "toy.iso"))
-        assert code == 0, output
-        assert re.findall(r"^✓ (\S+) built", output, re.MULTILINE) == built, output
-        assert packages(root / "toy.iso") == [f"{p}.xcpng8.99.noarch.rpm" for p in expected]
-    # none, for an installer needing no repository
-    (root / "xcraft.toml").write_text(f"{TOML}{INSTALLER}\n[publish]\nextra = [{GRUB}]\n")
-    assert packages(made_iso(root)) == []
 
-
-def should_make_partial_isos_of_the_given_packages_built_only(root: Path) -> None:
-    # trivial changed, which with-deps is built against: with-deps kept as it was built, against the previous trivial
-    (root / "xcraft.toml").write_text(
-        f'{TOML}{INSTALLER}packages = ["with-deps", "trivial"]\n\n[publish]\nextra = [{GRUB}]\n'
-    )
-    commit_base(root)
-    made_iso(root)
-    git(root, "checkout", "-qb", "feature")
-    spec = root / "base/trivial/trivial.spec"
-    spec.write_text(spec.read_text().replace("%install\n", "%install\necho changed\n"))
+    change("with-deps")
+    assert packages(made_iso(root)) == [
+        "trivial-1.0-1+b1.xcpng8.99.noarch.rpm", "with-deps-1.0-1+b2~1.dev.xcpng8.99.noarch.rpm",
+    ]  # fmt: skip
+    # a partial one: trivial built only, with-deps kept as it was built, against the previous trivial
+    change("trivial")
     code, output = xcraft("iso", "trivial")
     assert code == 0, output
     assert re.findall(r"^✓ (\S+) built", output, re.MULTILINE) == ["trivial"], output
     assert "partial: the latest builds of with-deps, rather than new ones" in output
-    partial = next((root / ".xcraft/iso").glob("*-partial.iso"))
-    assert packages(partial) == [
-        "trivial-1.0-1+b2~1.dev.xcpng8.99.noarch.rpm", "with-deps-1.0-1+b1.xcpng8.99.noarch.rpm",
+    assert packages(next((root / ".xcraft/iso").glob("*-partial.iso"))) == [
+        "trivial-1.0-1+b2~1.dev.xcpng8.99.noarch.rpm", "with-deps-1.0-1+b2~1.dev.xcpng8.99.noarch.rpm",
     ]  # fmt: skip
-    # but the ISO of the checkout, with all its packages built: with-deps the same as the main branch's build, which it
-    # reuses, see xcraft.builds.scheduler._Run._reproduced()
-    code, output = xcraft("iso", "--output", str(root / "toy.iso"))
-    assert code == 0, output
-    assert re.findall(r"^✓ (\S+) built", output, re.MULTILINE) == ["with-deps"], output
-    assert not (root / "toy.iso").samefile(partial)

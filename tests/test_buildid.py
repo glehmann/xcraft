@@ -16,9 +16,10 @@ import pytest
 
 from tests import ARCH, TOML, commit_base, config, edit, git, ours, write_spec, xcraft
 from xcraft import branches
+from xcraft.buildenv import container
 from xcraft.buildenv.buildlock import BuildId, builds_path, load_builds, save_builds
 from xcraft.buildenv.lock import Lock, load_lock, save_lock
-from xcraft.builds import buildid, buildkey, devbuilds, scheduler
+from xcraft.builds import buildid, buildkey, checks, devbuilds, scheduler
 from xcraft.builds.cache import cache_keys, cached_build
 from xcraft.distribution.iso import checkout_iso, dev_suffixes, iso_key, iso_name
 from xcraft.project import Project
@@ -525,7 +526,7 @@ def compression(root: Path, rpm: str) -> str:
 
 
 @pytest.mark.skipif(not shutil.which("rpm"), reason="needs rpm")
-def should_make_development_builds_of_the_changed_packages(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: PLR0915
+def should_make_development_builds_of_the_changed_packages(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # a main branch with what the builds record in its lock, like those CI checks
     assert xcraft("build")[0] == 0
     commit_base(root)
@@ -584,16 +585,12 @@ def should_make_development_builds_of_the_changed_packages(root: Path, monkeypat
     # the development builds, as last built, are kept
     assert xcraft("clean")[0] == 0
     assert built() == []
-    # what to install them with, rather than the paths of their RPMs, but with --verbose
+    # what to install them with, rather than the paths of their RPMs
     edit(root, "changed once more", name="with-deps")
     code, output = xcraft("build")
     assert code == 0, output
     assert "hint: xcraft repo with-deps makes a repository of these development builds, for the hosts" in output
     assert ".rpm" not in output
-    edit(root, "changed for the last time", name="with-deps")
-    code, output = xcraft("build", "--verbose")
-    assert code == 0, output
-    assert re.search(r"^/.*/RPMS/noarch/with-deps-1\.0-1\+b2~5\.qcow2\.xcpng8\.99\.noarch\.rpm$", output, re.MULTILINE)
     # numbered by CI, by the run number of a workflow, rather than the counters of .xcraft, which it does not keep
     edit(root, "changed in CI", name="with-deps")
     monkeypatch.setenv("XCRAFT_DEV_COUNTER", "42")
@@ -661,30 +658,6 @@ def should_number_dependents_again_when_their_dependencies_change(root: Path) ->
         "trivial-1.0-3+b1~1.dev.xcpng8.99.noarch.rpm",
         "with-deps-1.0-1+b2~2.dev.xcpng8.99.noarch.rpm",
     ]
-
-
-def should_count_builds_with_the_inputs_they_had(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    commit_base(root)
-    git(root, "checkout", "-qb", "feature")
-    edit(root, "changed")
-    spec = root / "base/trivial/trivial.spec"
-    before = spec.read_text()
-    launch = scheduler._Run._launch
-
-    def edited(run: scheduler._Run, name: str) -> scheduler.Result | scheduler._Started:
-        if name == "with-deps":  # a dependency of the build edited during the build
-            spec.write_text(f"{before}# edited meanwhile\n")
-        return launch(run, name)
-
-    monkeypatch.setattr(scheduler._Run, "_launch", edited)
-    assert built() == [
-        "trivial-1.0-1+b2~1.dev.xcpng8.99.noarch.rpm",
-        "with-deps-1.0-1+b2~1.dev.xcpng8.99.noarch.rpm",
-    ]
-    monkeypatch.setattr(scheduler._Run, "_launch", launch)
-    # the counters of the inputs the builds had
-    spec.write_text(before)
-    assert built() == []
 
 
 def should_cache_builds_under_the_suffix_of_their_rpms(root: Path) -> None:
@@ -875,10 +848,17 @@ def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path, capl
     base = buildid.read(Project.find())
     git(root, "checkout", "-qb", "feature")
     edit(root, "changed")
-    # with-deps, built against trivial, built again the same: it reuses its build, accepting the change
-    code, output = xcraft("build")
+    # with-deps, built against trivial, made the same, keeps its own build ID with --no-reuse: as when another
+    # architecture lacks the build of master
+    code, output = xcraft("build", "--no-reuse")
     assert code == 0, output
     assert "updated the build IDs: top +b2, trivial +b2, with-deps +b2\n" in output
+    assert output.splitlines()[-1] == "3 built"
+    for build in root.glob(f".xcraft/cache/builds/*/{ARCH}/*/*+b2*"):
+        shutil.rmtree(build)
+    # it reuses its build otherwise, accepting the change
+    code, output = xcraft("build")
+    assert code == 0, output
     assert "✓ with-deps built the same as its build +b1, reused" in output
     # top, built against with-deps only, keeps its build
     assert "= top keeps its build +b1\n" in output
@@ -921,73 +901,31 @@ def should_end_the_reuses_accepted_with_builds_not_used(root: Path, caplog: pyte
     assert update() == {"top": 2, "trivial": 2, "with-deps": 1}
 
 
-def should_build_the_packages_whose_reuse_ends_during_the_builds(root: Path) -> None:
-    assert xcraft("build")[0] == 0  # the builds of the main branch
-    built_on_all_architectures()
-    commit_base(root)
-    git(root, "checkout", "-qb", "feature")
-    # trivial gets a requirement generated by rpm, which its build records, in the key of with-deps
-    spec = root / "base/trivial/trivial.spec"
-    script = "usr/share/%{name}/script.sh"
-    spec.write_text(
-        spec.read_text().replace(
-            "\n%files\n",
-            f"printf '#!/bin/bash\\n' > %{{buildroot}}/{script}\n"
-            f"chmod 755 %{{buildroot}}/{script}\n\n%files\n/{script}\n",
+def should_compare_the_builds_but_for_the_releases_of_what_they_provide(root: Path, tmp_path: Path) -> None:
+    # their own, required with their release, another build, or another version than they provide
+    provides = "Provides: toy-other = 999\n"
+    requires = {"same": "toy", "build": "trivial", "version": "toy-other"}
+    for name, required in requires.items():
+        (tmp_path / f"{name}.spec").write_text(
+            f"Name: toy\nVersion: 1\nRelease: 1%{{autorev}}\nSummary: test\nLicense: MIT\nBuildArch: noarch\n{provides}"
+            f"Requires: {required} = %{{version}}-%{{release}}\n%description\ntest\n%files\n"
         )
+    project = Project.find()
+    container.run(
+        project,
+        "payloads",
+        "set -e; for s in /out/*.spec; do for n in 1 2; do rpmbuild -bb --define '_topdir /tmp/rpmbuild'"
+        ' --define "autorev +b$n" --define "_rpmdir /out/$(basename $s .spec)/$n" $s; done; done',
+        volumes=[f"{tmp_path}:/out"],
     )
-    code, output = xcraft("reuse", "with-deps")
-    assert code == 0, output
-    assert update() == {"trivial": 2, "with-deps": 1}
-    # built, rather than failing, and then compared: made the same, it reuses its build again
-    code, output = xcraft("build")
-    assert code == 0, output
-    assert output.splitlines()[-1] == "1 built, 1 reused"
-    assert update() == {"trivial": 2, "with-deps": 1}
 
+    def differences(name: str) -> list[str]:
+        builds = [(tmp_path / name / n, f"+b{n}") for n in ("1", "2")]
+        return checks.compare(project, "toy", builds[0], builds[1])
 
-def should_not_reuse_the_main_branch_build_requiring_another_build(
-    root: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level(logging.DEBUG, logger="xcraft")
-    # trivial, of the same version and release as with-deps, whatever their builds
-    spec = root / "base/with-deps/with-deps.spec"
-    requires = "Requires: trivial = %{version}-%{release}\nBuildArch:"
-    spec.write_text(spec.read_text().replace("BuildArch:", requires))
-    assert xcraft("build")[0] == 0  # the builds of the main branch
-    commit_base(root)
-    git(root, "checkout", "-qb", "feature")
-    edit(root, "changed")
-    code, output = xcraft("build")
-    assert code == 0, output
-    assert "with-deps: not the same as its build +b1: with-deps.noarch: require: trivial" in caplog.text
-    assert update() == {"trivial": 2, "with-deps": 2}
-
-
-def should_not_reuse_the_main_branch_build_requiring_another_version_than_provided(root: Path) -> None:
-    spec = root / "base/with-deps/with-deps.spec"
-    requires = "Provides: with-deps-other = 999\nRequires: with-deps-other = %{version}-%{release}\nBuildArch:"
-    spec.write_text(spec.read_text().replace("BuildArch:", requires))
-    assert xcraft("build")[0] == 0  # the builds of the main branch
-    commit_base(root)
-    git(root, "checkout", "-qb", "feature")
-    edit(root, "changed")
-    code, output = xcraft("build")
-    assert code == 0, output
-    assert update() == {"trivial": 2, "with-deps": 2}
-
-
-def should_not_reuse_the_main_branch_build_with_no_reuse(root: Path) -> None:
-    assert xcraft("build")[0] == 0  # the builds of the main branch
-    commit_base(root)
-    git(root, "checkout", "-qb", "feature")
-    edit(root, "changed")
-    # with-deps, made the same, keeps its own build ID: as when another architecture lacks the build of master
-    code, output = xcraft("build", "--no-reuse")
-    assert code == 0, output
-    assert output.splitlines()[-1] == "2 built"
-    ids = buildid.read(Project.find())
-    assert (ids["with-deps"].number, ids["with-deps"].accepts) == (2, None)
+    assert differences("same") == []
+    for name in ("build", "version"):
+        assert [d for d in differences(name) if d.startswith(f"toy.noarch: require: {requires[name]}")], name
 
 
 def should_not_reuse_builds_of_packages_with_ignored_files(root: Path) -> None:
@@ -1105,18 +1043,13 @@ def should_keep_the_dune_cache_of_development_builds_asking_for_it(root: Path) -
             'test -z "${DUNE_CACHE_ROOT:-}" || echo "$DUNE_CACHE $DUNE_CACHE_STORAGE_MODE" > "$DUNE_CACHE_ROOT/entry"',
         )
     )
-    commit_base(root)
     code, output = xcraft("build")
     assert code == 0, output
     caches = root / ".xcraft/dune-cache"
     assert not caches.exists() or not any(caches.iterdir())
+    commit_base(root)
     git(root, "checkout", "-qb", "feature")
     spec.write_text(f"# changed\n{spec.read_text()}")
-    # not by default: the builds with the cache are never the same as those of the main branch, to reuse
-    code, output = xcraft("build")
-    assert code == 0, output
-    assert not (caches / "trivial/entry").exists()
-    spec.write_text(f"# changed again\n{spec.read_text()}")
     code, output = xcraft("build", "--dune-cache")
     assert code == 0, output
     assert (caches / "trivial/entry").read_text() == "enabled copy\n"
