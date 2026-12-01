@@ -46,10 +46,11 @@ def verify(
         bool,
         typer.Option(
             "--fix",
-            help="Repair what is broken. In a remote storage: upload the file again from the local caches if they "
-            "have an identical copy, which also repairs its published copies; otherwise delete it, once confirmed "
-            "lost through S3, so that the next push uploads it again. In the local caches: delete it, so that it is "
-            "built or downloaded again.",
+            help="Repair what is broken. In a remote storage: upload the files again from the local caches if they "
+            "have identical copies, which also repairs their published copies; otherwise, once one is confirmed lost "
+            "through S3, delete the whole source archive, build or ISO, so that the next push uploads it again, but of "
+            "a compiler cache, only the entries lost. The published repositories and ISOs are checked, not repaired. "
+            "In the local caches: delete what is broken, so that it is built or downloaded again.",
         ),
     ] = False,
     delete_unreadable: Annotated[

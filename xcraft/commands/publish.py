@@ -13,7 +13,6 @@ from xcraft.builds.cache import cache_keys, cached_build, is_dev_build
 from xcraft.builds.scheduler import update_build_ids
 from xcraft.commands import (
     VERSIONS,
-    Key,
     Locked,
     Maintenance,
     To,
@@ -54,16 +53,30 @@ PublishDev = Annotated[
         show_default=False,
     ),
 ]
+Key = Annotated[
+    str | None,
+    typer.Option(
+        "--key",
+        metavar="FINGERPRINT",
+        envvar="XCRAFT_KEY",
+        help="GPG key to sign with. By default, the developer's key for the dev remote storage, and \\[sign] of "
+        "xcraft.toml, or else the developer's key, for the others and --local.",
+    ),
+]
 DevKey = Annotated[bool, typer.Option("--dev-key", help="Sign with the developer's key, for a test storage.")]
 Stage = Annotated[
     str | None,
-    typer.Option("--stage", help="Stage to publish, like testing or a pull request's; the user name by default."),
+    typer.Option(
+        "--stage",
+        help="Stage to publish, like testing or a pull request's. \\[publish] stage of xcraft.toml by default, or "
+        "else the user name.",
+    ),
 ]
 Summary = Annotated[
     Path | None,
     typer.Option(
         help="Write in this file, as Markdown, where the snapshot is published, how a host uses its repositories, and "
-        "its development builds, like for the comment of a pull request.",
+        "its development builds, like for the comment of a pull request. Not with --local, which publishes nothing.",
         show_default=False,
     ),
 ]
@@ -330,7 +343,7 @@ def isos(
     fetch_only: FetchOnly = False,
     _maintenance: Maintenance = None,
 ) -> None:
-    """Publish signed packages and netinstall ISOs as isos/<release>/<stage>/<date>/, and as the stage's latest ones.
+    """Publish full and netinstall installer ISOs as isos/<release>/<stage>/<date>/, and as the stage's latest ones.
 
     They are made for the architectures with ISOs, like xcraft iso, in the ISO directory of the snapshot, or taken when
     xcraft iso made them, cached or pushed: those of the architectures the host emulates are only taken.

@@ -159,7 +159,7 @@ def boot(
 
     Like xcraft build, the ISO has the development builds of the packages whose build ID is not the main branch's,
     unless --final; with packages, it is a partial one, of those built only, see xcraft iso. It is made on the builder
-    of the architecture, if any, unless --local.
+    of the architecture, if any, unless --local, which --final and --key need then.
 
     The disk persists between runs. The installer VM exits when it requests a reboot, which tells it finished: xcraft vm
     start then boots the installed disk, without the ISO. Use xcraft vm to inspect or stop it. In the foreground, it

@@ -108,11 +108,12 @@ def lock(
     outdated: Annotated[
         bool,
         typer.Option(
-            "--outdated", help="Show the versions --update would change, without changing them, and fail then."
+            "--outdated",
+            help="Show the versions --update would change, without changing them, and fail then. Not with --update.",
         ),
     ] = False,
 ) -> None:
-    """Show the locked upstream packages and the build IDs of ours, or update the upstream ones with --update.
+    """Summarize the locks, update their upstream packages with --update, or check for newer ones with --outdated.
 
     --update takes the latest version all the architectures have, ignoring the release_suffixes of xcraft.toml, whose
     source package is published, looking for them natively, on any machine, and pins its binary packages again by their

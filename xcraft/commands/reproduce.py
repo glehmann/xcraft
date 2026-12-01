@@ -66,7 +66,7 @@ def reproduce(
     is dropped, or kept in .xcraft/reproduce/<package>/again when it differs, which fails. With --times, it is built
     again that many times, until a rebuild differs: some differences come only sometimes.
 
-    On the builder of the architecture, if any, unless --local, like xcraft build.
+    On the builder of the architecture, if any, unless --local, like xcraft build, which --final and --key need then.
     """
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
     if not local and (host := builders.builders().get((project := unprepared_project(packages, arch=arch)).arch)):

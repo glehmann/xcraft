@@ -187,7 +187,7 @@ def build(
     fail the final builds, and only show for the development builds.
 
     The builds of an architecture with a builder, see $XCRAFT_BUILDERS, are made on it, natively, from a copy of the
-    checkout, and copied back, unless --local.
+    checkout, and copied back, unless --local, which --final and --key need then.
     """
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
     if ids:

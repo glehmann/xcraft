@@ -156,8 +156,8 @@ def status(
     unless --final. The states: error (the spec cannot be parsed), building, queued (by a running build, here or on the
     builder of the architecture), untested (built with --nocheck, in the cache, which
     a build without it makes again), ready (built or fetched, in the cache), built there (on the builder, not back yet),
-    fetchable (in the remote storage, which xcraft build fetches, unless --local), outdated (only older versions are),
-    and missing.
+    fetchable (in the remote storage, not asked with --local, for xcraft build to fetch), outdated (only older versions
+    are), and missing.
 
     It changes nothing of the project: the locks, build IDs included, are updated in memory only, for the right build
     keys, and saved by the next command changing the project, which may run meanwhile, like xcraft build --ids, which a

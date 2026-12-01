@@ -114,8 +114,8 @@ def iso(
     With packages, a partial ISO, to iterate quickly: only these packages are built, and the others are their latest
     builds, whatever they are built against, rather than built again; with a name of its own, ending in -partial.
 
-    It is made on the builder of the architecture, if any, unless --local: natively, rather than with the programs of
-    its packages emulated here, then copied back.
+    It is made on the builder of the architecture, if any, unless --local, which --final and --key need then: natively,
+    rather than with the programs of its packages emulated here, then copied back.
     """
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
     project = Project.find(arch)

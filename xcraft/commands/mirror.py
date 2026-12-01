@@ -18,7 +18,12 @@ def mirror(
     dest: Annotated[Path, typer.Argument(help="The directory of the copy, which an rsync module serves.")],
     stage: Annotated[str, typer.Option("--stage", help="The stage to copy.", show_default=False)],
     check: Annotated[
-        bool, typer.Option("--check", help="Check the copy against its manifests, and download the damaged files.")
+        bool,
+        typer.Option(
+            "--check",
+            help="Check the local copy against its manifests, and download again its files missing or damaged, "
+            "rather than copy the latest snapshots. It fails when there were any, even repaired.",
+        ),
     ] = False,
     source: Annotated[StorageName, typer.Option("--from", help="Remote storage to copy from.")] = "main",
 ) -> None:
