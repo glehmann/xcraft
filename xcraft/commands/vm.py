@@ -13,7 +13,7 @@ import typer
 from rich.text import Text
 
 from xcraft import display, process
-from xcraft.commands import Arch
+from xcraft.commands import Arch, subcommand_defaults
 from xcraft.machines import vm
 from xcraft.project import Project
 
@@ -28,9 +28,7 @@ VmDir = Annotated[
 @app.callback()
 def options(ctx: typer.Context, arch: Arch = None, vm_dir: VmDir = None) -> None:  # noqa: ARG001
     """Inspect and control the VM of xcraft boot."""
-    if ctx.invoked_subcommand:
-        # all the options given before the subcommand are its defaults: those given after it win
-        ctx.default_map = {ctx.invoked_subcommand: {k: v for k, v in ctx.params.items() if v is not None}}
+    subcommand_defaults(ctx)
 
 
 def directory(arch: str | None, vm_dir: Path | None) -> Path:

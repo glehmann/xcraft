@@ -1237,6 +1237,19 @@ def should_apply_options_given_before_subcommands(tmp_path: Path, monkeypatch: p
         code, output = xcraft(*args)
         assert code == 1, output
         assert "sparc is not an architecture of the project" in output
+    # those not for them are refused, rather than ignored, but from the environment
+    for option, args in {
+        "--key": ["push", "--key", "A" * 40, "sources"],
+        "--from": ["push", "--from", "dev", "builds"],
+        "--final": ["fetch", "--final", "sources"],
+    }.items():
+        code, output = xcraft(*args)
+        assert code == 2, output
+        assert f"Invalid value for {option}: not for" in " ".join(output.split())
+    monkeypatch.setenv("XCRAFT_KEY", "A" * 40)
+    code, output = xcraft("push", "--arch", "sparc", "sources")
+    assert code == 1, output
+    assert "sparc is not an architecture of the project" in output
 
 
 def should_show_the_dependencies_and_dependents(root: Path) -> None:

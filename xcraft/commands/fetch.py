@@ -9,7 +9,15 @@ import typer
 from xcraft.builds import ccache, scheduler
 from xcraft.builds.cache import cache_keys, cached_build
 from xcraft.builds.devbuilds import developed
-from xcraft.commands import Arch, Final, Maintenance, package_argument, prepared_project, unprepared_project
+from xcraft.commands import (
+    Arch,
+    Final,
+    Maintenance,
+    package_argument,
+    prepared_project,
+    subcommand_defaults,
+    unprepared_project,
+)
 from xcraft.display import activity, console, transfers
 from xcraft.packaging.sources import SourceError, fetch_sources
 from xcraft.process import thread_pool
@@ -26,8 +34,7 @@ def everything(ctx: typer.Context, final: Final = False, arch: Arch = None, _mai
     packages with development builds are skipped, unless --final, which downloads their final builds, if any.
     """
     if ctx.invoked_subcommand:
-        # all the options given before the subcommand are its defaults: those given after it win
-        ctx.default_map = {ctx.invoked_subcommand: {k: v for k, v in ctx.params.items() if v is not None}}
+        subcommand_defaults(ctx)
         return
     if Project.find(arch).config.remote:
         builds(final=final, arch=arch)

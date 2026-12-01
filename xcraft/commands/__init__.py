@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Annotated
 
 import typer
 from pydantic import ValidationError
+from typer.core import TyperGroup
 
 from xcraft import branches
 from xcraft.buildenv import resolution
@@ -45,6 +46,21 @@ def complete_upstream(incomplete: str) -> list[str]:
 def package_argument(help: str) -> ArgumentInfo:  # noqa: A002, like typer's
     """Return the argument of the package, or packages, of a command, which `help` tells what it does with."""
     return typer.Argument(help=help, show_default=False, autocompletion=complete_package)
+
+
+def subcommand_defaults(ctx: typer.Context) -> None:
+    """Make the options given before the subcommand of `ctx` its defaults: those given after it win. Raise when one
+    given on the command line is not for it.
+    """
+    if not (name := ctx.invoked_subcommand) or not isinstance(ctx.command, TyperGroup):
+        return
+    known = {p.name for p in ctx.command.commands[name].params}
+    for option in ctx.command.params:
+        source = ctx.get_parameter_source(option.name or "")
+        if option.name not in known and source and source.name == "COMMANDLINE":  # not $XCRAFT_KEY
+            msg = f"not for {ctx.command_path} {name}"
+            raise typer.BadParameter(msg, param_hint=option.opts[0])
+    ctx.default_map = {name: {k: v for k, v in ctx.params.items() if v is not None}}
 
 
 Packages = Annotated[list[str] | None, package_argument("Packages, all by default.")]

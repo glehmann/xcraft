@@ -23,6 +23,7 @@ from xcraft.commands import (
     remote_storage,
     sign_builds,
     staged,
+    subcommand_defaults,
 )
 from xcraft.display import console
 from xcraft.distribution import publish as publisher
@@ -288,8 +289,7 @@ def everything(
     fetched, built by native builders.
     """
     if ctx.invoked_subcommand:
-        # all the options given before the subcommand are its defaults: those given after it win
-        ctx.default_map = {ctx.invoked_subcommand: {k: v for k, v in ctx.params.items() if v is not None}}
+        subcommand_defaults(ctx)
         return
     _publish(None, **ctx.params)
 
