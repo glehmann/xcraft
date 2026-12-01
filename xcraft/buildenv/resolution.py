@@ -38,12 +38,11 @@ from xcraft.buildenv.container import (
     run_natively,
     source_repos,
 )
-from xcraft.buildenv.graph import reachable
+from xcraft.buildenv.graph import dep_names, reachable
 from xcraft.buildenv.localrepo import extra_rpms
 from xcraft.buildenv.lock import Locked, Pin, cached_lock, choose_versions, load_lock, save_lock
 from xcraft.buildenv.scripts.resolve import canonical, evrs_of, follows
 from xcraft.display import activity, console
-from xcraft.packages import dep_name
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import write_atomically
 from xcraft.storage import pages, remote, trees
@@ -802,7 +801,7 @@ def _wanted(project: Project) -> list[str]:
     """Return the capabilities our specs require, which the resolution of what rpm generated records the providers
     of.
     """
-    return sorted({dep_name(r) for p in project.parsed.values() if not p.excluded for r in p.requirements})
+    return sorted({n for p in project.parsed.values() if not p.excluded for r in p.requirements for n in dep_names(r)})
 
 
 def resolve_rpm_deps(project: Project, names: dict[str, str], rpms: list[Path]) -> Resolved:

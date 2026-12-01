@@ -43,6 +43,22 @@ def should_include_runtime_requires_from_other_packages() -> None:
     assert build_deps(pkgs)["app"] == {"bar", "libfoo"}
 
 
+def should_include_what_rich_dependencies_name() -> None:
+    pkgs = packages(
+        package("libfoo", libfoo=[]),
+        package("bar", bar_devel=["(libfoo if systemd)"]),
+        package("app", ["(nothing or (bar-devel >= 1.0 with bar-devel < 2))"], app=[]),
+    )
+    assert build_deps(pkgs)["app"] == {"bar", "libfoo"}
+    # but those needing the package, built with another alternative
+    pkgs = packages(
+        package("app", ["(helper or bash)", "(tool or helper)"], app=[]),
+        package("helper", ["app"], helper=[]),
+        package("tool", ["(app or bash)"], tool=[]),
+    )
+    assert build_deps(pkgs) == {"app": {"tool"}, "helper": {"app"}, "tool": set()}
+
+
 def should_include_ours_replacing_the_image_ones() -> None:
     pkgs = packages(
         package("kernel", ["bc"], kernel_headers=[]),

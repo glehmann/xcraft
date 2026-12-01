@@ -68,6 +68,20 @@ def should_build_against_local_builds_and_cache_them(root: Path) -> None:
     assert code == 0, output
     assert output.splitlines()[-1] == "2 built"
     assert states() == {"trivial": "ready", "with-deps": "ready"}
+    # also through a rich dependency, which dnf chooses trivial for
+    spec = root / "base/with-deps/with-deps.spec"
+    spec.write_text(spec.read_text().replace("BuildRequires: trivial", "BuildRequires: (trivial >= 1.0 or nothing)"))
+    trivial = root / "base/trivial/trivial.spec"
+    trivial.write_text(trivial.read_text().replace("hello again", "hello, rich"))
+    code, output = xcraft("build", "with-deps")
+    assert code == 0, output
+    assert output.splitlines()[-1] == "2 built"
+    # but not when trivial needs with-deps: dnf chooses another alternative
+    spec.write_text(spec.read_text().replace("trivial >= 1.0 or nothing", "trivial >= 1.0 or bash"))
+    trivial.write_text(trivial.read_text().replace("License:", "BuildRequires: with-deps\nLicense:"))
+    code, output = xcraft("build", "trivial")
+    assert code == 0, output
+    assert [line.split(" in ")[0] for line in results(output)] == ["✓ with-deps built", "✓ trivial built", "2 built"]
 
 
 def _timed(root: Path, name: str, requires: str = "", build: str = "") -> None:

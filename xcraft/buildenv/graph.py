@@ -5,6 +5,7 @@ from __future__ import annotations
 from graphlib import CycleError, TopologicalSorter
 from typing import TYPE_CHECKING
 
+from xcraft.buildenv.scripts.resolve import versioned_names
 from xcraft.packages import dep_name
 
 if TYPE_CHECKING:
@@ -19,8 +20,16 @@ class GraphError(RuntimeError):
     """Raised when packages cannot be ordered for building."""
 
 
-def _build_root_binaries(packages: dict[str, Package]) -> dict[str, list[Binary]]:
-    """Return, for each package, the binaries of the project its build installs.
+def dep_names(dep: str) -> list[str]:
+    """Return the capabilities of a dependency: its own, or all those a rich one, like ``(foo >= 1.0 or bar)``, names,
+    which dnf chooses from.
+    """
+    return versioned_names(dep) if dep.startswith("(") else [dep_name(dep)]
+
+
+def _build_root_binaries(packages: dict[str, Package], *, rich: bool = True) -> dict[str, list[Binary]]:
+    """Return, for each package, the binaries of the project its build installs, or may install, for those named by rich
+    dependencies, unless not `rich`.
 
     Those provide its BuildRequires, or are required at runtime by those
     binaries, since dnf installs them too in the build root.
@@ -31,8 +40,11 @@ def _build_root_binaries(packages: dict[str, Package]) -> dict[str, list[Binary]
             for capability in {binary.name, *map(dep_name, binary.provides)}:
                 providers.setdefault(capability, []).append(binary)
 
+    def names(dep: str) -> list[str]:
+        return dep_names(dep) if rich or not dep.startswith("(") else []
+
     def binaries_providing(capabilities: Iterable[str]) -> list[Binary]:
-        return [provider for capability in capabilities for provider in providers.get(dep_name(capability), ())]
+        return [p for capability in capabilities for name in names(capability) for p in providers.get(name, ())]
 
     result = {}
     for package in packages.values():
@@ -67,14 +79,23 @@ def build_deps(
     the build environment, like kernel-headers, in all builds but those of the
     packages they need, and those replacing the upstream ones of the build root
     of a package, of `roots`, by package, like kernel-headers with gcc, but for
-    the packages they need. Dependencies on anything else are left to the build
-    environment's repositories.
+    the packages they need. Those named by rich dependencies too, which dnf
+    chooses from, but for the packages they need, which get another alternative.
+    Dependencies on anything else are left to the build environment's
+    repositories.
     """
     owners = {binary.name: package.name for package in packages.values() for binary in package.binaries}
-    deps = {
-        name: {owners[binary.name] for binary in binaries} - {name}
-        for name, binaries in _build_root_binaries(packages).items()
-    }
+    deps, possible = (
+        {
+            name: {owners[binary.name] for binary in binaries} - {name}
+            for name, binaries in _build_root_binaries(packages, rich=rich).items()
+        }
+        for rich in (False, True)
+    )
+    for name in sorted(possible):
+        for owner in sorted(possible[name] - deps[name]):
+            if name not in reachable(deps, [owner]):
+                deps[name].add(owner)
     for owner in sorted({owners[name] for name in root if name in owners}):
         for name in deps.keys() - reachable(deps, [owner]):
             deps[name].add(owner)
