@@ -7,9 +7,11 @@ binary packages, written from their specs.
 
 The input has:
 - ``arch``, ``suffixes``, the release suffixes of the rebuilds for an architecture, ``sources``, the locked version of
-  each upstream source package, ``unchecked``, the repositories whose packages are not signed, ``base``, the packages of
-  the base image, ``image``, the packages installed over them, ``root``, those of the build root of the image, its
-  chroot, and ``rpms``, the paths of binary packages of ours, built, and of extra upstream ones;
+  each upstream source package, ``pins``, the version, architecture and SHA-256 of the pinned binary packages, the only
+  ones of their names, versions and architectures resolved when a repository has them, ``unchecked``, the repositories
+  whose packages are not signed, ``base``, the packages of the base image, ``image``, the packages installed over them,
+  ``root``, those of the build root of the image, its chroot, and ``rpms``, the paths of binary packages of ours, built,
+  and of extra upstream ones;
 - ``ours``, our binary packages, and ``builds``, for each package of ours, its ``buildrequires`` and the ``allowed``
   binary packages of ours, of its dependencies, to resolve its build root;
 - ``record``, for built binary packages of ours, the ``requires`` and ``provides`` their specs declare, and ``wanted``,
@@ -210,12 +212,20 @@ class Resolver:
             if source in data["sources"] and vr != data["sources"][source]:
                 excluded.append(p)
         base.sack.add_excludes(excluded)
+        self.republished: list[str] = []
+        """The pinned packages the repositories have with other contents only."""
+        self._exclude_other_contents(data.get("pins", {}))
         # the latest of each name, of all its architectures
         latest = base.sack.query().available().filter(reponame__neq=OURS).latest()
         self.binaries: dict[str, Package] = {}
-        for p in latest:
+        others = []
+        # those of our copies first, for the repositories' to be taken rather than other contents of the same version
+        for p in sorted(latest, key=lambda p: not p.reponame.startswith("xcraft-upstream-")):
             if (other := self.binaries.get(p.name)) is None or p.evr_cmp(other) >= 0:
                 self.binaries[p.name] = p
+                if other is not None and str(other) == str(p) and other.chksum != p.chksum:
+                    others.append(other)
+        base.sack.add_excludes(others)
         # those of several architectures in that version, like the multilib packages: the lock pins one by name
         self.multiarch = {
             p.name for p in latest if p.arch != self.binaries[p.name].arch and p.evr_cmp(self.binaries[p.name]) == 0
@@ -229,6 +239,22 @@ class Resolver:
         """The upstream packages resolved in several versions, which the lock cannot pin, with them."""
         self.excluded_from_weak = base.sack.query().filter(empty=True)
         base._set_excludes_from_weak_to_goal = self._set_excludes_from_weak  # noqa: SLF001
+
+    def _exclude_other_contents(self, pins: dict[str, list[str]]) -> None:
+        """Exclude the packages of the versions and architectures of the `pins`, but of other contents: those pinned are
+        installed, which may have other dependencies. Not when no repository has the pinned one.
+        """
+        others: dict[str, list[Package]] = {}
+        found = set()
+        for p in self.base.sack.query().available().filter(reponame__neq=OURS, name=list(pins)):
+            evr, arch, sha256 = pins[p.name]
+            if (p.evr, p.arch) == (evr, arch):
+                if p.chksum and p.chksum[1].hex() == sha256:
+                    found.add(p.name)
+                else:
+                    others.setdefault(p.name, []).append(p)
+        self.republished = sorted(others.keys() - found)
+        self.base.sack.add_excludes([p for name in found & others.keys() for p in others[name]])
 
     def canonical(self, sourcerpm: str) -> tuple[str, str]:
         """Return the name and the version-release of a source package, as locked."""
@@ -650,6 +676,7 @@ def main() -> None:
     locked = data["sources"]
     result["packages"] = _packages(resolver, locked)
     result["unsigned"] = _unsigned(resolver, data.get("unchecked", []), result["packages"])
+    result["republished"] = resolver.republished
     result["unlocked"] = sorted(resolver.needed - locked.keys())
     if "builds" in data:  # see xcraft.buildenv.resolution._unversioned()
         result["versioned"] = resolver.versioned()

@@ -66,8 +66,10 @@ recorded: needed again, it is locked again, in the latest version.
 
 Each upstream binary package used on an architecture, by name: `<evr> <arch> <sha256> <source>`, from the metadata of
 its repository when it was pinned. A pin stays until `xcraft lock --update` pins its source package again, even when
-the repositories publish other contents of the same version: the builds get the RPM of the pin, or fail. A resolution
-giving another version or architecture of a pinned package fails too, rather than pinning it.
+the repositories publish other contents of the same version: the builds get the RPM of the pin, or fail. The resolution
+does not see those other contents, whose dependencies may differ, when a repository, or our copy, has the pinned ones;
+when none has, a build root which is not the one resolved fails, telling what pins them again. A resolution giving
+another version or architecture of a pinned package fails too, rather than pinning it.
 
 The pinned RPMs are downloaded once by machine, into a store the projects share, checked against their SHA-256 there
 and before use, and installed from a repository of the pins only, see `xcraft.buildenv.pinned`. Our copy of the upstream

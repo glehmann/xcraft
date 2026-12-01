@@ -89,7 +89,8 @@ def _check_build_root(project: Project, name: str, installed: dict[str, Locked])
     version and architecture, or than ours resolved for it: the pinned ones were checked when downloaded, see
     xcraft.buildenv.pinned.
     """
-    lock, arch, ours = load_lock(project), project.arch, resolution.resolve(project).ours[name]
+    lock, arch, resolved = load_lock(project), project.arch, resolution.resolve(project)
+    ours = resolved.ours[name]
     pins = lock.binaries.get(arch, {})
     # but those of the root ours replace
     upstream = [n for n in [*lock.root[arch], *lock.roots.of(arch).get(name, [])] if n not in ours]
@@ -98,6 +99,11 @@ def _check_build_root(project: Project, name: str, installed: dict[str, Locked])
         expected, {f"{n} ({'ours' if p.repo == 'xcraft' else f'{p.evr}.{p.arch}'})" for n, p in installed.items()}
     ):
         msg = f"its build root is not the one pinned for it: {', '.join(differences)}"
+        if sources := sorted({pins[n].source for n in {*resolved.republished} & {*upstream}}):
+            msg += (
+                f"; the repositories have other contents of the pinned {', '.join(sources)}: xcraft lock --update "
+                f"{' '.join(sources)} pins them again"
+            )
         raise BuildError(msg)
 
 

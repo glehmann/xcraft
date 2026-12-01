@@ -120,6 +120,8 @@ class Resolved(BaseModel):
     """Why the packages of the lint image cannot be installed."""
     unsigned: list[str] = []
     """The locked binary packages of the repositories of gpgcheck = false, whose packages are not signed."""
+    republished: list[str] = []
+    """The pinned packages the repositories have with other contents only, resolved from those."""
     versioned: dict[str, str] = {}
     """The binary packages of ours a package refers to with a version, or in a rich dependency, with their
     epoch-version-releases when resolved: another of them may resolve otherwise, see _unversioned(). Not those ours
@@ -151,7 +153,7 @@ def _run(project: Project, data: dict, *, show: str, rpms: Sequence[Path] = (), 
     """
     cache = project.state / "cache"
     paths = sorted(f"/cache/{rpm.relative_to(cache)}" for rpm in [*rpms, *extra_rpms(project)])
-    data = {"rpms": paths, "record": {}, "wanted": [], "versions": [], **data}
+    data = {"rpms": paths, "record": {}, "wanted": [], "versions": [], "pins": _contents(project), **data}
     if "base" not in data:  # by reference in the cache keys, see _cache()
         data["base"] = base_packages(project)
     with project.tmp_dir(f"resolve-{project.arch}") as work:
@@ -190,12 +192,24 @@ def _pinned(project: Project) -> dict[str, str]:
     return {name: pin.text() for name, pin in cached_lock(project).binaries.get(project.arch, {}).items()}
 
 
+_repinned: dict[Path, frozenset[str]] = {}
+"""The upstream source packages prepare() pins again, by project, resolved as the repositories are now."""
+
+
+def _contents(project: Project) -> dict[str, list[str]]:
+    """Return the versions, architectures and SHA-256 of the pinned upstream packages of the architecture of the
+    project, for resolve.py, but those pinned again.
+    """
+    pins, repinned = cached_lock(project).binaries.get(project.arch, {}), _repinned.get(project.root, frozenset())
+    return {name: [pin.evr, pin.arch, pin.sha256] for name, pin in pins.items() if pin.source not in repinned}
+
+
 def _cache(project: Project, data: dict) -> Path:
     """Return the cache of what resolve.py resolves from `data`, by its key: the script, the repositories, the
     request, with the base image by reference rather than its packages, which _run() reads, the extra upstream
-    RPMs, which _run() gives it, like the build keys: by their URLs, and the pinned packages, which another content
-    of the same versions, pinned again by xcraft lock --update, resolves again, but which resolve.py does not read,
-    see _rekey(). The same on all the machines, for the remote storage, see remote_tree().
+    RPMs, which _run() gives it, like the build keys: by their URLs, and the pinned packages, whose contents _run()
+    gives it, but of those pinned again, see also _rekey(). The same on all the machines, for the remote storage, see
+    remote_tree().
     """
     inputs = [
         _SCRIPT.read_text(),
@@ -204,6 +218,7 @@ def _cache(project: Project, data: dict) -> Path:
         project.config.base_image,
         _extra(project),
         _pinned(project),
+        *([sorted(repinned)] if (repinned := _repinned.get(project.root)) else []),
     ]
     key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode())
     return project.state / "cache/resolved" / project.arch / f"{key.hexdigest()}.json"
@@ -292,8 +307,8 @@ def _cached(project: Project, data: dict, *, show: str, quiet: bool = False, key
 
 def _rekey(project: Project) -> None:
     """Keep the resolutions of `project` this process read under their keys with the pins of the lock as it is now,
-    which _record() changed: resolve.py does not read them, so the same inputs resolve to the same, and a new process
-    does not resolve them again.
+    which _record() changed, pinning what they chose: the same inputs resolve to the same, and a new process does not
+    resolve them again.
     """
     for cache, (platform, key) in list(_keys.items()):
         if platform.root == project.root and (new := _cache(platform, key)) != cache and not new.exists():
@@ -324,12 +339,17 @@ def _holds(resolved: Resolved, data: dict) -> bool:
 
 
 def _stale(resolved: Resolved) -> bool:
-    """Return whether the resolution `resolved`, read from a cache, failed: the repositories, or the upstream copies,
-    which its key does not cover, may have what it missed since, like a version added by xcraft push upstream. Not one
-    this process resolved, from the same repositories.
+    """Return whether the resolution `resolved`, read from a cache, failed, or is of other contents than pinned: the
+    repositories, or the upstream copies, which its key does not cover, may have what it missed since, like a version
+    added by xcraft push upstream. Not one this process resolved, from the same repositories.
     """
     return bool(
-        resolved.errors or resolved.runtime_errors or resolved.tools_error or resolved.sign_error or resolved.lint_error
+        resolved.errors
+        or resolved.runtime_errors
+        or resolved.tools_error
+        or resolved.sign_error
+        or resolved.lint_error
+        or resolved.republished
     )
 
 
@@ -764,22 +784,11 @@ def _record(project: Project, repin: frozenset[str] = frozenset()) -> None:
         lock.sources = {source: version for source, version in lock.sources.items() if source in used}
 
     _saved(project, record)
-    _rekey(project)
 
 
-def prepare(project: Project, *, roots: bool = True, repin: set[str] | None = None) -> None:
-    """Lock the upstream source packages needed by the build environment image, the one of the host too, for the
-    specs, and the build roots, unless not `roots`: what the commands resolving do first, and the builds once they
-    recorded what they found.
-
-    With the build roots, those of all the architectures are recorded in the lock, with their images, and what is
-    published and the tools making the ISO: the build keys cover them, on any architecture, and publishing gets them
-    pinned. Their resolutions are cached, so only a change resolves them again. The binary
-    packages of the source packages `repin` are pinned again, from the repositories as they are now, see _pins().
-    """
-    if repin:
-        _forget(project)
-    native, repinned = project.on_host(), frozenset(repin or ())
+def _prepare(project: Project, repinned: frozenset[str], *, roots: bool) -> None:
+    """Lock and record what prepare() does."""
+    native = project.on_host()
     images = [native] if native == project else [native, project]
     _images_together(list({p.arch: p for p in [*images, *(project.all_platforms() if roots else [])]}.values()))
     for platform in images:
@@ -793,6 +802,29 @@ def prepare(project: Project, *, roots: bool = True, repin: set[str] | None = No
         for platform in project.all_platforms():
             _locking(platform, _roots)
         _record(project, repinned)
+
+
+def prepare(project: Project, *, roots: bool = True, repin: set[str] | None = None) -> None:
+    """Lock the upstream source packages needed by the build environment image, the one of the host too, for the
+    specs, and the build roots, unless not `roots`: what the commands resolving do first, and the builds once they
+    recorded what they found.
+
+    With the build roots, those of all the architectures are recorded in the lock, with their images, and what is
+    published and the tools making the ISO: the build keys cover them, on any architecture, and publishing gets them
+    pinned. Their resolutions are cached, so only a change resolves them again. The binary
+    packages of the source packages `repin` are pinned again, from the repositories as they are now, see _pins().
+    """
+    repinned = frozenset(repin or ())
+    if repinned:
+        _forget(project)
+        _repinned[project.root] = repinned
+    try:
+        _prepare(project, repinned, roots=roots)
+    finally:
+        if repinned:
+            del _repinned[project.root]
+    if roots:
+        _rekey(project)
     project.refresh()  # for the build roots recorded
 
 
