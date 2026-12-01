@@ -238,6 +238,7 @@ def should_map_earlier_recipes_making_the_same_builds(monkeypatch: pytest.Monkey
 def should_change_the_recipe_only_for_what_builds_get(project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
     config, before = project.config, buildkey.recipe(project)
     (project.root / "macros.dist").write_text("%a 1\n")
+    (project.root / "macros.policy").write_text("%a 2\n")
     # not what the builds do not get: where the source packages are published from, the order of the configuration
     config.repos["baseos"].source_baseurl = "https://example.com/elsewhere/"
     assert buildkey.recipe(project) == before
@@ -264,6 +265,8 @@ def should_change_the_recipe_only_for_what_builds_get(project: Project, monkeypa
         ("the scripts of the builds", lambda: monkeypatch.setattr(buildkey, "RECIPE", "0" * 64)),
         ("a macro file", lambda: setattr(config, "macro_files", ["macros.dist"])),
         ("the macros of a file", lambda: (project.root / "macros.dist").write_text("%b 3\n")),
+        ("another macro file", lambda: setattr(config, "macro_files", ["macros.dist", "macros.policy"])),
+        ("their order", lambda: setattr(config, "macro_files", ["macros.policy", "macros.dist"])),
     ):
         change()
         assert buildkey.recipe(project) != after, description

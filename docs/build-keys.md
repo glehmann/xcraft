@@ -96,7 +96,8 @@ of the JSON, keys sorted, of an array of:
    their signatures.
 
 The image has the macros, the repositories and the packages in an order of its own, by name, which their order in
-`xcraft.toml` does not change, like the recipe.
+`xcraft.toml` does not change, like the recipe. But the order of `macro_files` does: the last file defining a macro
+wins.
 
 The versions of the upstream packages of the root are not in the recipe, but in [the lock](#the-lock). See
 `buildkey.recipe()` and `buildkey.recipe_key()`.

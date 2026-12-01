@@ -98,7 +98,9 @@ def directories(project: Project, *, source_trees: bool = True) -> dict[str, str
 
 def recipe(project: Project) -> str:
     """Return the hash of the recipe: see The recipe."""
-    config = project.config
+    config, files = project.config, list(macro_files(project).items())
+    if files == sorted(files):  # by path then, whose order is the same: the keys of before the order was covered
+        files = dict(files)
     return _sha256(
         json.dumps(
             [
@@ -108,7 +110,7 @@ def recipe(project: Project) -> str:
                 sorted(config.packages),
                 config.macros,
                 # only when given: the keys of the projects without stay the same
-                *([macro_files(project)] if config.macro_files else []),
+                *([files] if files else []),
                 config.release_suffixes,
                 {name: extra.model_dump() for name, extra in config.extra_upstream.items()},
                 # but where the source packages are published from, and the keys checking the signatures
