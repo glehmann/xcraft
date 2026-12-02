@@ -15,6 +15,7 @@ import fcntl
 import itertools
 import os
 import shutil
+import time
 from typing import TYPE_CHECKING, NoReturn
 
 from xcraft.builds.cache import BuildError
@@ -34,6 +35,9 @@ KINDS = ("repos", "isos")
 """The latest snapshots of a stage the copy has."""
 _VERSION = ".latest-"
 """The prefix of the versions of a latest snapshot, next to its symlink."""
+GRACE = 24 * 3600
+"""How long the versions of a latest snapshot are kept once switched from, in seconds, for the rsync sessions reading
+them."""
 
 
 def _local(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> tuple[Path, dict[str, str]] | None:
@@ -119,17 +123,20 @@ def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> boo
 
 def _switch(link: Path, part: Path, version: Path) -> None:
     """Make the copy `part` the version `version` of the latest snapshot at `link`, a new directory, switched at once,
-    then remove the versions but the one `link` was: an rsync session may read it still.
+    then remove the versions switched from more than GRACE ago, by the date of their directory, set then: an rsync
+    session may read them still, like a long transfer of an ISO.
     """
     for directory in [part, *(p for p in part.rglob("*") if p.is_dir())]:
         directory.chmod(0o755)
     previous = link.resolve() if link.is_symlink() else None
     part.rename(version)
+    if previous and previous.exists():  # before the switch: dated from then even when interrupted after it
+        os.utime(previous)
     (swap := link.with_name(f"{link.name}.new")).unlink(missing_ok=True)
     swap.symlink_to(version.name)
     swap.replace(link)
     for old in link.parent.glob(f"{_VERSION}*"):
-        if old not in (version, previous) and not old.name.endswith(".part"):
+        if old != version and not old.name.endswith(".part") and time.time() - old.stat().st_mtime > GRACE:
             shutil.rmtree(old)
 
 
