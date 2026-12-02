@@ -102,13 +102,19 @@ def read(
 
 def stored(project: Project, storage: Remote, arches: list[str]) -> tuple[dict[str, tuple[Entry, str]], dict[str, str]]:
     """Return the packages of the copies of `arches` and of the source packages, by SHA-256, with their metadata and
-    their paths in `storage`, and the SHA-256 of the source packages, by file name, like publish.published_packages().
+    their paths in `storage`, and the SHA-256 of the source packages, by file name, like publish.published_packages():
+    not those the storage lost, downloaded from their repositories instead.
     """
     known, sources = {}, {}
     with project.tmp_dir("upstream-copy") as work:
         for directory in [*arches, SOURCE]:
-            for digest, entry in read(storage, directory, work / directory)[0].items():
-                known[digest] = (entry, f"{PREFIX}/{directory}/{(name := repodata.location(entry))}")
+            if not (entries := read(storage, directory, work / directory)[0]):
+                continue
+            listed = set(remote.listing(storage, f"{PREFIX}/{directory}/"))
+            for digest, entry in entries.items():
+                if (name := repodata.location(entry)) not in listed:
+                    continue
+                known[digest] = (entry, f"{PREFIX}/{directory}/{name}")
                 if directory == SOURCE:
                     sources[name] = digest
     return known, sources

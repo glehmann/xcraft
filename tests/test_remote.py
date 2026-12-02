@@ -1815,6 +1815,10 @@ def should_copy_the_pinned_upstream_packages_to_the_storage_once(
         copied = [m.split()[1] for m in caplog.messages if m.startswith("copying ")]
         assert f"s3://xcraft-dev/{prefix}/{ARCH}/{pinned.file_name('bc', bc)}" in copied
         assert not [m for m in caplog.messages if m.startswith("uploading ") and "/bc-" in m]
+        # one the storage lost is got from its repository instead, by a stage without it
+        remote.delete(storage, [f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}"])
+        code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"lost-{STAGE}", "--dev", "copy")
+        assert code == 0, output
     finally:
         clean()
 
