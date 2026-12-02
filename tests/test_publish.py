@@ -47,7 +47,7 @@ from xcraft.buildenv.lock import Pin, load_lock
 from xcraft.buildenv.resolution import resolve_image
 from xcraft.buildenv.rpmsign import check_signatures
 from xcraft.builds import buildid
-from xcraft.builds.cache import BuildError
+from xcraft.builds.cache import BuildError, build_path, cache_keys
 from xcraft.distribution import metalink, mirror, prune, upload, upstream_signed
 from xcraft.distribution import publish as publisher
 from xcraft.distribution.iso import (
@@ -538,9 +538,10 @@ def should_republish_the_latest_snapshot_only_when_nothing_changed(
     assert f"{prefix}/{uploader.snapshot_name()}" != target
     # assembled again, with a build of a package the storage lost: copied from the latest snapshot, which has it, and
     # downloaded from there in the output directory asked
-    builds = f"{upload.BUILDS}/{signer.key}/{ARCH}"
-    lost = next(f for f in remote.listing(storage, f"{builds}/") if f.endswith(".rpm"))
-    remote.delete(storage, [f"{builds}/{lost}"])
+    # of its own build, not of another test's in the storage they share
+    tree, files = trees.read_tree(storage, build_path(project, "trivial", cache_keys(project)["trivial"], signer.key))
+    lost = next(f for f in files if f.endswith(".rpm"))
+    remote.delete(storage, [f"{tree}/{lost}"])
     out = root / "out"
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked", "--output", str(out))
     assert code == 0, output
