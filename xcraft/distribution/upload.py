@@ -32,7 +32,7 @@ from xcraft.distribution.publish import (
     snapshot_tree,
     trusted_key,
 )
-from xcraft.process import sha256_of
+from xcraft.process import sha256_of, thread_pool
 from xcraft.project import INTERNAL
 from xcraft.signing import KEY_FILE, Signer, key_signer, repo_keys
 from xcraft.storage import pages, remote, trees
@@ -450,7 +450,7 @@ class Uploader:
         metadata of all of them.
 
         A package of the snapshot replaces an older one of the same path, with other contents. The older ones the
-        storage lost leave it.
+        storage lost leave it, and so do those a publication interrupted replaced, see _replaced().
         """
         latest, now = snapshot_tree(self.project, "repos", "latest"), datetime.now(UTC).replace(microsecond=0)
         listed_before, history, complete = self._previous(latest)
@@ -466,10 +466,15 @@ class Uploader:
         older = {f: known[d][0] for f, d in olds.items()}
         left = {f: datetime.fromisoformat(history[f]) if f in history else now for f in older}
         current = {(f.rsplit("/", 1)[0], *_name_arch(e)) for f, e in entries.items() if not _source(f)}
-        binaries = {f: _name_arch(e) for f, e in older.items() if not _source(f)}
-        kept = kept_versions(binaries, left, current, retention, now)
-        srpms = {(f.split("/")[0], repodata.sourcerpm(older[f])) for f in kept}
-        kept |= {f for f in older if _source(f) and (f.split("/")[0], f.rsplit("/", 1)[1]) in srpms}
+
+        def keep(excluded: set[str]) -> set[str]:
+            binaries = {f: _name_arch(e) for f, e in older.items() if not _source(f) and f not in excluded}
+            kept = kept_versions(binaries, left, current, retention, now)
+            srpms = {(f.split("/")[0], repodata.sourcerpm(older[f])) for f in kept}
+            sources = {f for f in older if _source(f) and (f.split("/")[0], f.rsplit("/", 1)[1]) in srpms}
+            return (kept | sources) - excluded
+
+        kept = self._intact(latest, keep, previous, complete=complete)
         files = {f: d for f, d in manifest.items() if "/repodata/" not in f} | {f: previous[f] for f in kept}
         sources: dict[str, str | Path] = {f: f"{tree}/{f}" for f in manifest}
         repos = _repos(manifest)
@@ -509,6 +514,36 @@ class Uploader:
             changed = {f: sources[f] for f in files if previous.get(f) != files[f] or (f in sources and not complete)}
             self._write(latest, files, changed, on_line, lingering=_metadata(previous))
         self._write_inputs(latest, keys, files, name, {f: left[f].isoformat() for f in sorted(kept)})
+
+    def _intact(
+        self, tree: str, keep: Callable[[set[str]], set[str]], digests: dict[str, str], *, complete: bool
+    ) -> set[str]:
+        """Return the older versions of the latest snapshot `tree` of a cumulative stage that `keep` keeps, but those a
+        publication interrupted replaced, unless `complete`, see _replaced(): `keep` is given them to exclude, and
+        others take their places, checked too, with their SHA-256, `digests`.
+        """
+        kept, checked, replaced = keep(set()), set(), set()
+        while found := self._replaced(tree, {f: digests[f] for f in kept - checked}, complete=complete):
+            checked |= kept
+            replaced |= found
+            kept = keep(replaced)
+        return kept
+
+    def _replaced(self, tree: str, files: dict[str, str], *, complete: bool) -> set[str]:
+        """Return the `files` of the latest snapshot `tree` of a cumulative stage that a publication interrupted, unless
+        `complete`, replaced by other contents of the same names than their SHA-256, telling them: downloaded to check.
+        """
+        if complete:
+            return set()
+        with self.project.tmp_dir("replaced") as work, thread_pool(remote.REQUESTS) as pool:
+
+            def replaced(f: str) -> bool:
+                return not remote.download(self.storage, f"{tree}/{f}", work / f) or sha256_of(work / f) != files[f]
+
+            found = {f for f, other in zip(files, pool.map(replaced, files), strict=True) if other}
+        if found:
+            warn(f"replaced in {tree} by a publication interrupted, dropped: {escape(', '.join(sorted(found)))}")
+        return found
 
     def _latest_repo_files(self, manifest: dict[str, str]) -> dict[str, str]:
         """Return the .repo files of the latest snapshot of repositories, made from the snapshot of `manifest`: of its

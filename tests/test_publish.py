@@ -655,10 +655,16 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
     # a publication interrupted, which left it without its manifest, loses none of its older versions: they are in
     # what it was made from; 1.2 is kept, the newest older one
     remote.delete(storage, [f"{latest}/{trees.MANIFEST}"])
+    # but one it replaced by other contents of the same name, here the source package of 1.2, whose binary stays
+    (replaced,) = [f for f in remote.listing(storage, f"{latest}/") if f.startswith("base/Source/trivial-1.2-")]
+    (root / "other").write_bytes(b"other contents")
+    remote.upload(storage, f"{latest}/{replaced}", root / "other")
     spec.write_text(spec.read_text().replace("Version: 1.2", "Version: 1.3"))
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
     assert code == 0, output
     assert _versions(storage, latest) == ["1.2", "1.3"]
+    assert replaced in output
+    assert replaced not in trees.read_manifest(storage, latest)
     # nor when the metadata of the packages it publishes cannot be read, lost by the storage once uploaded: the
     # publication fails, rather than a latest snapshot whose metadata miss them
     read = upload.published_packages
