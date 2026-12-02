@@ -30,7 +30,7 @@ from xcraft.buildenv import repodata, upstream_copy
 from xcraft.builds import ccache
 from xcraft.builds.cache import BUILDS
 from xcraft.display import warn
-from xcraft.distribution import prune, upstream_signed
+from xcraft.distribution import prune, upload, upstream_signed
 from xcraft.distribution.iso import ISOS, Image
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import INTERNAL
@@ -310,6 +310,20 @@ def _lost(storage: Remote, path: str, digest: str, *, unreadable: bool) -> bool:
         return False
 
 
+def _cumulative(project: Project, storage: Remote, latest: str) -> bool:
+    """Return whether the latest snapshot `latest` is of a cumulative stage, as the signed inputs of its publication
+    say, whatever the checkout configures: or when they are missing or untrusted, not to delete its metadata.
+    """
+    with project.tmp_dir("snapshot-inputs") as work:
+        try:
+            trusted = project.signer or dev_signer(project)
+            if not trees.download_tree(storage, upload.inputs_tree(latest), work, trusted=trusted):
+                return True
+            return bool(upload.SnapshotInputs.model_validate_json((work / upload.INPUTS).read_bytes()).snapshot)
+        except (OSError, ValueError, remote.RemoteError):
+            return True
+
+
 def _deletable(project: Project, storage: Remote, path: str) -> dict[str, str]:
     """Return the SHA-256 of the files of the latest snapshot, or the copy of upstream packages, `path` that a repair
     deletes when the storage lost them, by path in the storage, as its manifest, or its metadata, says: not the
@@ -318,8 +332,7 @@ def _deletable(project: Project, storage: Remote, path: str) -> dict[str, str]:
     """
     if path.startswith(PUBLISHED):
         root, manifest = trees.read_tree(storage, path, trusted=project.signer or dev_signer(project))
-        stage = project.config.publish.stages.get(path.split("/")[-2]) if path.startswith("repos/") else None
-        cumulative = bool(stage and stage.retention)
+        cumulative = path.startswith("repos/") and _cumulative(project, storage, path)
         return {f"{root}/{n}": d for n, d in manifest.items() if not (cumulative and "/repodata/" in f"/{n}")}
     return {f"{path}/{name}": digest for digest, name in _entries(project, storage, path).items()}
 

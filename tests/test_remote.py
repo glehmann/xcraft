@@ -57,7 +57,7 @@ from xcraft.buildenv.lock import load_lock
 from xcraft.builds import ccache
 from xcraft.builds.cache import build_path, cache_keys
 from xcraft.builds.rpmbuild import prepare_tree
-from xcraft.distribution import upstream_signed, verify
+from xcraft.distribution import upload, upstream_signed, verify
 from xcraft.distribution.iso import SIGNATURE, checkout_iso, fetch_isos, iso_key, iso_path
 from xcraft.distribution.pushing import copy_packages
 from xcraft.packaging.sources import SourceError, cache_source, source_path, write_manifest
@@ -396,18 +396,22 @@ def should_tell_the_missing_files_of_the_trees_updated_in_place(
     assert f"✗ {dated}: b: not of its SHA-256 {digest[:12]}" in output
     assert not remote.exists(storage, f"{snapshot}/b")
     assert remote.exists(storage, f"{dated}/b")
-    # nor the metadata of the latest snapshot of a cumulative stage, the only ones of its older versions, to restore
-    with (root / "xcraft.toml").open("a") as config:
-        config.write("\n[publish.stages.cumulative]\nretention = { days = 30, keep = 2 }\n")
+    # nor the metadata of the latest snapshot of a cumulative stage, the only ones of its older versions, to restore:
+    # as the signed inputs of its publication say, whatever the checkout configures, or when it has none
     cumulative, names = "repos/9.0/cumulative/latest", (f"base/{ARCH}/a.rpm", f"base/{ARCH}/repodata/repomd.xml")
-    for name in names:
-        remote.upload(storage, f"{cumulative}/{name}", tmp_path / "damaged")
-    trees.write_manifest(storage, cumulative, dict.fromkeys(names, digest), signer=signer)
-    code, output = xcraft("verify", cumulative, "--remote", "check", "--published", "--fix")
-    assert code == 1, output
-    assert "restore them by hand" in " ".join(output.split())
-    assert not remote.exists(storage, f"{cumulative}/{names[0]}")
-    assert remote.exists(storage, f"{cumulative}/{names[1]}")
+    for dated, kept in ((None, True), ("2026-01-01", True), ("", False)):
+        if dated is not None:
+            inputs = upload.SnapshotInputs(keys={}, files={}, snapshot=dated or None)
+            (tmp_path / upload.INPUTS).write_text(inputs.model_dump_json())
+            trees.upload_tree(storage, upload.inputs_tree(cumulative), tmp_path, [upload.INPUTS], signer=signer)
+        for name in names:
+            remote.upload(storage, f"{cumulative}/{name}", tmp_path / "damaged")
+        trees.write_manifest(storage, cumulative, dict.fromkeys(names, digest), signer=signer)
+        code, output = xcraft("verify", cumulative, "--remote", "check", "--published", "--fix")
+        assert code == (1 if kept else 0), output
+        assert ("restore them by hand" in " ".join(output.split())) == kept
+        assert not remote.exists(storage, f"{cumulative}/{names[0]}")
+        assert remote.exists(storage, f"{cumulative}/{names[1]}") == kept
 
 
 def should_trust_only_the_signed_metadata_of_the_copies_signed_again(
