@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from xcraft.buildenv.graph import components, reachable
 from xcraft.buildenv.localrepo import LocalRepo
-from xcraft.buildenv.rpmsign import sign_rpms
+from xcraft.buildenv.rpmsign import check_signatures, sign_rpms
 from xcraft.builds import buildid, buildkey
 from xcraft.process import read_tail
 from xcraft.project import INTERNAL
@@ -118,6 +118,14 @@ def signed_build(project: Project, name: str, key: str, signer: Signer) -> Path:
         work.rename(signed)
     os.utime(signed)  # used, see xcraft clean --keep-days
     return signed
+
+
+def check_signed_build(project: Project, build: Path, signer: Signer) -> None:
+    """Check the packages of the cached `build` are signed by `signer`: before a manifest records them, which a fetch
+    trusts.
+    """
+    rpms = [p.relative_to(build).as_posix() for p in build.rglob("*.rpm")]
+    check_signatures(project, build, rpms, what="packages of ours", public_key=signer.public_key())
 
 
 NOCHECK = "nocheck"

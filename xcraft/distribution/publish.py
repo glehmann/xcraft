@@ -33,6 +33,7 @@ from xcraft.builds.cache import (
     build_path,
     build_signers,
     cached_build,
+    check_signed_build,
     is_dev_build,
     latest_build,
     signed_build,
@@ -241,9 +242,7 @@ def _signed_build(project: Project, signer: Signer, name: str, key: str, *, stor
     signed = signed_build(project, name, key, signer)
     path = build_path(project, name, key, signer.key)
     if storage and not trees.tree_exists(storage, path, trusted=signer, signer=signer.key):
-        # checked before its manifest records them, which a fetch trusts
-        rpms = [p.relative_to(signed).as_posix() for p in signed.rglob("*.rpm")]
-        check_signatures(project, signed, rpms, what="packages of ours", public_key=signer.public_key())
+        check_signed_build(project, signed, signer)
         trees.upload_tree(storage, path, signed, BUILD_FILES, signer=signer)
     return signed
 

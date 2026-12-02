@@ -56,7 +56,7 @@ from xcraft.__main__ import app
 from xcraft.buildenv import container, pinned, repodata, resolution, upstream_copy
 from xcraft.buildenv.lock import load_lock
 from xcraft.builds import ccache
-from xcraft.builds.cache import build_path, cache_keys
+from xcraft.builds.cache import build_path, cache_keys, signed_build_dir
 from xcraft.builds.rpmbuild import prepare_tree
 from xcraft.distribution import upload, upstream_signed, verify
 from xcraft.distribution.iso import SIGNATURE, checkout_iso, fetch_isos, iso_key, iso_path
@@ -1032,6 +1032,14 @@ def should_push_again_the_builds_the_storage_lost_files_of(root: Path) -> None:
         "0 source archives and 1 builds copied",
         "in neither the dev nor the main remote storage: trivial",
     ]
+    # nor with a package damaged in the cache since it was signed, which the manifest would record
+    lost = lose(main)
+    signed = signed_build_dir(project, signer.key, "trivial", keys["trivial"])
+    with (signed / lost.removeprefix(f"{trees.read_tree(main, tree, trusted=signer)[0]}/")).open("ab") as damaged:
+        damaged.write(b"damage")
+    code, output = xcraft("push", "builds", "--final", "--to", "main")
+    assert code == 1, output
+    assert not remote.exists(main, lost)
 
 
 def _refusal(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> str:

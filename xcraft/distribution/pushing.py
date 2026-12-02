@@ -9,7 +9,15 @@ from typing import TYPE_CHECKING
 from xcraft.buildenv import pinned, repodata, upstream_copy
 from xcraft.buildenv.container import ContainerError
 from xcraft.buildenv.lock import load_lock
-from xcraft.builds.cache import BUILD_FILES, build_path, cache_keys, cached_build, signed_build, untested
+from xcraft.builds.cache import (
+    BUILD_FILES,
+    build_path,
+    cache_keys,
+    cached_build,
+    check_signed_build,
+    signed_build,
+    untested,
+)
 from xcraft.builds.devbuilds import developed
 from xcraft.display import activity, console, transfers
 from xcraft.distribution import publish
@@ -61,6 +69,8 @@ def push_builds(
     pushed = [name for name in paths if name not in present and name not in not_built]
     with activity("signing the builds"):  # those of other keys, signed again
         builds = {name: signed_build(project, name, keys[name], signer) for name in pushed}
+    for build in builds.values():
+        check_signed_build(project, build, signer)
     sizes = {
         name: sum(f.stat().st_size for b in BUILD_FILES for f in [build / b, *(build / b).rglob("*")] if f.is_file())
         for name, build in builds.items()
