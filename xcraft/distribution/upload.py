@@ -487,8 +487,9 @@ class Uploader:
         metadata of all of them.
 
         A package of the snapshot replaces an older one of the same path, with other contents. The older ones the
-        storage lost leave it, and so do those a publication interrupted replaced, see _replaced(), and those newer
-        than the version of the snapshot, which the hosts would install rather than it.
+        storage lost leave it, and so do those a publication interrupted replaced, see _replaced(), those newer than
+        the version of the snapshot, which the hosts would install rather than it, and those of the repositories it has
+        not, like the build one, no longer published, whose metadata it has not either.
         """
         latest, now = snapshot_tree(self.project, "repos", "latest"), datetime.now(UTC).replace(microsecond=0)
         listed_before, inputs, complete = self._previous(latest)
@@ -499,7 +500,12 @@ class Uploader:
         entries = {f: new[d][0] for f, d in manifest.items() if f.endswith(".rpm")}
         if replaced := sorted(f for f, d in previous.items() if f in manifest and d != manifest[f] and f in entries):
             warn(f"changed contents under the same name: {escape(', '.join(replaced))}")
-        olds = {f: d for f, d in previous.items() if f.endswith(".rpm") and f not in manifest}
+        repos = _repos(manifest)
+        olds = {
+            f: d
+            for f, d in previous.items()
+            if f.endswith(".rpm") and f not in manifest and f.rsplit("/", 1)[0] in repos
+        }
         _check_read(olds, known, latest, "whose older versions would be lost")
         older = _not_newer({f: known[d][0] for f, d in olds.items()}, entries, latest)
         left = {f: datetime.fromisoformat(inputs.left[f]) if f in inputs.left else now for f in older}
@@ -515,7 +521,6 @@ class Uploader:
         kept = self._intact(latest, keep, previous, complete=complete)
         files = {f: d for f, d in manifest.items() if "/repodata/" not in f} | {f: previous[f] for f in kept}
         sources: dict[str, str | Path] = {f: f"{tree}/{f}" for f in manifest}
-        repos = _repos(manifest)
         with self.project.tmp_dir("cumulative") as work:
             listed, unchanged = entries | {f: older[f] for f in kept}, []
             for repo in repos:

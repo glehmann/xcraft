@@ -738,6 +738,20 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
     assert again.retired[rotated] > first.retired[rotated]
     assert remote.download(storage, f"{latest}/{rotated}", root / rotated)
     assert (root / rotated).read_text() == signer.public_key()
+    # the build repository no longer published: its packages leave with its metadata, rather than older versions
+    # listed by no metadata, which the next publications could not read
+    manifest, listed = trees.read_manifest(storage, latest, trusted=other), prune.listing(storage, f"{latest}/")
+    copied = {f.replace("base/", "build/", 1): d for f, d in manifest.items() if f.startswith(f"base/{ARCH}/")}
+    for f in copied:
+        assert remote.download(storage, f"{latest}/{f.replace('build/', 'base/', 1)}", root / "copied")
+        remote.upload(storage, f"{latest}/{f}", root / "copied")
+    sizes = {f: listed[f"{latest}/{f}"][0] for f in manifest} | {
+        f: listed[f"{latest}/{f.replace('build/', 'base/', 1)}"][0] for f in copied
+    }
+    trees.write_manifest(storage, latest, manifest | copied, signer=other, sizes=sizes)
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--dev-key")
+    assert code == 0, output
+    assert [f for f in trees.read_manifest(storage, latest, trusted=other) if f.startswith("build/")] == []
     # nor when the metadata of the packages it publishes cannot be read, lost by the storage once uploaded: the
     # publication fails, rather than a latest snapshot whose metadata miss them
     read = upload.published_packages
