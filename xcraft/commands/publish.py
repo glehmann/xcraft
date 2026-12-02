@@ -246,13 +246,14 @@ def _publish(  # noqa: C901, PLR0912
             keep=dev is not None,
             build_missing=not fetch_only,
         )
-        if storage and output is not None:  # all of it, in the directory asked
-            for repo in sorted({path.rsplit("/", 1)[0] for path in stored}):
-                publisher.materialize(storage, dest, stored, repo)
         # copied in the storage rather than uploaded, by their keys, once the snapshot is made
         isos = pushed_snapshot_isos(
             with_isos, dest, checkout, storage, stored, signer=signer, dev=dev, fetch_only=fetch_only
         )
+        if storage and output is not None:  # all of it, in the directory asked: the ISOs pushed too, signed
+            files = stored | {f"{ISO_DIR}/{f}": s for f, s in isos.items()}
+            for repo in sorted({path.rsplit("/", 1)[0] for path in files}):
+                publisher.materialize(storage, dest, files, repo)
         if uploader:
             publisher.check_checkout(project, checkout)  # which the keys of what is uploaded are computed from
             name, latest = uploader.snapshot_name(), []

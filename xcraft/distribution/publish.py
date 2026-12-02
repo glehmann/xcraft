@@ -849,11 +849,11 @@ def snapshot(
 
 
 def materialize(storage: Remote, dest: Path, files: dict[str, StoredFile], repo: str) -> None:
-    """Download to `dest` the packages of `repo` the storage has, `files`, as snapshot() returns them."""
+    """Download to `dest` the files of `repo` the storage has, `files`, as snapshot() returns them."""
     wanted = {f: stored for f, stored in files.items() if f.startswith(f"{repo}/") and not (dest / f).exists()}
 
     def fetch(f: str) -> None:
         _put(storage, wanted[f].path, dest / f, wanted[f].digest)
 
-    with activity(f"downloading the packages of {repo}", log=True), thread_pool(remote.REQUESTS) as pool:
+    with activity(f"downloading the files of {repo}", log=True), thread_pool(remote.REQUESTS) as pool:
         list(pool.map(fetch, wanted))

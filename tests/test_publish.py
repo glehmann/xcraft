@@ -1035,6 +1035,12 @@ def should_publish_pushed_isos_and_their_signatures_by_copy_without_downloading_
         assert remote.download(storage, f"{tree}/{iso.name}", iso)
         assert remote.download(storage, f"{tree}/{signature.name}", signature)
         assert signed_by(signer.public_key(), signer.key, iso, signature)
+    # downloaded with their signatures, as in the output directory of xcraft publish --output
+    out = tmp_path / "out"
+    publisher.materialize(storage, out, {f"{publisher.ISO_DIR}/{f}": s for f, s in pushed.items()}, publisher.ISO_DIR)
+    for netinstall in (False, True):
+        assert sha256_of(out / publisher.ISO_DIR / names[netinstall]) == sha256_of(images[netinstall])
+        assert (out / publisher.ISO_DIR / f"{names[netinstall]}.asc").exists()
     # not when one of them is missing
     assert not pushed_isos(replace(project, platform="linux/amd64"), storage, signer=signer)
 
