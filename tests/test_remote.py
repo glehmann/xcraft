@@ -58,7 +58,7 @@ from xcraft.builds import ccache
 from xcraft.builds.cache import build_path, cache_keys
 from xcraft.builds.rpmbuild import prepare_tree
 from xcraft.distribution import upstream_signed, verify
-from xcraft.distribution.iso import checkout_iso, fetch_isos, iso_key, iso_path
+from xcraft.distribution.iso import SIGNATURE, checkout_iso, fetch_isos, iso_key, iso_path
 from xcraft.distribution.pushing import copy_packages
 from xcraft.packaging.sources import SourceError, cache_source, source_path, write_manifest
 from xcraft.process import sha256_of
@@ -90,6 +90,10 @@ def should_fetch_pushed_isos_without_preparing_the_checkout(root: Path, tmp_path
     # a checkout signing with another key, like the developer's, gets it rather than making it, the file of its cache
     # rather than a copy
     assert checkout_iso(project, signer=Signer("0" * 40), published=True).samefile(tree / "image.iso")
+    # its signature checked with the public key of the storage trusting it: not when damaged
+    (tree / SIGNATURE).write_text("damaged")
+    with pytest.raises(RuntimeError, match="without a valid signature"):
+        checkout_iso(project, signer=Signer("0" * 40), published=True)
     assert not (project.state / "publish").exists()
     assert not (project.state / "cache/builds").exists()
 

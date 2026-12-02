@@ -7,6 +7,7 @@ environment image, are installed in its containers, from the packages pinned for
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -208,11 +209,26 @@ def _verified_image(tree: Path) -> Image:
     return image
 
 
-def _copy_iso(project: Project, tree: Path, output: Path | None, name: str) -> Path:
+def _check_signature(tree: Path, signer: Signer, public_key: str | None = None) -> None:
+    """Raise when the cached ISO `tree` has not its valid detached signature by `signer`, of `public_key`, or else of
+    its keyring.
+    """
+    public_key = public_key or signer.public_key()
+    if not ((tree / SIGNATURE).exists() and signed_by(public_key, signer.key, tree / "image.iso", tree / SIGNATURE)):
+        msg = f"cached ISO without a valid signature by {signer.key}: {tree}, to make again"
+        raise RuntimeError(msg)
+
+
+def _copy_iso(
+    project: Project, tree: Path, output: Path | None, name: str, signer: Signer | None, public_key: str | None = None
+) -> Path:
     """Give the cached ISO in `tree` as `output`, or as `name` in .xcraft/iso/ by default, and return it: a hard link
     to it, not a copy, on the same file system, like in .xcraft/: read-only, not to change the cache through it.
+    Raise when it is signed by `signer`, of `public_key`, without its valid detached signature, see _check_signature().
     """
     image = _verified_image(tree)
+    if signer:
+        _check_signature(tree, signer, public_key)
     output = (output or project.state / "iso" / name).absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
     signature = output.with_name(f"{output.name}.asc")
@@ -232,20 +248,30 @@ def _copy_iso(project: Project, tree: Path, output: Path | None, name: str) -> P
     return output
 
 
-def _existing_iso(project: Project, key: str, output: Path | None, name: str, *, fetch: bool = True) -> Path | None:
-    """Return the ISO of `key`, copied to `output` or as `name`, when cached or, with `fetch`, in the remote storage,
-    which has none of development builds, nor partial ones.
+def _existing_iso(
+    project: Project,
+    key: str,
+    output: Path | None,
+    name: str,
+    *,
+    signer: Signer | None,
+    public_key: str | None = None,
+    fetch: bool = True,
+) -> Path | None:
+    """Return the ISO of `key`, signed by `signer`, if any, of `public_key`, or else of its keyring, copied to `output`
+    or as `name`, when cached or, with `fetch`, in the remote storage, which has none of development builds, nor
+    partial ones.
     """
     tree = cached_iso(project, key)
     if _cached(tree):
         os.utime(tree)  # used, see xcraft clean --keep-days
-        return _copy_iso(project, tree, output, name)
+        return _copy_iso(project, tree, output, name, signer, public_key)
     if not project.config.remote or not fetch:
         return None
     try:
         with activity("looking for the ISO in the remote storage") as on_line:
             if trees.fetch_tree(project, iso_path(project, key), tree, on_line):
-                return _copy_iso(project, tree, output, name)
+                return _copy_iso(project, tree, output, name, signer, public_key)
     except remote.RemoteError as e:
         warn(f"remote storage unavailable, making the ISO locally: {escape(str(e))}")
     return None
@@ -314,12 +340,8 @@ def push_isos(
         if trees.tree_complete(storage, path, trusted=trusted):
             present += 1
         else:
-            if signer and not (
-                (tree / SIGNATURE).exists()
-                and signed_by(signer.public_key(), signer.key, tree / "image.iso", tree / SIGNATURE)
-            ):
-                msg = f"cached ISO without a valid signature by {signer.key}: {tree}, to make again"
-                raise RuntimeError(msg)
+            if signer:
+                _check_signature(tree, signer)
             files = ["image.iso", "image.json", *([SIGNATURE] if signer else [])]
             with activity("uploading the ISO", log=True):
                 trees.upload_tree(storage, path, tree, files, signer=trusted)
@@ -511,7 +533,7 @@ def _snapshot_iso(
         modes = {"netinstall": netinstall, "volid": volid, "signer": signer, "dev": dev, "nocheck": nocheck}
         key = iso_key(project, **modes, keep=keep, partial=partial)
         name = iso_name(project, netinstall=netinstall, signer=signer, dev=dev, partial=partial is not None)
-        if found := _existing_iso(project, key, output, name, fetch=not dev and partial is None):
+        if found := _existing_iso(project, key, output, name, signer=signer, fetch=not dev and partial is None):
             return found, key
         made = _assemble_iso(project, snapshot, netinstall=netinstall, volid=volid, signer=signer, keep=keep)
         if key != iso_key(project, **modes, keep=keep, partial=partial):
@@ -529,7 +551,7 @@ def _snapshot_iso(
             tree.parent.mkdir(parents=True, exist_ok=True)
             if not _cached(tree):
                 staged.rename(tree)
-        return _copy_iso(project, tree, output, name), key
+        return _copy_iso(project, tree, output, name, signer), key
 
 
 def snapshot_isos(
@@ -630,6 +652,20 @@ def pushed_snapshot_isos(
     return stored, inputs
 
 
+def _public_key(project: Project, fingerprint: str) -> str | None:
+    """Return the public key `fingerprint`, which a remote storage trusts, for all the buckets, from one of them, or
+    None when untrusted, or none gives it.
+    """
+    storages = project.config.remote.values()
+    if not any(fingerprint in storage.trusted_keys for storage in storages):
+        return None
+    for storage in storages:
+        with contextlib.suppress(remote.RemoteError):
+            if public_key := trees.public_key(storage, fingerprint):
+                return public_key
+    return None
+
+
 def _build_signers(project: Project) -> list[Signer]:
     """Return the keys of the builds of the remote storages, which sign what CI publishes, see Remote.trusted_keys."""
     return [
@@ -712,12 +748,16 @@ def checkout_iso(
         )
         dev, nocheck, keep = _modes(project, dev, nocheck=nocheck)
         name = iso_name(project, netinstall=netinstall, signer=signer, dev=dev, partial=only is not None)
-        if found := _existing_iso(project, key, output, name, fetch=not dev and only is None):
+        if found := _existing_iso(project, key, output, name, signer=signer, fetch=not dev and only is None):
             return found
         for ci in [] if dev or not published or only is not None else _build_signers(project):
             ci_key = iso_key(project, netinstall=netinstall, volid=volid, signer=ci)
             ci_name = iso_name(project, netinstall=netinstall, signer=ci)
-            if ci.key != (signer and signer.key) and (found := _existing_iso(project, ci_key, output, ci_name)):
+            if (
+                ci.key != (signer and signer.key)
+                and (public_key := _public_key(project, ci.key))
+                and (found := _existing_iso(project, ci_key, output, ci_name, signer=ci, public_key=public_key))
+            ):
                 return found
         check_iso_config(project)  # before the snapshot
         resolution.prepare(project)
