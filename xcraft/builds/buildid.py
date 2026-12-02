@@ -200,7 +200,7 @@ def reuse(project: Project, names: list[str], sources: list[str], ours: list[str
     forked_lock = parse_lock(branches.git(project, "show", f"{fork}:./{lock_path(project).name}") or "")
     lock, builds, updated, dependencies = load_lock(project), load_builds(project), set(sources), set(ours or [])
     # the inputs of the keys with the locks of the fork, the rest as it is now
-    forked_inputs = buildkey.Inputs(project, lock=forked_lock, builds=forked_builds)
+    forked_inputs, current = buildkey.Inputs(project, lock=forked_lock, builds=forked_builds), buildkey.Inputs(project)
     component_of = {name: component for component in components(forked_inputs.deps) for name in component}
 
     def built_alike(name: str) -> bool:
@@ -220,13 +220,18 @@ def reuse(project: Project, names: list[str], sources: list[str], ours: list[str
         return (
             bool(updated or dependencies)
             and built_alike(name)
-            # the packages it is built against reuse their builds too, or are those it ignores the changes of
+            # the packages it is built against reuse their builds too, or are those it ignores the changes of, like
+            # those it is built against now only, or no longer, on an architecture
+            and all(
+                (f.deps.get(name, frozenset()) ^ c.deps.get(name, frozenset())) <= dependencies
+                for f, c in zip(forked_inputs.platforms, current.platforms, strict=True)
+            )
             and all(
                 d in dependencies or ids[d].same(forked[d])
                 for d in forked_inputs.deps[name]
                 if d in ids and d in forked
             )
-            and buildkey.lock_inputs(forked_inputs.platforms, lock, builds, name, updated)
+            and buildkey.lock_inputs(current.platforms, lock, builds, name, updated)
             == buildkey.lock_inputs(forked_inputs.platforms, forked_lock, forked_builds, name, updated)
         )  # fmt: skip
 
