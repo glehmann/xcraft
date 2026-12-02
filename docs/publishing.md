@@ -218,8 +218,9 @@ removes.
 
 The commands updating in place what the others read or write must run one at a time on a bucket, whatever the name
 xcraft.toml gives it, their stages or architectures, like in one CI concurrency group by bucket: `xcraft publish`,
-`xcraft push upstream`, `xcraft verify --remote` with `--fix`, `xcraft prune` and `xcraft unpublish`. Garage has no
-conditional writes, nor conditional deletes, so xcraft cannot lock it:
+`xcraft push upstream`, `xcraft push`, which pushes the upstream packages as well, `xcraft verify --remote` with
+`--fix`, `xcraft prune` and `xcraft unpublish`. Garage has no conditional writes, nor conditional deletes, so xcraft
+cannot lock it:
 
 - Two publishes could take the same snapshot name, and mix their files, or leave the signed copy of the upstream
   packages, which all the stages signed with the same key share, with metadata of the wrong signature, or missing.
