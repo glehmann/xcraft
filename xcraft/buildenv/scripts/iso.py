@@ -198,7 +198,9 @@ def installed_root(root: Path) -> None:
     for f in (root / "usr").rglob("*.py[co]"):
         f.unlink()
     prune_firmware(root)
-    partial = cached.with_name(f".{cached.name}.{os.getpid()}")
+    # named uniquely in the cache: a container of another command has the same PIDs
+    with tempfile.NamedTemporaryFile(dir=cached.parent, prefix=f".{cached.name}.", delete=False) as f:
+        partial = Path(f.name)
     sh("tar", "-I", "zstd -q -T0", "--numeric-owner", "-cf", partial, "-C", root, ".")
     owner = Path(sys.argv[1]).stat()  # like the tree, see give_back()
     os.chown(partial, owner.st_uid, owner.st_gid)
