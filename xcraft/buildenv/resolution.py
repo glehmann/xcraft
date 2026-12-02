@@ -42,7 +42,7 @@ from xcraft.buildenv.graph import dep_names, reachable
 from xcraft.buildenv.localrepo import extra_rpms
 from xcraft.buildenv.lock import Locked, Pin, cached_lock, choose_versions, load_lock, save_lock
 from xcraft.buildenv.scripts.resolve import canonical, evrs_of, follows
-from xcraft.display import activity, console
+from xcraft.display import activity, console, warn
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import write_atomically
 from xcraft.storage import pages, remote, trees
@@ -264,7 +264,7 @@ def _fetched(project: Project, cache: Path) -> bool:
             (tree / cache.name).rename(cache)
     except (remote.RemoteError, OSError) as e:
         _unreachable.add(project.root)
-        console.print(f"[yellow]no resolutions from the remote storage[/]: {escape(str(e))}")
+        warn(f"no resolutions from the remote storage: {escape(str(e))}")
         return False
     finally:
         shutil.rmtree(tree, ignore_errors=True)

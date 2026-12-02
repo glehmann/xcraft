@@ -20,7 +20,7 @@ from rich.markup import escape
 from xcraft.buildenv import container, pinned
 from xcraft.buildenv.container import DNF_LOCK
 from xcraft.buildenv.lock import cached_lock
-from xcraft.display import activity, console
+from xcraft.display import activity, warn
 from xcraft.process import sha256_of
 from xcraft.storage import remote, trees
 
@@ -151,7 +151,7 @@ def fetch(project: Project, name: str) -> bool:
     with activity(f"downloading the ccache of {name}") as on_line:
         skipped = trees.update_tree(project, remote_path(project, name), cache, wanted, on_line)
     if skipped:
-        console.print(f"[yellow]{skipped} entries of the ccache of {name} could not be downloaded[/]")
+        warn(f"{skipped} entries of the ccache of {name} could not be downloaded")
     # dated before the last build, which did not use them, to push those it used only
     if (last := cache / _LAST_BUILD).exists():
         before = float(last.read_text()) - 1
@@ -175,4 +175,4 @@ def fetch_missing(project: Project, name: str) -> None:
     try:
         fetch(project, name)
     except (remote.RemoteError, OSError) as e:
-        console.print(f"[yellow]no compiler cache from the remote storage[/]: {escape(str(e))}")
+        warn(f"no compiler cache from the remote storage: {escape(str(e))}")

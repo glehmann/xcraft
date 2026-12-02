@@ -20,7 +20,7 @@ from xcraft import branches
 from xcraft.buildenv import repodata
 from xcraft.buildenv.localrepo import OUTPUT_MARKER
 from xcraft.builds.cache import BUILDS, BuildError, build_path, cache_keys
-from xcraft.display import activity, console
+from xcraft.display import activity, console, warn
 from xcraft.distribution import contents, metalink
 from xcraft.distribution.iso import iso_inputs
 from xcraft.distribution.publish import (
@@ -290,7 +290,7 @@ class Uploader:
                     stored = {f: StoredFile(f"{source}/{f}", d) for f, d in manifest.items()}
                     latest.append(self._upload(work, kind, name, inputs=wanted[kind], stored=stored))
                 except (BuildError, remote.RemoteError) as e:  # a file missing in the latest snapshot
-                    console.print(f"[yellow]the published {kind} cannot be republished[/]: {escape(str(e))}")
+                    warn(f"the published {kind} cannot be republished: {escape(str(e))}")
                     for copied in list(sources)[: i + 1]:
                         _delete_stale(self.storage, snapshot_tree(self.project, copied, name), set())
                     return None
@@ -397,7 +397,7 @@ class Uploader:
         stored = set(remote.listing(self.storage, f"{tree}/")) if manifest else set()
         if lost := sorted(manifest.keys() - stored - self._told):
             self._told.update(lost)
-            console.print(f"[yellow]lost by the storage in {tree}[/]: {escape(', '.join(lost))}")
+            warn(f"lost by the storage in {tree}: {escape(', '.join(lost))}")
         return {f: digest for f, digest in manifest.items() if f in stored}
 
     def _update_latest(
@@ -449,7 +449,7 @@ class Uploader:
         new = published_packages(self.project, self.storage, self.signer, tree)[0]
         entries = {f: new[d][0] for f, d in manifest.items() if f.endswith(".rpm") and d in new}
         if replaced := sorted(f for f, d in previous.items() if f in manifest and d != manifest[f] and f in entries):
-            console.print(f"[yellow]changed contents under the same name[/]: {escape(', '.join(replaced))}")
+            warn(f"changed contents under the same name: {escape(', '.join(replaced))}")
         olds = {f: d for f, d in previous.items() if f.endswith(".rpm") and f not in manifest}
         if unread := sorted(f for f, d in olds.items() if d not in known):
             msg = f"the metadata of {', '.join(unread)} cannot be read in {latest}, whose older versions would be lost"

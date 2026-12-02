@@ -29,7 +29,7 @@ from xcraft import process
 from xcraft.buildenv import repodata, upstream_copy
 from xcraft.builds import ccache
 from xcraft.builds.cache import BUILDS
-from xcraft.display import console
+from xcraft.display import warn
 from xcraft.distribution import prune, upstream_signed
 from xcraft.distribution.iso import ISOS, Image
 from xcraft.process import sha256_of, thread_pool
@@ -277,7 +277,7 @@ def _lost(storage: Remote, path: str, digest: str, *, unreadable: bool) -> bool:
     try:
         return remote.lost(storage, path, digest, unreadable=unreadable)
     except remote.RemoteError as e:
-        console.print(f"[yellow]{escape(path)} is not known to be lost[/]: {escape(str(e))}")
+        warn(f"{escape(path)} is not known to be lost: {escape(str(e))}")
         return False
 
 

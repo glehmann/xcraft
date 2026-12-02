@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, NamedTuple, NoReturn
 from rich.markup import escape
 
 from xcraft.builds.cache import BUILDS, BuildError
-from xcraft.display import console
+from xcraft.display import warn
 from xcraft.distribution import upload
 from xcraft.distribution.iso import ISOS
 from xcraft.process import sha256_of, thread_pool
@@ -118,7 +118,7 @@ def _published(storage: Remote, published: str, suffix: str) -> tuple[set[str], 
     known = set(tree_paths)
     others = {f: e for f, e in files.items() if f.endswith(suffix) and known.isdisjoint(_ancestors(f))}
     for tree in sorted({"/".join(f.split("/")[:4]) for f in others}):  # <kind>/<release>/<stage>/<snapshot>
-        console.print(f"[yellow]{escape(tree)} has no manifest[/]; keeping the builds and ISOs named like its files")
+        warn(f"{escape(tree)} has no manifest; keeping the builds and ISOs named like its files")
     inputs = trees_of(listing(storage, f"{upload.inputs_tree(published)}/"))
     with thread_pool(remote.REQUESTS) as pool:
         manifests = list(pool.map(lambda tree: _snapshot(storage, tree), tree_paths))

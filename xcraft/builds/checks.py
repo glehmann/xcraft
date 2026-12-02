@@ -19,7 +19,7 @@ from xcraft.buildenv.graph import reachable
 from xcraft.buildenv.lock import Locked, load_lock
 from xcraft.buildenv.resolution import Resolved, resolve_rpm_deps, rpm_deps_context
 from xcraft.builds.cache import BuildError, cached_build, release_suffix
-from xcraft.display import console
+from xcraft.display import warn
 from xcraft.packages import dep_name, is_debug
 from xcraft.process import changes, log
 from xcraft.project import write_atomically
@@ -216,9 +216,7 @@ def _record_new_rpm_deps(
             if missing and all(m in unbuilt for m in missing):
                 waiting[names[name][binary]] = sorted({unbuilt[m] for m in missing})
             elif not quiet:
-                console.print(
-                    f"[yellow]cannot record what rpm generated for {binary}[/]: {escape(result.errors[binary])}"
-                )
+                warn(f"cannot record what rpm generated for {binary}: {escape(result.errors[binary])}")
         resolved = [b for b in binaries[name] if b not in failed]
         requires = {
             names[name][b]: [in_specs.get(r, r) for r in result.requires[b]] for b in resolved if b in result.requires

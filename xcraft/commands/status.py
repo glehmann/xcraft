@@ -16,7 +16,7 @@ from xcraft.builds import buildid, buildkey, progress, scheduler
 from xcraft.builds.cache import NOCHECK, cached_build, has_normal_build, is_dev_build, release_suffix, untested
 from xcraft.builds.devbuilds import dev_keys
 from xcraft.commands import Arch, Dev, Final, Maintenance, dev_ident, package_argument, prepared_project
-from xcraft.display import console, hint, messages, print_wide
+from xcraft.display import console, hint, print_wide, warn
 from xcraft.machines import builders
 
 if TYPE_CHECKING:
@@ -89,7 +89,7 @@ def _on_builder(project: Project, missing: dict[str, Path]) -> builders.OnBuilde
     try:
         return builders.on_builder(project, name, missing)
     except (OSError, subprocess.CalledProcessError) as e:
-        messages.print(f"[yellow]warning:[/] the builds of {name} are unknown: {escape(str(e))}")
+        warn(f"the builds of {name} are unknown: {escape(str(e))}")
         return builders.OnBuilder(set(), [], set())
 
 
@@ -172,7 +172,7 @@ def status(
     try:
         renumbered = buildid.update(project)
     except buildid.BuildIdError as e:
-        messages.print(f"[yellow]warning:[/] {escape(str(e))}")
+        warn(escape(str(e)))
     keys = dev_keys(project, ident, buildkey.directories(project))[0]
     shown = sorted(set(packages or project.packages))
     builds = {name: cached_build(project, name, keys[name]) for name in shown}

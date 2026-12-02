@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import ARCH, TOML, commit_base, config, edit, git, ours, write_spec, xcraft
+from tests import ARCH, TOML, commit_base, config, edit, git, ours, streams, write_spec, xcraft
 from xcraft import branches
 from xcraft.buildenv import container
 from xcraft.buildenv.buildlock import BuildId, builds_path, load_builds, save_builds
@@ -574,9 +574,11 @@ def should_make_development_builds_of_the_changed_packages(root: Path, monkeypat
         (tools / tool).chmod(0o755)
     with monkeypatch.context() as patch:
         patch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
-        code, output = xcraft("repo", "with-deps", "trivial", "--host", "h")
-    assert code == 0, output
-    assert "warning: no development builds of trivial; using the main branch's instead" in output
+        code, output, errors = streams("repo", "with-deps", "trivial", "--host", "h")
+    assert code == 0, errors
+    # the warnings on stderr, apart from the results on stdout
+    assert "warning: no development builds of trivial; using the main branch's instead" in errors
+    assert "warning" not in output
     assert sorted(p.name for p in repo.glob("*.rpm")) == [
         "trivial-1.0-1+b1.xcpng8.99.noarch.rpm",
         "with-deps-1.0-1+b2~3.qcow2.xcpng8.99.noarch.rpm",
@@ -789,12 +791,13 @@ def should_reuse_the_main_branch_build_until_its_inputs_change(root: Path) -> No
     assert update() == {"trivial": 2, "with-deps": 2}
     assert not buildid.read(Project.find())["with-deps"].accepts
     # a package changed itself is not reused: its number stays, only its key follows
-    code, output = xcraft("reuse", "trivial")
-    assert code == 0, output
+    code, output, errors = streams("reuse", "trivial")
+    assert code == 0, errors
     assert (
         "warning: trivial: cannot reuse the build from master because the package files changed. The build number "
         "stays +b2; the build key reflects the current dependencies."
-    ) in " ".join(output.split())
+    ) in " ".join(errors.split())
+    assert "warning" not in output
 
 
 def should_reuse_the_builds_built_against_a_changed_package_of_ours(root: Path) -> None:

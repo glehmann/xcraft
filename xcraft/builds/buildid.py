@@ -21,7 +21,7 @@ from xcraft.buildenv.buildlock import BuildId, Reused, builds_path, load_builds,
 from xcraft.buildenv.graph import components
 from xcraft.buildenv.lock import load_lock, lock_path, parse_lock
 from xcraft.builds import buildkey
-from xcraft.display import console
+from xcraft.display import warn
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -117,9 +117,7 @@ def _check_first_parent(project: Project, ids: dict[str, BuildId]) -> None:
     if not head or not (owner := branches.owner(project, head)):
         return
     if not (parents := (branches.git(project, "rev-parse", "HEAD^@") or "").split()):
-        console.print(
-            "[yellow]warning[/]: the build IDs are not checked against the previous commit, which is not fetched"
-        )
+        warn("the build IDs are not checked against the previous commit, which is not fetched")
         return
     main = project.config.main_branch
     previous = _at(project, parents[0])

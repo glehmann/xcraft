@@ -25,7 +25,7 @@ from xcraft.buildenv.lock import load_lock
 from xcraft.buildenv.pinned import REPO_ID
 from xcraft.builds import buildid, buildkey, devbuilds
 from xcraft.builds.cache import BuildError
-from xcraft.display import activity, console
+from xcraft.display import activity, console, warn
 from xcraft.distribution import publish
 from xcraft.process import changes, code_hash, sha256_of
 from xcraft.project import INTERNAL
@@ -228,7 +228,7 @@ def _existing_iso(project: Project, key: str, output: Path | None, name: str, *,
             if trees.fetch_tree(project, iso_path(project, key), tree, on_line):
                 return _copy_iso(project, tree, output, name)
     except remote.RemoteError as e:
-        console.print(f"[yellow]remote storage unavailable, making the ISO locally[/]: {escape(str(e))}")
+        warn(f"remote storage unavailable, making the ISO locally: {escape(str(e))}")
     return None
 
 

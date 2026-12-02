@@ -24,7 +24,7 @@ from xcraft.commands import (
     prepared_project,
     sign_builds,
 )
-from xcraft.display import COMMAND, activity, console
+from xcraft.display import COMMAND, activity, console, warn
 from xcraft.machines import vm
 from xcraft.machines.hosts import REMOTE, Host, connected, copy_repo, ssh_host, upgrade_packages
 from xcraft.packages import is_debug
@@ -58,7 +58,7 @@ def _copy_to_host(host: Host, output: Path, ident: str, binaries: list[str], *, 
         remote = copy_repo(host, output, ident)
     console.print(f"[bold green]✓[/] repository on {host.name}, in {remote}")
     for kept, built in upgrade_packages(host, output, ident, binaries) if upgrade else []:
-        console.print(f"[yellow]warning[/]: {host.name} still has {kept} installed instead of {built}")
+        warn(f"{host.name} still has {kept} installed instead of {built}")
 
 
 def repo(
@@ -147,9 +147,7 @@ def repo(
         # the main branch's builds of the others, which it may have in other builds
         developed = sorted(set(names) & autorev.keys()) if packages else []
         if targets and (main := [n for n in names if n not in autorev]):
-            console.print(
-                f"[yellow]warning[/]: no development builds of {', '.join(main)}; using the main branch's instead"
-            )
+            warn(f"no development builds of {', '.join(main)}; using the main branch's instead")
             developed = sorted(names)
         output = (output or project.root / (f"repo-{ident}" if developed else "repo")).absolute()
         devbuilds.make_repo(project, developed or [r.name for r in results], output, keys, alone=bool(developed))

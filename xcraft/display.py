@@ -65,6 +65,11 @@ def hint(before: str, command: str, after: str = "") -> None:
     console.print(Text.assemble(("hint: ", HINT), before, (command, COMMAND), after))
 
 
+def warn(text: str) -> None:
+    """Print the warning `text`, of rich markup, after `warning:` in yellow, on stderr, apart from the results."""
+    messages.print(f"[yellow]warning:[/] {text}")
+
+
 # no wrapping, for logs and pipes; the progress and the pager on a terminal only, even when FORCE_COLOR makes the
 # output of CI coloured, like a terminal's: its logs would have each frame of the progress, with cursor movements
 console = Console(highlighter=_commands, soft_wrap=True, force_interactive=None if sys.stdout.isatty() else False)

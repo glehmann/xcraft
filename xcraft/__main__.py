@@ -280,9 +280,8 @@ def main() -> None:
     signal.signal(signal.SIGINT, _interrupt)
     args = sys.argv[1:]
     end = _own_args(args)
-    if "--debug" in args[:end]:
-        process.log.addHandler(_Handler())
-        process.log.setLevel(logging.DEBUG)
+    process.log.addHandler(_Handler())  # the warnings, after warning: as display.warn() shows them
+    process.log.setLevel(logging.DEBUG if "--debug" in args[:end] else logging.WARNING)
     try:
         app(args=[arg for arg in args[:end] if arg not in ("--debug", "--trace")] + args[end:])
     except KeyboardInterrupt:

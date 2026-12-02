@@ -58,6 +58,7 @@ from xcraft.display import (
     messages,
     print_log_lines,
     tagged,
+    warn,
 )
 from xcraft.packaging import links
 from xcraft.packaging.specs import hash_dir
@@ -261,7 +262,7 @@ def planned(
                 found = pool.map(lambda name: _stored_build(project, name, keys[name]), to_build)
                 stored = {name for name, has in zip(to_build, found, strict=True) if has}
         except remote.RemoteError as e:
-            console.print(f"[yellow]remote storage unavailable[/]: {escape(str(e))}")
+            warn(f"remote storage unavailable: {escape(str(e))}")
         to_build = [name for name in to_build if name not in stored]
     needed = reachable(project.deps, {d for n in to_build for d in project.deps[n]})
     return Plan(order, to_build, stored, stored if fetch == "all" else stored & needed)
@@ -723,7 +724,7 @@ class _Run:
                 self.stored[build] = _stored_build(self.project, name, self.keys[name])
             return Result(name, "stored") if self.stored[build] else None
         except remote.RemoteError as e:
-            console.print(f"[yellow]remote storage unavailable, building locally[/]: {escape(str(e))}")
+            warn(f"remote storage unavailable, building locally: {escape(str(e))}")
             self.use_remote = False
             return None
 
@@ -767,7 +768,7 @@ class _Run:
                 if not cached_build(project, dep, key).exists() and fetch_build(project, dep, key):
                     self.results[dep] = self._fetched(dep)
         except remote.RemoteError as e:
-            console.print(f"[yellow]remote storage unavailable[/]: {escape(str(e))}")
+            warn(f"remote storage unavailable: {escape(str(e))}")
 
     def _fetched(self, name: str) -> Result:
         """Show the build of `name` just fetched, and return its result: recorded later, see _record_fetched()."""
@@ -860,7 +861,7 @@ class _Run:
             if cached_build(project, name, key).exists() or (self.use_remote and fetch_build(project, name, key)):
                 return key
         except remote.RemoteError as e:
-            console.print(f"[yellow]remote storage unavailable[/]: {escape(str(e))}")
+            warn(f"remote storage unavailable: {escape(str(e))}")
         return None
 
     def _accepted(self, name: str, key: str, forked: str) -> bool:
@@ -912,7 +913,7 @@ class _Run:
         try:
             found = checks.differences(project, name, key, forked)
         except (OSError, RuntimeError, ValueError) as e:  # built all the same, only not reused
-            console.print(f"[yellow]{name}: not compared to its build {release_suffix(forked)}[/]: {escape(str(e))}")
+            warn(f"{name}: not compared to its build {release_suffix(forked)}: {escape(str(e))}")
             return None
         if found:
             log.debug("%s: not the same as its build %s: %s", name, release_suffix(forked), found[0])

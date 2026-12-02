@@ -24,7 +24,7 @@ from xcraft.commands import (
     staged,
     subcommand_defaults,
 )
-from xcraft.display import console
+from xcraft.display import console, warn
 from xcraft.distribution import publish as publisher
 from xcraft.distribution.iso import check_emulated_isos, check_iso_config, pushed_snapshot_isos
 from xcraft.distribution.publish import ISO_DIR, REPO, snapshot, snapshot_tree
@@ -208,8 +208,8 @@ def _publish(  # noqa: C901, PLR0912
     signer = project.signer
     platforms = project.all_platforms() if arch == "all" or (arch is None and not local) else [project]
     if arch is None and len(platforms) < len(others := project.all_platforms()):
-        console.print(
-            f"[yellow]warning[/]: only {project.arch} is published, not "
+        warn(
+            f"only {project.arch} is published, not "
             f"{', '.join(p.arch for p in others if p.arch != project.arch)}: --arch all publishes them all"
         )
     others = sorted({p.arch for p in project.all_platforms()} - {p.arch for p in platforms})

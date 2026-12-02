@@ -12,7 +12,7 @@ import typer
 from xcraft import process
 from xcraft.buildenv import resolution
 from xcraft.commands import complete_package
-from xcraft.display import COMMAND, activity, console, download_progress
+from xcraft.display import COMMAND, activity, console, download_progress, warn
 from xcraft.packaging.importer import DEFAULT_URL, import_history, import_srpm
 from xcraft.process import git
 from xcraft.project import Project
@@ -114,5 +114,5 @@ def import_(
                 console.print(f"[bold]{name}[/]: import/{name}/{head} at {commit[:12]}")
             for filename in missing:
                 where = "or git LFS" if shutil.which("git-lfs") else "and git-lfs is missing"
-                console.print(f"[yellow]{name}: {filename} is not in the source cache, the remote storage, {where}[/]")
+                warn(f"{name}: {filename} is not in the source cache, the remote storage, {where}")
     console.print(f"merge them into the project with [{COMMAND}]git merge import/<pkg>/<branch>[/]")

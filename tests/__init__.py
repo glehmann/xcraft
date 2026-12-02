@@ -119,6 +119,13 @@ def xcraft(*args: str) -> tuple[int, str]:
     return result.exit_code, f"{result.output}{error}"
 
 
+def streams(*args: str) -> tuple[int, str, str]:
+    """Run xcraft, returning its exit code, its results on stdout, and its messages on stderr, apart."""
+    result = runner.invoke(app, list(args))
+    branches.target = None  # as xcraft()
+    return result.exit_code, result.stdout, result.stderr
+
+
 def results(output: str) -> list[str]:
     """Return the lines of the results of a build, without its errors and warnings."""
     return [line for line in output.splitlines() if line.startswith(("✓", "✗", "-", "↓")) or line[:1].isdigit()]

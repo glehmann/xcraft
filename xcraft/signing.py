@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from xcraft import process
-from xcraft.display import console
+from xcraft.display import warn
 from xcraft.project import fingerprint, write_atomically
 
 if TYPE_CHECKING:
@@ -176,9 +176,9 @@ def new_dev_key(project: Project) -> Signer:
     it, telling it.
     """
     signer = create_dev_key(project, f"xcraft developer of {getpass.getuser()}@{socket.gethostname()}")
-    console.print(
-        f"[yellow]created the developer key {signer.key}[/] in {dev_keyring(project)} to sign the builds. Nobody trusts"
-        " it: it only shows they were built on this machine; use --key or \\[sign] of xcraft.toml for another key."
+    warn(
+        f"created the developer key {signer.key} in {dev_keyring(project)} to sign the builds. Nobody trusts it: it "
+        "only shows they were built on this machine; use --key or \\[sign] of xcraft.toml for another key."
     )
     return signer
 

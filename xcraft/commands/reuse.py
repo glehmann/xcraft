@@ -10,7 +10,7 @@ from xcraft import branches
 from xcraft.buildenv.resolution import upstream_sources
 from xcraft.builds import buildid, scheduler
 from xcraft.commands import BuiltAgainst, Maintenance, package_argument, prepared_project
-from xcraft.display import console
+from xcraft.display import console, warn
 from xcraft.project import Project
 
 
@@ -54,8 +54,8 @@ def reuse(
             if not (i := ids.get(name)):
                 continue
             if i.accepts and (arches := missing.get(name)):
-                console.print(
-                    f"[yellow]warning[/]: {name}: build +b{i.build} of {branch} is neither cached nor in the remote "
+                warn(
+                    f"{name}: build +b{i.build} of {branch} is neither cached nor in the remote "
                     f"storage for {', '.join(arches)}. A reused build is never rebuilt, so building there fails; bump "
                     "the release instead."
                 )
@@ -64,10 +64,10 @@ def reuse(
             elif i.same(forked.get(name)):
                 console.print(f"{name}: already uses build +b{i.build} from {branch}")
             elif name in packages and name not in forked:
-                console.print(f"[yellow]warning[/]: {name}: new package, no build to reuse from {branch}")
+                warn(f"{name}: new package, no build to reuse from {branch}")
             elif name in packages:
-                console.print(
-                    f"[yellow]warning[/]: {name}: cannot reuse the build from {branch} because the package files "
+                warn(
+                    f"{name}: cannot reuse the build from {branch} because the package files "
                     f"changed. The build number stays +b{i.build}; the build key reflects the current dependencies."
                 )
             else:
