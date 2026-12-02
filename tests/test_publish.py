@@ -1077,14 +1077,17 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     assert sha256_of(link / key) == manifest[key]
     kept = next(f for f, d in trees.read_manifest(storage, latest).items() if manifest.get(f) == d and f != key)
     assert (link / kept).stat().st_ino == (first / kept).stat().st_ino
-    # the versions switched from kept for a day, for the long rsync sessions: two switches ago too, but not older
+    # the versions switched from kept for a day, for the long rsync sessions: two switches ago too, but not older,
+    # removed by any run, up to date too, with what the runs interrupted left
     assert old.exists()
     os.utime(old, (0, 0))
-    (link / trees.MANIFEST).unlink()
+    (link.parent / ".latest-interrupted.part").mkdir()
     code, output = xcraft("mirror", str(copy), "--stage", stage)
     assert code == 0, output
+    assert "is up to date" in output
     assert not old.exists()
     assert first.exists()
+    assert list(link.parent.glob("*.part")) == []
     # made again from scratch, the copy is the same for rsync
     again = tmp_path / "again"
     code, output = xcraft("mirror", str(again), "--stage", stage)

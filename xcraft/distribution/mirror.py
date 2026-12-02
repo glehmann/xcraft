@@ -76,6 +76,7 @@ def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> boo
     changed the snapshot meanwhile, its manifest dated otherwise after the copy than before, to the second: the copy is
     not switched to, and the next run makes it again.
     """
+    _remove_old(link)
     dated = remote.modified(storage, f"{tree}/{trees.MANIFEST}")
     root, files = trees.read_tree(storage, tree, trusted=trusted)
     if not files:
@@ -93,9 +94,6 @@ def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> boo
     with thread_pool(remote.REQUESTS) as pool:
         dates = dict(zip(sources, pool.map(lambda f: remote.modified(storage, sources[f]), sources), strict=True))
     part = version.with_name(f"{version.name}.part")
-    # those of the runs which failed, abandoned: the runs hold the lock, see _locked()
-    for abandoned in link.parent.glob(f"{_VERSION}*.part"):
-        shutil.rmtree(abandoned)
 
     def copy(f: str) -> None:
         date = dates[f] or _missing(tree, f)
@@ -129,8 +127,7 @@ def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> boo
 
 def _switch(link: Path, part: Path, version: Path) -> None:
     """Make the copy `part` the version `version` of the latest snapshot at `link`, a new directory, switched at once,
-    then remove the versions switched from more than GRACE ago, by the date of their directory, set then: an rsync
-    session may read them still, like a long transfer of an ISO.
+    dating the one it was then, see _remove_old().
     """
     for directory in [part, *(p for p in part.rglob("*") if p.is_dir())]:
         directory.chmod(0o755)
@@ -141,8 +138,17 @@ def _switch(link: Path, part: Path, version: Path) -> None:
     (swap := link.with_name(f"{link.name}.new")).unlink(missing_ok=True)
     swap.symlink_to(version.name)
     swap.replace(link)
+    _remove_old(link)
+
+
+def _remove_old(link: Path) -> None:
+    """Remove the versions of the latest snapshot at `link` switched from more than GRACE ago, by the date of their
+    directory, set then: an rsync session may read them still, like a long transfer of an ISO; and the staging
+    directories of the runs which failed, abandoned: the runs hold the lock, see _locked().
+    """
+    current = link.resolve() if link.is_symlink() else None
     for old in link.parent.glob(f"{_VERSION}*"):
-        if old != version and not old.name.endswith(".part") and time.time() - old.stat().st_mtime > GRACE:
+        if old.name.endswith(".part") or (old != current and time.time() - old.stat().st_mtime > GRACE):
             shutil.rmtree(old)
 
 
