@@ -1,0 +1,10 @@
+literal-build-id="""
+A literal build ID of xcraft, +b<n>, out of what a Provides declares, a comment
+or the changelog. A development build, like 1+b2~1.dev, compares lower than its
+final build, 1+b2, and matches other patterns: a build compared with its
+dependencies' releases, made the same against their development builds as the
+main branch's, is reused for their final builds, with which it could go
+otherwise; and a development build does not satisfy the dependencies its final
+build does. Compare the versions without the build IDs, or check a capability
+both builds provide.
+"""

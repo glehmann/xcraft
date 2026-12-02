@@ -78,6 +78,41 @@ def should_report_the_build_directories_named_after_the_version(root: Path) -> N
     assert "versioned-build-directory" not in output
 
 
+def should_warn_about_literal_build_ids(root: Path) -> None:
+    # those comparing the releases of other builds, in their dependencies, conditions, macros, scripts and what their
+    # Provides compute; not in what a Provides declares, a comment, the changelog, whatever its case, or a version
+    spec = root / "base/trivial/trivial.spec"
+    replace(
+        spec,
+        "%description",
+        "BuildRequires: (provider >= 1:2.0-1+b3.1~2.dev or fallback)\n"
+        "Provides: provider = 2.0-1+b1\n"
+        "Provides: %{lua: print(rpm.expand('%{?provider_release}') == '1+b2' and 'new-abi' or 'old-abi')}\n"
+        "BuildRequires: beta >= 1.2+b12eta\n"
+        "# BuildRequires: commented >= 2.0-1+b1\n"
+        '%if v"%{provider_release}" >= v"1+b2"\n'
+        "%endif\n"
+        "%global newer %{lua: print(rpm.expand('%{?provider_release}') == '1+b2' and 1 or 0)}\n"
+        "%description",
+    )
+    replace(spec, "%install\n", "%install\ncase '%{provider_release}' in 1+b1|*~*) ;; esac\n")
+    replace(spec, "%changelog\n", "%Changelog\n")
+    replace(spec, "- Initial package", "- Initial package, with provider 1.0-1+b1")
+    code, output = xcraft("lint", "--spec", str(spec))
+    assert code == 0, output
+    lines = spec.read_text().splitlines()
+    assert [line for line in output.splitlines() if "literal-build-id" in line] == [
+        f"{spec}:{next(n for n, line in enumerate(lines, 1) if source in line)}: W: literal-build-id {found}"
+        for source, found in (
+            ("BuildRequires: (provider", "1:2.0-1+b3.1~2.dev"),
+            ("Provides: %{lua:", "1+b2"),
+            ("%if", "1+b2"),
+            ("%global newer", "1+b2"),
+            ("case", "1+b1"),
+        )
+    ]
+
+
 def should_fail_final_builds_when_the_spec_has_errors(root: Path) -> None:
     _spec_error(root)
     # shown before the development builds, which go on

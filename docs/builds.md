@@ -382,6 +382,12 @@ xcraft adds its own checks to rpmlint's, in `xcraft/rpmlint/`, installed in the 
   `%setup` or `%autosetup` setting it. The compiler cache hashes the working directory of the compilers, with `-g`,
   and the paths of their command lines: a new version compiles everything again. `-n %{name} -C` unpacks them in a
   directory without the version, whatever the top directory of their archive.
+- `literal-build-id`, a warning: a literal build ID, `+b<n>`, out of what a `Provides` declares, a comment or the
+  changelog. A development build, `1+b2~1.dev`, compares lower than its final build, `1+b2`, and matches other patterns:
+  a build comparing the releases of its dependencies, made the same against their development builds as the main
+  branch's, is reused for their final builds, with which it could go otherwise, see [Reusing builds](#reusing-builds);
+  and a development build does not satisfy the dependencies its final build does. Compare the versions without the build
+  IDs, or check a capability both builds provide.
 
 Its configuration is in `lint/`, out of the package directories, which stay as imported:
 

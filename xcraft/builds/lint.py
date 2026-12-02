@@ -64,7 +64,7 @@ def binaries(rpms: Path) -> list[Path]:
 
 
 _CONFIG = r"""ReleaseExtension = '\+b\d.*$'
-Checks = ["BuildDirectoryCheck"]
+Checks = ["BuildDirectoryCheck", "BuildIdCheck"]
 """
 """The configuration of all the projects: the latest changelog entry compared with the version-release of the packages
 without what %{autorev}, the release suffix of their builds, starts: the changelogs do not have it, nor the dist tag
