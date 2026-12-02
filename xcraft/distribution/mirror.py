@@ -79,9 +79,9 @@ def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> boo
             raise BuildError(msg)
         return False
     version = link.parent / f"{_VERSION}{trees.generation(tree, files).rsplit('/', 1)[1]}"
-    if link.is_symlink() and link.resolve() == version.resolve() and version.exists():
-        return False
     previous = _local(storage, tree, link, trusted)
+    if previous and previous[1] == files and link.resolve() == version.resolve():  # its manifest checked too
+        return False
     sources = {f: f"{root}/{f}" for f in files}
     with thread_pool(remote.REQUESTS) as pool:
         dates = dict(zip(sources, pool.map(lambda f: remote.modified(storage, sources[f]), sources), strict=True))

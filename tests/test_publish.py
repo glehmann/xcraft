@@ -1037,6 +1037,12 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     code, output = xcraft("mirror", str(copy), "--stage", stage)
     assert code == 0, output
     assert "is up to date" in output
+    # but not without its manifest, removed here meanwhile, which xcraft mirror --check reports
+    (link / trees.MANIFEST).unlink()
+    code, output = xcraft("mirror", str(copy), "--stage", stage)
+    assert code == 0, output
+    assert f"copied {latest}" in output
+    assert (link / trees.MANIFEST).read_bytes() == trees.manifest_bytes(storage, latest)
     # a new publication: the files it did not change are hard links to those of the previous version, kept
     first = link.resolve()
     # damaged here meanwhile, of the same size and date
