@@ -20,14 +20,20 @@ app = typer.Typer(name="maint", help="The maintenance branches of the releases, 
 
 def _released(project: Project, release: str, stage: str, source: StorageName) -> str:
     """Return the commit the latest snapshot of the repositories of `stage` of `release` was made from, in the remote
-    storage `source`, signed by one of its keys.
+    storage `source`, signed by one of its keys: as the inputs of its publication record it, when they are of its
+    files.
     """
     storage, latest = remote_storage(project, source, write=False), f"repos/{release}/{stage}/latest"
     with project.tmp_dir("maint-inputs") as work:
         if not trees.download_tree(storage, inputs_tree(latest), work / "inputs"):
             msg = f"no published snapshot in {latest}, signed by a key of remote.{source}"
             raise RuntimeError(msg)
-        if not (commit := SnapshotInputs.model_validate_json((work / "inputs" / INPUTS).read_bytes()).commit):
+        inputs = SnapshotInputs.model_validate_json((work / "inputs" / INPUTS).read_bytes())
+        # written after the manifest: those of the previous snapshot, the publication interrupted between them
+        if inputs.files != trees.read_manifest(storage, latest):
+            msg = f"what {latest} was made from is not recorded, its publication interrupted: give its commit with --at"
+            raise RuntimeError(msg)
+        if not (commit := inputs.commit):
             msg = f"the commit of {latest} is unknown, published before it was recorded: give it with --at"
             raise RuntimeError(msg)
         if commit.endswith("-dirty"):

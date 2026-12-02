@@ -386,6 +386,18 @@ def should_start_maintenance_branches_at_the_latest_published_commit(root: Path)
     assert "fix/xsa-123 is of none of the maintenance_branches: maint/*, embargo/*" in output
     with pytest.raises(subprocess.CalledProcessError):
         git(root, "rev-parse", "-q", "--verify", "fix/xsa-123")
+    # not from the inputs of the previous snapshot, its publication interrupted before writing those of its own
+    storage, latest = Project.find().config.remote["main"], f"repos/9.0/{STAGE}/latest"
+    signer = release_signer(Project.find())
+    assert signer
+    with Project.find().tmp_dir("inputs") as work:
+        assert trees.download_tree(storage, upload.inputs_tree(latest), work)
+        inputs = upload.SnapshotInputs.model_validate_json((work / upload.INPUTS).read_bytes())
+        (work / upload.INPUTS).write_text(inputs.model_copy(update={"files": {}}).model_dump_json())
+        trees.upload_tree(storage, upload.inputs_tree(latest), work, [upload.INPUTS], signer=signer)
+    code, output = xcraft("maint", "start", "--stage", STAGE, "--name", "embargo/xsa-456")
+    assert code == 1
+    assert "its publication interrupted: give its commit with --at" in " ".join(output.split())
     assert "no published snapshot in repos/9.0/nothing/latest" in xcraft("maint", "start", "--stage", "nothing")[1]
     # of the stage of another remote storage, like the release one
     code, output = xcraft("maint", "start", "--stage", STAGE, "--from", "dev")
