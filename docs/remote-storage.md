@@ -131,8 +131,8 @@ data altered on the way. It cannot tell that its own disk lost them, which `xcra
 of older versions of xcraft, have their files in the tree itself.
 So the uploads of the builds, the signed builds, the resolutions and the ISOs can run on many machines at once, while
 the publishes must not: they copy into the `latest` snapshot of their stage, and its dated ones, in place, and
-update the signed copy of the upstream packages all the stages share, which CI must serialize, one publish at a time
-on a storage, see [Publishing](publishing.md). The compiler caches of a package keep the entries of its
+update the signed copy of the upstream packages all the stages share, which CI must serialize, with the other
+commands updating the storage in place, one at a time on a bucket, see [Publishing](publishing.md). The compiler caches of a package keep the entries of its
 last push, whichever ran last, each checked against its manifest when fetched.
 Only the text gpg verified is read.
 Missing or invalid signatures make a remote tree unavailable. There is no unsigned-tree fallback.
