@@ -247,7 +247,7 @@ def _publish(  # noqa: C901, PLR0912
             build_missing=not fetch_only,
         )
         # copied in the storage rather than uploaded, by their keys, once the snapshot is made
-        isos = pushed_snapshot_isos(
+        isos, iso_keys = pushed_snapshot_isos(
             with_isos, dest, checkout, storage, stored, signer=signer, dev=dev, fetch_only=fetch_only
         )
         if storage and output is not None:  # all of it, in the directory asked: the ISOs pushed too, signed
@@ -261,7 +261,7 @@ def _publish(  # noqa: C901, PLR0912
                 write_snapshot_files(built, dest, uploader.storage, name, keep=dev is not None)
                 latest.append(uploader.upload_snapshot(built, dest, name, stored=stored))
             if with_isos:
-                latest.append(uploader.upload_isos(dest, name, stored=isos, dev=dev))
+                latest.append(uploader.upload_isos(dest, name, iso_keys, stored=isos))
             # once all the dated snapshots are: a failure before leaves all the latest ones as they were
             for make in latest:
                 make()

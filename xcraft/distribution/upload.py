@@ -648,12 +648,12 @@ class Uploader:
         return stored
 
     def upload_isos(
-        self, src: Path, name: str, *, stored: dict[str, StoredFile] | None = None, dev: str | None = None
+        self, src: Path, name: str, keys: dict[str, str], *, stored: dict[str, StoredFile] | None = None
     ) -> Callable[[], None]:
         """Upload the ISOs of the snapshot in `src`, in ISO_DIR, of all the architectures, as `name`, and those of
         `stored`, copied in the storage, with their checksums, in SHA256SUMS, signed by `signer`, if any, and return
-        what makes them the latest ones, see _upload(): made from the keys of those published, of dev mode with the
-        development builds `dev`.
+        what makes them the latest ones, see _upload(): made from the `keys` of the ISOs, by architecture and variant,
+        as iso_inputs(), of those published.
         """
         isos = src / ISO_DIR
         isos.mkdir(parents=True, exist_ok=True)
@@ -664,10 +664,10 @@ class Uploader:
         if self.signer:
             self.signer.sign_file(sums)
         inputs = {}
-        for p in self.project.all_platforms():
-            if made := {v for v, end in _VARIANTS.items() if any(iso.endswith(f"-{p.arch}{end}") for iso in digests)}:
-                keys = iso_inputs(p, signer=self.signer, dev=dev)
-                inputs |= {f"{p.arch}/{v}": keys[f"{p.arch}/{v}"] for v in made}
+        for variant, key in keys.items():
+            arch, kind = variant.split("/")
+            if any(iso.endswith(f"-{arch}{_VARIANTS[kind]}") for iso in digests):
+                inputs[variant] = key
         return self._upload(isos, "isos", name, inputs=inputs, stored=stored or {})
 
     def _upload(

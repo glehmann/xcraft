@@ -145,21 +145,32 @@ def iso_inputs(project: Project, *, signer: Signer | None, dev: str | None = Non
     return {f"{project.arch}/full": full, f"{project.arch}/netinstall": netinstall}
 
 
+def _id_of(keys: list[str]) -> str:
+    """Return the identifier of the ISOs of `keys`, of all the architectures: the beginning of a hash of them."""
+    return hashlib.sha256(json.dumps(sorted(keys)).encode()).hexdigest()[:6]
+
+
 def iso_id(project: Project, *, signer: Signer | None) -> str:
     """Return the identifier of the ISOs of the checkout, the same for all the architectures and variants: the
     beginning of a hash of all their keys.
     """
-    keys = sorted(key for platform in project.all_platforms() for key in iso_inputs(platform, signer=signer).values())
-    return hashlib.sha256(json.dumps(keys).encode()).hexdigest()[:6]
+    return _id_of([key for p in project.all_platforms() for key in _snapshot_iso_keys(p, signer=signer, dev=None)])
 
 
 def iso_name(
-    project: Project, *, netinstall: bool, signer: Signer | None, dev: str | None = None, partial: bool = False
+    project: Project,
+    *,
+    netinstall: bool,
+    signer: Signer | None,
+    dev: str | None = None,
+    partial: bool = False,
+    ident: str | None = None,
 ) -> str:
     """Return the file name of an ISO of the checkout: the name and version of the distribution, with its
-    identifier, the one of its development builds `dev`, if any, and its architecture, of a `partial` one too.
+    identifier, `ident` or the one of the checkout, the one of its development builds `dev`, if any, and its
+    architecture, of a `partial` one too.
     """
-    iso, ident = project.config.iso, f"{iso_id(project, signer=signer)}{f'.{dev}' if dev else ''}"
+    iso, ident = project.config.iso, f"{ident or iso_id(project, signer=signer)}{f'.{dev}' if dev else ''}"
     variant = f"{'-netinstall' if netinstall else ''}{'-partial' if partial else ''}"
     return f"{iso.name}-{iso.version}-{ident}-{project.arch}{variant}.iso"
 
@@ -259,14 +270,32 @@ def fetch_isos(project: Project, *, signer: Signer | None, dev: str | None = Non
         return False
 
 
-def push_isos(project: Project, storage: Remote, *, signer: Signer | None) -> dict[str, publish.StoredFile]:
+def _final_isos(project: Project, *, signer: Signer | None) -> dict[str, list[tuple[str, str]]]:
+    """Return the keys and the file names of the full and netinstall ISOs of a snapshot of the checkout in final mode,
+    by architecture, see _snapshot_iso_keys(): the names from the same keys, read once.
+    """
+    platforms = {p.arch: p for p in [*project.all_platforms(), project]}
+    keys = {arch: _snapshot_iso_keys(p, signer=signer, dev=None) for arch, p in platforms.items()}
+    ident = _id_of([key for p in project.all_platforms() for key in keys[p.arch]])
+    return {
+        arch: [
+            (key, iso_name(platforms[arch], netinstall=n, signer=signer, ident=ident))
+            for n, key in zip((False, True), keys[arch], strict=True)
+        ]
+        for arch in platforms
+    }
+
+
+def push_isos(
+    project: Project, storage: Remote, *, signer: Signer | None, isos: list[tuple[str, str]] | None = None
+) -> dict[str, publish.StoredFile]:
     """Upload the cached ISOs of the checkout the storage misses, and return their paths there, with their SHA-256,
-    by file name.
+    by file name: the full and netinstall ones of `isos`, by key with their file names, those of the checkout by
+    default.
     """
     count = present = 0
     stored = {}
-    for netinstall in (False, True):
-        key = iso_key(project, netinstall=netinstall, volid=None, signer=signer)
+    for key, name in isos or _final_isos(project, signer=signer)[project.arch]:
         tree, path = cached_iso(project, key), iso_path(project, key)
         if not tree.exists():
             continue
@@ -281,45 +310,39 @@ def push_isos(project: Project, storage: Remote, *, signer: Signer | None) -> di
             pages.update_pages(project, storage, [f"{path}/"])
             count += 1
         # as the manifest found or written has it, which may be of another machine's image
-        stored |= _stored(project, storage, path, netinstall=netinstall, signer=signer, trusted=trusted)
+        stored |= _stored(storage, path, name, trusted=trusted)
     console.print(f"{count} ISOs pushed, {present} already in the remote storage")
     return stored
 
 
-def _stored(
-    project: Project, storage: Remote, path: str, *, netinstall: bool, signer: Signer | None, trusted: Signer | None
-) -> dict[str, publish.StoredFile]:
+def _stored(storage: Remote, path: str, name: str, *, trusted: Signer | None) -> dict[str, publish.StoredFile]:
     """Return the ISO of the tree `path` of `storage` and its signature, if any, as the manifest found has them, which
-    may be of another machine's image, by their file names in a snapshot.
+    may be of another machine's image, by their file names in a snapshot, the ISO's `name`.
     """
     root, files = trees.read_tree(storage, path, trusted=trusted)
-    name = iso_name(project, netinstall=netinstall, signer=signer)
     stored = {name: publish.StoredFile(f"{root}/image.iso", files["image.iso"])}
     if SIGNATURE in files:
         stored[f"{name}.asc"] = publish.StoredFile(f"{root}/{SIGNATURE}", files[SIGNATURE])
     return stored
 
 
-def pushed_isos(project: Project, storage: Remote, *, signer: Signer | None) -> dict[str, publish.StoredFile]:
-    """Return the full and netinstall ISOs of a snapshot of the checkout in final mode, see _snapshot_iso_keys(), with
-    their signatures, if `storage` has them all, pushed by xcraft push isos, for a publication to copy them there
-    rather than download them, by file name; none otherwise.
+def pushed_isos(
+    project: Project, storage: Remote, *, signer: Signer | None, isos: list[tuple[str, str]] | None = None
+) -> dict[str, publish.StoredFile]:
+    """Return the full and netinstall ISOs of `isos`, by key with their file names, by default of a snapshot of the
+    checkout in final mode, see _final_isos(), with their signatures, if `storage` has them all, pushed by xcraft push
+    isos, for a publication to copy them there rather than download them, by file name; none otherwise.
     """
     trusted = signer or key_signer(project)
-    paths = {
-        n: iso_path(project, key)
-        for n, key in zip((False, True), _snapshot_iso_keys(project, signer=signer, dev=None), strict=True)
-    }
+    paths = {name: iso_path(project, key) for key, name in isos or _final_isos(project, signer=signer)[project.arch]}
     try:
         with activity("looking for the ISOs in the remote storage"):
             if not all(trees.tree_complete(storage, path, trusted=trusted) for path in paths.values()):
                 return {}
             return {
                 f: stored
-                for netinstall, path in paths.items()
-                for f, stored in _stored(
-                    project, storage, path, netinstall=netinstall, signer=signer, trusted=trusted
-                ).items()
+                for name, path in paths.items()
+                for f, stored in _stored(storage, path, name, trusted=trusted).items()
             }
     except remote.RemoteError:
         return {}
@@ -458,10 +481,11 @@ def _snapshot_iso(
     nocheck: bool = False,
     keep: bool = False,
     partial: dict[str, str] | None = None,
-) -> Path:
+) -> tuple[Path, str]:
     """Return the ISO of `snapshot`, made of `checkout`, with the development builds `dev`, if any, and those without
-    the tests of their specs with `nocheck`, keeping the signatures of our builds with `keep`: cached, fetched, or
-    assembled and cached by the key of the checkout, or of a partial one, with the keys of its builds, `partial`.
+    the tests of their specs with `nocheck`, keeping the signatures of our builds with `keep`, with its key: cached,
+    fetched, or assembled and cached by the key of the checkout, or of a partial one, with the keys of its builds,
+    `partial`.
 
     Raise when the checkout is not the snapshot's anymore, or when the key changed while assembling it, like the lock
     by a git checkout: the ISO would be of the one before.
@@ -472,7 +496,7 @@ def _snapshot_iso(
         key = iso_key(project, **modes, keep=keep, partial=partial)
         name = iso_name(project, netinstall=netinstall, signer=signer, dev=dev, partial=partial is not None)
         if found := _existing_iso(project, key, output, name, fetch=not dev and partial is None):
-            return found
+            return found, key
         made = _assemble_iso(project, snapshot, netinstall=netinstall, volid=volid, signer=signer, keep=keep)
         if key != iso_key(project, **modes, keep=keep, partial=partial):
             made.unlink()
@@ -489,7 +513,7 @@ def _snapshot_iso(
             tree.parent.mkdir(parents=True, exist_ok=True)
             if not tree.exists():
                 staged.rename(tree)
-        return _copy_iso(project, tree, output, name)
+        return _copy_iso(project, tree, output, name), key
 
 
 def snapshot_isos(
@@ -500,17 +524,17 @@ def snapshot_isos(
     *,
     signer: Signer | None,
     dev: str | None = None,
-) -> list[Path]:
+) -> dict[Path, str]:
     """Make the full and netinstall ISOs of `snapshot`, its binaries for the architecture, made of `checkout`, in
-    `dest`, with their detached signatures by `signer`, if any, made with them, and return them: of dev mode with the
-    development builds `dev`, keeping the signatures of our builds.
+    `dest`, with their detached signatures by `signer`, if any, made with them, and return them, with their keys: of
+    dev mode with the development builds `dev`, keeping the signatures of our builds.
 
     `dest` is the directory of the ISOs of all the architectures.
     """
     dest.mkdir(parents=True, exist_ok=True)
-    isos = []
+    isos = {}
     for netinstall in (False, True):
-        iso = _snapshot_iso(
+        iso, key = _snapshot_iso(
             project,
             snapshot,
             checkout,
@@ -521,7 +545,7 @@ def snapshot_isos(
             dev=dev if dev_suffixes(project, dev) else None,
             keep=dev is not None,
         )
-        isos.append(Path(shutil.move(iso, dest / iso.name)))
+        isos[Path(shutil.move(iso, dest / iso.name))] = key
         if (signature := iso.with_name(f"{iso.name}.asc")).exists():
             shutil.move(signature, dest / signature.name)
     return isos
@@ -537,16 +561,24 @@ def pushed_snapshot_isos(
     signer: Signer | None,
     dev: str | None,
     fetch_only: bool,
-) -> dict[str, publish.StoredFile]:
+) -> tuple[dict[str, publish.StoredFile], dict[str, str]]:
     """Return the full and netinstall ISOs of the `platforms` in `storage`, if any, by file name, for a publication of
     the snapshot `snapshot`, made of `checkout`, to copy them there: those pushed already, see pushed_isos(), or made
     in its ISO directory, see snapshot_isos(), and pushed; none of dev mode with the development builds `dev`, made
     only. The packages the storage has, `stored`, as publish.snapshot() returns them, are downloaded to make them,
-    unless they are cached, see fetch_isos().
+    unless they are cached, see fetch_isos(). With the keys of all the ISOs, by architecture and variant, as
+    iso_inputs(): of those selected or made, rather than of the checkout, which may have changed since.
 
     Raise with `fetch_only` when the storage does not have them all.
     """
-    pushed = {p.arch: pushed_isos(p, storage, signer=signer) for p in platforms} if storage and dev is None else {}
+    # by key with their file names, as selected or made: the checkout may change meanwhile
+    final = _final_isos(platforms[0], signer=signer) if storage and dev is None and platforms else {}
+    selected = {p.arch: final[p.arch] for p in platforms if p.arch in final}
+    pushed = {
+        p.arch: pushed_isos(p, storage, signer=signer, isos=selected[p.arch])
+        for p in platforms
+        if storage and dev is None
+    }
     for platform in platforms:
         if pushed.get(platform.arch):
             console.print(
@@ -561,16 +593,25 @@ def pushed_snapshot_isos(
         if storage and stored and not fetch_isos(platform, signer=signer, dev=dev):
             publish.materialize(storage, snapshot, stored, f"{publish.REPO}/{platform.arch}")
         repo = snapshot / publish.REPO / platform.arch
-        for iso in snapshot_isos(platform, repo, checkout, snapshot / publish.ISO_DIR, signer=signer, dev=dev):
+        made = snapshot_isos(platform, repo, checkout, snapshot / publish.ISO_DIR, signer=signer, dev=dev)
+        selected[platform.arch] = [(key, iso.name) for iso, key in made.items()]
+        for iso in made:
             console.print(f"[bold green]✓[/] {iso}")
+    inputs = {
+        f"{arch}/{'netinstall' if netinstall else 'full'}": key
+        for arch, isos in selected.items()
+        for netinstall, (key, _) in zip((False, True), isos, strict=True)
+    }
     if not (storage and dev is None and platforms):  # those of the checkout only: of final builds
-        return {}
-    publish.check_checkout(platforms[0], checkout)  # which the keys of the ISOs pushed are computed from
-    return {
+        return {}, inputs
+    stored = {
         file: source
         for platform in platforms
-        for file, source in (pushed.get(platform.arch) or push_isos(platform, storage, signer=signer)).items()
+        for file, source in (
+            pushed.get(platform.arch) or push_isos(platform, storage, signer=signer, isos=selected[platform.arch])
+        ).items()
     }
+    return stored, inputs
 
 
 def _build_signers(project: Project) -> list[Signer]:
@@ -689,4 +730,4 @@ def checkout_iso(
             nocheck=nocheck,
             keep=keep,
             partial=None if only is None else built[0][1],
-        )
+        )[0]

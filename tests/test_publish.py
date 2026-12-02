@@ -50,7 +50,16 @@ from xcraft.builds import buildid
 from xcraft.builds.cache import BuildError
 from xcraft.distribution import metalink, mirror, prune, upload, upstream_signed
 from xcraft.distribution import publish as publisher
-from xcraft.distribution.iso import iso_inputs, iso_name, iso_path, push_isos, pushed_isos
+from xcraft.distribution.iso import (
+    iso_inputs,
+    iso_key,
+    iso_name,
+    iso_path,
+    push_isos,
+    pushed_isos,
+    pushed_snapshot_isos,
+    snapshot_isos,
+)
 from xcraft.process import sha256_of
 from xcraft.project import Project, Remote, Retention
 from xcraft.signing import (
@@ -91,7 +100,9 @@ def should_copy_pushed_isos_to_snapshots_rather_than_upload_them(
     shutil.copy2(image, published)
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
         stored = push_isos(project, storage, signer=signer)
-        upload.Uploader(project, storage, signer, build=False).upload_isos(snapshot, "cache-reuse", stored=stored)()
+        upload.Uploader(project, storage, signer, build=False).upload_isos(
+            snapshot, "cache-reuse", iso_inputs(project, signer=signer), stored=stored
+        )()
     assert any(m.startswith("copying ") and "/image.iso to " in m for m in caplog.messages)
     assert not any(m.startswith(f"uploading {published} ") for m in caplog.messages)
     assert not any(m.startswith("downloading ") and f"/{published.name} to " in m for m in caplog.messages)
@@ -1047,7 +1058,7 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
 
 
 def should_publish_pushed_isos_and_their_signatures_by_copy_without_downloading_them(
-    root: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    root: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # signed once made, like by the build jobs of CI, which push them for the publication
     project = Project.find()
@@ -1058,18 +1069,85 @@ def should_publish_pushed_isos_and_their_signatures_by_copy_without_downloading_
         images[netinstall] = tmp_path / f"test-{netinstall}.iso"
         images[netinstall].write_bytes(secrets.token_bytes(2048))
         signer.sign_file(cache_image(project, images[netinstall], signer=signer, netinstall=netinstall) / "image.iso")
+    storage = project.config.remote["dev"]
+    names = {netinstall: iso_name(project, netinstall=netinstall, signer=signer) for netinstall in (False, True)}
+    # or by the publication making them, under the names they are made with, rather than those of a template edited
+    # meanwhile
+    made = snapshot_isos
+
+    def editing(
+        project: Project,
+        snapshot: Path,
+        checkout: publisher.CheckoutState,
+        dest: Path,
+        *,
+        signer: Signer | None,
+        dev: str | None = None,
+    ) -> dict[Path, str]:
+        isos = made(project, snapshot, checkout, dest, signer=signer, dev=dev)
+        (root / "iso" / "edited").write_text("edited")
+        return isos
+
+    with monkeypatch.context() as patch:
+        patch.setattr("xcraft.distribution.iso.snapshot_isos", editing)
+        stored, _ = pushed_snapshot_isos(
+            [project], tmp_path / "made", publisher.checkout_state(project), storage, {}, signer=signer, dev=None,
+            fetch_only=False,
+        )  # fmt: skip
+    assert stored.keys() == {*names.values(), *(f"{name}.asc" for name in names.values())}
+    (root / "iso" / "edited").unlink()
     code, output = xcraft("push", "isos")
     assert code == 0, output
-    assert "2 ISOs pushed" in output
-    storage = project.config.remote["dev"]
-    pushed = pushed_isos(project, storage, signer=signer)
-    names = {netinstall: iso_name(project, netinstall=netinstall, signer=signer) for netinstall in (False, True)}
+    assert "0 ISOs pushed, 2 already" in output
+    # selected under the names of their keys, though a template changes once they are read
+    reads = []
+
+    def changing(
+        project: Project,
+        *,
+        netinstall: bool,
+        volid: str | None,
+        signer: Signer | None,
+        dev: str | None = None,
+        nocheck: bool = False,
+        keep: bool = False,
+        partial: dict[str, str] | None = None,
+    ) -> str:
+        key = iso_key(
+            project, netinstall=netinstall, volid=volid, signer=signer, dev=dev, nocheck=nocheck, keep=keep,
+            partial=partial,
+        )  # fmt: skip
+        reads.append(key)
+        if len(reads) == 2 * len(project.all_platforms()):
+            (root / "iso" / "edited").write_text("edited")
+        return key
+
+    with monkeypatch.context() as patch:
+        patch.setattr("xcraft.distribution.iso.iso_key", changing)
+        pushed = pushed_isos(project, storage, signer=signer)
+    (root / "iso" / "edited").unlink()
     assert pushed.keys() == {*names.values(), *(f"{name}.asc" for name in names.values())}
     # none of them in the snapshot, copied in the storage, and listed in its checksums
     snapshot = tmp_path / "snapshot"
     project.config.publish.stage = f"pushed-{secrets.token_hex(4)}"
+    keys = iso_inputs(project, signer=signer)
+    checkout = publisher.checkout_state(project)
+    selected, published = pushed_snapshot_isos(
+        [project], snapshot, checkout, storage, {}, signer=signer, dev=None, fetch_only=True
+    )
+    assert (selected, published) == (pushed, keys)
+    # with the keys of those selected, rather than of a template edited since, which the next publication would
+    # take for its own
+    (root / "iso" / "edited").write_text("edited")
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
-        upload.Uploader(project, storage, signer, build=False).upload_isos(snapshot, "pushed", stored=pushed)()
+        upload.Uploader(project, storage, signer, build=False).upload_isos(
+            snapshot, "pushed", published, stored=pushed
+        )()
+    inputs = upload.inputs_tree(f"isos/9.0/{project.config.publish.stage}/latest")
+    assert trees.download_tree(storage, inputs, tmp_path / "inputs", trusted=signer)
+    assert upload.SnapshotInputs.model_validate_json((tmp_path / "inputs" / upload.INPUTS).read_bytes()).keys == keys
+    assert iso_inputs(project, signer=signer) != keys
+    (root / "iso" / "edited").unlink()
     assert not any(m.startswith("uploading ") and ".iso" in m for m in caplog.messages)
     tree = f"isos/9.0/{project.config.publish.stage}/pushed"
     manifest = trees.read_manifest(storage, tree, trusted=signer)
@@ -1106,7 +1184,9 @@ def should_publish_the_inputs_of_netinstall_isos_without_the_others(root: Path, 
     shutil.copy2(image, netinstall)
     storage = project.config.remote["main"]
     project.config.publish.stage = f"netinstall-{secrets.token_hex(4)}"
-    upload.Uploader(project, storage, signer, build=False).upload_isos(snapshot, "netinstall")()
+    upload.Uploader(project, storage, signer, build=False).upload_isos(
+        snapshot, "netinstall", iso_inputs(project, signer=signer)
+    )()
     inputs = upload.inputs_tree(f"isos/9.0/{project.config.publish.stage}/latest")
     assert trees.download_tree(storage, inputs, tmp_path / "inputs")
     # of the ISO published only
@@ -1115,7 +1195,9 @@ def should_publish_the_inputs_of_netinstall_isos_without_the_others(root: Path, 
     # of dev mode, whose ISOs keep the signatures of the builds: not republished as those of final mode
     full = snapshot / "iso" / iso_name(project, netinstall=False, signer=signer)
     shutil.copy2(image, full)
-    upload.Uploader(project, storage, signer, build=False, dev=True).upload_isos(snapshot, "dev", dev="pr7")()
+    upload.Uploader(project, storage, signer, build=False, dev=True).upload_isos(
+        snapshot, "dev", iso_inputs(project, signer=signer, dev="pr7")
+    )()
     final = upload.Uploader(project, storage, signer, build=False)
     assert not final.republish([project], only="isos", isos=[project])
 
@@ -1135,7 +1217,7 @@ def should_number_iso_snapshots_by_stage(root: Path, tmp_path: Path) -> None:
         project.config.publish.stage = stage
         assert upload.Uploader(project, storage, None, build=False).snapshot_name() == day
         image.write_text(stage)
-        upload.Uploader(project, storage, signer, build=False).upload_isos(tmp_path, day)()
+        upload.Uploader(project, storage, signer, build=False).upload_isos(tmp_path, day, {})()
         assert upload.Uploader(project, storage, None, build=False).snapshot_name() == f"{day}.2"
     for stage in stages:
         for name in (day, "latest"):
@@ -1154,11 +1236,11 @@ def should_make_a_snapshot_the_latest_one_only_once_all_are_published(root: Path
     isos.mkdir(parents=True)
     image = isos / "install.iso"
     image.write_text("first")
-    upload.Uploader(project, storage, signer, build=False).upload_isos(tmp_path, "first")()
+    upload.Uploader(project, storage, signer, build=False).upload_isos(tmp_path, "first", {})()
     latest = f"isos/9.0/{project.config.publish.stage}/latest"
     # the next one, published, but not the latest one yet, like when the publication of another kind fails
     image.write_text("second")
-    make_latest = upload.Uploader(project, storage, signer, build=False).upload_isos(tmp_path, "second")
+    make_latest = upload.Uploader(project, storage, signer, build=False).upload_isos(tmp_path, "second", {})
     assert trees.download_tree(storage, f"isos/9.0/{project.config.publish.stage}/second", tmp_path / "second")
     assert (tmp_path / "second" / ARCH / "install.iso").read_text() == "second"
     assert trees.download_tree(storage, latest, tmp_path / "before")
