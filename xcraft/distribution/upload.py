@@ -528,7 +528,12 @@ class Uploader:
                 # the same as listed, the metadata all there
                 before = {f: d for f, d in listed_before.items() if f.startswith(f"{repo}/")}
                 listing = {f: d for f, d in before.items() if "/repodata/" not in f}
-                if complete and packages == listing and before.keys() - listing.keys() <= previous.keys():
+                if (
+                    complete
+                    and packages == listing
+                    and f"{repo}/repodata/repomd.xml" in previous
+                    and before.keys() - listing.keys() <= previous.keys()
+                ):
                     # the same metadata, rather than a new repomd.xml, which the hosts would download for nothing
                     files |= {f: d for f, d in previous.items() if f.startswith(f"{repo}/repodata/")}
                     unchanged.append(f"{repo}/repodata/repomd.xml")
