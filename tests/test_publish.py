@@ -1275,6 +1275,12 @@ def should_sign_upstream_packages_once_in_final_mode(root: Path, tmp_path: Path)
     finally:
         remote.upload(storage, repomd, tmp_path / "repomd.xml")
         remote.upload(storage, signature, tmp_path / "repomd.xml.asc")
+    # one the storage lost is signed again, for a stage whose latest snapshot has no copy of it
+    lost = next(f for f in copies if f.endswith(f"/{extra.name}"))
+    remote.delete(storage, [f".xcraft/upstream-signed/{signer.key}/{ARCH}/{lost}"])
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", f"{stage}-other")
+    assert code == 0, output
+    assert lost in remote.listing(storage, f".xcraft/upstream-signed/{signer.key}/{ARCH}/")
 
 
 def should_accept_only_upstream_entries_of_their_pinned_versions() -> None:

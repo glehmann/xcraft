@@ -18,7 +18,7 @@ from xcraft.buildenv.rpmsign import check_signatures, sign_rpms
 from xcraft.display import activity
 from xcraft.process import sha256_of
 from xcraft.project import INTERNAL
-from xcraft.storage import pages
+from xcraft.storage import pages, remote
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -42,9 +42,11 @@ def path(project: Project, signer: Signer, location: str) -> str:
 def read(project: Project, storage: Remote, signer: Signer, work: Path) -> tuple[dict[str, Entry], list[str]]:
     """Return the metadata entries of the copies of the storage signed by `signer`, for the architecture of `project`,
     by SHA-256, read in `work`, and the paths of their metadata files: their metadata is signed by `signer` too, as
-    the bucket is not, see upstream_copy.read().
+    the bucket is not, see upstream_copy.read(). Not of the copies the storage lost, to sign again.
     """
-    return upstream_copy.read(storage, project.arch, work, _prefix(signer), signer)
+    entries, hrefs = upstream_copy.read(storage, project.arch, work, _prefix(signer), signer)
+    stored = set(remote.listing(storage, f"{_prefix(signer)}/{project.arch}/")) if entries else set()
+    return {d: e for d, e in entries.items() if repodata.location(e) in stored}, hrefs
 
 
 def by_original(entries: dict[str, Entry]) -> dict[str, tuple[Entry, str]]:
