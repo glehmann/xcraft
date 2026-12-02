@@ -142,14 +142,19 @@ def _check_first_parent(project: Project, ids: dict[str, BuildId]) -> None:
         raise BuildIdError(msg)
 
 
-def update(project: Project, reuse: Callable[[str, dict[str, BuildId]], Reused | None] | None = None) -> list[str]:
+def update(
+    project: Project,
+    reuse: Callable[[str, dict[str, BuildId]], Reused | None] | None = None,
+    hashes: dict[str, str] | None = None,
+) -> list[str]:
     """Write the build IDs of the packages, and return those changed, those `reuse` takes reusing their builds, see
-    compute(). When the project is frozen, fail instead if they would change, or, on the main branch, if they reuse the
-    numbers of the previous commit for other builds. Fail when a package changed gets a lower epoch-version-release
-    than the main branch's, whose numbers may have been given before.
+    compute(), with the `hashes` of the package directories, without their source trees, those of now by default. When
+    the project is frozen, fail instead if they would change, or, on the main branch, if they reuse the numbers of the
+    previous commit for other builds. Fail when a package changed gets a lower epoch-version-release than the main
+    branch's, whose numbers may have been given before.
     """
     fork, current = base(project), read(project)
-    ids = compute(project, fork, buildkey.directories(project, source_trees=False), reuse=reuse)  # never of the trees
+    ids = compute(project, fork, hashes or buildkey.directories(project, source_trees=False), reuse=reuse)
     changed = sorted(name for name in ids.keys() | current.keys() if ids.get(name) != current.get(name))
     forked = fork.ids if fork else {}
     if lowered := sorted(n for n in changed if n in ids and (f := forked.get(n)) and _newer(f.evr, ids[n].evr)):
@@ -186,12 +191,19 @@ def directory_changed(project: Project, name: str, commit: str) -> bool:
 
 
 def reuse(
-    project: Project, names: list[str], sources: list[str], ours: list[str] | None = None, *, identical: bool = False
+    project: Project,
+    names: list[str],
+    sources: list[str],
+    ours: list[str] | None = None,
+    *,
+    identical: bool = False,
+    hashes: dict[str, str] | None = None,
 ) -> list[str]:
     """Reuse the builds of the main branch where the current one forks from it, despite changes, of the packages
     `names`, but those whose directories changed, and of those whose only changes are updates of the upstream source
     packages `sources`, or of the packages of ours `ours` they are built against, and return those changed. Those of
-    `names` are reused as made again the same, if `identical`, the others as chosen, see BuildId.reused.
+    `names` are reused as made again the same, if `identical`, the others as chosen, see BuildId.reused. The keys
+    accepted are those of the package directories of `hashes`, those of now by default: those of the builds compared.
 
     The packages built against them keep their builds too, unless they changed otherwise.
     """
@@ -238,7 +250,7 @@ def reuse(
             == buildkey.lock_inputs(forked_inputs.platforms, forked_lock, forked_builds, name, updated)
         ) else None  # fmt: skip
 
-    return update(project, reusable)
+    return update(project, reusable, hashes)
 
 
 def compute(

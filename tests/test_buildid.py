@@ -875,6 +875,29 @@ def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path, capl
     assert xcraft("build") == (0, "3 cached\n")
 
 
+def should_not_reuse_a_build_for_inputs_changed_during_its_comparison(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert xcraft("build")[0] == 0  # the builds of the main branch
+    commit_base(root)
+    git(root, "checkout", "-qb", "feature")
+    edit(root, "changed")
+    # trivial changed again while with-deps, built against the first change, is compared, which cannot be timed
+    compare = checks.differences
+
+    def edited(*args: object) -> list[str]:
+        edit(root, "changed again")
+        return compare(*args)  # ty: ignore[invalid-argument-type]
+
+    monkeypatch.setattr(checks, "differences", edited)
+    code, output = xcraft("build", "with-deps")
+    assert code == 0, output
+    assert "✓ with-deps built the same as its build +b1, reused" in output
+    monkeypatch.setattr(checks, "differences", compare)
+    # reused for what it was compared with, not the trivial changed again: built again
+    assert update()["with-deps"] == 2
+
+
 def should_end_the_reuses_accepted_with_builds_not_used(root: Path, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG, logger="xcraft")
     # top, built against trivial and with-deps, differs when their releases do

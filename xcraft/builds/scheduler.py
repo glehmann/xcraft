@@ -60,6 +60,7 @@ from xcraft.display import (
     tagged,
 )
 from xcraft.packaging import links
+from xcraft.packaging.specs import hash_dir
 from xcraft.process import log, read_tail, thread_pool
 from xcraft.signing import KEY_FILE, run_signer
 from xcraft.storage import remote, trees
@@ -866,7 +867,12 @@ class _Run:
             log.debug("%s: not the same as its build %s: %s", name, release_suffix(forked), found[0])
             return None
         before = buildid.read(project)
-        changed, ids = buildid.reuse(project, [name], [], identical=True), buildid.read(project)
+        # accepting the key of the inputs compared, those of the start of the run, whatever changed since: a package
+        # changed has another key then, which this build is not accepted for; without the source trees, as the build
+        # IDs, of the packages linked to one, but those of this build, see _forked()
+        linked = {n: hash_dir(project.package_dirs[n], project.root) for n in links.links(project)}
+        changed = buildid.reuse(project, [name], [], identical=True, hashes=self.hashes | linked)
+        ids = buildid.read(project)
         if name not in changed or not ids[name].accepts:
             return None
         for n in changed:
