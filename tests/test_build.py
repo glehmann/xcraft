@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 import pytest
@@ -1010,7 +1010,7 @@ def should_record_requirements_as_soon_as_they_resolve(root: Path, caplog: pytes
     assert xcraft("build", "with-deps", "--locked")[0] == 0
 
 
-def should_record_binaries_named_with_their_releases(root: Path) -> None:
+def should_record_binaries_named_with_their_releases(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # a binary package named with its version-release, with a requirement rpm generates, of a script
     spec = root / "base/trivial/trivial.spec"
     spec.write_text(
@@ -1028,7 +1028,14 @@ def should_record_binaries_named_with_their_releases(root: Path) -> None:
     write_spec(root, "libfoo1")
     libfoo = root / "base/libfoo1/libfoo1.spec"
     libfoo.write_text(libfoo.read_text().replace("Release: 1%{?dist}", "Release: 1%{?autorev}"))
-    code, output = xcraft("build", "trivial", "libfoo1")
+    # both builds ending together, trivial taken first: the upstream tcl its binary requires is locked before libfoo1
+    # is checked, which resolves with it
+    monkeypatch.setattr(
+        scheduler,
+        "wait",
+        lambda running, **_: (sorted(wait(running)[0], key=lambda f: running[f].name != "trivial"), set()),
+    )
+    code, output = xcraft("build", "--jobs", "2", "trivial", "libfoo1")
     assert code == 0, output
     assert load_builds(Project.find()).requires.of(ARCH) == {"trivial-rel_1.0_1.xcpng8.99": ["tcl"]}
     assert [p.name for p in root.glob(".xcraft/cache/builds/*/*/libfoo1/*/RPMS/*/*.rpm")] == [

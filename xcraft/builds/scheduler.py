@@ -816,7 +816,8 @@ class _Run:
                 keys = self._checked(name, tree, started.key)
                 self._lint_binaries(name, tree)
                 self._cache(name, keys[name], tree)
-                record_rpm_deps(project, [name], keys, quiet=True)  # see _recorded_again()
+                if record_rpm_deps(project, [name], keys, quiet=True):  # see _recorded_again()
+                    self._refresh()  # locking what it needs before the next build is checked, which resolves
                 keep_built(project, self.dev, self.autorev, [name], self.hashes)
                 reproduced = self._reproduced(name, keys[name])
         except BuildRootChangedError as e:
