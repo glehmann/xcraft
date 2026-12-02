@@ -108,10 +108,11 @@ def _likeness(path: str, entry: remote.Entry) -> _Likeness:
     return PurePosixPath(path).name if path.endswith(".rpm") else "", entry[0]
 
 
-def _published(storage: Remote, published: str, suffix: str) -> tuple[set[str], set[_Likeness]]:
+def _published(storage: Remote, published: str, suffix: str) -> tuple[set[str], set[_Likeness], set[_Likeness]]:
     """Return the SHA-256 of the packages, or ISOs, by their `suffix`, of the publications of the storage, `published`
     below, and of what their latest snapshots were made from: it raises when one of those listed cannot be read. With
-    the likeness of those of the snapshots without a manifest, like those of a publication interrupted, or lost.
+    the likeness of those of the snapshots without a manifest, like those of a publication interrupted, or lost, and
+    of all of them, for the earlier generations of the builds and ISOs, whose SHA-256 no manifest has anymore.
     """
     files = listing(storage, f"{published}/")
     tree_paths = trees_of(files)
@@ -126,14 +127,15 @@ def _published(storage: Remote, published: str, suffix: str) -> tuple[set[str], 
     return (
         {digest for files in [*manifests, *made] for digest in _packages(files, suffix)},
         {_likeness(f, e) for f, e in others.items()},
+        {_likeness(f, e) for f, e in files.items() if f.endswith(suffix)},
     )
 
 
 def pruned(storage: Remote, keep_days: int, now: dt.datetime) -> Pruned:
-    """Return what pruning the storage removes: the builds whose packages no publication has, and the ISOs no snapshot
-    of the ISOs has, pushed more than `keep_days` ago, and the files of the generations of the others their manifests
-    do not have anymore, or of no tree, written more than `keep_days` ago; and the uploads unfinished since more than
-    UNFINISHED days, to any path.
+    """Return what pruning the storage removes: the builds whose packages, of any of their generations, no publication
+    has, and the ISOs no snapshot of the ISOs has, pushed more than `keep_days` ago, and the files of the generations
+    of the others their manifests do not have anymore, but those published, or of no tree, written more than
+    `keep_days` ago; and the uploads unfinished since more than UNFINISHED days, to any path.
 
     A build or an ISO whose manifest cannot be read is pruned too: no command uses it. It raises when the publications
     cannot all be read.
@@ -152,7 +154,7 @@ def _pruned(storage: Remote, prefix: str, published_in: str, suffix: str, since:
     """Return what pruning the trees below `prefix` removes, those whose files of `suffix` no publication of
     `published_in` has, and the garbage, older than `since`, see pruned().
     """
-    files, (published, like) = listing(storage, f"{prefix}/"), _published(storage, published_in, suffix)
+    files, (published, like, alike) = listing(storage, f"{prefix}/"), _published(storage, published_in, suffix)
     tree_paths = trees_of(files)
     with thread_pool(remote.REQUESTS) as pool:
         manifests = dict(
@@ -163,14 +165,21 @@ def _pruned(storage: Remote, prefix: str, published_in: str, suffix: str, since:
         below.setdefault(next((d for d in _ancestors(f) if d in manifests), None), []).append(f)
     removed, garbage = [], [f for f in below.get(None, []) if files[f][1] < since]
     for tree, found in manifests.items():
-        copied = {f"{found[0]}/{f}" for f in found[1] if f.endswith(suffix)} & files.keys() if found else set()
+        root, names = found or (tree, {})
+        current = {f"{root}/{f}" for f in names}
+        copied = {f for f in current & files.keys() if f.endswith(suffix)}
+        # an earlier generation published, which another one replaced since, keeps it, with its packages: by likeness,
+        # as no manifest has their SHA-256 anymore
+        earlier = {
+            f for f in below[tree] if f.endswith(suffix) and f not in current and _likeness(f, files[f]) in alike
+        }
         if (
             files[f"{tree}/{trees.MANIFEST}"][1] >= since
             or (found and published & _packages(found[1], suffix))
             or any(_likeness(f, files[f]) in like for f in copied)
+            or earlier
         ):
-            root, names = found or (tree, {})
-            used = {f"{root}/{f}" for f in names} | {f"{tree}/{trees.MANIFEST}"}
+            used = current | {f"{tree}/{trees.MANIFEST}"} | earlier
             garbage += [f for f in below[tree] if f not in used and files[f][1] < since]
         else:
             removed.append(tree)

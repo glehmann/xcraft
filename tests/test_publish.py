@@ -898,7 +898,9 @@ def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> No
     remote.upload(storage, f"{remnant}/base/{ARCH}/a.rpm", tmp_path / "a.rpm")
     found = prune.pruned(storage, 0, datetime.now(UTC) + timedelta(days=1))
     assert unpublished not in found.trees
-    assert again in found.trees  # of b.rpm
+    # and so does a build an earlier generation of which has them, with their packages, pushed again since
+    assert again not in found.trees
+    assert f"{first}/a.rpm" not in found.files
     remote.delete(storage, [f"{remnant}/base/{ARCH}/a.rpm"])
     # without grace, what no publication has goes: the published builds stay
     code, output = xcraft("prune", "--to", "main", "--keep-days", "0")
@@ -948,9 +950,9 @@ def should_prune_the_pushed_isos_no_snapshot_has(root: Path, tmp_path: Path) -> 
     project = Project.find()
     storage, signer = project.config.remote["main"], release_signer(project)
     assert signer
-    # two ISOs pushed, the first one copied in a snapshot of the ISOs, the second in none
+    # two ISOs pushed, the first one copied in a snapshot of the ISOs, the second, of the same size, in none
     published, unpublished = (f"{prune.ISOS}/{ARCH}/{name}" for name in ("published", "unpublished"))
-    for tree, content in ((published, "first"), (unpublished, "second")):
+    for tree, content in ((published, "first"), (unpublished, "other")):
         (tmp_path / "image.iso").write_text(content)
         trees.upload_tree(storage, tree, tmp_path, ["image.iso"], signer=signer)
     (tmp_path / "xcp-ng.iso").write_text("first")
