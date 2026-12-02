@@ -480,6 +480,9 @@ def should_republish_the_latest_snapshot_only_when_nothing_changed(
     # nor with what it was made from changed
     remote.upload(storage, f"{upload.inputs_tree(f'{prefix}/latest')}/{upload.INPUTS}", root / "xcraft.toml")
     assert not uploader.republish([project], only="repos", isos=[])
+    # a dated snapshot keeps its name, which its manifest reserves, when the storage lost its metadata
+    remote.delete(storage, [f"{target}/{publisher.REPO}/Source/repodata/repomd.xml"])
+    assert f"{prefix}/{uploader.snapshot_name()}" != target
 
 
 def should_select_the_dated_snapshots_past_their_days() -> None:

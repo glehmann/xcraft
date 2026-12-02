@@ -232,15 +232,18 @@ class Uploader:
 
     def snapshot_name(self) -> str:
         """Return the name of a new snapshot: today's date, with the first suffix used neither by repositories nor
-        ISOs.
+        ISOs: by their manifests, or by the metadata of the repositories, uploaded before their manifest.
         """
         day = datetime.now(UTC).date().isoformat()
         for name in (day, *(f"{day}.{n}" for n in range(2, 1000))):
-            if not (
-                remote.exists(
-                    self.storage, f"{snapshot_tree(self.project, 'repos', name)}/{REPO}/Source/repodata/repomd.xml"
+            repos, isos = snapshot_tree(self.project, "repos", name), snapshot_tree(self.project, "isos", name)
+            if not any(
+                remote.exists(self.storage, path)
+                for path in (
+                    f"{repos}/{trees.MANIFEST}",
+                    f"{repos}/{REPO}/Source/repodata/repomd.xml",
+                    f"{isos}/{trees.MANIFEST}",
                 )
-                or remote.exists(self.storage, f"{snapshot_tree(self.project, 'isos', name)}/{trees.MANIFEST}")
             ):
                 return name
         msg = f"too many snapshots on {day}"
