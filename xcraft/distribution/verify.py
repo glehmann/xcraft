@@ -310,18 +310,20 @@ def _lost(storage: Remote, path: str, digest: str, *, unreadable: bool) -> bool:
         return False
 
 
-def _cumulative(project: Project, storage: Remote, latest: str) -> bool:
-    """Return whether the latest snapshot `latest` is of a cumulative stage, as the signed inputs of its publication
-    say, whatever the checkout configures: or when they are missing or untrusted, not to delete its metadata.
+def _cumulative(project: Project, storage: Remote, latest: str, files: dict[str, str]) -> bool:
+    """Return whether the latest snapshot `latest`, of `files`, is of a cumulative stage, as the signed inputs of its
+    publication say, whatever the checkout configures: or when they are missing, untrusted, or of other files, like
+    those of a previous publication, the next one interrupted before writing them, not to delete its metadata.
     """
     with project.tmp_dir("snapshot-inputs") as work:
         try:
             trusted = project.signer or dev_signer(project)
             if not trees.download_tree(storage, upload.inputs_tree(latest), work, trusted=trusted):
                 return True
-            return bool(upload.SnapshotInputs.model_validate_json((work / upload.INPUTS).read_bytes()).snapshot)
+            inputs = upload.SnapshotInputs.model_validate_json((work / upload.INPUTS).read_bytes())
         except (OSError, ValueError, remote.RemoteError):
             return True
+    return inputs.files != files or bool(inputs.snapshot)
 
 
 def _deletable(project: Project, storage: Remote, path: str, manifest: bytes | None) -> dict[str, str]:
@@ -336,7 +338,7 @@ def _deletable(project: Project, storage: Remote, path: str, manifest: bytes | N
         if not manifest or not (checked := trees.checked_manifest(storage, path, manifest, trusted=trusted)):
             return {}
         root, files = checked
-        cumulative = path.startswith("repos/") and _cumulative(project, storage, path)
+        cumulative = path.startswith("repos/") and _cumulative(project, storage, path, files)
         return {f"{root}/{n}": d for n, d in files.items() if not (cumulative and "/repodata/" in f"/{n}")}
     return {f"{path}/{name}": digest for digest, name in _entries(project, storage, path).items()}
 

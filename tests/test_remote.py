@@ -414,16 +414,18 @@ def should_tell_the_missing_files_of_the_trees_updated_in_place(
     assert remote.exists(storage, f"{snapshot}/b")
     assert xcraft("verify", snapshot, "--remote", "check", "--published") == (0, "✓ no integrity problems found\n")
     # nor the metadata of the latest snapshot of a cumulative stage, the only ones of its older versions, to restore:
-    # as the signed inputs of its publication say, whatever the checkout configures, or when it has none
+    # as the signed inputs of its publication say, whatever the checkout configures, or when it has none, or of other
+    # files, of a previous publication, the next one interrupted before writing its own
     cumulative, names = "repos/9.0/cumulative/latest", (f"base/{ARCH}/a.rpm", f"base/{ARCH}/repodata/repomd.xml")
-    for dated, kept in ((None, True), ("2026-01-01", True), ("", False)):
+    files = dict.fromkeys(names, digest)
+    for dated, listed, kept in ((None, {}, True), ("2026-01-01", files, True), ("", {}, True), ("", files, False)):
         if dated is not None:
-            inputs = upload.SnapshotInputs(keys={}, files={}, snapshot=dated or None)
+            inputs = upload.SnapshotInputs(keys={}, files=listed, snapshot=dated or None)
             (tmp_path / upload.INPUTS).write_text(inputs.model_dump_json())
             trees.upload_tree(storage, upload.inputs_tree(cumulative), tmp_path, [upload.INPUTS], signer=signer)
         for name in names:
             remote.upload(storage, f"{cumulative}/{name}", tmp_path / "damaged")
-        trees.write_manifest(storage, cumulative, dict.fromkeys(names, digest), signer=signer)
+        trees.write_manifest(storage, cumulative, files, signer=signer)
         code, output = xcraft("verify", cumulative, "--remote", "check", "--published", "--fix")
         assert code == (1 if kept else 0), output
         assert ("restore them by hand" in " ".join(output.split())) == kept
