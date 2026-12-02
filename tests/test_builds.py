@@ -46,7 +46,10 @@ def project(tmp_path: Path) -> Project:
 
 
 BUILDS = Builds(
-    ids={"xen": BuildId(number=2, key="ab" * 32), "lib.c++": BuildId(number=1, key="cd" * 32, accepts="ef" * 32)},
+    ids={
+        "xen": BuildId(number=2, key="ab" * 32),
+        "lib.c++": BuildId(number=1, key="cd" * 32, accepts="ef" * 32, reused="identical"),
+    },
     buildrequires=Recorded(arches={"aarch64": {"xen": ["meson"]}}),
     requires=Recorded(shared={"xen-dom0-libs": ["lzo", "e2fsprogs-libs"]}, arches={"aarch64": {"lib.c++": []}}),
     provides=Recorded(shared={"xen-devel": ["pkgconfig(xenctrl) = %{version}"]}),
@@ -63,6 +66,7 @@ def should_save_the_builds_one_line_per_entry(project: Project) -> None:
         '"lib.c++".build = 1\n'
         f'"lib.c++".key = "{"cd" * 32}"\n'
         f'"lib.c++".accepts = "{"ef" * 32}"\n'
+        '"lib.c++".reused = "identical"\n'
         '"lib.c++".aarch64.requires."lib.c++" = []\n'
         "\n"
         "# xen\n"
@@ -74,6 +78,9 @@ def should_save_the_builds_one_line_per_entry(project: Project) -> None:
     )
     assert load_builds(project) == BUILDS
     assert parse_builds("") == Builds()
+    # a reuse recorded before how it was, chosen then
+    old = builds_path(project).read_text().replace('"lib.c++".reused = "identical"\n', "")
+    assert parse_builds(old).ids["lib.c++"].reused == "manual"
 
 
 def should_put_the_versions_back_in_what_the_builds_recorded(project: Project) -> None:
@@ -96,6 +103,14 @@ def should_refuse_to_change_the_builds_when_locked(project: Project) -> None:
     save_builds(project, load_builds(project))  # unchanged
     with pytest.raises(RuntimeError, match=r"--locked forbids: .*-xen\.build = 2"):
         save_builds(project, Builds(ids={"lib.c++": BUILDS.ids["lib.c++"]}))
+    # but a reuse recorded before how it was, chosen, which means the same
+    project.frozen = False
+    save_builds(project, Builds(ids={"lib.c++": BUILDS.ids["lib.c++"].model_copy(update={"reused": "manual"})}))
+    path = builds_path(project)
+    path.write_text(path.read_text().replace('"lib.c++".reused = "manual"\n', ""))
+    project.frozen = True
+    save_builds(project, load_builds(project))
+    assert '"lib.c++".reused' not in path.read_text()
 
 
 def should_record_only_what_the_spec_does_not_declare() -> None:

@@ -764,7 +764,7 @@ def should_reuse_the_main_branch_build_until_its_inputs_change(root: Path) -> No
     assert deps.accepts
     assert (
         f'with-deps.build = 1\nwith-deps.key = "{deps.key}"\nwith-deps.accepts = "{deps.accepts}"\n'
-        in (root / "xcraft.builds").read_text()
+        'with-deps.reused = "manual"\n' in (root / "xcraft.builds").read_text()
     )
     # kept while the key is the accepted one, committed or not: a main branch's build, not a development one
     assert update() == {"trivial": 2, "with-deps": 1}
@@ -867,6 +867,7 @@ def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path, capl
     assert ids["top"] == base["top"]
     assert (ids["with-deps"].number, ids["with-deps"].key) == (1, base["with-deps"].key)
     assert ids["with-deps"].accepts
+    assert ids["with-deps"].reused == "identical"
     # not trivial, which changed itself, and is not compared
     assert "trivial: not the same" not in caplog.text
     assert (ids["trivial"].number, ids["trivial"].accepts) == (2, None)

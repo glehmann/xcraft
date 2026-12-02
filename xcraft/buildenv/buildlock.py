@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 import tomllib
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -30,6 +30,10 @@ generated for it resolve to, and the capabilities rpm generated for it that a sp
 _HEADER = "# written by xcraft: the builds of our packages, and what they found that the specs do not say\n"
 
 
+Reused = Literal["identical", "manual"]
+"""How a reused build is accepted, see BuildId.reused."""
+
+
 class BuildId(BaseModel):
     """The build ID of a package."""
 
@@ -40,7 +44,12 @@ class BuildId(BaseModel):
     key: str = Field(pattern=r"^[0-9a-f]{64}$")
     """The build key, the same on all the architectures."""
     accepts: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    """The build key a reused build is accepted for, the current one: an equivalence, chosen with xcraft reuse."""
+    """The build key a reused build is accepted for, the current one: an equivalence, chosen with xcraft reuse, or found
+    by a build making it again, see `reused`."""
+    reused: Reused | None = None
+    """How a reused build is accepted, with `accepts`: ``identical``, made again the same by a build of the current
+    inputs, see xcraft.builds.scheduler; ``manual``, chosen with xcraft reuse, a human decision, or of before it was
+    recorded."""
     evr: str | None = None
     """The epoch-version-release of the package, without %dist: the numbers start again at 1 when it goes up. None for
     the build IDs given before it was recorded."""
@@ -50,6 +59,11 @@ class BuildId(BaseModel):
         if not self.number and not self.sub:
             msg = "number: 0, the release suffix +b0, before the first build, but for a maintenance build, 0.<sub>"
             raise ValueError(msg)
+        if self.reused and not self.accepts:
+            msg = "reused: without accepts, the key of a reused build"
+            raise ValueError(msg)
+        if self.accepts and not self.reused:
+            self.reused = "manual"  # the safe side, for those of before it was recorded
         return self
 
     @property
@@ -63,8 +77,8 @@ class BuildId(BaseModel):
         return self.number, self.sub
 
     def text(self) -> str:
-        """Return it on one line: ``<number> <key>``, and ``accepts <key>`` for a reused build."""
-        return f"{self.build} {self.key}" + (f" accepts {self.accepts}" if self.accepts else "")
+        """Return it on one line: ``<number> <key>``, and ``accepts <key> (<reused>)`` for a reused build."""
+        return f"{self.build} {self.key}" + (f" accepts {self.accepts} ({self.reused})" if self.accepts else "")
 
     def matches(self, key: str) -> bool:
         """Return whether a package of build `key` has this build ID: built from it, or reusing it for it."""
@@ -130,6 +144,7 @@ def parse_builds(text: str) -> Builds:
                 sub=int(sub or 0),
                 key=entries["key"],
                 accepts=entries.get("accepts"),
+                reused=entries.get("reused"),
                 evr=entries.get("evr"),
             )
         for arch, found in [
@@ -181,6 +196,7 @@ def render(project: Project, builds: Builds) -> str:
         add(name, "key", i.key)
         if i.accepts:
             add(name, "accepts", i.accepts)
+            add(name, "reused", i.reused)
         if i.evr:
             add(name, "evr", i.evr)
     arches = sorted({a for field in FIELDS for a in getattr(builds, field).arches})
@@ -198,11 +214,19 @@ def render(project: Project, builds: Builds) -> str:
     )
 
 
+_MANUAL = re.compile(r'^\S+\.reused = "manual"\n', re.MULTILINE)
+"""The line of a reuse chosen, which those recorded before how it was have not: the same."""
+
+
 def save_builds(project: Project, builds: Builds) -> None:
-    """Write the lock of the builds of the project, when it changes. When the project is `frozen`, fail instead."""
+    """Write the lock of the builds of the project, when it changes. When the project is `frozen`, fail instead, but
+    for the lines of the reuses chosen that those recorded before how it was have not, which mean the same.
+    """
     path = builds_path(project)
     current = project.read(path) or ""
     if (text := render(project, builds)) == (current or _HEADER):
+        return
+    if project.frozen and _MANUAL.sub("", text) == _MANUAL.sub("", current or _HEADER):
         return
     if project.frozen:
         differences = changes(*({line for line in t.splitlines() if line and line[0] != "#"} for t in (current, text)))

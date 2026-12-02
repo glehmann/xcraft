@@ -108,7 +108,8 @@ current branch forks from it, despite changes, with the reason in the commit:
   its interfaces as they are, which would rebuild blktap, qemu or xapi otherwise. The given packages are built again.
 
 The build ID then has the number and the key of the reused build, and the key it accepts, an equivalence chosen by
-the maintainer, in its `accepts` line. It holds while the key is the accepted one: another change
+the maintainer, in its `accepts` line, with `reused = "manual"`, rather than `"identical"` for a build made again the
+same, see below. It holds while the key is the accepted one: another change
 gives another key, and the package a new number, as usual. The packages built against a reused one have its reused key
 in theirs, so they keep their builds too, unless they changed otherwise. A reused build is never made again: it is the
 one of the main branch, cached, or in the remote storage, on each architecture: `xcraft reuse` warns when it is

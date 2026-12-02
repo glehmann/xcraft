@@ -866,7 +866,7 @@ class _Run:
             log.debug("%s: not the same as its build %s: %s", name, release_suffix(forked), found[0])
             return None
         before = buildid.read(project)
-        changed, ids = buildid.reuse(project, [name], []), buildid.read(project)
+        changed, ids = buildid.reuse(project, [name], [], identical=True), buildid.read(project)
         if name not in changed or not ids[name].accepts:
             return None
         for n in changed:

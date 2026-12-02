@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from rpm_version import evr_compare  # ty: ignore[unresolved-import]  # pyright: ignore[reportAttributeAccessIssue]
 
 from xcraft import branches
-from xcraft.buildenv.buildlock import BuildId, builds_path, load_builds, parse_builds, save_builds
+from xcraft.buildenv.buildlock import BuildId, Reused, builds_path, load_builds, parse_builds, save_builds
 from xcraft.buildenv.graph import components
 from xcraft.buildenv.lock import load_lock, lock_path, parse_lock
 from xcraft.builds import buildkey
@@ -142,7 +142,7 @@ def _check_first_parent(project: Project, ids: dict[str, BuildId]) -> None:
         raise BuildIdError(msg)
 
 
-def update(project: Project, reuse: Callable[[str, dict[str, BuildId]], bool] | None = None) -> list[str]:
+def update(project: Project, reuse: Callable[[str, dict[str, BuildId]], Reused | None] | None = None) -> list[str]:
     """Write the build IDs of the packages, and return those changed, those `reuse` takes reusing their builds, see
     compute(). When the project is frozen, fail instead if they would change, or, on the main branch, if they reuse the
     numbers of the previous commit for other builds. Fail when a package changed gets a lower epoch-version-release
@@ -185,10 +185,13 @@ def directory_changed(project: Project, name: str, commit: str) -> bool:
     return branches.git(project, "diff", "--quiet", commit, "--", *paths) is None or any(f != origin for f in untracked)
 
 
-def reuse(project: Project, names: list[str], sources: list[str], ours: list[str] | None = None) -> list[str]:
+def reuse(
+    project: Project, names: list[str], sources: list[str], ours: list[str] | None = None, *, identical: bool = False
+) -> list[str]:
     """Reuse the builds of the main branch where the current one forks from it, despite changes, of the packages
     `names`, but those whose directories changed, and of those whose only changes are updates of the upstream source
-    packages `sources`, or of the packages of ours `ours` they are built against, and return those changed.
+    packages `sources`, or of the packages of ours `ours` they are built against, and return those changed. Those of
+    `names` are reused as made again the same, if `identical`, the others as chosen, see BuildId.reused.
 
     The packages built against them keep their builds too, unless they changed otherwise.
     """
@@ -212,12 +215,12 @@ def reuse(project: Project, names: list[str], sources: list[str], ours: list[str
             return False
         return forked[name].matches(buildkey.key(forked_inputs.of(component, forked), name))  # or reuses its build
 
-    def reusable(name: str, ids: dict[str, BuildId]) -> bool:
+    def reusable(name: str, ids: dict[str, BuildId]) -> Reused | None:
         if directory_changed(project, name, fork):
-            return False
+            return None
         if name in names:
-            return True
-        return (
+            return "identical" if identical else "manual"
+        return "manual" if (
             bool(updated or dependencies)
             and built_alike(name)
             # the packages it is built against reuse their builds too, or are those it ignores the changes of, like
@@ -233,7 +236,7 @@ def reuse(project: Project, names: list[str], sources: list[str], ours: list[str
             )
             and buildkey.lock_inputs(current.platforms, lock, builds, name, updated)
             == buildkey.lock_inputs(forked_inputs.platforms, forked_lock, forked_builds, name, updated)
-        )  # fmt: skip
+        ) else None  # fmt: skip
 
     return update(project, reusable)
 
@@ -242,7 +245,7 @@ def compute(
     project: Project,
     fork: Base | None,
     hashes: dict[str, str] | None = None,
-    reuse: Callable[[str, dict[str, BuildId]], bool] | None = None,
+    reuse: Callable[[str, dict[str, BuildId]], Reused | None] | None = None,
     shown: dict[str, dict[str, list]] | None = None,
     inputs: buildkey.Inputs | None = None,
 ) -> dict[str, BuildId]:
@@ -286,8 +289,8 @@ def compute(
             if found := next((i for i in [*filter(None, [known]), *reused, *merged] if i.matches(key)), None):
                 # with its epoch-version-release, if given before it was recorded: that of its spec, of the same key
                 ids[name] = found if found.evr else found.model_copy(update={"evr": _evr(project, name)})
-            elif known and reuse and reuse(name, ids):
-                ids[name] = known.model_copy(update={"accepts": key})
+            elif known and reuse and (reused := reuse(name, ids)):
+                ids[name] = known.model_copy(update={"accepts": key, "reused": reused})
             elif fork is None:
                 number, sub = (known.number, known.sub) if known else (1, 0)
                 ids[name] = BuildId(number=number, sub=sub, key=key, evr=_evr(project, name))

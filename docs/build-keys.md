@@ -13,9 +13,9 @@ builds by them. `xcraft status --inputs <package>` shows the inputs of the key o
 ## The build ID
 
 The build ID of a package is in `xcraft.builds`, committed: its build number and its build key, its `build` and `key`
-lines, and with a reused build, the key it accepts, its `accepts` line, see [Reuses](#reuses). The build number is in the
-releases of its builds, see [The cache key](#the-cache-key). How the numbers are given is in
-`xcraft/builds/buildid.py`; this document is about the keys.
+lines, and with a reused build, the key it accepts, its `accepts` line, and how, its `reused` line, see
+[Reuses](#reuses). The build number is in the releases of its builds, see [The cache key](#the-cache-key). How the
+numbers are given is in `xcraft/builds/buildid.py`; this document is about the keys.
 
 ## The build key
 
@@ -172,10 +172,12 @@ components are computed in the order of the dependencies, each after those it de
 
 ## Reuses
 
-A build ID can accept another key: `<number> <key> accepts <other key>`, chosen with `xcraft reuse`. A package whose
-key is the accepted one keeps the build ID, and its build: the build of the main branch, made from other inputs,
-stands for the current ones, by a human decision recorded in the commit. The packages built against it have the build
-ID, with the key of the build, in their inputs, so they keep their builds too, unless they changed otherwise.
+A build ID can accept another key: `<number> <key> accepts <other key> (<how>)`, chosen with `xcraft reuse`, `manual`,
+or found by a build making the build of the main branch again, the same, `identical`, see
+[Reusing builds](builds.md#reusing-builds). A reuse recorded before how it was is `manual`. A package whose key is the
+accepted one keeps the build ID, and its build: the build of the main branch, made from other inputs, stands for the
+current ones, by a human decision recorded in the commit, or as made the same. The packages built against it have the
+build ID, with the key of the build, in their inputs, so they keep their builds too, unless they changed otherwise.
 
 `xcraft reuse --built-against <upstream package>` selects the packages whose only changes are updates of that package: it
 compares what the lock has for them, [as in their keys](#the-lock), with the versions of that package left out, in the
