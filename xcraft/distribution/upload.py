@@ -159,6 +159,13 @@ def _metadata(manifest: dict[str, str]) -> set[str]:
     return {f for f in manifest if "/repodata/" in f}
 
 
+def _check_read(files: dict[str, str], known: dict[str, tuple[Entry, str]], tree: str, loss: str) -> None:
+    """Raise when the metadata of some packages of `files` cannot be read in `tree`, `known`: telling their `loss`."""
+    if unread := sorted(f for f, d in files.items() if f.endswith(".rpm") and d not in known):
+        msg = f"the metadata of {', '.join(unread)} cannot be read in {tree}, {loss}"
+        raise BuildError(msg)
+
+
 def kept_versions(
     older: dict[str, tuple[str, str]],
     left: dict[str, datetime],
@@ -450,13 +457,12 @@ class Uploader:
         previous = self._stored(latest, listed_before)
         known = published_packages(self.project, self.storage, self.signer, latest, previous)[0] if previous else {}
         new = published_packages(self.project, self.storage, self.signer, tree)[0]
-        entries = {f: new[d][0] for f, d in manifest.items() if f.endswith(".rpm") and d in new}
+        _check_read(manifest, new, tree, "whose repositories would miss them")
+        entries = {f: new[d][0] for f, d in manifest.items() if f.endswith(".rpm")}
         if replaced := sorted(f for f, d in previous.items() if f in manifest and d != manifest[f] and f in entries):
             warn(f"changed contents under the same name: {escape(', '.join(replaced))}")
         olds = {f: d for f, d in previous.items() if f.endswith(".rpm") and f not in manifest}
-        if unread := sorted(f for f, d in olds.items() if d not in known):
-            msg = f"the metadata of {', '.join(unread)} cannot be read in {latest}, whose older versions would be lost"
-            raise BuildError(msg)
+        _check_read(olds, known, latest, "whose older versions would be lost")
         older = {f: known[d][0] for f, d in olds.items()}
         left = {f: datetime.fromisoformat(history[f]) if f in history else now for f in older}
         current = {(f.rsplit("/", 1)[0], *_name_arch(e)) for f, e in entries.items() if not _source(f)}

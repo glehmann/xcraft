@@ -53,6 +53,7 @@ from xcraft.process import sha256_of
 from xcraft.project import Project, Remote, Retention
 from xcraft.signing import (
     KEY_FILE,
+    Signer,
     create_dev_key,
     dev_signer,
     key_signer,
@@ -599,7 +600,7 @@ def should_refuse_one_architecture_only_in_cumulative_stages(root: Path) -> None
 
 
 @needs_gpg
-def should_keep_older_versions_in_cumulative_stages(root: Path) -> None:
+def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     stage = f"cumulative-{secrets.token_hex(4)}"
     (root / "xcraft.toml").write_text(f"{REMOTE}\n[publish.stages.{stage}]\nretention = {{ days = 30, keep = 2 }}\n")
     spec = root / "base/trivial/trivial.spec"
@@ -658,6 +659,26 @@ def should_keep_older_versions_in_cumulative_stages(root: Path) -> None:
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
     assert code == 0, output
     assert _versions(storage, latest) == ["1.2", "1.3"]
+    # nor when the metadata of the packages it publishes cannot be read, lost by the storage once uploaded: the
+    # publication fails, rather than a latest snapshot whose metadata miss them
+    read = upload.published_packages
+
+    def losing(
+        project: Project, storage: Remote, signer: Signer | None, tree: str | None = None, *args: dict[str, str]
+    ) -> tuple[dict[str, tuple[repodata.Entry, str]], dict[str, str]]:
+        if tree != latest:
+            manifest = trees.read_manifest(storage, tree or latest)
+            remote.delete(storage, [f"{tree}/{f}" for f in manifest if f.startswith(f"base/{ARCH}/repodata/")])
+        return read(project, storage, signer, tree, *args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(upload, "published_packages", losing)
+        spec.write_text(spec.read_text().replace("Version: 1.3", "Version: 1.3.1"))
+        code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
+    assert code == 1
+    assert "whose repositories would miss them" in " ".join(output.split())
+    assert _versions(storage, latest) == ["1.2", "1.3"]
+    spec.write_text(spec.read_text().replace("Version: 1.3.1", "Version: 1.3"))
     # nor when the metadata of an older version cannot be read: the publication fails
     primary = next(
         f for f in trees.read_manifest(storage, latest) if f.startswith(f"base/{ARCH}/repodata/") and "-primary." in f
