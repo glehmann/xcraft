@@ -89,7 +89,7 @@ def checksums(repomd: bytes) -> dict[str, str]:
     """Return the SHA-256 of the metadata files of a repomd.xml, by location: none for the other checksums."""
     return {
         location.get("href", ""): checksum.text or ""
-        for d in ET.fromstring(repomd).iter(f"{_REPO}data")  # noqa: S314
+        for d in ET.fromstring(repomd).iter(f"{_REPO}data")  # noqa: S314, expat limits entity expansion
         if (location := d.find(f"{_REPO}location")) is not None
         and (checksum := d.find(f"{_REPO}checksum")) is not None
         and checksum.get("type") == "sha256"
@@ -102,7 +102,7 @@ def files(repomd: bytes) -> dict[str, str]:
     """
     found = {
         d.get("type", ""): location.get("href", "")
-        for d in ET.fromstring(repomd).iter(f"{_REPO}data")  # noqa: S314
+        for d in ET.fromstring(repomd).iter(f"{_REPO}data")  # noqa: S314, expat limits entity expansion
         if d.get("type") in KINDS and (location := d.find(f"{_REPO}location")) is not None
     }
     if bad := [href for href in found.values() if not _METADATA.fullmatch(href)]:

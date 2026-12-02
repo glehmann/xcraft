@@ -45,8 +45,8 @@ def should_wait_for_all_tasks_even_on_error() -> None:
     assert sorted(ran) == [0, 1, 2, 3]
     # on an error too, all of them: what follows, like a cleanup, may need them done
     ran.clear()
-    with pytest.raises(ValueError, match="failed"), process.thread_pool(2) as pool:  # noqa: PT012
+    with pytest.raises(ValueError, match="failed"), process.thread_pool(2) as pool:  # noqa: PT012, raised in the pool
         for i in range(4):
             pool.submit(lambda i: (time.sleep(0.1), ran.append(i)), i)
-        raise ValueError("failed")  # noqa: EM101
+        raise ValueError("failed")  # noqa: EM101, a test
     assert sorted(ran) == [0, 1, 2, 3]

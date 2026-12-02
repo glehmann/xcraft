@@ -26,7 +26,7 @@ VmDir = Annotated[
 
 
 @app.callback()
-def options(ctx: typer.Context, arch: Arch = None, vm_dir: VmDir = None) -> None:  # noqa: ARG001
+def options(ctx: typer.Context, arch: Arch = None, vm_dir: VmDir = None) -> None:  # noqa: ARG001, for the subcommands
     """Inspect and control the VM of xcraft boot."""
     subcommand_defaults(ctx)
 

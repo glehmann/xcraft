@@ -79,7 +79,7 @@ def main() -> None:
     data = json.loads(Path(sys.argv[1]).read_text())
     (STORE / "rpms").mkdir(parents=True, exist_ok=True)
     pins = data["pins"]
-    if len(sys.argv) < 3:  # noqa: PLR2004
+    if len(sys.argv) < 3:  # noqa: PLR2004, without the directory
         download(data["arch"], pins, partial=True)
         return
     if missing := {n: p for n, p in pins.items() if not pinned_rpm(n, p).exists()}:

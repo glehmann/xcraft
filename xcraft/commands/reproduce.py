@@ -27,6 +27,9 @@ from xcraft.commands import (
 from xcraft.display import console
 from xcraft.machines import builders
 
+_SHOWN = 20
+"""How many differences of a package are shown, the others counted."""
+
 
 def reproduce(
     ctx: typer.Context,
@@ -99,10 +102,10 @@ def reproduce(
             console.print(f"[bold red]✗[/] {name}: rebuild differs from the original. See .xcraft/{DIR}/{name}/again.")
         else:  # its rebuild failed, or changed its key: nothing to compare
             console.print(f"[bold red]✗[/] {name}: could not compare the rebuild")
-        for difference in differences[:20]:
+        for difference in differences[:_SHOWN]:
             console.print(f"  {escape(difference)}")
-        if len(differences) > 20:  # noqa: PLR2004
-            console.print(f"  and {len(differences) - 20} more")
+        if len(differences) > _SHOWN:
+            console.print(f"  and {len(differences) - _SHOWN} more")
     same = sum(not d for d in found.values())
     console.print(f"{same} reproducible, {len(found) - same} failed to reproduce")
     if same < len(found):

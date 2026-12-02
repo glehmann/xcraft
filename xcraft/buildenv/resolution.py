@@ -581,7 +581,7 @@ def _together(platforms: list[Project], data: dict[str, dict], keys: dict[str, d
     its own activity.
     """
     pending = [p for p in platforms if not _holding(_cache(p, keys[p.arch]), data[p.arch])]
-    if len(pending) < 2:  # noqa: PLR2004
+    if len(pending) < 2:  # noqa: PLR2004, a single one
         return
     show = what.format(", ".join(p.arch for p in pending))
     with activity(show), thread_pool(len(pending)) as pool:

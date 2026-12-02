@@ -100,9 +100,7 @@ def should_copy_pushed_isos_to_snapshots_rather_than_upload_them(
     assert sums.read_text() == f"{sha256_of(image)}  {published.name}\n"
 
 
-def should_publish_dated_and_latest_snapshots_of_all_architectures(  # noqa: PLR0915
-    root: Path, tmp_path: Path
-) -> None:
+def should_publish_dated_and_latest_snapshots_of_all_architectures(root: Path, tmp_path: Path) -> None:
     arches = list(ARCHES.values())
     platforms = ", ".join(f'"{p}"' for p in ARCHES)
     (root / "xcraft.toml").write_text(
@@ -252,7 +250,7 @@ def should_refuse_upstream_packages_not_signed_by_their_repositories(root: Path)
 
 
 @needs_gpg
-def should_sign_published_packages_and_metadata(root: Path) -> None:  # noqa: PLR0915
+def should_sign_published_packages_and_metadata(root: Path) -> None:
     toml = unsigned(REMOTE)
     (root / "xcraft.toml").write_text(toml)
     code, output = xcraft("publish", "--to", "main")
@@ -589,7 +587,7 @@ def should_refuse_one_architecture_only_in_cumulative_stages(root: Path) -> None
 
 
 @needs_gpg
-def should_keep_older_versions_in_cumulative_stages(root: Path) -> None:  # noqa: PLR0915
+def should_keep_older_versions_in_cumulative_stages(root: Path) -> None:
     stage = f"cumulative-{secrets.token_hex(4)}"
     (root / "xcraft.toml").write_text(f"{REMOTE}\n[publish.stages.{stage}]\nretention = {{ days = 30, keep = 2 }}\n")
     spec = root / "base/trivial/trivial.spec"
@@ -712,7 +710,7 @@ def should_publish_metalinks_with_mirrors_and_previous_metadata(root: Path, tmp_
 
 
 @needs_gpg
-def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> None:  # noqa: PLR0915
+def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> None:
     # a bucket of its own: the others have the builds of the tests running meanwhile
     garage("bucket", "create", bucket := f"xcraft-prune-{secrets.token_hex(4)}")
     garage("bucket", "allow", "--read", "--write", bucket, "--key", "test")
@@ -870,7 +868,7 @@ def _stats(directory: Path) -> dict[str, tuple[int, float, int]]:
 
 
 @needs_gpg
-def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: PLR0915
+def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     stage = f"mirror-{secrets.token_hex(4)}"
     spec = root / "base/trivial/trivial.spec"
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)

@@ -18,7 +18,8 @@ SETUP = re.compile(r"^\s*%(auto)?setup\b")
 class BuildDirectoryCheck(AbstractCheck):
     """Report the build directory of a spec, %{buildsubdir} once rpm parsed it, with the version of the package."""
 
-    def check_spec(self, pkg: Pkg) -> None:  # noqa: D102
+    def check_spec(self, pkg: Pkg) -> None:
+        """Report the build directory of the spec `pkg`, when it has the version of the package."""
         try:
             parsed = rpm.spec(str(pkg.name))
         except (ValueError, rpm.error):

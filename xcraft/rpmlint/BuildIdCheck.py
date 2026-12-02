@@ -28,7 +28,8 @@ COMPUTED = re.compile(r"%(\{(lua|expr):|\(|\[)")
 class BuildIdCheck(AbstractCheck):
     """Report the literal build IDs of a spec, but in what its Provides declare, its comments and its changelog."""
 
-    def check_spec(self, pkg: Pkg) -> None:  # noqa: D102
+    def check_spec(self, pkg: Pkg) -> None:
+        """Report the literal build IDs of the spec `pkg`, line by line."""
         changelog = False
         for number, line in enumerate(Path(pkg.name).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
             if section := SECTION.match(line):

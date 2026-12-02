@@ -485,7 +485,7 @@ def should_take_what_a_storage_fails_to_give_for_lost_only_when_asked(root: Path
             self.do_HEAD()
             self.wfile.write(b"the start")
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002, as http.server names it
             pass
 
     with http.server.ThreadingHTTPServer(("localhost", 0), Failing) as server:
@@ -569,7 +569,7 @@ def should_trust_only_trees_signed_by_a_build_key(root: Path, tmp_path: Path) ->
         trees.download_tree(storage, prefix, tmp_path / "corrupt")
     assert not (tmp_path / "corrupt").exists()
     # The manifest is signed in clear: the path of the files of the tree, then its files, with their sizes.
-    signed = urllib.request.urlopen(f"{storage.url}/{prefix}/{trees.MANIFEST}").read().decode()  # noqa: S310
+    signed = urllib.request.urlopen(f"{storage.url}/{prefix}/{trees.MANIFEST}").read().decode()  # noqa: S310, the test garage
     valid = tmp_path / "valid/file"
     text = f"{generation}\n{sha256_of(valid)} {valid.stat().st_size} file\n"
     assert signed.startswith("-----BEGIN PGP SIGNED MESSAGE-----\nHash: ")
@@ -788,7 +788,7 @@ def should_read_the_files_whose_names_urls_encode(root: Path, tmp_path: Path) ->
     assert (tmp_path / "downloaded").read_text() == "contents"
 
 
-def should_keep_embargoed_builds_in_the_private_storage(  # noqa: PLR0915
+def should_keep_embargoed_builds_in_the_private_storage(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, build_signer: tuple[str, Path]
 ) -> None:
     garage("bucket", "create", bucket := f"xcraft-private-{secrets.token_hex(4)}")
@@ -1301,7 +1301,7 @@ def ccache_hits(cache: Path) -> int:
     return stats["direct_cache_hit"] + stats["preprocessed_cache_hit"]
 
 
-def should_share_compiler_caches_through_the_storage(  # noqa: PLR0915
+def should_share_compiler_caches_through_the_storage(
     root: Path,
     monkeypatch: pytest.MonkeyPatch,
     build_signer: tuple[str, Path],
@@ -1730,7 +1730,7 @@ def _pins_from_the_copy(caplog: pytest.LogCaptureFixture) -> None:
     caplog.clear()
 
 
-def should_copy_the_pinned_upstream_packages_to_the_storage_once(  # noqa: PLR0915
+def should_copy_the_pinned_upstream_packages_to_the_storage_once(
     root: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """The pinned upstream packages are copied to the storage once, with their metadata, and publishing copies them
@@ -1965,7 +1965,7 @@ def should_read_directory_totals_through_a_proxy(root: Path, tmp_path: Path) -> 
 
         do_HEAD = do_PUT = do_GET  # noqa: N815, as http.server names them
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002, as http.server names it
             pass
 
     with http.server.ThreadingHTTPServer(("localhost", 0), Proxy) as proxy:

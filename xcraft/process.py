@@ -7,9 +7,11 @@ The operations on the remote storage are logged there too, in xcraft.storage.rem
 from __future__ import annotations
 
 import hashlib
+import http.client
 import logging
 import shlex
 import subprocess
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
@@ -103,12 +105,9 @@ def download(url: str, dest: Path, report: Callable[[int, int, int], None] | Non
     """Download `url` to `dest`, giving the progress to `report`, like urlretrieve, and raise OSError when it fails,
     like when the server closes the connection too soon.
     """
-    import http.client  # noqa: PLC0415, imported once needed, not at each start
-    import urllib.request  # noqa: PLC0415
-
     log.debug("downloading %s to %s", url, dest)
     try:
-        urllib.request.urlretrieve(url, dest, reporthook=report)  # noqa: S310
+        urllib.request.urlretrieve(url, dest, reporthook=report)  # noqa: S310, a URL of the specs or of xcraft.toml
     except http.client.HTTPException as e:
         msg = f"{url}: {str(e) or type(e).__name__}"
         raise OSError(msg) from e

@@ -380,7 +380,7 @@ def stop_vm(directory: Path) -> None:
 
 
 @pytest.mark.skipif(not (shutil.which("qemu-system-x86_64") and shutil.which("qemu-img")), reason="needs QEMU")
-def should_control_a_background_vm_and_collect_its_logs(unprepared_root: Path, tmp_path: Path, echo_disk: Path) -> None:  # noqa: PLR0915
+def should_control_a_background_vm_and_collect_its_logs(unprepared_root: Path, tmp_path: Path, echo_disk: Path) -> None:
     directory = unprepared_root / ("long-session-name-" * 4)
     iso = tmp_path / "installer.iso"
     iso.write_bytes(bytes(2048))

@@ -55,7 +55,7 @@ def connect(path: Path) -> socket.socket:
     client = socket.socket(socket.AF_UNIX)
     client.settimeout(10)
     try:
-        if len(os.fsencode(path)) < 104:  # noqa: PLR2004  # Unix socket address limit
+        if len(os.fsencode(path)) < 104:  # noqa: PLR2004, the limit of a Unix socket address
             client.connect(str(path))
         else:
             fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
@@ -78,15 +78,13 @@ class Monitor:
         """Connect and negotiate QMP capabilities."""
         self.client = connect(directory / name)
         self.stream = self.client.makefile("rw", encoding="utf-8")
-        try:
-            greeting = json.loads(self.stream.readline())
-            if "QMP" not in greeting:
+        with contextlib.ExitStack() as opened:
+            opened.push(self)  # closed, unless negotiated
+            if "QMP" not in json.loads(self.stream.readline()):
                 msg = "not a QMP monitor"
-                raise RuntimeError(msg)  # noqa: TRY301
+                raise RuntimeError(msg)
             self.execute("qmp_capabilities")
-        except BaseException:
-            self.__exit__(None, None, None)
-            raise
+            opened.pop_all()
 
     def __enter__(self) -> Self:
         """Keep the connection open for a group of commands."""
@@ -173,24 +171,23 @@ def _started(proc: subprocess.Popen[bytes], directory: Path, *, events: bool) ->
     events with `events`, which it waits for first.
     """
     monitor = None
-    try:
+    with contextlib.ExitStack() as opened:  # the monitor closed, unless returned
         for _ in range(200):
             if proc.poll() is not None:
-                if proc.returncode == 0:
-                    return monitor
-                msg = f"QEMU exited with {proc.returncode}{_failure(directory)}"
-                raise RuntimeError(msg)  # noqa: TRY301
+                if proc.returncode:
+                    msg = f"QEMU exited with {proc.returncode}{_failure(directory)}"
+                    raise RuntimeError(msg)
+                break
             if events and not monitor and (directory / "events.sock").exists():
-                monitor = Monitor(directory, "events.sock")
+                monitor = opened.enter_context(Monitor(directory, "events.sock"))
             if (monitor or not events) and running(directory):
-                return monitor
+                break
             time.sleep(0.05)
-        msg = f"QEMU did not open its monitor: see {directory / 'qemu.log'}"
-        raise RuntimeError(msg)  # noqa: TRY301
-    except BaseException:
-        if monitor:
-            monitor.__exit__(None, None, None)
-        raise
+        else:
+            msg = f"QEMU did not open its monitor: see {directory / 'qemu.log'}"
+            raise RuntimeError(msg)
+        opened.pop_all()
+    return monitor
 
 
 class Session(BaseModel):

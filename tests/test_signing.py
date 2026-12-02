@@ -91,7 +91,7 @@ def _served(directory: Path) -> Generator[str]:
     """Serve `directory` over HTTP, and return its URL."""
 
     class Handler(http.server.SimpleHTTPRequestHandler):
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002, as http.server names it
             pass
 
     with http.server.ThreadingHTTPServer(("localhost", 0), partial(Handler, directory=directory)) as server:

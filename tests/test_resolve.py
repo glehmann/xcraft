@@ -81,6 +81,6 @@ def should_find_the_names_dependencies_refer_to_with_versions(dep: str, names: l
         ("(pair-libs = 1.0-2.xcpng8.99 or upstream)", False),  # rich
     ],
 )
-def should_follow_only_exact_versions_of_our_packages(dep: str, followed: bool) -> None:  # noqa: FBT001
+def should_follow_only_exact_versions_of_our_packages(dep: str, followed: bool) -> None:  # noqa: FBT001, parametrized
     ours = [{"name": "pair-libs", "evr": "1.0-2.xcpng8.99", "provides": ["pkgconfig(pair) = 1.0"]}]
     assert follows(dep, evrs_of(ours)) == followed

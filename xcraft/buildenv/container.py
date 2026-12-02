@@ -332,7 +332,7 @@ def _run_logged(cmd: list[str], log: Path, on_line: Callable[[str], None] | None
         process.popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc,
     ):
         out = proc.stdout
-        assert out  # noqa: S101
+        assert out  # noqa: S101, piped
         # in parts of the longest lines, not to keep in memory those never ending
         for line in iter(lambda: out.readline(_LINE), ""):
             f.write(line)

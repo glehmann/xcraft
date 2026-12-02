@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 
 from xcraft.buildenv.graph import GraphError, build_deps, build_order, components, dependents, reachable, upstream_deps
 from xcraft.buildenv.upstream import UpstreamRequires
 from xcraft.packages import Binary, Package
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
-def package(name: str, buildrequires: list[str] = [], **binaries: list[str]) -> Package:  # noqa: B006
+
+def package(name: str, buildrequires: Sequence[str] = (), **binaries: list[str]) -> Package:
     """Return a package whose binaries, given as name=requires, provide their name."""
     return Package(
         name=name,
-        buildrequires=buildrequires,
+        buildrequires=list(buildrequires),
         binaries=[
             Binary(name=binary.replace("_", "-"), evr="1-1", arch="x86_64", provides=[], requires=requires)
             for binary, requires in binaries.items()

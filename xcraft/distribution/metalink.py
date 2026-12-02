@@ -21,7 +21,7 @@ _ALTERNATE = re.compile(r"<mm0:alternate>.*?</mm0:alternate>", re.DOTALL)
 
 def _version(repomd: bytes) -> str:
     """Return the timestamp, size and SHA-256 of `repomd`, as a metalink has them."""
-    revision = ET.fromstring(repomd).findtext("{http://linux.duke.edu/metadata/repo}revision") or "0"  # noqa: S314
+    revision = ET.fromstring(repomd).findtext("{http://linux.duke.edu/metadata/repo}revision") or "0"  # noqa: S314, expat limits entity expansion
     return (
         f"<mm0:timestamp>{escape(revision)}</mm0:timestamp><size>{len(repomd)}</size>"
         f'<verification><hash type="sha256">{hashlib.sha256(repomd).hexdigest()}</hash></verification>'

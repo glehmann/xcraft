@@ -15,10 +15,14 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import email.message
+import email.utils
 import functools
 import hashlib
 import os
 import urllib.error
+import urllib.request
+from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 from urllib.parse import quote, urlparse
@@ -65,15 +69,13 @@ to write each, which more requests at once hide."""
 @functools.cache
 def _pool() -> urllib3.PoolManager:
     """Return the connections to the storages, reused: a new one takes several round trips, with TLS."""
-    import urllib3  # noqa: PLC0415, imported once needed, like urllib.request: not at each start, like the completions'
+    import urllib3  # noqa: PLC0415, imported once needed, not at each start, like the completions'
 
     return urllib3.PoolManager(maxsize=MANY)
 
 
 def _pooled(url: str) -> bool:
     """Return whether `url` is requested through _pool(): not through a proxy, which only urllib knows."""
-    import urllib.request  # noqa: PLC0415
-
     parsed = urlparse(url)
     return parsed.scheme not in urllib.request.getproxies() or bool(urllib.request.proxy_bypass(parsed.hostname or ""))
 
@@ -86,18 +88,16 @@ def _request(method: str, url: str) -> urllib3.BaseHTTPResponse:
         response = _pool().request(method, url, preload_content=False)
     except urllib3.exceptions.HTTPError as e:
         raise urllib.error.URLError(e) from e
-    if response.status >= 400:  # noqa: PLR2004
+    if response.status >= HTTPStatus.BAD_REQUEST:
         response.drain_conn()
         response.release_conn()
-        import email.message  # noqa: PLC0415
-
         raise urllib.error.HTTPError(url, response.status, response.reason or "", email.message.Message(), None)
     return response
 
 
 def _absent_or_raise(storage: Remote, path: str, error: OSError) -> bool:
     """Return False when `error` is that the storage does not have `path`, or raise it as a RemoteError."""
-    if isinstance(error, urllib.error.HTTPError) and error.code == 404:  # noqa: PLR2004
+    if isinstance(error, urllib.error.HTTPError) and error.code == HTTPStatus.NOT_FOUND:
         return False
     msg = f"{_url(storage, path)}: {error}"
     raise RemoteError(msg) from error
@@ -139,7 +139,7 @@ def lost(storage: Remote, path: str, digest: str, *, unreadable: bool = False) -
             except ClientError as e:
                 if e.response.get("Error", {}).get("Code") == "NoSuchKey":
                     return True
-                if e.response.get("ResponseMetadata", {}).get("HTTPStatusCode") != 500:  # noqa: PLR2004
+                if e.response.get("ResponseMetadata", {}).get("HTTPStatusCode") != HTTPStatus.INTERNAL_SERVER_ERROR:
                     raise
                 break  # tried again by boto3 already
             except (IncompleteReadError, ResponseStreamingError):
@@ -153,8 +153,6 @@ def lost(storage: Remote, path: str, digest: str, *, unreadable: bool = False) -
 
 def exists(storage: Remote, path: str) -> bool:
     """Return whether the shared storage has `path`."""
-    import urllib.request  # noqa: PLC0415
-
     if storage.private:
         return _read_privately(storage, path, None)
     url = _url(storage, path)
@@ -163,7 +161,7 @@ def exists(storage: Remote, path: str) -> bool:
         if _pooled(url):
             _request("HEAD", url).release_conn()
         else:
-            urllib.request.urlopen(urllib.request.Request(url, method="HEAD")).close()  # noqa: S310
+            urllib.request.urlopen(urllib.request.Request(url, method="HEAD")).close()  # noqa: S310, a remote storage of xcraft.toml
     except OSError as e:
         return _absent_or_raise(storage, path, e)
     return True
@@ -485,9 +483,6 @@ def cancel(storage: Remote, uploads: Iterable[Unfinished]) -> None:
 
 def modified(storage: Remote, path: str) -> dt.datetime | None:
     """Return the date of the file `path` of the shared storage, its Last-Modified, or None when it does not have it."""
-    import email.utils  # noqa: PLC0415
-    import urllib.request  # noqa: PLC0415
-
     url = _url(storage, path)
     log.debug("getting the date of %s", url)
     try:
@@ -496,7 +491,7 @@ def modified(storage: Remote, path: str) -> dt.datetime | None:
             response.release_conn()
             date = response.headers.get("Last-Modified")
         else:
-            with urllib.request.urlopen(urllib.request.Request(url, method="HEAD")) as found:  # noqa: S310
+            with urllib.request.urlopen(urllib.request.Request(url, method="HEAD")) as found:  # noqa: S310, a remote storage of xcraft.toml
                 date = found.headers.get("Last-Modified")
     except OSError as e:
         _absent_or_raise(storage, path, e)

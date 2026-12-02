@@ -17,6 +17,7 @@ from typer import _completion_shared
 from typer.core import TyperCommand, TyperGroup
 
 from xcraft import process
+from xcraft.buildenv import pinned, resolution
 from xcraft.commands import (
     boot,
     build,
@@ -52,6 +53,7 @@ from xcraft.commands import (
     vm,
 )
 from xcraft.display import console, known_commands, messages
+from xcraft.storage import trees
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -84,7 +86,7 @@ def _fold() -> None:
     """Make the help of the options fold the words longer than its column, like paths, which typer has it cut: once it
     is needed only, as typer.rich_utils is not imported for the rest.
     """
-    from rich.columns import Columns  # noqa: PLC0415
+    from rich.columns import Columns  # noqa: PLC0415, for --help only
     from typer import rich_utils  # noqa: PLC0415
 
     def folded(texts: list[RenderableType]) -> Columns:
@@ -174,18 +176,14 @@ def _stop_agents() -> None:
 @app.callback()
 def options(
     ctx: typer.Context,
-    trace: Annotated[  # noqa: ARG001
+    trace: Annotated[  # noqa: ARG001, handled by main(), declared for --help
         bool, typer.Option("--trace", help="Show stack traces on errors. Anywhere on the command line.")
     ] = False,
-    debug: Annotated[  # noqa: ARG001
+    debug: Annotated[  # noqa: ARG001, handled by main(), declared for --help
         bool, typer.Option("--debug", help="Show the commands xcraft runs. Anywhere on the command line.")
     ] = False,
 ) -> None:
     """Build the XCP-ng distribution."""
-    # --trace and --debug are handled in main(), they are declared here for --help
-    from xcraft.buildenv import pinned, resolution  # noqa: PLC0415
-    from xcraft.storage import trees  # noqa: PLC0415
-
     # what another command, in the same process like the tests, read
     trees.forget()
     resolution.forget()
@@ -269,7 +267,7 @@ def _own_args(args: list[str]) -> int:
         for i, arg in enumerate(args[:end])
         if not arg.startswith("-") and (i == 0 or args[i - 1] not in ("--arch", "--vm-dir"))
     ]
-    return words[2] if [args[i] for i in words[:2]] == ["vm", "ssh"] and len(words) > 2 else end  # noqa: PLR2004
+    return words[2] if [args[i] for i in words[:2]] == ["vm", "ssh"] and len(words) > 2 else end  # noqa: PLR2004, vm ssh, then the command
 
 
 def main() -> None:
