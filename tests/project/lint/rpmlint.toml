@@ -1,7 +1,9 @@
-# the test packages are toys: empty files, scripts of nothing, changelogs without names, and libraries of nothing
+# the test packages are toys: empty files, scripts of nothing, changelogs without names, libraries of nothing, and
+# packages of an architecture without binaries
 Filters = [
     ": E: zero-length ",
     ": E: script-without-shebang ",
     ": E: no-changelogname-tag$",
     ": E: shlib-policy-missing-lib$",
+    ": E: no-binary$",
 ]

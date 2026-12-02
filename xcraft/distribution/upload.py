@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 from rich.markup import escape
+from rpm_version import evr_compare  # ty: ignore[unresolved-import]  # pyright: ignore[reportAttributeAccessIssue]
 
 from xcraft import branches
 from xcraft.buildenv import repodata
@@ -149,6 +150,29 @@ def _name_arch(entry: Entry) -> tuple[str, str]:
     """Return the name and the architecture of a package, from its metadata."""
     name, _, arch = repodata.nevra(entry)
     return name, arch
+
+
+def _not_newer(older: dict[str, Entry], entries: dict[str, Entry], latest: str) -> dict[str, Entry]:
+    """Return the `older` packages of the latest snapshot `latest` of a cumulative stage, by path, with their metadata,
+    but the binary ones newer than a version of the same package in `entries` they compete with, of the same
+    architecture, or one of them noarch, telling them withdrawn: the hosts would install them rather than it.
+    """
+    current: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    for f, e in entries.items():
+        if not _source(f):
+            name, evr, arch = repodata.nevra(e)
+            current.setdefault((f.rsplit("/", 1)[0], name), []).append((evr, arch))
+
+    def newer(f: str, entry: Entry) -> bool:
+        name, evr, arch = repodata.nevra(entry)
+        return any(
+            ("noarch" in (arch, other) or arch == other) and evr_compare(evr, version) > 0
+            for version, other in current.get((f.rsplit("/", 1)[0], name), [])
+        )
+
+    if withdrawn := sorted(f for f, e in older.items() if not _source(f) and newer(f, e)):
+        warn(f"newer than the versions published, withdrawn from {latest}: {escape(', '.join(withdrawn))}")
+    return {f: e for f, e in older.items() if f not in withdrawn}
 
 
 def _repos(manifest: dict[str, str]) -> list[str]:
@@ -452,7 +476,8 @@ class Uploader:
         metadata of all of them.
 
         A package of the snapshot replaces an older one of the same path, with other contents. The older ones the
-        storage lost leave it, and so do those a publication interrupted replaced, see _replaced().
+        storage lost leave it, and so do those a publication interrupted replaced, see _replaced(), and those newer
+        than the version of the snapshot, which the hosts would install rather than it.
         """
         latest, now = snapshot_tree(self.project, "repos", "latest"), datetime.now(UTC).replace(microsecond=0)
         listed_before, history, complete = self._previous(latest)
@@ -465,7 +490,7 @@ class Uploader:
             warn(f"changed contents under the same name: {escape(', '.join(replaced))}")
         olds = {f: d for f, d in previous.items() if f.endswith(".rpm") and f not in manifest}
         _check_read(olds, known, latest, "whose older versions would be lost")
-        older = {f: known[d][0] for f, d in olds.items()}
+        older = _not_newer({f: known[d][0] for f, d in olds.items()}, entries, latest)
         left = {f: datetime.fromisoformat(history[f]) if f in history else now for f in older}
         current = {(f.rsplit("/", 1)[0], *_name_arch(e)) for f, e in entries.items() if not _source(f)}
 

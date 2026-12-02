@@ -665,6 +665,15 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
     assert _versions(storage, latest) == ["1.2", "1.3"]
     assert replaced in output
     assert replaced not in trees.read_manifest(storage, latest)
+    # a lower version withdraws the higher ones, which the hosts would install rather than it: noarch ones too, for
+    # one of the architecture
+    noarch = spec.read_text()
+    spec.write_text(noarch.replace("Version: 1.3", "Version: 1.2.9").replace("BuildArch: noarch\n", ""))
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
+    assert code == 0, output
+    assert "withdrawn from" in output
+    assert _versions(storage, latest) == ["1.2", "1.2.9"]
+    spec.write_text(noarch)
     # nor when the metadata of the packages it publishes cannot be read, lost by the storage once uploaded: the
     # publication fails, rather than a latest snapshot whose metadata miss them
     read = upload.published_packages
@@ -683,7 +692,7 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
         code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
     assert code == 1
     assert "whose repositories would miss them" in " ".join(output.split())
-    assert _versions(storage, latest) == ["1.2", "1.3"]
+    assert _versions(storage, latest) == ["1.2", "1.2.9"]
     spec.write_text(spec.read_text().replace("Version: 1.3.1", "Version: 1.3"))
     # nor when the metadata of an older version cannot be read: the publication fails
     primary = next(
