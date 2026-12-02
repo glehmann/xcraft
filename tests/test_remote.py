@@ -57,7 +57,7 @@ from xcraft.buildenv.lock import load_lock
 from xcraft.builds import ccache
 from xcraft.builds.cache import build_path, cache_keys
 from xcraft.builds.rpmbuild import prepare_tree
-from xcraft.distribution import verify
+from xcraft.distribution import upstream_signed, verify
 from xcraft.distribution.iso import checkout_iso, fetch_isos, iso_key, iso_path
 from xcraft.distribution.pushing import copy_packages
 from xcraft.packaging.sources import SourceError, cache_source, source_path, write_manifest
@@ -405,14 +405,23 @@ def should_tell_the_trees_without_a_manifest(root: Path, tmp_path: Path, build_s
         trees.upload_tree(storage, tree, tmp_path, ["a.rpm"], signer=signer)
     inside = trees.read_tree(storage, build)[0]
     remote.delete(storage, [f"{tree}/{trees.MANIFEST}" for tree in (build, iso, snapshot)])
+    # nor do copies of the upstream packages whose repomd.xml the storage lost, with packages it cannot check
+    copy, signed = f"{upstream_copy.PREFIX}/{ARCH}", f"{upstream_signed.PREFIX}/{signer.key}/{ARCH}"
+    for directory in (copy, signed):
+        remote.upload(storage, f"{directory}/a.rpm", tmp_path / "a.rpm")
     later = dt.datetime.now(dt.UTC) + dt.timedelta(days=1, minutes=1)
 
     def told(under: list[str] | None = None, *, published: bool = False) -> list[str]:
         planned = verify.plan(project, storage, published=published, under=under, now=later)
         return [f"{p.path}: {p.why.split(':')[0]}" for p in verify.remote_problems(storage, planned)]
 
-    assert told() == [f"{build}: no manifest", f"{iso}: no manifest"]
-    assert told(published=True) == [f"{build}: no manifest", f"{iso}: no manifest", f"{snapshot}: no manifest"]
+    assert told() == [
+        f"{build}: no manifest",
+        f"{iso}: no manifest",
+        f"{signed}: no repodata/repomd.xml",
+        f"{copy}: no repodata/repomd.xml",
+    ]
+    assert f"{snapshot}: no manifest" in told(published=True)
     assert told([build]) == [f"{build}: no manifest"]
     # a part of one is not one
     with pytest.raises(RuntimeError, match="nothing to check under"):

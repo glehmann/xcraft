@@ -52,6 +52,11 @@ PUBLISHED = ("repos/", "isos/")
 _DEPTHS = {f"{BUILDS}/": 6, f"{ISOS}/": 4, **dict.fromkeys(PUBLISHED, 4)}
 """The components of the paths of the trees of each prefix, see build_path(), iso_path() and snapshot_tree()."""
 
+_COPIES = {f"{upstream_copy.PREFIX}/": 1, f"{upstream_signed.PREFIX}/": 2}
+"""The components of the directories of the copies of the upstream packages under each prefix: ``<arch>``, or
+``<key>/<arch>`` for those signed.
+"""
+
 READS = 4
 """The files read back at once: large ones, like the ISOs, whose time is in their transfer."""
 
@@ -103,9 +108,15 @@ class Plan(NamedTuple):
 
 
 def _copies(files: dict[str, remote.Entry]) -> list[str]:
-    """Return the copies of the upstream packages of `files`, which have metadata rather than a manifest."""
-    repomd, prefixes = "/repodata/repomd.xml", (f"{upstream_copy.PREFIX}/", f"{upstream_signed.PREFIX}/")
-    return sorted(f.removesuffix(repomd) for f in files if f.startswith(prefixes) and f.endswith(repomd))
+    """Return the copies of the upstream packages of `files`, which have metadata rather than a manifest: the
+    directories of their files, with their metadata or without, lost.
+    """
+    found = set()
+    for f in files:
+        prefix = next((p for p in _COPIES if f.startswith(p)), "")
+        if prefix and len(parts := f.removeprefix(prefix).split("/")) > _COPIES[prefix]:
+            found.add(prefix + "/".join(parts[: _COPIES[prefix]]))
+    return sorted(found)
 
 
 def _without_manifest(files: dict[str, remote.Entry], under: list[str], since: dt.datetime) -> list[str]:
@@ -149,9 +160,9 @@ def plan(
     """Return what to read back of `storage`, see Plan: its source archives and its trees, the published repositories
     and ISOs too with `published`, or those `under` some paths only, whose manifests are read, each given to `on_line`;
     the trees signed by a trusted key of the storage, see remote.trusting(), or by the developer's key, and the copies
-    of the upstream packages. Those without a manifest are problems, see _without_manifest(), but those written less
-    than a day before `now`, by an upload which may be running. Raise when there is nothing to check under one of them,
-    like inside a tree, without its manifest.
+    of the upstream packages. Those without a manifest, or copies without repomd.xml, are problems, see
+    _without_manifest(), but those written less than a day before `now`, by an upload which may be running. Raise when
+    there is nothing to check under one of them, like inside a tree, without its manifest.
     """
     files: dict[str, remote.Entry] = {}
     prefixes = under or [f"{INTERNAL}/", *(PUBLISHED if published else ())]
@@ -184,6 +195,10 @@ def plan(
         missing |= {f: (tree, root) for f in listed if f not in files}
     for directory in _copies(files):
         on_line(directory)
+        if f"{directory}/repodata/repomd.xml" not in files:
+            if max(e[1] for f, e in files.items() if f.startswith(f"{directory}/")) < since:
+                problems.append(Problem(directory, "no repodata/repomd.xml: lost, its packages cannot be checked"))
+            continue
         try:
             copied = {f"{directory}/{name}": digest for digest, name in _entries(storage, directory).items()}
         except (upstream_copy.UpstreamError, remote.RemoteError) as e:
