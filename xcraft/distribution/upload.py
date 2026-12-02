@@ -614,7 +614,8 @@ class Uploader:
         call once all the kinds published are uploaded, for a failure of any to leave all the latest ones as they were.
 
         The files the storage has already, in the latest snapshot, or in `stored`, as path and SHA-256 by file, are
-        copied there, with those of `stored` not in `src`.
+        copied there, with those of `stored` not in `src`: from the latest snapshot when it has them, which the storage
+        was checked to have, rather than from `stored`, like the builds, which it may have lost.
         """
         tree, latest = snapshot_tree(self.project, kind, name), snapshot_tree(self.project, kind, "latest")
         if kind == "repos":
@@ -626,8 +627,9 @@ class Uploader:
                 (src / path).write_text(text)
         manifest = _manifest(src, stored)
         previous = self._stored(latest, trees.read_manifest(self.storage, latest, trusted=self._trusted))
-        candidates = {f: StoredFile(f"{latest}/{f}", digest) for f, digest in previous.items()} | stored
-        copies = {f: s.path for f, s in candidates.items() if manifest.get(f) == s.digest}
+        copies = {f: s.path for f, s in stored.items() if manifest.get(f) == s.digest} | {
+            f: f"{latest}/{f}" for f, digest in previous.items() if manifest.get(f) == digest
+        }
         with activity(f"publishing {tree}", log=True) as on_line:
             self._write(tree, manifest, {f: copies.get(f, src / f) for f in manifest}, on_line)
 

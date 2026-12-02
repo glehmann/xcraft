@@ -453,13 +453,14 @@ class _Assembler:
         """Return whether the repository `repo` of the snapshot has the package `name`."""
         return name in self.stored.get(repo, {}) or (self.dest / repo / name).exists()
 
-    def copy_stored(self, repo: str, name: str, digest: str, path: str | remote.Located | None = None) -> bool:
-        """Add the package `name` with `digest` to `repo`, and return whether the storage has it, as `path` or in the
-        latest snapshot, with its metadata: otherwise, it must be put in the directory of the repository.
+    def copy_stored(self, repo: str, name: str, digest: str) -> bool:
+        """Add the package `name` with `digest` to `repo`, and return whether the storage has it, with its metadata,
+        like in the latest snapshot, which it is copied and downloaded from, rather than from a build the storage may
+        have lost: otherwise, it must be put in the directory of the repository.
         """
         if digest not in self.known:
             return False
-        self.stored.setdefault(repo, {})[name] = StoredFile(path or self.known[digest][1], digest)
+        self.stored.setdefault(repo, {})[name] = StoredFile(self.known[digest][1], digest)
         return True
 
     def index(self, repo: str) -> Path:
@@ -531,7 +532,7 @@ class _Assembler:
                 if isinstance(tree, remote.Located)
                 else f"{tree}/{path}"
             )
-            if not self.copy_stored(repo, file, digest, None if isinstance(at, Path) else at):
+            if not self.copy_stored(repo, file, digest):
                 _put(self.storage, at, self.dest / repo / file, digest)
                 local.append(f"{repo}/{file}")
                 if isinstance(at, remote.Located):

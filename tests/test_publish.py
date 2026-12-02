@@ -483,6 +483,15 @@ def should_republish_the_latest_snapshot_only_when_nothing_changed(
     # a dated snapshot keeps its name, which its manifest reserves, when the storage lost its metadata
     remote.delete(storage, [f"{target}/{publisher.REPO}/Source/repodata/repomd.xml"])
     assert f"{prefix}/{uploader.snapshot_name()}" != target
+    # assembled again, with a build of a package the storage lost: copied from the latest snapshot, which has it, and
+    # downloaded from there in the output directory asked
+    builds = f"{upload.BUILDS}/{signer.key}/{ARCH}"
+    lost = next(f for f in remote.listing(storage, f"{builds}/") if f.endswith(".rpm"))
+    remote.delete(storage, [f"{builds}/{lost}"])
+    out = root / "out"
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked", "--output", str(out))
+    assert code == 0, output
+    assert list(out.rglob(Path(lost).name))
 
 
 def should_select_the_dated_snapshots_past_their_days() -> None:
