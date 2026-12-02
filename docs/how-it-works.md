@@ -32,7 +32,11 @@ with only the loopback interface, as the build dependencies come from the reposi
 privileges, so that `sudo` cannot change the build root once recorded. It runs against a local repository of what was built here, with a priority
 over the other repositories, so a package built locally always wins: one of its own, of the builds of its dependencies,
 as the packages independent of each other build at once, see [Builds at once](builds.md#builds-at-once). A build result is cached in
-`.xcraft/cache/builds/<fingerprint>/<arch>/<pkg>/<key>`, by its signer, under its [build key](builds.md#build-keys). A build whose log gets larger than 256 MiB,
+`.xcraft/cache/builds/<fingerprint>/<arch>/<pkg>/<key>`, by its signer, under its [build key](builds.md#build-keys), with
+the manifest of its packages, `manifest.asc`, signed by the same key: written when it is built or signed again by
+another key, or the one of its tree when it is fetched. A publication uses a cached build only as its manifest
+lists it, or else fetches it again, and a push refuses it; `xcraft verify` tells those without, like the builds cached by older xcraft
+versions, which `xcraft verify --fix` or `xcraft clean --current-builds` remove. A build whose log gets larger than 256 MiB,
 like a test suite looping forever, is stopped. After the install, the static archives of the build root are
 made as `ar`'s deterministic mode makes them, without the times and owners of their files, which `strip` writes
 again: the same objects make the same archives.

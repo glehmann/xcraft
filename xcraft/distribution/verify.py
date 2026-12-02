@@ -5,7 +5,7 @@ the SHA-256 in its name, the copies of the upstream packages with their metadata
 manifest of their tree, like a build or an ISO. That finds
 what the storage lost or altered, like a block Garage lost when its disk filled up. The published repositories and
 ISOs are trees too, checked on demand: they are mostly copies of the others. In the local caches, the source archives,
-the ISOs, by their image.json, and the RPMs of the builds, by their digests.
+the ISOs, by their image.json, and the builds, by their signed manifests, and their RPMs by their digests.
 
 A broken file of a remote storage is repaired by uploading it again from the local caches, when they have an identical
 copy, which also repairs the copies that share its data, like those of the published snapshots; otherwise its tree is
@@ -28,7 +28,7 @@ from rich.markup import escape
 from xcraft import process
 from xcraft.buildenv import repodata, upstream_copy
 from xcraft.builds import ccache
-from xcraft.builds.cache import BUILDS
+from xcraft.builds.cache import BUILDS, BuildError, build_packages
 from xcraft.display import warn
 from xcraft.distribution import prune, upload, upstream_signed
 from xcraft.distribution.iso import ISOS, Image
@@ -277,11 +277,17 @@ def cache_problems(project: Project) -> list[Problem]:
             recorded = ""
         if recorded != sha256_of(image):
             problems.append(Problem(str(image.parent), "image.iso not of the SHA-256 of its image.json", (str(image),)))
-    if shutil.which("rpm"):  # the digests the RPMs have, without their signatures, checked when used
-        for build in sorted((project.state / "cache/builds").glob("*/*/*/*/")):
-            rpms = sorted(str(p) for p in build.rglob("*.rpm"))
-            if rpms and process.run(["rpm", "-K", "--nosignature", *rpms], check=False, capture=True).returncode:
-                problems.append(Problem(str(build), "RPMs whose digests do not match", tuple(rpms)))
+    for build in sorted((project.state / "cache/builds").glob("*/*/*/*/")):
+        try:
+            build_packages(build)
+        except BuildError as e:
+            problems.append(Problem(str(build), str(e), (str(build),)))
+            continue
+        # the digests the RPMs have, without their signatures, checked when used
+        rpms = sorted(str(p) for p in build.rglob("*.rpm"))
+        checked = rpms and shutil.which("rpm")
+        if checked and process.run(["rpm", "-K", "--nosignature", *rpms], check=False, capture=True).returncode:
+            problems.append(Problem(str(build), "RPMs whose digests do not match", tuple(rpms)))
     return problems
 
 

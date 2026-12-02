@@ -30,6 +30,7 @@ from xcraft.builds import buildid, buildkey, devbuilds, scheduler
 from xcraft.builds.cache import (
     BUILD_FILES,
     BuildError,
+    build_packages,
     build_path,
     build_signers,
     cached_build,
@@ -242,7 +243,7 @@ def _signed_build(project: Project, signer: Signer, name: str, key: str, *, stor
     signed = signed_build(project, name, key, signer)
     path = build_path(project, name, key, signer.key)
     if storage and not trees.tree_exists(storage, path, trusted=signer, signer=signer.key):
-        check_signed_build(project, signed, signer)
+        check_signed_build(project, name, key, signer)
         trees.upload_tree(storage, path, signed, BUILD_FILES, signer=signer)
     return signed
 
@@ -595,7 +596,7 @@ class _Assembler:
             if self.signer and not self.keep
             else cached_build(project, name, key)
         )
-        return local, {p.relative_to(local).as_posix(): sha256_of(p) for p in local.rglob("*.rpm")}, None
+        return local, build_packages(local), None
 
     def add_upstream(
         self, project: Project, names: list[str], repo: str, source: str, extra: list[Path] | None = None

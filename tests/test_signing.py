@@ -19,7 +19,7 @@ from xcraft.buildenv.container import ContainerError
 from xcraft.buildenv.lock import cached_lock, load_lock, save_lock
 from xcraft.buildenv.rpmsign import check_signatures
 from xcraft.builds import buildid
-from xcraft.builds.cache import cache_keys, cached_build, signed_build
+from xcraft.builds.cache import cache_keys, cached_build, signed_build, signed_build_dir, write_build_manifest
 from xcraft.distribution import publish
 from xcraft.project import Config, Project, Remote, Repo, Sign
 from xcraft.signing import (
@@ -277,8 +277,10 @@ def should_sign_the_build_of_each_architecture_apart(root: Path, build_environme
     assert signer
     # the same build key on both: another build for the other architecture, told apart by a file
     key = cache_keys(project)["trivial"]
-    shutil.copytree(cached_build(project, "trivial", key), cached_build(other, "trivial", key))
-    (cached_build(other, "trivial", key) / "RPMS/x86_64").write_text("the build of x86_64")
+    copy = signed_build_dir(other, signer.key, "trivial", key)
+    shutil.copytree(cached_build(project, "trivial", key), copy)
+    (copy / "RPMS/x86_64").write_text("the build of x86_64")
+    write_build_manifest(other, "trivial", key, copy, signer)
     signed = [signed_build(p, "trivial", key, signer) for p in (project, other)]
     assert not (signed[0] / "RPMS/x86_64").exists()
     assert (signed[1] / "RPMS/x86_64").read_text() == "the build of x86_64"

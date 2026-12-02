@@ -17,9 +17,10 @@ from xcraft.buildenv.graph import components, reachable
 from xcraft.buildenv.localrepo import LocalRepo
 from xcraft.buildenv.rpmsign import check_signatures, sign_rpms
 from xcraft.builds import buildid, buildkey
-from xcraft.process import read_tail
+from xcraft.process import read_tail, sha256_of
 from xcraft.project import INTERNAL
 from xcraft.signing import KEY_FILE, dev_signer
+from xcraft.storage import trees
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -112,20 +113,83 @@ def signed_build(project: Project, name: str, key: str, signer: Signer) -> Path:
             raise BuildError(msg)
         work = signed.with_name(f".{key}")
         shutil.rmtree(work, ignore_errors=True)
+        build_packages(build)  # whole
         shutil.copytree(build, work)  # a copy: signing changes the packages
         sign_rpms(signer, project, work / "RPMS", work / "SRPMS")
         (work / KEY_FILE).write_text(signer.public_key())
+        write_build_manifest(project, name, key, work, signer)
         work.rename(signed)
     os.utime(signed)  # used, see xcraft clean --keep-days
     return signed
 
 
-def check_signed_build(project: Project, build: Path, signer: Signer) -> None:
-    """Check the packages of the cached `build` are signed by `signer`: before a manifest records them, which a fetch
-    trusts.
+def _package_files(build: Path) -> list[Path]:
+    """Return the packages of the cached `build`."""
+    return [p for d in ("RPMS", "SRPMS") for p in sorted((build / d).rglob("*")) if p.is_file()]
+
+
+def _packages(build: Path) -> dict[str, str]:
+    """Return the SHA-256 of the packages of the cached `build`, by path in it."""
+    return {p.relative_to(build).as_posix(): sha256_of(p) for p in _package_files(build)}
+
+
+_trusted: dict[Path, tuple[tuple[object, ...], dict[str, str]]] = {}
+"""The packages of the cached builds build_packages() checked, by build, with the state of their files then: checked
+again only when it changed, in a command."""
+
+
+def write_build_manifest(project: Project, name: str, key: str, build: Path, signer: Signer) -> None:
+    """Write in the cached `build` of `name` with `key` the MANIFEST of its packages, signed by `signer`, its key, which
+    build_packages() checks.
     """
-    rpms = [p.relative_to(build).as_posix() for p in build.rglob("*.rpm")]
+    text = trees.signed_manifest(build_path(project, name, key, signer.key), _packages(build), signer)
+    (build / trees.MANIFEST).write_bytes(text)
+
+
+def build_packages(build: Path) -> dict[str, str]:
+    """Return the packages of the cached `build`, by path in it, and their SHA-256, as its MANIFEST signed by the key of
+    its directory lists them, or else raise BuildError: written when it was built, signed again or fetched, see
+    write_build_manifest(); those cached by an older xcraft, without, are not trusted.
+    """
+    fingerprint, name = build.parents[2].name, build.parent.name
+    manifest, public_key = build / trees.MANIFEST, build / KEY_FILE
+    state = (
+        manifest.read_bytes() if manifest.is_file() else b"",
+        *((p, (stat := p.stat()).st_size, stat.st_mtime_ns) for p in _package_files(build)),
+    )
+    if (known := _trusted.get(build)) and known[0] == state:
+        return dict(known[1])
+    verified = (
+        manifest.is_file()
+        and public_key.is_file()
+        and trees.verified_manifest(
+            "/".join([BUILDS, *build.parts[-4:]]), manifest.read_bytes(), [public_key.read_text()]
+        )
+    )
+    if not verified or fingerprint.upper() not in verified[3]:
+        msg = (
+            f"the cached build of {name} has no valid manifest: remove the builds cached by an older xcraft with"
+            " xcraft clean --current-builds, and fetch or build them again"
+        )
+        raise BuildError(msg)
+    listed = {p: d for p, d in verified[1].items() if p.split("/")[0] in ("RPMS", "SRPMS")}
+    if (found := _packages(build)) != listed:
+        changed = sorted(p for p in listed.keys() | found.keys() if listed.get(p) != found.get(p))
+        msg = f"the packages of the cached build of {name} are not those of its manifest: {', '.join(changed)}"
+        raise BuildError(msg)
+    _trusted[build] = state, listed
+    return dict(listed)
+
+
+def check_signed_build(project: Project, name: str, key: str, signer: Signer) -> Path:
+    """Return the cached build of `name` with `key` signed by `signer`, checked: its packages are those of its manifest,
+    see build_packages(), signed by `signer`, before a manifest of the storage records them, which a
+    fetch trusts.
+    """
+    packages = build_packages(build := signed_build_dir(project, signer.key, name, key))
+    rpms = [p for p in packages if p.endswith(".rpm")]
     check_signatures(project, build, rpms, what="packages of ours", public_key=signer.public_key())
+    return build
 
 
 NOCHECK = "nocheck"

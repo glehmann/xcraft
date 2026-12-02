@@ -166,33 +166,45 @@ def _checked_manifest(
 ) -> tuple[str, dict[str, str], frozenset[str]] | None:
     """Return the directory of the files of the MANIFEST of `prefix`, of the storage or the `text` given, those
     files, and the keys of `fingerprints` signing it, when one does.
+    """
+    if text is None and (storage.url, prefix) not in _manifests:
+        with tempfile.TemporaryDirectory(prefix="xcraft-manifest-") as tmp:
+            found = remote.download(storage, f"{prefix}/{MANIFEST}", manifest := Path(tmp) / MANIFEST)
+            _manifests[storage.url, prefix] = manifest.read_bytes() if found else None
+    if (text := _manifests[storage.url, prefix] if text is None else text) is None:
+        return None
+    keys = [k for fingerprint in storage.trusted_keys if (k := public_key(storage, fingerprint))]
+    if not (verified := verified_manifest(prefix, text, [*keys, *([trusted.public_key()] if trusted else [])])):
+        log.warning("ignoring invalid remote tree %s", prefix)
+        return None
+    root, files, _sizes[storage.url, prefix], signers = verified
+    return (root, files, signers & fingerprints) if signers & fingerprints else None
+
+
+def verified_manifest(
+    prefix: str, text: bytes, keys: list[str]
+) -> tuple[str, dict[str, str], dict[str, int], frozenset[str]] | None:
+    """Return the directory of the files of the MANIFEST `text` of `prefix`, those files, their sizes it has, and the
+    fingerprints of the public `keys` signing it, or None when it is invalid.
 
     Only the text gpg verified is read, not what may be around its signed part.
     """
     with tempfile.TemporaryDirectory(prefix="xcraft-manifest-") as tmp:
         work = Path(tmp)
         manifest, payload = work / MANIFEST, work / "payload"
-        if text is None and (storage.url, prefix) not in _manifests:
-            found = remote.download(storage, f"{prefix}/{MANIFEST}", manifest)
-            _manifests[storage.url, prefix] = manifest.read_bytes() if found else None
-        if (text := _manifests[storage.url, prefix] if text is None else text) is None:
-            return None
         manifest.write_bytes(text)
         keyring = work / "keys"
         keyring.mkdir(mode=0o700)
         verifier = Signer(key="", gnupghome=keyring)
-        keys = [k for fingerprint in storage.trusted_keys if (k := public_key(storage, fingerprint))]
-        (work / "keys.asc").write_text("\n".join([*keys, *([trusted.public_key()] if trusted else [])]))
+        (work / "keys.asc").write_text("\n".join(keys))
         try:
-            if keys or trusted:
+            if keys:
                 verifier.gpg("--import", str(work / "keys.asc"))
             status = verifier.gpg("--status-fd", "1", "--output", str(payload), "--decrypt", str(manifest))
-            root, files, _sizes[storage.url, prefix] = _parse(prefix, payload.read_text())
+            root, files, sizes = _parse(prefix, payload.read_text())
         except (SigningError, ValueError):
-            log.warning("ignoring invalid remote tree %s", prefix)
             return None
-    signers = frozenset(valid_signers(status) & fingerprints)
-    return (root, files, signers) if signers else None
+    return root, files, sizes, frozenset(valid_signers(status))
 
 
 def _manifest(
@@ -301,10 +313,11 @@ def download_tree(
     signer: str | None = None,
     transfer: Transfer | None = None,
     shown_as: str | None = None,
+    keep: bool = False,
 ) -> bool:
     """Download the tree `prefix`, signed by `signer`, with one, as the new directory `dest`, and return whether the
     storage has it: shown by `transfer`, as a whole, as `shown_as` or else its prefix, if given, see
-    display.transfers(), or else given to `on_line`.
+    display.transfers(), or else given to `on_line`. With `keep`, its MANIFEST is kept in it too.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     # next to it, to move it there
@@ -332,6 +345,8 @@ def download_tree(
 
             with thread_pool(remote.REQUESTS) as pool:
                 list(pool.map(fetch, manifest, manifest.values()))
+        if keep and (text := manifest_bytes(storage, prefix)):
+            (tree / MANIFEST).write_bytes(text)
         try:
             tree.rename(dest)
         except OSError:
@@ -359,19 +374,29 @@ def fetch_tree(
     dest: Path,
     on_line: Callable[[str], None] = lambda _: None,
     fingerprint: str | None = None,
+    *,
     transfer: Transfer | None = None,
     shown_as: str | None = None,
+    keep: bool = False,
 ) -> bool:
     """Download the trusted tree `prefix`, signed by `fingerprint`, with one, from main, dev, or else the private
     storage, as `dest`, its manifest checked before its files, and return whether one has it: shown by `transfer`, if
-    given, see download_tree().
+    given, and with its manifest, with `keep`, see download_tree().
     """
     trusted = _own(project)
     return bool(
         _first(
             project,
             lambda s: download_tree(
-                s, prefix, dest, on_line, trusted=trusted, signer=fingerprint, transfer=transfer, shown_as=shown_as
+                s,
+                prefix,
+                dest,
+                on_line,
+                trusted=trusted,
+                signer=fingerprint,
+                transfer=transfer,
+                shown_as=shown_as,
+                keep=keep,
             ),
         )
     )
@@ -439,6 +464,16 @@ def required_signer(signer: Signer | None) -> Signer:
     return signer
 
 
+def signed_manifest(root: str, files: dict[str, str], signer: Signer, sizes: dict[str, int] | None = None) -> bytes:
+    """Return the MANIFEST of `files`, in `root`, with the `sizes` of those given, signed by `signer`."""
+    TreeManifest(files=files)
+    with tempfile.TemporaryDirectory(prefix="xcraft-sign-") as tmp:
+        payload, file = Path(tmp) / "payload", Path(tmp) / MANIFEST
+        payload.write_text(manifest_text(root, files, sizes))
+        signer.clearsign(payload, file)
+        return file.read_bytes()
+
+
 def write_manifest(
     storage: Remote,
     prefix: str,
@@ -452,12 +487,9 @@ def write_manifest(
     with the `sizes` of those given, which completes it.
     """
     signer = required_signer(signer)
-    TreeManifest(files=manifest)
     with tempfile.TemporaryDirectory(prefix="xcraft-sign-") as tmp:
         work = Path(tmp)
-        payload, file = work / "payload", work / MANIFEST
-        payload.write_text(manifest_text(root or prefix, manifest, sizes))
-        signer.clearsign(payload, file)
+        (file := work / MANIFEST).write_bytes(signed_manifest(root or prefix, manifest, signer, sizes))
         key = work / "key.asc"
         key.write_text(signer.public_key())
         remote.upload(storage, f"{KEYS}/{signer.key}.asc", key)

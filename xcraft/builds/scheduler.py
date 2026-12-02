@@ -40,6 +40,7 @@ from xcraft.builds.cache import (
     release_suffix,
     signed_build_dir,
     untested,
+    write_build_manifest,
 )
 from xcraft.builds.checks import BuildRootChangedError, record_build, record_dynamic, record_rpm_deps, resolved_root
 from xcraft.builds.devbuilds import dev_keys, keep_built
@@ -157,6 +158,7 @@ def fetch_build(
                 f,
                 transfer=transfer,
                 shown_as=name,
+                keep=True,
             )
             for f in build_signers(project)
         )
@@ -960,6 +962,7 @@ class _Run:
         for output in ("RPMS", "SRPMS"):
             (tree / output).rename(new / output)
         (new / KEY_FILE).write_text(signer.public_key())
+        write_build_manifest(project, name, key, new, signer)
         if name in self.autorev:
             # the suffixes of all the development builds of the run, its own and those of the dependencies built with it
             (new / "autorev").write_text(json.dumps(self.autorev, sort_keys=True))

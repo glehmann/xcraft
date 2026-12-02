@@ -56,7 +56,7 @@ from xcraft.__main__ import app
 from xcraft.buildenv import container, pinned, repodata, resolution, upstream_copy
 from xcraft.buildenv.lock import load_lock
 from xcraft.builds import ccache
-from xcraft.builds.cache import build_path, cache_keys, signed_build_dir
+from xcraft.builds.cache import build_path, cache_keys, signed_build_dir, write_build_manifest
 from xcraft.builds.rpmbuild import prepare_tree
 from xcraft.distribution import upload, upstream_signed, verify
 from xcraft.distribution.iso import SIGNATURE, checkout_iso, fetch_isos, iso_key, iso_path
@@ -64,7 +64,7 @@ from xcraft.distribution.pushing import copy_packages
 from xcraft.packaging.sources import SourceError, cache_source, source_path, write_manifest
 from xcraft.process import sha256_of
 from xcraft.project import Project, Remote
-from xcraft.signing import Signer, create_dev_key, dev_signer, key_signer, release_signer
+from xcraft.signing import KEY_FILE, Signer, create_dev_key, dev_signer, key_signer, release_signer
 from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
@@ -645,8 +645,20 @@ def should_verify_the_caches_and_remove_what_fails(root: Path) -> None:
     lost = iso.with_name("4" * 64)
     shutil.copytree(iso, lost)
     (lost / "image.iso").unlink()
+    # a build of its signed manifest, and one cached by an older xcraft, without
+    signer = release_signer(project)
+    assert signer
+    built = signed_build_dir(project, signer.key, "toy", "5" * 64)
+    (built / "SRPMS").mkdir(parents=True)
+    (built / "SRPMS/toy").write_text("toy")  # not an RPM, which rpm -K checks
+    (built / KEY_FILE).write_text(signer.public_key())
+    write_build_manifest(project, "toy", "5" * 64, built, signer)
+    shutil.copytree(built, older := built.with_name("6" * 64))
+    (older / trees.MANIFEST).unlink()
     code, output = xcraft("verify")
     assert code == 1, output
+    assert f"✗ {older}: the cached build of toy has no valid manifest" in output
+    assert str(built) not in output
     assert f"✗ {bad}: not of the SHA-256 it is named by" in output
     for broken in (iso, truncated):
         assert f"✗ {broken}: image.iso not of the SHA-256 of its image.json" in output
@@ -658,7 +670,9 @@ def should_verify_the_caches_and_remove_what_fails(root: Path) -> None:
     assert not iso.exists()
     assert not truncated.exists()
     assert not lost.exists()
+    assert not older.exists()
     assert good.exists()
+    assert built.exists()
     assert xcraft("verify")[0] == 0
 
 
@@ -1034,12 +1048,20 @@ def should_push_again_the_builds_the_storage_lost_files_of(root: Path) -> None:
     ]
     # nor with a package damaged in the cache since it was signed, which the manifest would record
     lost = lose(main)
-    signed = signed_build_dir(project, signer.key, "trivial", keys["trivial"])
-    with (signed / lost.removeprefix(f"{trees.read_tree(main, tree, trusted=signer)[0]}/")).open("ab") as damaged:
+    directory = trees.read_tree(main, tree, trusted=signer)[0]
+    cached = signed_build_dir(project, signer.key, "trivial", keys["trivial"]) / lost.removeprefix(f"{directory}/")
+    with cached.open("ab") as damaged:
         damaged.write(b"damage")
     code, output = xcraft("push", "builds", "--final", "--to", "main")
     assert code == 1, output
     assert not remote.exists(main, lost)
+    # nor without it, which the manifest of the cached build lists, the first time too
+    cached.unlink()
+    remote.delete(main, [f"{tree}/{trees.MANIFEST}"])
+    code, output = xcraft("push", "builds", "--final", "--to", "main")
+    assert code == 1, output
+    assert f"not those of its manifest: {lost.removeprefix(f'{directory}/')}" in output
+    assert not trees.tree_exists(main, tree, trusted=signer)
 
 
 def _refusal(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> str:
