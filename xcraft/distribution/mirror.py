@@ -192,14 +192,19 @@ def _checked(project: Project, storage: Remote, dest: Path, trusted: Signer | No
             problems.append(f"{tree}/{f}: {'damaged' if (version / f).exists() else 'missing'}")
             if not repair:
                 continue
-            try:  # a file of its own, not of the hard links of the other versions
-                (part := version / f"{f}.part").parent.mkdir(parents=True, exist_ok=True)
+            # a file of its own, not of the hard links of the other versions, downloaded out of the copy, like a new one
+            part = version.with_name(f"{version.name}.part") / f
+            try:
+                part.parent.mkdir(parents=True, exist_ok=True)
                 _fetch(
                     storage, f"{tree}/{f}", part, digest, remote.modified(storage, f"{tree}/{f}") or _missing(tree, f)
                 )
+                (version / f).parent.mkdir(parents=True, exist_ok=True)
                 part.replace(version / f)
             except BuildError as e:
                 problems.append(f"{tree}/{f}: not repaired, {e}: the copy is to make again")
+            finally:
+                shutil.rmtree(version.with_name(f"{version.name}.part"), ignore_errors=True)
         extra = {p.relative_to(version).as_posix() for p in version.rglob("*") if p.is_file()} - {
             *files,
             trees.MANIFEST,

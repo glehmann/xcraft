@@ -1059,6 +1059,18 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     (link / "extra").unlink()
     code, output = xcraft("mirror", str(copy), "--stage", stage, "--check")
     assert code == 0, output
+    # not repaired from a storage which has it damaged too, the download rejected not left in the copy
+    good = tmp_path / "good"
+    shutil.copy(link / key, good)
+    (link / key).write_text("damaged")
+    remote.upload(storage, f"{latest}/{key}", link / key)
+    code, output = xcraft("mirror", str(copy), "--stage", stage, "--check")
+    assert code == 1
+    assert f"✗ {latest}/{key}: not repaired" in output
+    assert [p.name for p in link.resolve().rglob("*.part")] == []
+    remote.upload(storage, f"{latest}/{key}", good)
+    xcraft("mirror", str(copy), "--stage", stage, "--check")
+    assert (link / key).read_bytes() == good.read_bytes()
     # a snapshot not signed by a trusted key fails, its copy left as it is, and the others made
     untrusted = tmp_path / "untrusted"
     untrusted.write_text("not signed")
