@@ -13,6 +13,8 @@ import shutil
 import subprocess
 import time
 import urllib.request
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -1017,6 +1019,31 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     with pytest.raises(BuildError, match="was published again while it was copied"):
         mirror.mirrored(project, storage, tmp_path / "raced", key_signer(project))
     assert not list((tmp_path / "raced" / latest).parent.iterdir())
+    monkeypatch.undo()
+    # an overlapping run, like a periodic one during that of a publication, waits for the first one to finish, and so
+    # does a check repairing the copy during another one
+    project.config.publish.stage = stage
+    copy, signer = tmp_path / "overlapped", key_signer(project)
+    download, overlapping = remote.download, ThreadPoolExecutor(1)
+    second: list[Callable[[], list[str]]] = []
+    runs: list[Future[list[str]]] = []
+
+    def overlapped(storage: Remote, path: str, dest: Path) -> bool:
+        if second:
+            runs.append(overlapping.submit(second.pop()))
+            with pytest.raises(TimeoutError):
+                runs[-1].result(timeout=1)
+        return download(storage, path, dest)
+
+    monkeypatch.setattr(remote, "download", overlapped)
+    with overlapping:
+        second.append(lambda: mirror.mirrored(project, storage, copy, signer))
+        assert mirror.mirrored(project, storage, copy, signer) == [latest]
+        assert runs[-1].result() == []
+        (copy / latest / key).unlink()
+        second.append(lambda: mirror.checked(project, storage, copy, signer))
+        assert mirror.checked(project, storage, copy, signer) == [f"{latest}/{key}: missing"]
+        assert runs[-1].result() == []
 
 
 def should_publish_pushed_isos_and_their_signatures_by_copy_without_downloading_them(

@@ -10,6 +10,8 @@ linked rather than downloaded.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import os
 import shutil
 from typing import TYPE_CHECKING, NoReturn
@@ -21,6 +23,7 @@ from xcraft.storage import remote, trees
 
 if TYPE_CHECKING:
     import datetime as dt
+    from collections.abc import Generator
     from pathlib import Path
 
     from xcraft.project import Project, Remote
@@ -128,18 +131,34 @@ def _switch(link: Path, part: Path, version: Path, previous: Path | None) -> Non
             shutil.rmtree(old)
 
 
+@contextlib.contextmanager
+def _locked(dest: Path) -> Generator[None]:
+    """Hold the lock of the copy in `dest`, which the runs writing in it hold, one after the other: an overlapping one
+    waits, rather than removing or replacing the files being written.
+    """
+    fd = os.open(dest, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def mirrored(project: Project, storage: Remote, dest: Path, trusted: Signer | None) -> list[str]:
     """Make the copy of the latest snapshots of the stage of `project` in `dest`, and return those that changed.
 
-    It raises when one cannot be copied, see _copy(), after copying the others.
+    It raises when one cannot be copied, see _copy(), after copying the others. The runs of `dest` are one after
+    the other, see _locked().
     """
     changed, problems = [], []
-    for tree in (snapshot_tree(project, kind, "latest") for kind in KINDS):
-        try:
-            if _copy(storage, tree, dest / tree, trusted):
-                changed.append(tree)
-        except BuildError as e:
-            problems.append(str(e))
+    dest.mkdir(parents=True, exist_ok=True)
+    with _locked(dest):
+        for tree in (snapshot_tree(project, kind, "latest") for kind in KINDS):
+            try:
+                if _copy(storage, tree, dest / tree, trusted):
+                    changed.append(tree)
+            except BuildError as e:
+                problems.append(str(e))
     if problems:
         raise BuildError("; ".join(problems))
     return changed
@@ -150,9 +169,15 @@ def checked(project: Project, storage: Remote, dest: Path, trusted: Signer | Non
     not signed by a key the storage trusts, its files missing or damaged, downloaded again unless not `repair`, and
     those the manifests do not have, or that it has none of them.
     """
-    problems = []
     if not any((dest / snapshot_tree(project, kind, "latest")).is_symlink() for kind in KINDS):
-        problems.append(f"no copy of the latest snapshots of the stage in {dest}")
+        return [f"no copy of the latest snapshots of the stage in {dest}"]
+    with _locked(dest):
+        return _checked(project, storage, dest, trusted, repair=repair)
+
+
+def _checked(project: Project, storage: Remote, dest: Path, trusted: Signer | None, *, repair: bool) -> list[str]:
+    """Return the problems of the copy in `dest` of the latest snapshots of the stage of `project`, see checked()."""
+    problems = []
     for kind in KINDS:
         tree = snapshot_tree(project, kind, "latest")
         if not (link := dest / tree).is_symlink():
