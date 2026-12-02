@@ -345,8 +345,10 @@ def _deletable(project: Project, storage: Remote, path: str, manifest: bytes | N
 
 def _delete_lost(project: Project, storage: Remote, problem: Problem, *, unreadable: bool) -> bool:
     """Delete the files of `problem`, of a latest snapshot or a copy of upstream packages, the storage lost, see
-    _deletable(), and return whether they all are: none a publication wrote meanwhile, which deletes the manifest of
-    the latest snapshot before writing them, and the repair reads it again after them.
+    _deletable(), and return whether they all are: none a publication wrote while they were checked, which deletes the
+    manifest of the latest snapshot before writing them, read again after them. One may still write them between that
+    read and the deletion: Garage has no conditional deletes, and no publication must run meanwhile, see
+    docs/publishing.md.
     """
     manifest = f"{problem.path}/{trees.MANIFEST}"
     text = remote.contents(storage, manifest) if problem.path.startswith(PUBLISHED) else None

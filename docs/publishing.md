@@ -215,8 +215,11 @@ like when the storage was full, are cancelled: their parts use its disk, without
 would go, and the space it would free. Like two publications, it must not run during one, which may copy a build it
 removes.
 
-Only one `xcraft publish` must run at a time on a storage, like in a CI job of its own: Garage has no conditional
-writes, so two publishes at the same time could take the same snapshot name, and mix their files.
+Only one `xcraft publish` must run at a time on a storage, whatever their stages, like in a CI job of its own: Garage
+has no conditional writes, nor conditional deletes, so two publishes at the same time could take the same snapshot
+name, and mix their files, or leave the signed copy of the upstream packages, which all the stages signed with the
+same key share, with metadata of the wrong signature, or missing. Nor must `xcraft verify --published --fix` run
+during one: it deletes the damaged files of a latest snapshot, which a publication may replace once they are checked.
 
 ## Signing
 
