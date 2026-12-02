@@ -69,7 +69,7 @@ def set_version(spec: str, version: str) -> str:
         return f"{spec[: m.start(1)]}{version}{spec[m.end(1) :]}"
     definition = re.compile(rf"^%(?:global|define)[ \t]+{macro.group(1)}[ \t]+(\S+)[ \t]*$", re.MULTILINE)
     if len(found := list(definition.finditer(spec))) != 1:
-        msg = f"not one definition of the macro of the Version, {m.group(1)}, in the spec"
+        msg = f"the macro of the Version, {m.group(1)}, must be defined once in the spec"
         raise ValueError(msg)
     return f"{spec[: found[0].start(1)]}{version}{spec[found[0].end(1) :]}"
 
@@ -77,7 +77,7 @@ def set_version(spec: str, version: str) -> str:
 def add_changelog_entry(spec: str, *, evr: str, author: str, message: str, day: date) -> str:
     """Return `spec` with a changelog entry for `evr` before the others, with an empty item without `message`."""
     if "%autochangelog" in spec:
-        msg = "the spec uses %autochangelog"
+        msg = "cannot add a changelog entry: the spec uses %autochangelog"
         raise ValueError(msg)
     spec = spec if spec.endswith("\n") else f"{spec}\n"  # for a %changelog at its end
     entry = f"* {day:%a %b %d %Y} {author} - {evr}\n-{f' {message}' if message else ''}\n"

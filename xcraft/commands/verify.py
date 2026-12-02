@@ -75,8 +75,13 @@ def verify(
     It fails when something is broken, unless --fix repairs it.
     """
     project = unprepared_project()
-    if (paths and remote is None) or (delete_unreadable and not (fix and remote)):
-        msg = "the paths need --remote, and --delete-unreadable both --remote and --fix"
+    if msg := (
+        "specify --remote to check individual storage paths"
+        if paths and remote is None
+        else "--delete-unreadable requires both --remote and --fix"
+        if delete_unreadable and (remote is None or not fix)
+        else None
+    ):
         raise typer.BadParameter(msg)
     if remote is None:
         with activity("checking the caches"):
@@ -91,26 +96,31 @@ def verify(
     for problem in problems:
         console.print(f"[red]✗[/] {escape(problem.path)}: {escape(problem.why)}")
     if not problems:
-        console.print("[bold green]✓[/] nothing broken")
+        console.print("[bold green]✓[/] no integrity problems found")
         return
     if not fix:
-        console.print(f"{len(problems)} broken: --fix repairs them")
+        console.print(f"{len(problems)} broken. Run with --fix to attempt repairs.")
         raise typer.Exit(1)
     if storage is None:
-        console.print(f"[bold green]✓[/] deleted {len(verifier.repair_caches(problems))}, to build or download again")
+        console.print(
+            f"[bold green]✓[/] removed {len(verifier.repair_caches(problems))} broken from the caches. "
+            "xcraft rebuilds or downloads them when needed."
+        )
         return
     with activity("repairing"):
         sent, removed = verifier.repair(project, storage, problems, unreadable=delete_unreadable)
     for path in sent:
-        console.print(f"[green]↑[/] {escape(path)} uploaded again from the caches")
+        console.print(f"[green]↑[/] {escape(path)}: uploaded a matching copy from the local cache")
     for path in removed:
-        console.print(f"[yellow]-[/] {escape(path)} deleted, for the next push to upload it again")
+        console.print(f"[yellow]-[/] {escape(path)}: deleted so the next push can upload it again")
     if left := len(problems) - len(sent) - len(removed):
         console.print(
-            f"{left} not repaired: not signed by a trusted key, or published, to publish again when files are missing, "
-            "or else to remove first, or without a manifest, to push again, or see xcraft prune, or of an upstream "
-            "copy, see xcraft push upstream, or of a compiler cache, see xcraft push ccache, or not "
-            "confirmed lost, to check again, or see --delete-unreadable"
+            f"{left} not repaired. What to do depends on the kind of problem, shown above:\n"
+            "  published snapshot: run xcraft publish again to restore missing files; as a last resort, remove it\n"
+            "  no manifest: push again, or run xcraft prune\n"
+            "  upstream copy or compiler cache: run xcraft push upstream or xcraft push ccache\n"
+            "  not signed by a trusted key: check the trusted_keys of the remote\n"
+            "  unreadable: verify again later; only once a storage outage is ruled out, --delete-unreadable deletes it"
         )
         raise typer.Exit(1)
 

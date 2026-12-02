@@ -586,5 +586,5 @@ def should_build_again_when_stored_builds_have_former_keys(project: Project, mon
 def should_fail_when_the_recordings_keep_changing_the_keys(project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
     ours_cached(project, monkeypatch, {"a": set()}, ["a"])
     monkeypatch.setattr(scheduler, "record_rpm_deps", lambda *_, **__: True)
-    with pytest.raises(BuildError, match="keeps changing the keys"):
+    with pytest.raises(BuildError, match="build keys keep changing"):
         scheduler.build(project, ["a"])

@@ -49,7 +49,7 @@ class PinnedError(RuntimeError):
 def pins(project: Project) -> dict[str, Pin]:
     """Return the pinned binary packages of the architecture of `project`, of its lock."""
     if not (pinned := cached_lock(project).binaries.get(project.arch)):
-        msg = f"no binary packages pinned for {project.arch} in the lock: see xcraft lock"
+        msg = f"no binary packages pinned for {project.arch} in the lock: run xcraft lock"
         raise PinnedError(msg)
     return dict(pinned)  # of the lock shared by the callers
 

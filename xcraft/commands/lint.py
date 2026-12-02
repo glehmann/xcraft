@@ -63,7 +63,7 @@ def lint(
     """
     if spec:
         if packages or final:  # not --dev, which the environment may set
-            msg = "--spec lints one spec, without packages nor --final"
+            msg = "--spec lints a single RPM spec. Remove the package arguments and --final."
             raise typer.BadParameter(msg)
         _lint_spec(spec, arch)
         return
@@ -81,7 +81,7 @@ def lint(
             unbuilt.append(name)
     found = linter.findings(project, files, show="linting")
     if unbuilt:
-        console.print(f"[dim]not built, only their specs linted: {', '.join(unbuilt)}[/]")
+        console.print(f"[dim]no builds available; linted only the specs for: {', '.join(unbuilt)}[/]")
     if failed := [n for n, failed in found.items() if failed]:
         console.print(f"[bold red]✗[/] errors in {', '.join(failed)}")
     if failed or broken:

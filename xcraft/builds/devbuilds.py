@@ -209,7 +209,7 @@ def make_repo(project: Project, names: list[str], dest: Path, keys: dict[str, st
         for line in (project.state / "logs/_repoclosure.log").read_text().splitlines():
             if line.startswith(("package:", "  unresolved deps", "    ")):
                 print_log_line(line)
-        msg = "some dependencies cannot be satisfied"
+        msg = "the development builds have unsatisfied dependencies, listed above"
         raise BuildError(msg) from None
 
 

@@ -110,7 +110,7 @@ def download(url: str, dest: Path, report: Callable[[int, int, int], None] | Non
     try:
         urllib.request.urlretrieve(url, dest, reporthook=report)  # noqa: S310
     except http.client.HTTPException as e:
-        msg = f"{url}: {e!r}"
+        msg = f"{url}: {str(e) or type(e).__name__}"
         raise OSError(msg) from e
 
 

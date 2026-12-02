@@ -93,7 +93,7 @@ def log(
         all_lines = list(lines)
         running = running_step(all_lines)
         if not (lines := log_step(all_lines, step)) and not follow:  # which may come
-            msg = f"no {step} step in the log of {package}, it has: {', '.join(log_steps(all_lines)) or 'none'}"
+            msg = f"no {step} step in the build log of {package}. It has: {', '.join(log_steps(all_lines)) or 'none'}"
             raise RuntimeError(msg)
     if grep:
         lines = (line for line in lines if re.search(grep, line))

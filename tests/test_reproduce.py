@@ -35,8 +35,8 @@ def should_build_the_packages_again_and_find_them_the_same(root: Path) -> None:
     cached.write_text("from the builds before")
     code, output = xcraft("reproduce", "trivial")
     assert code == 0, output
-    assert "✓ trivial: built again the same" in output
-    assert "1 reproducible, 0 not" in output
+    assert "✓ trivial: rebuild matched the original" in output
+    assert "1 reproducible, 0 failed to reproduce" in output
     assert cached.read_text() == "from the builds before"
     # its build stays, the rebuild is dropped
     assert built("trivial").exists()
@@ -45,7 +45,7 @@ def should_build_the_packages_again_and_find_them_the_same(root: Path) -> None:
     # or with its compiler cache, quicker, several times, for the differences that come only sometimes
     code, output = xcraft("reproduce", "trivial", "--with-caches", "--times", "2")
     assert code == 0, output
-    assert "✓ trivial: built again the same 2 times" in output
+    assert "✓ trivial: all 2 rebuilds matched the original" in output
     assert cached.read_text() == "from the builds before"
 
 
@@ -57,9 +57,9 @@ def should_keep_the_rebuilds_which_differ_from_their_builds(root: Path) -> None:
     rpms = sorted(p.read_bytes() for p in (built("trivial") / "RPMS").rglob("*.rpm"))
     code, output = xcraft("reproduce", "trivial")
     assert code == 1, output
-    assert "✗ trivial: built again differently, see .xcraft/reproduce/trivial/again" in output
+    assert "✗ trivial: rebuild differs from the original. See .xcraft/reproduce/trivial/again." in output
     assert "hello.txt" in output
-    assert "0 reproducible, 1 not" in output
+    assert "0 reproducible, 1 failed to reproduce" in output
     # its build is the one it was, and the rebuild is kept, to see how they differ
     assert sorted(p.read_bytes() for p in (built("trivial") / "RPMS").rglob("*.rpm")) == rpms
     assert list((root / ".xcraft/reproduce/trivial/again/RPMS").rglob("*.rpm"))
@@ -93,7 +93,7 @@ def should_build_again_the_builds_reused_from_the_main_branch(root: Path) -> Non
     assert buildid.read(Project.find())["with-deps"].accepts
     code, output = xcraft("reproduce", "with-deps")
     assert code == 0, output
-    assert "✓ with-deps: built again the same" in output
+    assert "✓ with-deps: rebuild matched the original" in output
     # still the build of the main branch, which it reuses
     assert buildid.read(Project.find())["with-deps"].accepts
     assert built("with-deps").exists()

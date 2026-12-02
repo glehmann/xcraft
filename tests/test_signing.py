@@ -53,7 +53,7 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.Fixtur
 
 @needs_gpg
 def should_create_and_show_the_developer_key(root: Path) -> None:
-    assert xcraft("key", "show") == (1, "no key: see xcraft key create\n")
+    assert xcraft("key", "show") == (1, "no key: run xcraft key create\n")
     code, output = xcraft("key", "create")
     assert code == 0, output
     assert "for: Test User (xcraft development builds) <test@example.com>" in output
@@ -218,7 +218,7 @@ def should_sign_development_builds_with_the_developer_key(build_environment: Pat
     # signed by the developer's key, which the first build makes
     code, output = xcraft("build", "trivial", "--dev", "key")
     assert code == 0, output
-    assert "made the developer's key" in output
+    assert "created the developer key" in output
     signed = sorted(root.glob(".xcraft/cache/builds/*/*/trivial/*~*.key/RPMS/*/*.rpm"))
     signer = dev_signer(Project.find())
     assert signer

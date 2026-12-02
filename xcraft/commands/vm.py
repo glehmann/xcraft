@@ -55,12 +55,12 @@ def check_port(port: int | None) -> None:
 def show(root: Path, session: vm.Session) -> None:
     """Show how to control the VM launched in `root`, and to log in."""
     display.console.print(f"virtual disk: {session.disk}\nVM session: {root}", markup=False)
-    display.console.print(Text.assemble("Control: ", (f"xcraft vm --vm-dir {root} status", display.COMMAND)))
+    display.console.print(Text.assemble("control: ", (f"xcraft vm --vm-dir {root} status", display.COMMAND)))
     if session.ssh_port:
         ssh = f"ssh -p {session.ssh_port} root@127.0.0.1"
         display.console.print(
             Text.assemble(
-                "SSH when enabled in the guest: ", ("xcraft vm ssh", display.COMMAND), ", or ", (ssh, display.COMMAND)
+                "ssh, when enabled in the guest: ", ("xcraft vm ssh", display.COMMAND), ", or ", (ssh, display.COMMAND)
             )
         )
 

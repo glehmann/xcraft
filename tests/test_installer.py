@@ -124,7 +124,7 @@ def should_have_the_builds_of_the_main_branch_and_the_development_ones_of_the_ch
     code, output = xcraft("iso", "trivial")
     assert code == 0, output
     assert re.findall(r"^✓ (\S+) built", output, re.MULTILINE) == ["trivial"], output
-    assert "partial: the latest builds of with-deps, rather than new ones" in output
+    assert "partial snapshot: using earlier cached builds for with-deps" in output
     assert packages(next((root / ".xcraft/iso").glob("*-partial.iso"))) == [
         "trivial-1.0-1+b2~1.dev.xcpng8.99.noarch.rpm", "with-deps-1.0-1+b2~1.dev.xcpng8.99.noarch.rpm",
     ]  # fmt: skip

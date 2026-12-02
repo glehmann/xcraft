@@ -204,7 +204,7 @@ def should_make_the_iso_on_the_builder_of_the_architecture(
     # of the developer's key only, like the builds there
     code, output = xcraft("iso", "--final")
     assert code == 2, output
-    assert "--final and --key make it here, with --local" in " ".join(output.replace("│", " ").split())
+    assert "Add --local to use --final or --key." in " ".join(output.replace("│", " ").split())
 
 
 def should_run_a_wheel_of_an_xcraft_installed_from_a_local_repository(
@@ -333,11 +333,11 @@ def should_make_the_developer_key_for_the_builds_of_a_builder_only(root: Path) -
 
 @pytest.mark.usefixtures("builder")
 def should_make_the_final_builds_here_only() -> None:
-    for command, here in (("build", "build here"), ("reproduce", "build again here")):
+    for command in ("build", "reproduce"):
         for option in (["--final"], ["--key", "A" * 40]):
             code, output = xcraft(command, "trivial", *option)
             assert code == 2, output
-            assert f"--final and --key {here}, with --local" in " ".join(output.replace("│", " ").split())
+            assert "Add --local to use --final or --key." in " ".join(output.replace("│", " ").split())
 
 
 def should_check_the_tools_of_the_builder_before_copying(
@@ -366,7 +366,7 @@ def should_refuse_a_builder_running_another_xcraft(tmp_path: Path, monkeypatch: 
     monkeypatch.setenv("XCRAFT_BUILDER_XCRAFT", str(other))
     code, output = xcraft("build", "trivial")
     assert code == 1, output
-    assert "h runs another xcraft, of the recipe 0123456789ab, rather than" in output
+    assert "h has the recipe hash 0123456789ab, not " in output
 
 
 def should_report_the_builders_and_what_they_lack_in_doctor(
@@ -382,7 +382,7 @@ def should_report_the_builders_and_what_they_lack_in_doctor(
     code, output = xcraft("doctor")
     assert code == 1, output
     assert (
-        f"✗ builder of {ARCH}: the builder h lacks podman, gpg, git: install them there, or see xcraft doctor --fix"
+        f"✗ builder of {ARCH}: the builder h lacks podman, gpg, git: install them there, or run xcraft doctor --fix"
         in (" ".join(output.split()))
     )
 

@@ -216,7 +216,7 @@ def should_publish_the_isos_of_emulated_architectures_made_natively_only(project
     emulated = replace(project, platform="linux/arm64" if os.uname().machine == "x86_64" else "linux/amd64/v2")
     assert not emulated.native
     for dev in (None, "dev"):
-        with pytest.raises(RuntimeError, match=f"the ISOs of {emulated.arch} are made natively, not here"):
+        with pytest.raises(RuntimeError, match=f"the ISOs of {emulated.arch} are made on {emulated.arch} hosts only"):
             iso.check_emulated_isos([emulated], None, signer=None, dev=dev)
     # cached, like pushed and fetched, or, in dev mode, copied from the cache of the host which made them
     image = tmp_path / "test.iso"

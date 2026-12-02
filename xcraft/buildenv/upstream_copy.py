@@ -92,7 +92,7 @@ def read(
             raise UpstreamError(msg)
     sums = repodata.checksums(repomd.read_bytes())
     if signer and any(sha256_of(work / href) != sums.get(href) for href in hrefs):
-        msg = f"{prefix}: metadata of other contents than its repomd.xml says"
+        msg = f"{prefix}: metadata not matching its repomd.xml"
         raise UpstreamError(msg)
     if (entries := repodata.read(work)) is None:
         msg = f"cannot read the metadata of {prefix}"

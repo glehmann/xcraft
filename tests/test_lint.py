@@ -40,7 +40,7 @@ def should_report_the_errors_of_the_specs(root: Path) -> None:
     code, output = xcraft("lint", "trivial")
     assert code == 1, output
     assert f"{spec}:16: E: use-of-RPM_SOURCE_DIR" in output
-    assert "not built, only their specs linted: trivial" in output
+    assert "no builds available; linted only the specs for: trivial" in output
     # alone, for the editors: its findings only
     code, output = xcraft("lint", "--spec", str(spec))
     assert code == 1, output
@@ -170,7 +170,7 @@ def should_fail_final_builds_when_the_packages_have_errors(root: Path) -> None:
     assert "✗ trivial: rpmlint found errors in its packages" in output
     code, output = xcraft("lint", "--final", "trivial")
     assert code == 0, output
-    assert "not built, only their specs linted: trivial" in output
+    assert "no builds available; linted only the specs for: trivial" in output
 
 
 def _message(out: IO[bytes]) -> dict:

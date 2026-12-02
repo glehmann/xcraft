@@ -332,7 +332,7 @@ def _built(
     if only is not None:  # once built
         keys, current = partial_keys(project, only, dev)[0], devbuilds.dev_keys(project, dev)[0]
         if outdated := sorted(n for n in project.packages if keys[n] != current[n]):
-            console.print(f"[yellow]partial[/]: the latest builds of {', '.join(outdated)}, rather than new ones")
+            console.print(f"[yellow]partial snapshot[/]: using earlier cached builds for {', '.join(outdated)}")
     return {name: keys[name] for name in project.packages}
 
 

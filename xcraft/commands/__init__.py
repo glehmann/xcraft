@@ -58,7 +58,7 @@ def subcommand_defaults(ctx: typer.Context) -> None:
     for option in ctx.command.params:
         source = ctx.get_parameter_source(option.name or "")
         if option.name not in known and source and source.name == "COMMANDLINE":  # not $XCRAFT_KEY
-            msg = f"not for {ctx.command_path} {name}"
+            msg = f"not supported by {ctx.command_path} {name}"
             raise typer.BadParameter(msg, param_hint=option.opts[0])
     ctx.default_map = {name: {k: v for k, v in ctx.params.items() if v is not None}}
 
@@ -129,7 +129,7 @@ def prepared_project(
     project.frozen, project.readonly = locked, readonly
     resolution.prepare(project)
     if not excluded and (others := sorted(set(names or []) - project.packages.keys())):
-        msg = f"not built for {project.arch}, which their specs exclude: {', '.join(others)}"
+        msg = f"the RPM specs exclude {project.arch} for these packages: {', '.join(others)}"
         raise typer.BadParameter(msg)
     return project
 
@@ -240,7 +240,7 @@ NoCheck = Annotated[
 def check_dev_ident(ident: str, param_hint: str | None = None) -> None:
     """Raise when `ident` is not an identifier of development builds: 1 to 16 letters and digits."""
     if not re.fullmatch(r"[a-zA-Z0-9]{1,16}", ident):
-        msg = f"the name of the development builds must be 1 to 16 letters and digits: {ident}"
+        msg = f"a development build name is 1 to 16 letters or digits: {ident!r}"
         raise typer.BadParameter(msg, param_hint=param_hint)
 
 
@@ -249,7 +249,7 @@ def dev_ident(ctx: typer.Context, dev: str | None, *, final: bool, nocheck: bool
     cannot be used with --nocheck.
     """
     if final and nocheck:
-        msg = "--final and --nocheck cannot be used together: the final builds run the tests of the specs"
+        msg = "final builds run the %check of the specs. Remove --nocheck."
         raise typer.BadParameter(msg)
     if final:
         if (source := ctx.get_parameter_source("dev")) and source.name == "COMMANDLINE":  # not $XCRAFT_DEV

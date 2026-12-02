@@ -368,7 +368,7 @@ def record_build(project: Project, name: str, tree: Path, *, suffix: str) -> boo
         _check_build_root(project, name, installed)
     except BuildError as e:
         if changed:
-            msg = f"{e}, with the dynamic BuildRequires it asked for, now recorded: built again after what they need"
+            msg = f"{e}. Its new dynamic BuildRequires are now in the lock; rebuilding it once they are built."
             raise BuildRootChangedError(msg) from None
         raise
     check_made(project, name, tree, suffix=suffix)

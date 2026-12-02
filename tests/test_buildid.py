@@ -478,7 +478,7 @@ def should_refuse_development_build_options_that_conflict(root: Path, monkeypatc
     assert "--final and --dev cannot be used together" in output
     code, output = xcraft("build", "--nocheck", "--final")
     assert code == 2
-    assert "--final and --nocheck cannot be used together" in " ".join(output.replace("│", "").split())
+    assert "final builds run the %check of the specs. Remove --nocheck." in " ".join(output.replace("│", "").split())
     monkeypatch.setenv("XCRAFT_DEV_COUNTER", "-1")
     code, output = xcraft("build", "--dev", "pr7")
     assert code != 0
@@ -576,7 +576,7 @@ def should_make_development_builds_of_the_changed_packages(root: Path, monkeypat
         patch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
         code, output = xcraft("repo", "with-deps", "trivial", "--host", "h")
     assert code == 0, output
-    assert "warning: no development builds of trivial: the main branch's ones" in output
+    assert "warning: no development builds of trivial; using the main branch's instead" in output
     assert sorted(p.name for p in repo.glob("*.rpm")) == [
         "trivial-1.0-1+b1.xcpng8.99.noarch.rpm",
         "with-deps-1.0-1+b2~3.qcow2.xcpng8.99.noarch.rpm",
@@ -589,7 +589,7 @@ def should_make_development_builds_of_the_changed_packages(root: Path, monkeypat
     edit(root, "changed once more", name="with-deps")
     code, output = xcraft("build")
     assert code == 0, output
-    assert "hint: xcraft repo with-deps makes a repository of these development builds, for the hosts" in output
+    assert "hint: create a repository for test hosts with xcraft repo with-deps" in output
     assert ".rpm" not in output
     # numbered by CI, by the run number of a workflow, rather than the counters of .xcraft, which it does not keep
     edit(root, "changed in CI", name="with-deps")
@@ -752,13 +752,13 @@ def should_reuse_the_main_branch_build_until_its_inputs_change(root: Path) -> No
     git(root, "checkout", "-qb", "feature")
     code, output = xcraft("reuse", "trivial")
     assert code == 0, output
-    assert output.splitlines()[-1] == "trivial: has the build of master already, +b1"
+    assert output.splitlines()[-1] == "trivial: already uses build +b1 from master"
     edit(root, "changed")
     assert update() == {"trivial": 2, "with-deps": 2}
     # with-deps, built against trivial, reuses its build, accepting the change
     code, output = xcraft("reuse", "with-deps")
     assert code == 0, output
-    assert output.splitlines()[-1] == "with-deps: reuses its build +b1"
+    assert output.splitlines()[-1] == "with-deps: reusing build +b1 from master"
     deps = buildid.read(Project.find())["with-deps"]
     assert (deps.number, deps.key) == (1, base["with-deps"].key)
     assert deps.accepts
@@ -792,8 +792,8 @@ def should_reuse_the_main_branch_build_until_its_inputs_change(root: Path) -> No
     code, output = xcraft("reuse", "trivial")
     assert code == 0, output
     assert (
-        "warning: trivial: its directory changed since master, whose build cannot be reused; its builds keep the "
-        "number +b2, only their key follows what they are built against"
+        "warning: trivial: cannot reuse the build from master because the package files changed. The build number "
+        "stays +b2; the build key reflects the current dependencies."
     ) in " ".join(output.split())
 
 
@@ -810,8 +810,7 @@ def should_reuse_the_builds_built_against_a_changed_package_of_ours(root: Path) 
     project = Project.find()
     other = next(p for p in project.all_platforms() if p.arch != ARCH)
     assert output.splitlines()[-1].startswith(
-        f"warning: with-deps: reuses its build +b1, which master has not for {other.arch}, neither cached nor in the "
-        "remote storage"
+        f"warning: with-deps: build +b1 of master is neither cached nor in the remote storage for {other.arch}."
     ), output
     deps = buildid.read(project)["with-deps"]
     assert (deps.number, deps.key) == (1, base["with-deps"].key)
@@ -859,7 +858,7 @@ def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path, capl
     # it reuses its build otherwise, accepting the change
     code, output = xcraft("build")
     assert code == 0, output
-    assert "✓ with-deps built the same as its build +b1, reused" in output
+    assert "✓ with-deps rebuild matched +b1, reusing +b1" in output
     # top, built against with-deps only, keeps its build
     assert "= top keeps its build +b1\n" in output
     assert output.splitlines()[-1] == "1 built, 1 reused, 1 cached"
@@ -892,7 +891,7 @@ def should_not_reuse_a_build_for_inputs_changed_during_its_comparison(
     monkeypatch.setattr(checks, "differences", edited)
     code, output = xcraft("build", "with-deps")
     assert code == 0, output
-    assert "✓ with-deps built the same as its build +b1, reused" in output
+    assert "✓ with-deps rebuild matched +b1, reusing +b1" in output
     monkeypatch.setattr(checks, "differences", compare)
     # reused for what it was compared with, not the trivial changed again: built again
     assert update()["with-deps"] == 2
@@ -919,7 +918,7 @@ def should_end_the_reuses_accepted_with_builds_not_used(root: Path, caplog: pyte
     # with-deps is made the same, and reused: top was not accepted with that build, and is not made the same with it
     code, output = xcraft("build")
     assert code == 0, output
-    assert "top: no longer reuses its build +b1, accepted with the new build of with-deps, reused" in output
+    assert "top: stops reusing +b1, as with-deps now reuses its earlier build" in output
     assert "top: not the same as its build +b1: top.noarch: /usr/share/doc/top: FILEDIGESTS" in caplog.text
     assert output.splitlines()[-1] == "2 built, 1 reused"
     assert update() == {"top": 2, "trivial": 2, "with-deps": 1}
@@ -991,7 +990,7 @@ def should_not_reuse_builds_of_packages_with_ignored_files(root: Path) -> None:
     (root / "base/with-deps/with-deps.spec.orig").write_text("left by patch")
     code, output = xcraft("reuse", "with-deps")
     assert code == 0, output
-    assert "warning: with-deps: its directory changed since master" in output
+    assert "warning: with-deps: cannot reuse the build from master because the package files changed" in output
 
 
 def should_not_reuse_builds_of_files_changed_through_links(root: Path) -> None:
@@ -1003,7 +1002,7 @@ def should_not_reuse_builds_of_files_changed_through_links(root: Path) -> None:
     (root / "base/trivial/notes").write_text("changed")
     code, output = xcraft("reuse", "with-deps")
     assert code == 0, output
-    assert "warning: with-deps: its directory changed since master" in output
+    assert "warning: with-deps: cannot reuse the build from master because the package files changed" in output
 
 
 def should_reuse_builds_across_upstream_updates(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1045,7 +1044,7 @@ def should_reuse_builds_across_upstream_updates(root: Path, monkeypatch: pytest.
     update()
     code, output = xcraft("reuse", "--built-against", "toyrun")
     assert code == 0, output
-    assert output.splitlines()[-1] == "with-deps: reuses its build +b1"
+    assert output.splitlines()[-1] == "with-deps: reusing build +b1 from master"
     assert update() == {"trivial": 1, "with-deps": 1}
     # and again, merged in the main branch, for the next update
     git(root, "commit", "-qam", "reused")
@@ -1084,7 +1083,7 @@ def should_update_the_build_ids_without_building(root: Path) -> None:
     assert not (root / ".xcraft/cache/builds").exists()  # nothing built
     code, output = xcraft("build", "trivial", "--ids")
     assert code == 2
-    assert "--ids updates the build IDs of all the packages" in " ".join(output.replace("│", "").split())
+    assert "--ids updates build IDs for all packages" in " ".join(output.replace("│", "").split())
 
 
 def should_keep_the_dune_cache_of_development_builds_asking_for_it(root: Path) -> None:

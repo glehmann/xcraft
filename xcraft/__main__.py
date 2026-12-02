@@ -294,7 +294,10 @@ def main() -> None:
     except Exception as exc:
         if "--trace" in args[:end]:
             raise
-        messages.print(f"error: {exc}", style="red", markup=False)
+        known = isinstance(exc, (RuntimeError, OSError, ValueError, subprocess.SubprocessError))
+        # like KeyError('x'), whose message alone would be 'x'
+        text = str(exc) if str(exc) and known else f"{type(exc).__name__}: {exc}".removesuffix(": ")
+        messages.print(f"error: {text}", style="red", markup=False)
         if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
             messages.print(exc.stderr.strip(), markup=False)
         sys.exit(1)

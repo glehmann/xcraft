@@ -54,7 +54,8 @@ def _show_why(current: Contents, name: str) -> None:
     for kind, steps in paths.items():
         by_path.setdefault(tuple(steps), []).append(kind)
     for steps, kinds in by_path.items():
-        console.print(escape(f"{', '.join(kinds)}: {', '.join([name, *steps]) if steps else f'{name}, not known'}"))
+        path = ", ".join([name, *steps]) if steps else f"{name}, with no recorded dependency path"
+        console.print(escape(f"{', '.join(kinds)}: {path}"))
 
 
 def _change(new: Contents, kind: str, change: Change, *, markdown: bool) -> str:

@@ -116,7 +116,9 @@ def upgrade_packages(host: Host, output: Path, ident: str, binaries: list[str]) 
         "  rpm -qp --qf '[%{OBSOLETENAME}\\n]' \"$p\" 2>/dev/null |\n"
         "    xargs -r rpm -q --qf '%{NAME}\\n' | grep -qv ' ' && rpm -qp --qf '%{NAME}\\n' \"$p\" 2>/dev/null\n"
         f"done | grep -xF {ours} || true)\n"
-        'if [ -z "$names$new" ]; then echo "none of them is installed, nor obsoletes an installed package"; fi\n'
+        'if [ -z "$names$new" ]; then\n'
+        '  echo "none of these packages is installed or replaces an installed one: nothing upgraded"\n'
+        "fi\n"
         'if [ -n "$names" ]; then dnf -y upgrade --refresh $names || exit; fi\n'
         'if [ -n "$new" ]; then dnf -y install --refresh $new; fi\n'
     )

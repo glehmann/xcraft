@@ -117,7 +117,9 @@ def _check_first_parent(project: Project, ids: dict[str, BuildId]) -> None:
     if not head or not (owner := branches.owner(project, head)):
         return
     if not (parents := (branches.git(project, "rev-parse", "HEAD^@") or "").split()):
-        console.print("[yellow]warning[/]: the build IDs are not checked against the previous commit, not fetched")
+        console.print(
+            "[yellow]warning[/]: the build IDs are not checked against the previous commit, which is not fetched"
+        )
         return
     main = project.config.main_branch
     previous = _at(project, parents[0])

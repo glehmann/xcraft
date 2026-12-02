@@ -340,9 +340,9 @@ def check_emulated_isos(
             and not fetch_isos(platform, signer=signer, dev=dev)
         ):
             msg = (
-                f"the ISOs of {platform.arch} are made natively, not here: xcraft iso --arch {platform.arch}, with and "
-                f"without --netinstall, on a host of the architecture, then xcraft push isos, or its "
-                f".xcraft/cache/isos/{platform.arch}/ copied here, in dev mode"
+                f"the ISOs of {platform.arch} are made on {platform.arch} hosts only. Run xcraft iso --arch "
+                f"{platform.arch} there, with and without --netinstall, then xcraft push isos, or copy its "
+                f".xcraft/cache/isos/{platform.arch}/ here in dev mode."
             )
             raise RuntimeError(msg)
 
@@ -556,7 +556,7 @@ def pushed_snapshot_isos(
             )
             continue
         if fetch_only:
-            msg = f"the ISOs of {platform.arch} are not in the remote storage: see xcraft push isos"
+            msg = f"the ISOs of {platform.arch} are not in the remote storage: run xcraft push isos"
             raise BuildError(msg)
         console.print(f"getting the ISOs for {platform.arch}")
         # made from its packages, unless made already

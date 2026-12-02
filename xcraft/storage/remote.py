@@ -146,7 +146,7 @@ def lost(storage: Remote, path: str, digest: str, *, unreadable: bool = False) -
                 pass
         s3.head_object(Bucket=storage.bucket, Key=path)
     if not unreadable:
-        msg = f"the storage has {path}, but fails to give it: lost, or only for now"
+        msg = f"the storage lists {path} but fails to return it. It is lost, or the failure is temporary: try again."
         raise RemoteError(msg)
     return True
 
@@ -489,7 +489,7 @@ def modified(storage: Remote, path: str) -> dt.datetime | None:
     import urllib.request  # noqa: PLC0415
 
     url = _url(storage, path)
-    log.debug("dating %s", url)
+    log.debug("getting the date of %s", url)
     try:
         if _pooled(url):
             response = _request("HEAD", url)
@@ -541,7 +541,7 @@ def named_storage(project: Project, name: StorageName, *, write: bool = True, re
     """
     if write and name != "private":
         if embargoed := branches.embargoed(project):
-            msg = f"on an embargo branch, nothing goes to the {name} remote storage: --to private"
+            msg = f"on an embargo branch, nothing goes to the {name} remote storage. Use --to private."
             raise RemoteError(msg)
         if embargoed is None and not remove:
             msg = (

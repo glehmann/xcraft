@@ -43,7 +43,7 @@ def show(
     """Show the developer's key."""
     project = Project.find()
     if not (signer := dev_signer(project)):
-        console.print("no key: see xcraft key create")
+        console.print("no key: run xcraft key create")
         raise typer.Exit(1)
     if export:
         console.print(signer.public_key(), end="", markup=False)

@@ -197,12 +197,9 @@ def should_not_cache_a_build_when_its_spec_changed_since_the_builds_started(
 
 HOST_ENTRIES = "" if ARCH == "x86_64_v2" else f"{ARCH}."
 """The prefix of the entries of the lock the builds on the host record, not shared but on the first architecture."""
-UP_TO_DATE = (
-    "versions up to date, not looking for other contents of the same versions\n"
-    "hint: xcraft lock --update looks for them too"
-)
+UP_TO_DATE = "locked versions are up to date\nhint: pin new contents of the same versions with xcraft lock --update"
 LOCK_HEADER = "source locked latest binaries"
-TO_UPDATE = ["1 to update", "hint: xcraft lock --update updates them"]
+TO_UPDATE = ["1 to update", "hint: apply these updates with xcraft lock --update"]
 
 
 def lock_lines(*args: str) -> tuple[int, list[str]]:
@@ -332,7 +329,7 @@ def should_build_again_after_dynamic_buildrequires_on_ours(root: Path) -> None:
     code, output = xcraft("build", "user")
     assert code == 0, output
     assert "↻ with-deps: " in output
-    assert "- user skipped, needs with-deps" in output
+    assert "- user skipped: required builds did not complete: with-deps" in output
     assert [line.split(" built")[0] for line in results(output) if line[0] == "✓"] == [
         "✓ macros",
         "✓ trivial",
@@ -432,7 +429,7 @@ def should_skip_dependents_when_a_build_fails(root: Path, monkeypatch: pytest.Mo
     end = output[output.index("::endgroup::\n") :]
     assert "trivial   | + echo 'build failure'" in end
     assert "trivial   | full log: xcraft log trivial" in end
-    assert "- with-deps skipped, needs trivial" in output
+    assert "- with-deps skipped: required builds did not complete: trivial" in output
     assert results(output)[-1] == "1 failed, 1 skipped"
     code, output = xcraft("log", "trivial", "--step", "build", "--grep", "failure")
     assert code == 0
@@ -484,7 +481,7 @@ def should_not_build_packages_whose_specs_exclude_the_architecture(root: Path) -
     code, output = xcraft("build", "elsewhere", "excluded")
     assert code == 2, output
     # in a box, wrapped at another place on each architecture, by the length of its name
-    assert f"not built for {ARCH}, which their specs exclude: elsewhere, excluded" in " ".join(
+    assert f"the RPM specs exclude {ARCH} for these packages: elsewhere, excluded" in " ".join(
         output.replace("│", " ").split()
     )
     # numbered all the same, with its release, from the specs of the architectures it is built for
@@ -777,7 +774,7 @@ def should_lock_only_versions_whose_source_packages_are_published(root: Path) ->
     assert xcraft("build", "--ids")[0] == 0
     assert load_lock(Project.find()).sources["toyrun"] == "1-1"
     # not updated to a version whose source package is not published
-    expected = "toyrun 2-1: its source package is not published, kept at 1-1\n"
+    expected = "toyrun 2-1: upstream has not published the source RPM, kept at 1-1\n"
     assert xcraft("lock", "--outdated", "toyrun") == (0, f"{expected}{UP_TO_DATE}\n")
     code, output = xcraft("lock", "--update", "toyrun")
     assert (code, output.splitlines()[0], output.splitlines()[-1]) == (0, expected.strip(), "0 updated")
@@ -1342,7 +1339,7 @@ def should_apply_options_given_before_subcommands(tmp_path: Path, monkeypatch: p
     }.items():
         code, output = xcraft(*args)
         assert code == 2, output
-        assert f"Invalid value for {option}: not for" in " ".join(output.split())
+        assert f"Invalid value for {option}: not supported by" in " ".join(output.split())
     monkeypatch.setenv("XCRAFT_KEY", "A" * 40)
     code, output = xcraft("push", "--arch", "sparc", "sources")
     assert code == 1, output
@@ -1395,7 +1392,7 @@ def should_refuse_builds_when_pinned_packages_have_other_contents(root: Path) ->
     code, output = xcraft("lock", "--update", "bash")
     assert code == 0, output
     assert load_lock(project).binaries[ARCH]["bash"] == pin
-    assert "pinned again, of the same versions: bash" in output
+    assert "updated checksums without changing versions: bash" in output
     # a version the repositories do not have anymore, which the builds would pin again otherwise, as the lock does
     # not have it
     lock = load_lock(project)
@@ -1432,7 +1429,7 @@ def should_build_distinct_images_for_pins_of_other_contents(root: Path, tmp_path
         shutil.copytree(rpms / "b", repo)
         code, output = xcraft("lock", "--update", "toypayload")
         assert code == 0, output
-        assert "pinned again, of the same versions: toypayload" in output
+        assert "updated checksums without changing versions: toypayload" in output
         assert payload() == "b\n"
     finally:
         subprocess.run(["podman", "rmi", *images], capture_output=True, check=False)

@@ -449,7 +449,7 @@ class Uploader:
         new = published_packages(self.project, self.storage, self.signer, tree)[0]
         entries = {f: new[d][0] for f, d in manifest.items() if f.endswith(".rpm") and d in new}
         if replaced := sorted(f for f, d in previous.items() if f in manifest and d != manifest[f] and f in entries):
-            console.print(f"[yellow]replaced by other contents of the same name[/]: {escape(', '.join(replaced))}")
+            console.print(f"[yellow]changed contents under the same name[/]: {escape(', '.join(replaced))}")
         olds = {f: d for f, d in previous.items() if f.endswith(".rpm") and f not in manifest}
         if unread := sorted(f for f, d in olds.items() if d not in known):
             msg = f"the metadata of {', '.join(unread)} cannot be read in {latest}, whose older versions would be lost"

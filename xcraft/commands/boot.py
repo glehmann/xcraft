@@ -39,7 +39,7 @@ def _check_edits(*, bios: bool, kernel_args: str | None, unattended: bool, answe
         msg = "--kernel-args and --unattended edit the GRUB menu of the ISO: not with --bios"
         raise typer.BadParameter(msg)
     if answer and not unattended:
-        msg = "--answer changes the answer file of --unattended"
+        msg = "--answer needs --unattended"
         raise typer.BadParameter(msg)
 
 

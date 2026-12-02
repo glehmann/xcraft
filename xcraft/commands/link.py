@@ -50,7 +50,7 @@ def link(
     """
     project = Project.find()
     if package and len(trees or []) != 1:
-        msg = "--package names the package of one tree"
+        msg = "--package needs a single source tree"
         raise typer.BadParameter(msg)
     for tree in trees or []:
         try:

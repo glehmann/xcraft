@@ -57,10 +57,10 @@ class BuildId(BaseModel):
     @model_validator(mode="after")
     def _numbered(self) -> BuildId:
         if not self.number and not self.sub:
-            msg = "number: 0, the release suffix +b0, before the first build, but for a maintenance build, 0.<sub>"
+            msg = "number 0 (+b0) is only for a maintenance build, as 0.<sub>"
             raise ValueError(msg)
         if self.reused and not self.accepts:
-            msg = "reused: without accepts, the key of a reused build"
+            msg = "reused requires accepts, the current build key accepted for reuse"
             raise ValueError(msg)
         if self.accepts and not self.reused:
             self.reused = "manual"  # the safe side, for those of before it was recorded

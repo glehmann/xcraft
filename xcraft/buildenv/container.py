@@ -100,7 +100,7 @@ def _tools(kind: str) -> dict[str, Tool]:
     machine = os.uname().machine
     tools = SIDE_TOOLS.get(kind, {})
     if missing := [name for name, arches in tools.items() if machine not in arches]:
-        msg = f"no {', '.join(missing)} for {machine}, for the {kind} image"
+        msg = f"no {', '.join(missing)} binary for {machine}, which the {kind} image needs"
         raise ContainerError(msg)
     return {name: arches[machine] for name, arches in tools.items()}
 
@@ -466,7 +466,7 @@ def run(
                 options=options,
             )
         except ContainerError as e:
-            msg = f"{e}{_tail(log)}"
+            msg = f"{show or step}: {e}{_tail(log)}"
             raise ContainerError(msg) from None
 
 

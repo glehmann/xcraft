@@ -228,7 +228,7 @@ def ssh_options(port: int) -> list[str]:
 def ssh_port(directory: Path) -> int:
     """Return the SSH port of the VM running in `directory`, failing when it does not run, or has none."""
     if not (directory / "session.json").is_file() or not running(directory):
-        msg = f"no VM running in {directory}: see xcraft boot and xcraft vm start"
+        msg = f"no VM running in {directory}: run xcraft boot, or xcraft vm start"
         raise RuntimeError(msg)
     if not (port := Session.model_validate_json((directory / "session.json").read_text()).ssh_port):
         msg = f"the VM of {directory} has no SSH port"

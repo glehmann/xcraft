@@ -333,7 +333,7 @@ def should_start_maintenance_branches_at_the_latest_published_commit(root: Path)
     # at the commit of its latest snapshot
     code, output = xcraft("maint", "start", "--stage", STAGE)
     assert code == 0, output
-    assert f"maint/9.0, from {release[:12]}" in output
+    assert f"created maint/9.0 from {release[:12]}" in output
     assert git(root, "rev-parse", "maint/9.0") == release
     assert "maint/9.0 exists already" in xcraft("maint", "start", "--stage", STAGE)[1]
     # of another pattern
@@ -1210,7 +1210,7 @@ def should_sign_upstream_packages_once_in_final_mode(root: Path, tmp_path: Path)
         without.write_text((tmp_path / "repomd.xml").read_text().replace('checksum type="sha256"', 'checksum type="x"'))
         remote.upload(storage, repomd, without)
         remote.upload(storage, signature, signer.sign_file(without))
-        with pytest.raises(upstream_copy.UpstreamError, match="of other contents than its repomd"):
+        with pytest.raises(upstream_copy.UpstreamError, match="metadata not matching its repomd"):
             upstream_signed.read(Project.find(), storage, signer, tmp_path / "without")
     finally:
         remote.upload(storage, repomd, tmp_path / "repomd.xml")

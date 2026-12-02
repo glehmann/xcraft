@@ -320,8 +320,8 @@ def should_build_the_tree_as_it_is_for_each_rpmbuild_of_the_shell_of_a_builder(
     assert code == 0, output
     assert (build / "BUILD/trivial-1.0/hello.txt").read_text() == "hello, edited in the shell\n"
     assert (build / "error").read_text().splitlines() == [
-        f"trivial is linked to {other} now, rather than {tree}: run the command again, like xcraft shell",
-        f"trivial is not linked anymore to {tree}: run the command again, like xcraft shell",
+        f"trivial is now linked to {other} rather than {tree}. Run the xcraft command again, like xcraft shell.",
+        f"trivial is no longer linked to {tree}. Run the xcraft command again, like xcraft shell.",
     ]
     assert (build / "failed").exists()
 

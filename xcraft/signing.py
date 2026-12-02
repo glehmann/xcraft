@@ -177,8 +177,8 @@ def new_dev_key(project: Project) -> Signer:
     """
     signer = create_dev_key(project, f"xcraft developer of {getpass.getuser()}@{socket.gethostname()}")
     console.print(
-        f"[yellow]made the developer's key {signer.key}[/], in {dev_keyring(project)}, signing the builds: trusted by"
-        " nobody, it only tells they were made on this machine; use --key or \\[sign] for another key"
+        f"[yellow]created the developer key {signer.key}[/] in {dev_keyring(project)} to sign the builds. Nobody trusts"
+        " it: it only shows they were built on this machine; use --key or \\[sign] of xcraft.toml for another key."
     )
     return signer
 

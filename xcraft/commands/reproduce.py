@@ -71,7 +71,7 @@ def reproduce(
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
     if not local and (host := builders.builders().get((project := unprepared_project(packages, arch=arch)).arch)):
         if ident is None or key:
-            msg = "a builder has the builds of the developer's key: --final and --key build again here, with --local"
+            msg = "remote builders sign with the developer key only. Add --local to use --final or --key."
             raise typer.BadParameter(msg)
         flags = [*(["--verbose"] if verbose else []), *(["--locked"] if locked else [])]
         flags += [*(["--nocheck"] if nocheck else []), "--dev", ident]
@@ -92,17 +92,18 @@ def reproduce(
         )
     for name, differences in found.items():
         if not differences:
-            console.print(f"[bold green]✓[/] {name}: built again the same{f' {times} times' if times > 1 else ''}")
+            matched = f"all {times} rebuilds matched" if times > 1 else "rebuild matched"
+            console.print(f"[bold green]✓[/] {name}: {matched} the original")
             continue
         if (project.state / DIR / name / "again").exists():
-            console.print(f"[bold red]✗[/] {name}: built again differently, see .xcraft/{DIR}/{name}/again")
+            console.print(f"[bold red]✗[/] {name}: rebuild differs from the original. See .xcraft/{DIR}/{name}/again.")
         else:  # its rebuild failed, or changed its key: nothing to compare
-            console.print(f"[bold red]✗[/] {name}: not built again")
+            console.print(f"[bold red]✗[/] {name}: could not compare the rebuild")
         for difference in differences[:20]:
             console.print(f"  {escape(difference)}")
         if len(differences) > 20:  # noqa: PLR2004
             console.print(f"  and {len(differences) - 20} more")
     same = sum(not d for d in found.values())
-    console.print(f"{same} reproducible, {len(found) - same} not")
+    console.print(f"{same} reproducible, {len(found) - same} failed to reproduce")
     if same < len(found):
         raise typer.Exit(1)

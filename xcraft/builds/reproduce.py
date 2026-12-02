@@ -41,7 +41,7 @@ def reproduce(
     """
     results, keys, _ = scheduler.build(project, names, dev=dev, nocheck=nocheck, verbose=verbose, build_missing=False)
     if failed := sorted(r.name for r in results if r.failed):
-        msg = f"not ready, neither cached nor in the remote storage: {', '.join(failed)}; see xcraft build"
+        msg = f"not ready, neither cached nor in the remote storage: {', '.join(failed)}; run xcraft build"
         raise BuildError(msg)
     found: dict[str, list[str]] = {}
     for name in build_order(project.deps, names, with_deps=False):
@@ -91,9 +91,9 @@ def _again(
             again=True,
         )
         if any(r.failed for r in results):
-            return ["its build failed again"]
+            return ["the rebuild failed"]
         if keys[name] != key:
-            return [f"what its build recorded in the lock changed, and its key: {release_suffix(keys[name])}"]
+            return [f"the rebuild changed what the lock records, and so its key: {release_suffix(keys[name])}"]
         again = cached_build(project, name, key)
         if found := checks.compare(project, name, (built, release_suffix(key)), (again, release_suffix(key))):
             again.rename(work / "again")

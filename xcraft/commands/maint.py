@@ -77,4 +77,6 @@ def start(
         git("-C", repo, "branch", "-D", branch)
         msg = f"{branch} is of none of the maintenance_branches: {', '.join(project.config.maintenance_branches)}"
         raise RuntimeError(msg)
-    console.print(f"[bold green]✓[/] {branch}, from {commit[:12]}: its fixes go to branches of it, merged into it")
+    console.print(
+        f"[bold green]✓[/] created {branch} from {commit[:12]}. Make fixes on branches off it, then merge them into it."
+    )

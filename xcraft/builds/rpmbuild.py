@@ -206,7 +206,7 @@ rpmbuild() {{{{
     : > /build/{REFRESH}
     for _ in $(seq 3600); do [ -e /build/{REFRESH} ] || break; sleep 0.1; done
     if [ -e /build/{REFRESH} ]; then
-        echo "the archive of the tree was not made again: xcraft shell no longer running?" >&2
+        echo "could not refresh the source tree archive. Is xcraft shell still running on the host?" >&2
         return 1
     fi
     if [ -e /build/{REFRESH}.error ]; then

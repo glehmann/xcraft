@@ -151,7 +151,7 @@ def should_check_the_downloaded_source_archives(root: Path, tmp_path: Path) -> N
     assert (prepare_tree(Project.find(), "trivial") / "SOURCES" / archive.name).read_text() == archive.name
     shutil.rmtree(cache)
     remote.upload(Project.find().config.remote["dev"], source_path(archive.name, digest), root / "xcraft.toml")
-    with pytest.raises(SourceError, match="does not match the sha256 of the manifest"):
+    with pytest.raises(SourceError, match="does not match the SHA-256 of the manifest"):
         prepare_tree(Project.find(), "trivial")
 
 
@@ -184,7 +184,7 @@ def should_download_source_archives_from_the_urls_of_the_spec_and_report_those_f
     write_manifest(root / "base/trivial/sources", {archive.name: "0" * 64})
     code, output = xcraft("fetch", "sources", "trivial")
     assert code == 1
-    assert f"{archive.name} from file://{archive} does not match the sha256 of the manifest" in output
+    assert f"{archive.name} from file://{archive} does not match the SHA-256 of the manifest" in output
     # a download failing, for the package only
     spec.write_text(
         spec.read_text().replace(f"Source0: file://{archive}", f"Source0: file://{tmp_path}/gone/{archive.name}")
@@ -307,9 +307,9 @@ def should_verify_a_storage_and_repair_it_from_the_caches(
     archive.write_text("archive")
     source = f".xcraft/sources/{sha256_of(archive)}/{archive.name}"
     remote.upload(storage, source, archive)
-    assert xcraft("verify", "--remote", "check") == (0, "✓ nothing broken\n")
+    assert xcraft("verify", "--remote", "check") == (0, "✓ no integrity problems found\n")
     for path in (tree, source, source.rsplit("/", 1)[0], ".xcraft/"):
-        assert xcraft("verify", path, "--remote", "check") == (0, "✓ nothing broken\n")
+        assert xcraft("verify", path, "--remote", "check") == (0, "✓ no integrity problems found\n")
     # inside a tree, or nowhere, there is nothing to check
     for path in (trees.read_tree(storage, tree)[0], ".xcraft/nothing"):
         code, output = xcraft("verify", path, "--remote", "check")
@@ -325,22 +325,22 @@ def should_verify_a_storage_and_repair_it_from_the_caches(
     assert code == 1, output
     assert f"✗ {source}: not of its SHA-256" in output
     assert f"✗ {tree}: a: missing, b: not of its SHA-256" in output
-    assert "2 broken: --fix repairs them" in output
+    assert "2 broken. Run with --fix to attempt repairs." in output
     # sent again from the caches, which have them, the archive too, as the source cache would
     cache = project.source_cache / sha256_of(archive)
     cache.mkdir(parents=True)
     shutil.copy2(archive, cache / archive.name)
     code, output = xcraft("verify", "--remote", "check", "--fix")
     assert code == 0, output
-    assert f"↑ {tree} uploaded again from the caches" in output
-    assert f"↑ {source} uploaded again from the caches" in output
+    assert f"↑ {tree}: uploaded a matching copy from the local cache" in output
+    assert f"↑ {source}: uploaded a matching copy from the local cache" in output
     assert xcraft("verify", "--remote", "check")[0] == 0
     # removed when the caches have them not, for the next push to send them again
     remote.delete(storage, [f"{root_of_tree}/a"])
     shutil.rmtree(cached)
     code, output = xcraft("verify", "--remote", "check", "--fix")
     assert code == 0, output
-    assert f"- {tree} deleted" in output
+    assert f"- {tree}: deleted so the next push can upload it again" in output
     assert not trees.tree_exists(storage, tree)
     assert remote.listing(storage, f"{tree}/") == []
     assert xcraft("verify", "--remote", "check")[0] == 0
@@ -384,7 +384,7 @@ def should_verify_with_the_keys_the_reads_of_the_storage_trust(
             f'build_keys = ["{ci.key}"]', f'build_keys = ["{"0" * 40}"]'
         )
     )
-    assert xcraft("verify", tree, "--remote", "dev") == (0, "✓ nothing broken\n")
+    assert xcraft("verify", tree, "--remote", "dev") == (0, "✓ no integrity problems found\n")
     # but not where only the key of the releases is
     trees.upload_tree(release, tree, tmp_path, ["entry"], signer=ci)
     code, output = xcraft("verify", tree, "--remote", "check")
@@ -417,7 +417,7 @@ def should_tell_the_trees_without_a_manifest(root: Path, tmp_path: Path, build_s
     with pytest.raises(RuntimeError, match="nothing to check under"):
         told([inside])
     # nor is one just written broken: its upload may be running
-    assert xcraft("verify", "--remote", "check", "--published") == (0, "✓ nothing broken\n")
+    assert xcraft("verify", "--remote", "check", "--published") == (0, "✓ no integrity problems found\n")
 
 
 def should_repair_a_compiler_cache_without_removing_its_other_entries(
@@ -438,15 +438,15 @@ def should_repair_a_compiler_cache_without_removing_its_other_entries(
         (cache / name).unlink()
     code, output = xcraft("verify", "--remote", "check", "--fix")
     assert code == 1, output
-    assert "see xcraft push ccache" in " ".join(output.split())
+    assert "run xcraft push upstream or xcraft push ccache" in " ".join(output.split())
     assert sorted(remote.listing(storage, f"{tree}/")) == ["0/healthy", "0/here", trees.MANIFEST]
     # all of them here
     for name in names:
         (cache / name).write_text(name)
     code, output = xcraft("verify", "--remote", "check", "--fix")
     assert code == 0, output
-    assert f"↑ {tree} uploaded again from the caches" in output
-    assert xcraft("verify", "--remote", "check") == (0, "✓ nothing broken\n")
+    assert f"↑ {tree}: uploaded a matching copy from the local cache" in output
+    assert xcraft("verify", "--remote", "check") == (0, "✓ no integrity problems found\n")
 
 
 def should_not_remove_what_could_only_not_be_read(root: Path, tmp_path: Path, build_signer: tuple[str, Path]) -> None:
@@ -464,7 +464,7 @@ def should_not_remove_what_could_only_not_be_read(root: Path, tmp_path: Path, bu
         assert f"✗ {source}: {why}" in output
         assert "1 not repaired" in output
         config.write_text(text)
-    assert xcraft("verify", "--remote", "check") == (0, "✓ nothing broken\n")
+    assert xcraft("verify", "--remote", "check") == (0, "✓ no integrity problems found\n")
     # nor when S3 does not answer either
     unreachable = storage.model_copy(update={"s3_endpoint": "http://localhost:1"})
     with pytest.raises(remote.RemoteError):
@@ -492,7 +492,7 @@ def should_take_what_a_storage_fails_to_give_for_lost_only_when_asked(root: Path
         storage = Project.find().config.remote["main"]
         storage = storage.model_copy(update={"s3_endpoint": f"http://localhost:{server.server_port}"})
         try:
-            with pytest.raises(remote.RemoteError, match="fails to give it: lost, or only for now"):
+            with pytest.raises(remote.RemoteError, match=r"fails to return it\. It is lost"):
                 remote.lost(storage, "file", "a" * 64)
             assert remote.lost(storage, "file", "a" * 64, unreadable=True)
         finally:
@@ -682,7 +682,7 @@ def should_push_to_main_only_the_developer_source_archives_of_their_manifest(roo
     assert "not in the source cache" in output
     code, output = xcraft("fetch", "sources")
     assert code == 1
-    assert "does not match the sha256 of the manifest" in output
+    assert "does not match the SHA-256 of the manifest" in output
     assert not remote.exists(storage, path)
 
 
@@ -930,7 +930,7 @@ def should_keep_from_the_public_storages_what_has_commits_under_embargo(
         git(root, "add", name)
         git(root, "commit", "-qm", name)
 
-    under = "on an embargo branch, nothing goes to the main remote storage: --to private"
+    under = "on an embargo branch, nothing goes to the main remote storage. Use --to private."
     unknown = (
         "nothing goes to the main remote storage without knowing whether the checkout is under embargo: fetch master"
     )
@@ -1064,7 +1064,7 @@ def should_share_builds_between_checkouts_with_their_rpm_dependencies(
     monkeypatch.setattr(resolution, "_run", getattr(resolution._run, "__wrapped__", resolution._run))
     code, output = xcraft("build")
     assert code == 0, output
-    assert "made the developer's key" in output  # of this checkout, for its builds
+    assert "created the developer key" in output  # of this checkout, for its builds
     assert output.splitlines()[-1] == "2 fetched"
     assert not (other / f".xcraft/logs/_resolve-{ARCH}.log").exists()
     assert {p.parts[-3]: p.read_text() for p in other.glob(".xcraft/cache/builds/*/*/*/*/rpm-deps.json")} == recorded
@@ -1111,7 +1111,7 @@ def should_not_reuse_resolutions_of_other_package_contents(root: Path, tmp_path:
     shutil.copytree(rpms / "b", repo)
     code, output = xcraft("lock", "--update", "toypayload")
     assert code == 0, output
-    assert "pinned again, of the same versions: toypayload" in output
+    assert "updated checksums without changing versions: toypayload" in output
     project = Project.find()
     lock = load_lock(project)
     assert lock.sources == sources
@@ -1788,7 +1788,7 @@ def should_copy_the_pinned_upstream_packages_to_the_storage_once(  # noqa: PLR09
             f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}",
             f"{prefix}/Source/bc-{bc.evr.split(':')[-1]}.src.rpm",
         ]
-        assert xcraft("verify", prefix, "--remote", "dev") == (0, "✓ nothing broken\n")
+        assert xcraft("verify", prefix, "--remote", "dev") == (0, "✓ no integrity problems found\n")
         remote.delete(storage, lost)
         code, output = xcraft("verify", prefix, "--remote", "dev", "--fix")
         assert code == 1, output
@@ -1796,7 +1796,7 @@ def should_copy_the_pinned_upstream_packages_to_the_storage_once(  # noqa: PLR09
             assert f"✗ {path.rsplit('/', 1)[0]}: {path.rsplit('/', 1)[1]}: missing" in output
         code, output = xcraft("push", "upstream", "--to", "dev")
         assert code == 0, output
-        assert xcraft("verify", prefix, "--remote", "dev") == (0, "✓ nothing broken\n")
+        assert xcraft("verify", prefix, "--remote", "dev") == (0, "✓ no integrity problems found\n")
         # publishing in dev mode copies them from the copy, as they are, while final mode signs them again
         caplog.clear()
         with caplog.at_level(logging.DEBUG, logger="xcraft"):
@@ -2041,4 +2041,4 @@ def should_fetch_the_builds_reused_from_the_main_branch(root: Path) -> None:
     shutil.rmtree(root / ".xcraft/cache/builds")
     code, output = xcraft("build", "with-deps", "--fetch=none")
     assert code == 1
-    assert "✗ with-deps: not built, and the remote storage is not used" in output
+    assert f"✗ with-deps: not built for {ARCH}, and the remote storage is not used. It reuses a build of" in output

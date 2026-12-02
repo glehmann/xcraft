@@ -95,7 +95,7 @@ def _parse(prefix: str, text: str) -> tuple[str, dict[str, str], dict[str, int]]
         msg = f"files listed twice in the manifest of {prefix}"
         raise ValueError(msg)
     if root != prefix and root != generation(prefix, files):
-        msg = f"not the generation of the files of the manifest of {prefix}"
+        msg = f"the manifest of {prefix} names the generation {root}, which does not match its files"
         raise ValueError(msg)
     return root, TreeManifest(files=files).files, {e[3]: int(e[2]) for e in entries if e and e[2]}
 
@@ -417,7 +417,7 @@ def update_tree(
             try:
                 found = remote.download(storage, f"{root}/{name}", part, report=progress.report(name))
             except remote.RemoteError as e:  # one of many, which the others need not wait for
-                log.warning("skipping %s/%s: %s", prefix, name, e)
+                log.warning("cannot download %s/%s, skipped: %s", prefix, name, e)
                 return False
             finally:
                 progress.done(name)

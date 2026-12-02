@@ -206,7 +206,7 @@ def should_refuse_answers_without_unattended_boot(unprepared_root: Path, tmp_pat
     iso.touch()
     code, output = xcraft("boot", "--answer", "keymap=fr", "--iso", str(iso))
     assert code == 2, output
-    assert "--answer changes the answer file of --unattended" in " ".join(output.split())
+    assert "--answer needs --unattended" in " ".join(output.split())
     assert not (unprepared_root / ".xcraft").exists()
 
 

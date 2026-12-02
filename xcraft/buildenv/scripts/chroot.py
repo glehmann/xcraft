@@ -60,7 +60,7 @@ try:
     check(libc.unshare(CLONE_NEWUSER | CLONE_NEWNS), "unshare")
 except OSError:
     os.write(unshared[1], b"-")
-    sys.exit("the build root needs a user namespace, which qemu-user cannot make, multithreaded: see xcraft doctor")
+    sys.exit("the build root needs a user namespace, which qemu-user cannot make, multithreaded: run xcraft doctor")
 os.write(unshared[1], b"x")
 if os.read(mapped[0], 1) != b"x":
     sys.exit("the ids of the container could not be mapped")

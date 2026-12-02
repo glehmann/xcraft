@@ -62,6 +62,10 @@ _SAME_BUILDS: dict[str, str] = {
     "db8df4afcf8074a2e110b21a79fff0cc4d0873b10fa47dfcea6dd73f63a4b839": (
         "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
     ),
+    # the message of rpmbuild in xcraft shell when the archive of a linked source tree is not made again
+    "88d844b7f1ec9b86d7c2e1561fcf02ff42fd1efcbc747fccd34ac2322a33a790": (
+        "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
+    ),
     # the names of the modules in the comments of the scripts, the packages untouched
     "5859e61833f205a6f7555f5ee5fc454b9038c364aec9e0df01e454a36a31b8d9": (
         "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
@@ -161,7 +165,7 @@ def lock_inputs(
     def pinned(arch: str, names: list[str]) -> dict[str, list[str]]:
         pins = lock.binaries.get(arch, {})
         if missing := [n for n in names if n not in pins]:  # rather than keys of unknown packages
-            msg = f"the lock has no pinned {', '.join(missing)} for {arch}: see xcraft lock"
+            msg = f"the lock has no pinned {', '.join(missing)} for {arch}: run xcraft lock"
             raise RuntimeError(msg)
         return {
             n: [p.arch, p.source] if p.source in (ignored or set()) else [p.evr, p.arch, p.sha256, p.source]

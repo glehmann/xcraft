@@ -470,7 +470,7 @@ def lock_sources(project: Project, sources: list[str]) -> None:
         raise ResolutionError(msg)
     chosen, held = latest_versions(project, sources)
     if unpublished := sorted(set(held) - chosen.keys()):
-        msg = "upstream source packages whose source packages are published in no version: "
+        msg = "upstream packages whose source RPM is published in no version: "
         raise ResolutionError(msg + ", ".join(f"{s} {held[s]}" for s in unpublished))
     if missing := sorted(set(sources) - chosen.keys()):
         msg = f"upstream source packages found on no architecture: {', '.join(missing)}"
@@ -661,7 +661,7 @@ def _saved(project: Project, record: Callable[[Lock, Lock], None]) -> None:
             if load_lock(project) == recorded:
                 save_lock(project, lock)
                 return
-    msg = "the lock keeps changing, by other commands"
+    msg = "other xcraft commands keep changing the lock. Run again once they are done."
     raise ResolutionError(msg)
 
 

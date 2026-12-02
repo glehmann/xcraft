@@ -62,7 +62,7 @@ def _update(project: Project, packages: list[str], *, write: bool) -> int:
         kept = current.sources[source]
         binaries = f" ({names})" if (names := _binaries(current, source)) not in ("", source) else ""
         kept = f", kept at {kept}" if source not in changed and kept != version else ""
-        console.print(f"[yellow]{source}[/]{binaries} {version}: its source package is not published{kept}")
+        console.print(f"[yellow]{source}[/]{binaries} {version}: upstream has not published the source RPM{kept}")
     if changed:
         table = Table("source", "locked", "latest", "binaries", box=None, pad_edge=False, header_style="bold")
         for source, version in changed.items():
@@ -71,11 +71,11 @@ def _update(project: Project, packages: list[str], *, write: bool) -> int:
     if not write:
         if changed:
             console.print(f"{len(changed)} to update")
-            hint("", "xcraft lock --update", " updates them")
+            hint("apply these updates with ", "xcraft lock --update")
         else:
             # not what other contents of the same versions the repositories may have, which only --update pins
-            console.print("versions up to date, not looking for other contents of the same versions")
-            hint("", "xcraft lock --update", " looks for them too")
+            console.print("locked versions are up to date")
+            hint("pin new contents of the same versions with ", "xcraft lock --update")
         return len(changed)
     current = load_lock(project)  # which may have locked new ones
     current.sources |= changed
@@ -90,7 +90,7 @@ def _update(project: Project, packages: list[str], *, write: bool) -> int:
         if pin.source not in changed and pins.get(arch, {}).get(name, pin) != pin
     )
     if repinned:
-        console.print(f"pinned again, of the same versions: {', '.join(repinned)}")
+        console.print(f"updated checksums without changing versions: {', '.join(repinned)}")
     console.print(f"{len(changed)} updated")
     return len(changed) + len(repinned)
 
@@ -122,7 +122,7 @@ def lock(
     change versions, not when it would only pin new contents of the same versions.
     """
     if packages and not (update or outdated):
-        msg = "packages to update need --update or --outdated"
+        msg = "specify --update or --outdated when passing package names"
         raise typer.BadParameter(msg)
     if update and outdated:
         msg = "--update and --outdated cannot be used together"

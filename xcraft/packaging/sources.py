@@ -56,7 +56,8 @@ def parse_manifest(text: str) -> dict[str, str]:
     """
     lines = [[*line.split(maxsplit=1), ""][:2] for line in text.splitlines() if line.strip()]
     if len(files := {name.rstrip(): digest for digest, name in lines}) != len(lines):
-        msg = "a file is twice in the sources manifest"
+        names = [name.rstrip() for _, name in lines]
+        msg = f"listed twice in the sources manifest: {', '.join(sorted({n for n in names if names.count(n) > 1}))}"
         raise SourceError(msg)
     try:
         return SourceManifest(files=files).files
@@ -138,7 +139,7 @@ def _fetch_source(project: Project, name: str, filename: str, digest: str) -> bo
                     part.rename(archive)
                     return True
                 where = origin if isinstance(origin, str) else origin.url
-                error = SourceError(f"{filename} from {where} does not match the sha256 of the manifest")
+                error = SourceError(f"{filename} from {where} does not match the SHA-256 of the manifest")
     finally:  # or interrupted
         part.unlink(missing_ok=True)
     with contextlib.suppress(OSError):  # not to leave it empty
@@ -158,7 +159,7 @@ def has_cached_source(project: Project, filename: str, digest: str) -> bool:
         return False
     os.utime(archive.parent)  # used, see xcraft clean --keep-days
     if sha256_of(archive) != digest:
-        msg = f"{filename} in the source cache does not match the sha256 of the manifest"
+        msg = f"{filename} in the source cache does not match the SHA-256 of the manifest"
         raise SourceError(msg)
     return True
 

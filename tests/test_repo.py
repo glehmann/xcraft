@@ -116,4 +116,4 @@ def should_make_a_repository_with_its_dependencies_satisfied(root: Path) -> None
     code, output = xcraft("repo", "trivial", "--output", str(root / "out"))
     assert code == 1
     assert "no-such-package" in output
-    assert "some dependencies cannot be satisfied" in output
+    assert "the development builds have unsatisfied dependencies" in output

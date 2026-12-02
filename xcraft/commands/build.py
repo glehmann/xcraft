@@ -38,7 +38,7 @@ from xcraft.project import Project
 def _update_ids(packages: list[str] | None, *, dry_run: bool, locked: bool, arch: str | None) -> None:
     """Update the build IDs of all the packages, for xcraft build --ids, or check them with `locked`."""
     if packages or dry_run:
-        msg = "--ids updates the build IDs of all the packages: without packages, nor --dry-run"
+        msg = "--ids updates build IDs for all packages. Remove the package arguments and --dry-run."
         raise typer.BadParameter(msg)
     project = prepared_project(locked=locked, arch=arch)
     with project.exclusive():
@@ -82,7 +82,7 @@ def _build_remotely(
     build the image of the host, what a builder spares a slow machine.
     """
     if ident is None or options.get("--key"):
-        msg = "a builder makes the builds of the developer's key: --final and --key build here, with --local"
+        msg = "remote builders sign with the developer key only. Add --local to use --final or --key."
         raise typer.BadParameter(msg)
     flags = [o if v is True else f"{o}={v}" for o, v in options.items() if v]
     # --local: on the builder, rather than on a builder of its own, if any
@@ -96,7 +96,7 @@ def _build_remotely(
     if code:
         raise typer.Exit(code)
     if missing := sorted(name for name, key in built.items() if not cached_build(project, name, key).exists()):
-        msg = f"the builds of {', '.join(missing)} did not come back from the builder"
+        msg = f"the remote builder did not return these builds: {', '.join(missing)}"
         raise RuntimeError(msg)
 
 
@@ -237,7 +237,7 @@ def build(
             for name in dev_built:
                 for rpm in sorted((cached_build(project, name, keys[name]) / "RPMS").rglob("*.rpm")):
                     console.print(str(rpm), markup=False)
-        hint("", f"xcraft repo {' '.join(dev_built)}", " makes a repository of these development builds, for the hosts")
+        hint("create a repository for test hosts with ", f"xcraft repo {' '.join(dev_built)}")
     counts = Counter(r.status for r in results)
     statuses = ("built", "reused", "fetched", "cached", "stored", "failed", "skipped")
     console.print(", ".join(f"{counts[status]} {status}" for status in statuses if counts[status]))

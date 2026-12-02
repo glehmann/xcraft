@@ -36,7 +36,7 @@ def reuse(
     The packages built against them keep their builds too, unless they changed otherwise. Say why in the commit.
     """
     if not (packages or built_against):
-        msg = "no package given, nor --built-against"
+        msg = "specify a package or use --built-against"
         raise typer.BadParameter(msg)
     packages = packages or []
     project = prepared_project(packages)
@@ -55,20 +55,20 @@ def reuse(
                 continue
             if i.accepts and (arches := missing.get(name)):
                 console.print(
-                    f"[yellow]warning[/]: {name}: reuses its build +b{i.build}, which {branch} has not for "
-                    f"{', '.join(arches)}, neither cached nor in the remote storage: it fails to build there, as a "
-                    "reused build is never made again; change its release rather than reuse it"
+                    f"[yellow]warning[/]: {name}: build +b{i.build} of {branch} is neither cached nor in the remote "
+                    f"storage for {', '.join(arches)}. A reused build is never rebuilt, so building there fails; bump "
+                    "the release instead."
                 )
             elif i.accepts:
-                console.print(f"[bold]{name}[/]: reuses its build +b{i.build}")
+                console.print(f"[bold]{name}[/]: reusing build +b{i.build} from {branch}")
             elif i.same(forked.get(name)):
-                console.print(f"{name}: has the build of {branch} already, +b{i.build}")
+                console.print(f"{name}: already uses build +b{i.build} from {branch}")
             elif name in packages and name not in forked:
-                console.print(f"[yellow]warning[/]: {name}: no build of {branch} to reuse, a new package")
+                console.print(f"[yellow]warning[/]: {name}: new package, no build to reuse from {branch}")
             elif name in packages:
                 console.print(
-                    f"[yellow]warning[/]: {name}: its directory changed since {branch}, whose build cannot be reused; "
-                    f"its builds keep the number +b{i.build}, only their key follows what they are built against"
+                    f"[yellow]warning[/]: {name}: cannot reuse the build from {branch} because the package files "
+                    f"changed. The build number stays +b{i.build}; the build key reflects the current dependencies."
                 )
             else:
                 console.print(f"{name}: build +b{i.build}")

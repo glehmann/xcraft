@@ -135,13 +135,13 @@ def check(host: Host) -> None:
     script += f"; command -v podman >/dev/null && {{ {rootless}; }}"
     found = process.run(host.ssh(script), check=False, capture=True).stdout.split()
     if missing := [word for word in found if word in tools]:
-        msg = f"the builder {host.name} lacks {', '.join(missing)}: install them there, or see xcraft doctor --fix"
+        msg = f"the builder {host.name} lacks {', '.join(missing)}: install them there, or run xcraft doctor --fix"
         raise BuilderError(msg)
     if "false" in found:
         msg = f"podman of the builder {host.name} runs as root, while xcraft runs it rootless: build as another user"
         raise BuilderError(msg)
     if "failing" in found:
-        msg = f"podman of the builder {host.name} does not work rootless: see xcraft doctor --fix"
+        msg = f"podman of the builder {host.name} does not work rootless: run xcraft doctor --fix"
         raise BuilderError(msg)
 
 
@@ -171,8 +171,8 @@ def _push_source_tree(project: Project, host: Host, name: str, tree: Path, path:
     build tree there is of, see _REPOSITORIES. Raise a LinkError when it is another one now, or none.
     """
     if not (source_tree := links.source_tree(project, name)) or source_tree.path != tree:
-        now = f"linked to {source_tree.path} now, rather than" if source_tree else "not linked anymore to"
-        msg = f"{name} is {now} {tree}: run the command again, like xcraft shell"
+        now = f"is now linked to {source_tree.path} rather than" if source_tree else "is no longer linked to"
+        msg = f"{name} {now} {tree}. Run the xcraft command again, like xcraft shell."
         raise links.LinkError(msg)
     links.push(source_tree, f"{host.destination}:{path}", shlex.join(["ssh", *host.options]))
 
@@ -342,7 +342,7 @@ def _held(host: Host, remote: str) -> Generator[None]:
     try:
         with activity(f"waiting for the other commands on {host.name}"):
             if holder.stdout.readline() != "held\n":
-                msg = f"the copy of the checkout on {host.name} cannot be held"
+                msg = f"could not acquire the checkout lock on {host.name}"
                 raise BuilderError(msg)
         yield
     finally:
@@ -395,9 +395,7 @@ def _copied(project: Project, name: str) -> Generator[_Copy]:
             copy = _Copy(host, remote, xcraft_command, env, source_trees)
             with activity(f"checking the xcraft of {name}"):
                 if (there := copy.keys("--recipe")["recipe"]) != (here := buildkey.recipe(project)):
-                    msg = (
-                        f"{name} runs another xcraft, of the recipe {there[:12]}, rather than {here[:12]}: the same one"
-                    )
+                    msg = f"{name} has the recipe hash {there[:12]}, not {here[:12]}. Install the same xcraft there."
                     raise BuilderError(msg)
             yield copy
 
@@ -632,7 +630,8 @@ def iso(project: Project, name: str, args: list[str], key: Callable[[], str], de
                 try:
                     _rsync(copy.host, f"{copy.destination}/.xcraft/cache/isos/{project.arch}/{made}/", f"{tree}/")
                 except subprocess.CalledProcessError as e:
-                    msg = f"the ISO did not come back from {name}, of another key there: {made}"
+                    error = (e.stderr or "").strip() or f"rsync exited with {e.returncode}"
+                    msg = f"could not copy the ISO from {name} (expected cache key {made}): {error}"
                     raise BuilderError(msg) from e
     return code
 

@@ -87,7 +87,7 @@ def should_set_the_version_or_the_macro_defining_it() -> None:
     assert set_version(spec, "6.12.1") == "%global usver 6.12.1\nVersion: %{usver}\nSource0: linux-%{usver}.tar.xz\n"
     with pytest.raises(ValueError, match="made of macros"):
         set_version("Version: %{major}.%{minor}\n", "2.0")
-    with pytest.raises(ValueError, match="not one definition"):
+    with pytest.raises(ValueError, match="must be defined once"):
         set_version("Version: %{usver}\n", "2.0")
 
 

@@ -51,7 +51,7 @@ def made_iso(
     sign_builds(project, key, final=ident is None, signer=signer)
     if not local and (host := builders.builders().get(project.arch)):
         if ident is None or key:
-            msg = "a builder makes the ISO of the developer's key: --final and --key make it here, with --local"
+            msg = "remote builders sign with the developer key only. Add --local to use --final or --key."
             raise typer.BadParameter(msg)
         flags = [*(["--netinstall"] if netinstall else []), *(["--volume-id", volid] if volid else [])]
         flags += [*(["--nocheck"] if nocheck else []), *(["--locked"] if project.frozen else [])]

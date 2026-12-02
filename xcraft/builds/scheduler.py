@@ -227,7 +227,7 @@ def _record_cached(project: Project, dev: str | None) -> tuple[dict[str, str], d
         ):
             return keys, hashes, autorev
         resolution.prepare(project)  # for what they recorded
-    msg = "what the cached builds recorded keeps changing the keys"
+    msg = "the build keys keep changing with what the cached builds recorded. Run again."
     raise BuildError(msg)
 
 
@@ -739,12 +739,21 @@ class _Run:
         again, or failed without `build_missing`, or when it reuses the build of the main branch, but `again`.
         """
         if failed := sorted(dep for dep in self.project.deps[name] if dep in self.results and self.results[dep].failed):
-            console.print(f"[yellow]-[/] {name} [yellow]skipped[/], needs {', '.join(failed)}")
+            console.print(
+                f"[yellow]-[/] {name} [yellow]skipped[/]: required builds did not complete: {', '.join(failed)}"
+            )
             return Result(name, "skipped")
         if self.build_missing and (self.again or not self._reused(name)):
             return None
-        why = "not in the remote storage" if self.use_remote else "not built, and the remote storage is not used"
-        return self._failed(name, BuildError(f"{why}, for {self.project.arch}"))
+        arch, main = self.project.arch, self.project.config.main_branch
+        found = f"no build for {arch} in the remote storage" if self.use_remote else f"not built for {arch}"
+        why = (
+            f"It reuses a build of {main}, which xcraft never rebuilds."
+            if self.build_missing
+            else "This command does not build."
+        )
+        unused = "" if self.use_remote else ", and the remote storage is not used"
+        return self._failed(name, BuildError(f"{found}{unused}. {why}"))
 
     def _fetch_for(self, name: str) -> None:
         """Fetch from the remote storage what the build of `name` needs: the compiler cache of the storage, without
@@ -798,8 +807,7 @@ class _Run:
             except ContainerError as e:
                 # those it asked for before failing, maybe for one of ours not among its dependencies
                 if (tree / "buildrequires.txt").exists() and record_dynamic(project, name, tree):
-                    msg = f"{e}, asking for other dynamic BuildRequires, now in the lock: built again after "
-                    msg += "what they need"
+                    msg = f"{e}. Its new dynamic BuildRequires are now in the lock; rebuilding it once they are built."
                     raise BuildRootChangedError(msg) from None
                 raise
             with for_package(name, self.tag):
@@ -820,7 +828,7 @@ class _Run:
         took = duration(time.monotonic() - started.start)
         if reproduced:
             console.print(
-                f"[bold green]✓[/] {name} [green]built the same as its build {reproduced}[/], reused, in {took}"
+                f"[bold green]✓[/] {name} [green]rebuild matched {reproduced}[/], reusing {reproduced}, in {took}"
             )
             return Result(name, "reused")
         console.print(f"[bold green]✓[/] {name} [green]built[/] in {took}")
@@ -888,8 +896,7 @@ class _Run:
         changed = buildid.update(project, ids=proposed)
         for n in changed:
             if n in proposed and n in before and before[n].accepts and not proposed[n].same(before[n]):
-                ended = f"no longer reuses its build +b{before[n].build}"
-                console.print(f"{n}: {ended}, accepted with the new build of {name}, reused")
+                console.print(f"{n}: stops reusing +b{before[n].build}, as {name} now reuses its earlier build")
         return name in changed
 
     def _reproduced(self, name: str, key: str) -> str | None:
@@ -924,14 +931,12 @@ class _Run:
         """
         project, keys, suffix = self.project, self.keys, release_suffix(key)
         if keys[name] != key:
-            msg = "what it is built against changed during its build, like a build reused: built again for its new key"
+            msg = "its dependencies changed during its build, like a reused build; rebuilding it with its new key"
             raise BuildRootChangedError(msg)
         if record_build(project, name, tree, suffix=suffix):
             keys = cache_keys(project, self.autorev, self.hashes)  # covering what the build recorded
             if release_suffix(keys[name]) != suffix:
-                msg = (
-                    "its dynamic BuildRequires, now in the lock, change its build number: built again with the new one"
-                )
+                msg = "its dynamic BuildRequires, now in the lock, change its build number; rebuilding it"
                 raise BuildRootChangedError(msg)
         if buildkey.directory(project, name) != self.hashes[name]:  # those of its key, staged
             msg = f"{project.package_dirs[name].relative_to(project.root)} changed during the build, build it again"
@@ -1059,7 +1064,7 @@ def build(
         keys, autorev = run.keys, run.autorev
         if attempt or all(r.status != "again" for r in results):
             break
-        console.print("the builds found what changes the build roots: planning them again")
+        console.print("build inputs changed during this run; replanning the remaining builds")
     update_build_ids(project)  # with what the builds found
     # those to build again still, after the second attempt
     return [Result(r.name, "failed") if r.status == "again" else r for r in results], keys, autorev
