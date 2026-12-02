@@ -822,7 +822,9 @@ class _Run:
         """Return the key of the build of `name` of the main branch, where the current one forks from it, when it is
         not `built`, the key of the build just made, which the build IDs may not have yet. It is cached, or fetched from
         the remote storage: one it may reuse, see _reproduced(). Not with --locked, which forbids changing the build
-        IDs, nor without `reuse`, nor when the package directory changed since, as its build cannot be reused then.
+        IDs, nor without `reuse`, nor when the package directory changed since, as its build cannot be reused then, nor
+        when it, or a package it is built against, is linked to a source tree: the build IDs, which accept the build,
+        are those of the packages as committed, not of their trees.
         """
         project = self.project
         if (
@@ -833,6 +835,8 @@ class _Run:
         ):
             return None
         if (key := f"{forked.key}+b{forked.build}") == built:
+            return None
+        if links.links(project).keys() & {name, *reachable(project.deps, project.deps[name])}:
             return None
         if not (point := branches.fork_point(project)) or buildid.directory_changed(project, name, point.commit):
             return None

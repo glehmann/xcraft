@@ -129,7 +129,9 @@ triggers, with the release replaced in the name-version-releases of its packages
 xcp-ng-dist's, see [identical-rebuilds-design.md](identical-rebuilds-design.md). The architecture of the build decides
 for all of them, as the build ID is the same on all: the others then take the build of the main branch, without
 comparing. With `--locked`, like in CI, the builds never reuse, as it would change the build IDs: the developer's builds
-do, to commit. With `--no-reuse`, they do not either: the rebuilds keep their own build IDs, like when the main branch
+do, to commit. Nor do the builds of a package linked to a source tree, or built against one: the build IDs are those
+of the packages as committed. With `--no-reuse`, they do not either: the rebuilds keep their own build IDs, like when
+the main branch
 lacks the builds of an architecture, being added, which would otherwise have nothing to take. That is not the norm,
 where all the packages build on all the architectures: a missing build is then a failure to fix.
 
