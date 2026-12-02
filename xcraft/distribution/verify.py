@@ -303,11 +303,19 @@ def repair(
     those removed, the storage having lost them, see remote.lost(): the trees with a trusted manifest, and the source
     archives; the others, untrusted or published, are left, to remove or publish again, and so are those which only
     could not be read, but with `unreadable` those the storage fails to give while it answers about them. Of a
-    compiler cache, only the entries lost are, for the next push to upload them again.
+    compiler cache, or of a copy of the upstream packages, only the files lost are, for the next push, or publication,
+    to upload them again.
     """
     sent, removed = [], []
     for problem in problems:
         if problem.path.startswith(PUBLISHED) or not problem.files:
+            continue
+        if problem.path.startswith(tuple(_COPIES)):
+            digests = {f"{problem.path}/{name}": digest for digest, name in _entries(storage, problem.path).items()}
+            lost = [f for f in problem.files if f in digests and _lost(storage, f, digests[f], unreadable=unreadable)]
+            remote.delete(storage, lost)
+            if len(lost) == len(problem.files):  # repaired only once all are
+                removed.append(problem.path)
             continue
         if problem.path.startswith(SOURCES):
             tree, root = SOURCES, SOURCES.removesuffix("/")

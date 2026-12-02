@@ -1793,17 +1793,22 @@ def should_copy_the_pinned_upstream_packages_to_the_storage_once(
         assert bc.sha256 in _copied(storage, ARCH, tmp_path / "4")
         # the metadata of before the previous update is gone, but not that of the previous one
         assert len([f for f in remote.listing(storage, f"{prefix}/{ARCH}/repodata/") if "primary" in f]) == 2
-        # those the storage lost, which verify tells, are copied again
-        lost = [
-            f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}",
+        # those the storage lost, or changed, which verify tells, and deletes, are copied again
+        lost, changed = (
             f"{prefix}/Source/bc-{bc.evr.split(':')[-1]}.src.rpm",
-        ]
+            f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}",
+        )
         assert xcraft("verify", prefix, "--remote", "dev") == (0, "✓ no integrity problems found\n")
-        remote.delete(storage, lost)
+        remote.delete(storage, [lost])
+        (tmp_path / "changed.rpm").write_bytes(b"changed")
+        remote.upload(storage, changed, tmp_path / "changed.rpm")
         code, output = xcraft("verify", prefix, "--remote", "dev", "--fix")
-        assert code == 1, output
-        for path in lost:
-            assert f"✗ {path.rsplit('/', 1)[0]}: {path.rsplit('/', 1)[1]}: missing" in output
+        assert f"✗ {lost.rsplit('/', 1)[0]}: {lost.rsplit('/', 1)[1]}: missing" in output
+        assert (
+            f"✗ {changed.rsplit('/', 1)[0]}: {changed.rsplit('/', 1)[1]}: not of its SHA-256 {bc.sha256[:12]}" in output
+        )
+        assert code == 0, output
+        assert not remote.exists(storage, changed)
         code, output = xcraft("push", "upstream", "--to", "dev")
         assert code == 0, output
         assert xcraft("verify", prefix, "--remote", "dev") == (0, "✓ no integrity problems found\n")
