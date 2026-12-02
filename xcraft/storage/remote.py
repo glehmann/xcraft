@@ -37,12 +37,15 @@ if TYPE_CHECKING:
 
     import urllib3
     from mypy_boto3_s3 import S3Client
+    from mypy_boto3_s3.type_defs import CopySourceTypeDef
 
     from xcraft.project import Project, Remote, StorageName
 
 
 class Located(NamedTuple):
-    """A file of another storage, which the copies to a storage read server-side: on the same S3 service."""
+    """A file of another storage, which the copies to a storage read server-side: of the same S3 service, see
+    transfer().
+    """
 
     storage: Remote
     path: str
@@ -368,6 +371,15 @@ on_write: list[Callable[[Remote, list[str]], None]] = []
 """What forgets what was read of the paths written to a storage, like the manifests of xcraft.storage.trees."""
 
 
+def _etag(source: Located, storage: Remote) -> str:
+    """Return the ETag of the file `source`, read through the S3 service of its own storage, with its credentials, or
+    else those of `storage`, which reach the buckets of both when they are of the same service.
+    """
+    given = credentials(source.storage.credentials_name) or credentials(storage.credentials_name)
+    with writing(source.storage, f"read {source.path}", given) as s3:
+        return s3.head_object(Bucket=source.storage.bucket, Key=source.path)["ETag"]
+
+
 def transfer(
     storage: Remote,
     files: Mapping[str, str | Path | Located],
@@ -377,10 +389,15 @@ def transfer(
     moved: Callable[[int], None] | None = None,
 ) -> None:
     """Write the paths of `files`, `requests` at once: copies of the paths of the storage, or of another bucket of the
-    same S3 service, whatever its endpoint, which refuses them otherwise, or uploads of the local files, with their
-    SHA-256, or that of each of their parts, which the storage checks: it refuses the data altered on the way. The
-    bytes uploaded are given to `moved`, if any, as they go.
+    same S3 service, or uploads of the local files, with their SHA-256, or that of each of their parts, which the
+    storage checks: it refuses the data altered on the way. The bytes uploaded are given to `moved`, if any, as they
+    go.
+
+    A copy from a storage of another endpoint is of the ETag of the file read through the service of that storage:
+    another service would read its own bucket of the same name, if it has one, which a RemoteError reports.
     """
+    from botocore.exceptions import ClientError  # noqa: PLC0415
+
     for hook in on_write:
         hook(storage, list(files))
     with writing(storage, f"write {len(files)} files") as s3:
@@ -399,9 +416,23 @@ def transfer(
             else:
                 source = src if isinstance(src, Located) else Located(storage, src)
                 log.debug("copying %s to %s", _s3_url(source.storage, source.path), _s3_url(storage, dest))
-                s3.copy_object(
-                    Bucket=storage.bucket, Key=dest, CopySource={"Bucket": source.storage.bucket, "Key": source.path}
-                )
+                copied: CopySourceTypeDef = {"Bucket": source.storage.bucket, "Key": source.path}
+                if source.storage.s3_endpoint == storage.s3_endpoint:
+                    s3.copy_object(Bucket=storage.bucket, Key=dest, CopySource=copied)
+                    return dest
+                try:
+                    s3.copy_object(
+                        Bucket=storage.bucket, Key=dest, CopySource=copied, CopySourceIfMatch=_etag(source, storage)
+                    )
+                except ClientError as e:
+                    if e.response.get("Error", {}).get("Code") != "PreconditionFailed":
+                        raise
+                    msg = (
+                        f"cannot copy {source.path} from {source.storage.bucket} to {storage.bucket}: the S3 service "
+                        f"of {storage.s3_endpoint} has other contents for it than {source.storage.s3_endpoint}, not "
+                        "the same service"
+                    )
+                    raise RemoteError(msg) from e
             return dest
 
         with thread_pool(requests) as pool:

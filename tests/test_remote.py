@@ -23,6 +23,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import keyring
 import keyring.core
 import pytest
 from keyring.backend import KeyringBackend
@@ -2196,3 +2197,48 @@ def should_fetch_the_builds_reused_from_the_main_branch(root: Path) -> None:
     code, output = xcraft("build", "with-deps", "--fetch=none")
     assert code == 1
     assert f"✗ with-deps: not built for {ARCH}, and the remote storage is not used. It reuses a build of" in output
+
+
+def should_copy_server_side_only_from_the_storages_of_the_same_s3_service(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Other(http.server.BaseHTTPRequestHandler):
+        """Another S3 service, with a bucket of the same name, whose files of the same keys are others: it refuses the
+        copies of the ETag of those of the source.
+        """
+
+        def do_PUT(self) -> None:
+            body = b"<Error><Code>PreconditionFailed</Code><Message>not of this ETag</Message></Error>"
+            self.send_response(412)
+            self.send_header("Content-Type", "application/xml")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002, as http.server names it
+            pass
+
+    config = Project.find().config
+    main, path = config.remote["main"], f"copied-{secrets.token_hex(4)}"
+    (tmp_path / "file").write_text("file")
+    remote.upload(main, path, tmp_path / "file")
+    # the same service, through another endpoint
+    dev = config.remote["dev"].model_copy(update={"s3_endpoint": main.s3_endpoint.replace("localhost", "127.0.0.1")})
+    remote.transfer(dev, {path: remote.Located(main, path)})
+    assert remote.exists(dev, path)
+    # with the credentials of the destination only, which reach both buckets
+    secret = f"{os.environ['AWS_ACCESS_KEY_ID']}:{os.environ['AWS_SECRET_ACCESS_KEY']}"
+    with monkeypatch.context() as patch:
+        patch.delenv("AWS_ACCESS_KEY_ID")
+        patch.delenv("AWS_SECRET_ACCESS_KEY")
+        patch.setattr(keyring, "get_password", lambda _, name: secret if name == dev.credentials_name else None)
+        remote.transfer(dev, {f"{path}-again": remote.Located(main, path)})
+    assert remote.exists(dev, f"{path}-again")
+    with http.server.ThreadingHTTPServer(("localhost", 0), Other) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        other = dev.model_copy(update={"s3_endpoint": f"http://localhost:{server.server_port}"})
+        try:
+            with pytest.raises(remote.RemoteError, match="has other contents for it"):
+                remote.transfer(other, {f"{path}-{n}": remote.Located(main, path) for n in range(2)})
+        finally:
+            server.shutdown()
