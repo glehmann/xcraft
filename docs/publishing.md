@@ -226,7 +226,9 @@ conditional writes, nor conditional deletes, so xcraft cannot lock it:
 - Two pushes of the upstream packages, of different architectures, update the index of their source packages they
   share, in `.xcraft/upstream/Source/`.
 - `xcraft verify --fix` deletes the damaged files of a latest snapshot, given by its path or with `--published`,
-  which a publication may replace once they are checked.
+  which a publication may replace once they are checked, and the whole tree of a damaged build or ISO, which a push
+  may replace by a new generation meanwhile: it must not run during any `xcraft push` either, which may otherwise
+  run at once.
 - `xcraft prune` and `xcraft unpublish` remove what a publication may be copying.
 
 ## Signing

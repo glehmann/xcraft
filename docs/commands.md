@@ -99,7 +99,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft fetch sources [<pkg>...]` | Download the source archives missing from the source cache, from the remote storage, or else from the source of the spec with their URL |
 | `xcraft fetch builds [<pkg>...]` | Download the current builds missing from the build cache |
 | `xcraft fetch ccache [<pkg>...]` | Add to the local compiler caches of the packages the entries of the remote storage |
-| `xcraft verify [<path>...] [--remote <name>] [--published] [--fix [--delete-unreadable]]` | Check that the files xcraft stored are intact: the local caches, or a remote storage with `--remote`, whose source archives, builds, ISOs and other files are downloaded and compared with their recorded checksums; the published repositories and ISOs too with `--published`; only under the given paths, if any. `--fix` uploads again what the local caches have an identical copy of, or else deletes it, for the next push to upload it again: not during a publication, see [Publishing](publishing.md) |
+| `xcraft verify [<path>...] [--remote <name>] [--published] [--fix [--delete-unreadable]]` | Check that the files xcraft stored are intact: the local caches, or a remote storage with `--remote`, whose source archives, builds, ISOs and other files are downloaded and compared with their recorded checksums; the published repositories and ISOs too with `--published`; only under the given paths, if any. `--fix` uploads again what the local caches have an identical copy of, or else deletes it, for the next push to upload it again: not during a push or a publication, see [Publishing](publishing.md) |
 
 ## Setup
 

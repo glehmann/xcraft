@@ -51,8 +51,8 @@ def verify(
             "through S3, delete the whole source archive, build or ISO, so that the next push uploads it again, but of "
             "a compiler cache, of a copy of the upstream packages, or of a latest snapshot, only the files lost, for "
             "the next push or publication to write them again; the dated snapshots are checked, not repaired. Not "
-            "while a publication runs, see docs/publishing.md. In the local caches: delete what is broken, so that it "
-            "is built or downloaded again.",
+            "while a push or a publication runs, see docs/publishing.md. In the local caches: delete what is broken, "
+            "so that it is built or downloaded again.",
         ),
     ] = False,
     delete_unreadable: Annotated[
