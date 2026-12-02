@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
+import importlib.metadata
 import inspect
+import json
 import logging
 import os
 import signal
 import socket
 import subprocess
 import sys
+import tomllib
 from typing import TYPE_CHECKING, Annotated, ClassVar
 
 import typer
@@ -52,11 +56,13 @@ from xcraft.commands import (
     verify,
     vm,
 )
-from xcraft.display import console, known_commands, messages
+from xcraft.display import console, known_commands, messages, warn
+from xcraft.project import Project
 from xcraft.storage import trees
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
     from rich.console import RenderableType
     from typer._click import Context, HelpFormatter
@@ -173,6 +179,30 @@ def _stop_agents() -> None:
         signing.stop_agents()
 
 
+def _pinned(root: Path) -> str | None:
+    """Return the git commit of xcraft the uv.lock of the project `root` pins, or else its version, if any."""
+    try:
+        lock = tomllib.loads((root / "uv.lock").read_text())
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    package = next((p for p in lock.get("package", []) if p.get("name") == "xcraft"), {})
+    git = package.get("source", {}).get("git")
+    return git.rpartition("#")[2] if git else package.get("version")
+
+
+def _warn_of_another_xcraft() -> None:
+    """Warn when this process runs another xcraft than the one the uv.lock of the project pins, whose builds have
+    other keys: not one under development, installed from a directory, nor out of a project.
+    """
+    with contextlib.suppress(RuntimeError, ValueError, OSError):  # out of a project, or of an invalid one
+        root = Project.find(use=False).root
+        dist = importlib.metadata.distribution("xcraft")
+        direct = json.loads(dist.read_text("direct_url.json") or "{}")
+        running = direct.get("vcs_info", {}).get("commit_id", dist.version)
+        if not direct.get("dir_info") and (pinned := _pinned(root)) and running != pinned:
+            warn(f"xcraft {running[:12]} runs, but the project pins {pinned[:12]} in uv.lock: run uv run xcraft")
+
+
 @app.callback()
 def options(
     ctx: typer.Context,
@@ -189,6 +219,7 @@ def options(
     resolution.forget()
     pinned.forget()
     ctx.call_on_close(_stop_agents)
+    _warn_of_another_xcraft()
 
 
 def _reflowed(doc: str | None) -> str | None:
