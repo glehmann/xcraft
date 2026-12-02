@@ -371,6 +371,30 @@ def should_tell_the_missing_files_of_the_trees_updated_in_place(
     code, output = xcraft("verify", "--remote", "check", "--published")
     assert code == 1, output
     assert f"✗ {snapshot}: a: missing" in output
+    # the damaged files of a latest snapshot deleted, for the next publication to write them again rather than copy
+    # them, not those of a dated one, which nothing writes again
+    dated = snapshot.replace("latest", "2026-01-01")
+    (tmp_path / "damaged").write_text("damage")
+    for tree in (snapshot, dated):
+        remote.upload(storage, f"{tree}/b", tmp_path / "damaged")
+    trees.write_manifest(storage, dated, {"b": digest}, signer=signer)
+    code, output = xcraft("verify", "--remote", "check", "--published", "--fix")
+    assert code == 1, output
+    assert f"✗ {dated}: b: not of its SHA-256 {digest[:12]}" in output
+    assert not remote.exists(storage, f"{snapshot}/b")
+    assert remote.exists(storage, f"{dated}/b")
+    # nor the metadata of the latest snapshot of a cumulative stage, the only ones of its older versions, to restore
+    with (root / "xcraft.toml").open("a") as config:
+        config.write("\n[publish.stages.cumulative]\nretention = { days = 30, keep = 2 }\n")
+    cumulative, names = "repos/9.0/cumulative/latest", (f"base/{ARCH}/a.rpm", f"base/{ARCH}/repodata/repomd.xml")
+    for name in names:
+        remote.upload(storage, f"{cumulative}/{name}", tmp_path / "damaged")
+    trees.write_manifest(storage, cumulative, dict.fromkeys(names, digest), signer=signer)
+    code, output = xcraft("verify", cumulative, "--remote", "check", "--published", "--fix")
+    assert code == 1, output
+    assert "restore them by hand" in " ".join(output.split())
+    assert not remote.exists(storage, f"{cumulative}/{names[0]}")
+    assert remote.exists(storage, f"{cumulative}/{names[1]}")
 
 
 def should_verify_with_the_keys_the_reads_of_the_storage_trust(
@@ -463,7 +487,9 @@ def should_repair_a_compiler_cache_without_removing_its_other_entries(
     assert xcraft("verify", "--remote", "check") == (0, "✓ no integrity problems found\n")
 
 
-def should_not_remove_what_could_only_not_be_read(root: Path, tmp_path: Path, build_signer: tuple[str, Path]) -> None:
+def should_not_remove_what_could_only_not_be_read(
+    root: Path, tmp_path: Path, build_signer: tuple[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     storage = _check_storage(root, build_signer)
     (archive := tmp_path / "archive.tar.gz").write_text("archive")
     source = f".xcraft/sources/{sha256_of(archive)}/{archive.name}"
@@ -479,6 +505,32 @@ def should_not_remove_what_could_only_not_be_read(root: Path, tmp_path: Path, bu
         assert "1 not repaired" in output
         config.write_text(text)
     assert xcraft("verify", "--remote", "check") == (0, "✓ no integrity problems found\n")
+    # nor is a latest snapshot repaired when one of its damaged files only is deleted, the storage failing to give the
+    # other, like with a node down
+    signer = release_signer(Project.find())
+    assert signer
+    snapshot, names = "repos/9.0/checked/latest", ("deleted", "failing")
+    for name in names:
+        remote.upload(storage, f"{snapshot}/{name}", archive)
+    trees.write_manifest(storage, snapshot, dict.fromkeys(names, sha256_of(archive)), signer=signer)
+    (tmp_path / "damaged").write_text("damaged")
+    for name in names:
+        remote.upload(storage, f"{snapshot}/{name}", tmp_path / "damaged")
+    lost = remote.lost
+
+    def failing(storage: Remote, path: str, digest: str, *, unreadable: bool = False) -> bool:
+        if path.endswith("/failing"):
+            msg = f"the storage lists {path} but fails to return it"
+            raise remote.RemoteError(msg)
+        return lost(storage, path, digest, unreadable=unreadable)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(remote, "lost", failing)
+        code, output = xcraft("verify", snapshot, "--remote", "check", "--published", "--fix")
+    assert code == 1, output
+    assert "1 not repaired" in output
+    assert not remote.exists(storage, f"{snapshot}/deleted")
+    assert remote.exists(storage, f"{snapshot}/failing")
     # nor when S3 does not answer either
     unreachable = storage.model_copy(update={"s3_endpoint": "http://localhost:1"})
     with pytest.raises(remote.RemoteError):

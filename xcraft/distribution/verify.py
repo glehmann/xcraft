@@ -299,6 +299,20 @@ def _lost(storage: Remote, path: str, digest: str, *, unreadable: bool) -> bool:
         return False
 
 
+def _deletable(project: Project, storage: Remote, path: str) -> dict[str, str]:
+    """Return the SHA-256 of the files of the latest snapshot, or the copy of upstream packages, `path` that a repair
+    deletes when the storage lost them, by path in the storage, as its manifest, or its metadata, says: not the
+    metadata of the latest snapshot of a cumulative stage, the only ones of its older versions, which the next
+    publication reads, to restore rather than delete.
+    """
+    if path.startswith(PUBLISHED):
+        root, manifest = trees.read_tree(storage, path, trusted=project.signer or dev_signer(project))
+        stage = project.config.publish.stages.get(path.split("/")[-2]) if path.startswith("repos/") else None
+        cumulative = bool(stage and stage.retention)
+        return {f"{root}/{n}": d for n, d in manifest.items() if not (cumulative and "/repodata/" in f"/{n}")}
+    return {f"{path}/{name}": digest for digest, name in _entries(storage, path).items()}
+
+
 def repair(
     project: Project, storage: Remote, problems: list[Problem], *, unreadable: bool = False
 ) -> tuple[list[str], list[str]]:
@@ -306,15 +320,16 @@ def repair(
     those removed, the storage having lost them, see remote.lost(): the trees with a trusted manifest, and the source
     archives; the others, untrusted or published, are left, to remove or publish again, and so are those which only
     could not be read, but with `unreadable` those the storage fails to give while it answers about them. Of a
-    compiler cache, or of a copy of the upstream packages, only the files lost are, for the next push, or publication,
-    to upload them again.
+    compiler cache, of a copy of the upstream packages, or of a latest snapshot, only the files lost are, for the next
+    push, or publication, to upload them again, rather than copy those of the storage: not of a dated snapshot, which
+    nothing writes again.
     """
     sent, removed = [], []
     for problem in problems:
-        if problem.path.startswith(PUBLISHED) or not problem.files:
+        if not problem.files or (problem.path.startswith(PUBLISHED) and not problem.path.endswith("/latest")):
             continue
-        if problem.path.startswith(tuple(_COPIES)):
-            digests = {f"{problem.path}/{name}": digest for digest, name in _entries(storage, problem.path).items()}
+        if problem.path.startswith((*_COPIES, *PUBLISHED)):
+            digests = _deletable(project, storage, problem.path)
             lost = [f for f in problem.files if f in digests and _lost(storage, f, digests[f], unreadable=unreadable)]
             remote.delete(storage, lost)
             if len(lost) == len(problem.files):  # repaired only once all are

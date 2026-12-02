@@ -116,7 +116,8 @@ def verify(
     if left := len(problems) - len(sent) - len(removed):
         console.print(
             f"{left} not repaired. What to do depends on the kind of problem, shown above:\n"
-            "  published snapshot: run xcraft publish again to restore missing files; as a last resort, remove it\n"
+            "  published snapshot: run xcraft publish again for a latest one; as a last resort, remove a dated one\n"
+            "  metadata of the latest snapshot of a cumulative stage: restore them by hand, from a copy like a mirror\n"
             "  no manifest: push again, or run xcraft prune\n"
             "  upstream copy or compiler cache: run xcraft push upstream or xcraft push ccache\n"
             "  not signed by a trusted key: check the trusted_keys of the remote\n"
