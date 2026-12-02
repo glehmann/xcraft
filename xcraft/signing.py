@@ -245,7 +245,7 @@ def repo_keys(project: Project) -> list[str]:
     return sorted({key for repo in project.config.repos.values() for key in (repo.gpgkey or "").split()})
 
 
-def _fingerprints(key: Path, work: Path) -> set[str]:
+def key_fingerprints(key: Path, work: Path) -> set[str]:
     """Return the fingerprints of the primary keys of the file `key`, read by gpg in a keyring of `work`."""
     (home := work / "gnupg").mkdir(mode=0o700, exist_ok=True)
     try:
@@ -274,11 +274,11 @@ def key_paths(project: Project, work: Path) -> list[str]:
             continue
         key = work / f"key-{i}.asc"
         cached = project.state / "cache/keys" / hashlib.sha256(url.encode()).hexdigest()
-        if cached.exists() and (found := _fingerprints(cached, work)) and not found - pinned[url]:
+        if cached.exists() and (found := key_fingerprints(cached, work)) and not found - pinned[url]:
             shutil.copyfile(cached, key)
         else:
             process.download(url, key)
-            if not (found := _fingerprints(key, work)) or found - pinned[url]:
+            if not (found := key_fingerprints(key, work)) or found - pinned[url]:
                 keys = ", ".join(sorted(found)) or "none"
                 msg = f"{url} gives the keys {keys}, not those of fingerprints in xcraft.toml"
                 raise SigningError(msg)

@@ -70,6 +70,7 @@ from xcraft.signing import (
     key_signer,
     release_signer,
     signed_by,
+    signer_key_file,
 )
 from xcraft.storage import pages, remote, trees
 
@@ -694,6 +695,41 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
     assert "withdrawn from" in output
     assert _versions(storage, latest) == ["1.2", "1.2.9"]
     spec.write_text(noarch)
+    # signed by another key since, like after a rotation: the latest snapshot keeps the key of its older versions, for
+    # the hosts to install them, under its fingerprint
+    other = create_dev_key(project, "Other")
+    config = root / "xcraft.toml"
+    trusting = config.read_text()
+    config.write_text(trusting.replace('trusted_keys = ["', f'trusted_keys = ["{other.key}", "'))
+    storage = Project.find().config.remote["main"]
+    # from its dated snapshot when the latest one has it not, lost by the storage, or replaced by a publication
+    # interrupted
+    remote.delete(storage, [f"{latest}/{KEY_FILE}"])
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--dev-key")
+    assert code == 0, output
+    assert _versions(storage, latest) == ["1.2", "1.2.9", "1.3"]
+    rotated = signer_key_file(signer.key)
+    assert rotated in trees.read_manifest(storage, latest, trusted=other)
+    assert remote.download(storage, f"{latest}/{rotated}", root / rotated)
+    assert (root / rotated).read_text() == signer.public_key()
+    (repo,) = [f for f in remote.listing(storage, f"{latest}/") if f.endswith(".repo")]
+    assert remote.download(storage, f"{latest}/{repo}", root / repo)
+    assert f"/{latest}/{rotated}" in (root / repo).read_text()
+    # until the last time it left, when signed by it again, then by another key again; from its dated snapshot when
+    # the latest one has other contents under its name
+    assert trees.download_tree(storage, upload.inputs_tree(latest), root / "rotated", trusted=other)
+    first = upload.SnapshotInputs.model_validate_json((root / "rotated" / upload.INPUTS).read_bytes())
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
+    assert code == 0, output
+    (root / "other.asc").write_text(other.public_key())
+    remote.upload(storage, f"{latest}/{KEY_FILE}", root / "other.asc")
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--dev-key")
+    assert code == 0, output
+    assert trees.download_tree(storage, upload.inputs_tree(latest), root / "again", trusted=other)
+    again = upload.SnapshotInputs.model_validate_json((root / "again" / upload.INPUTS).read_bytes())
+    assert again.retired[rotated] > first.retired[rotated]
+    assert remote.download(storage, f"{latest}/{rotated}", root / rotated)
+    assert (root / rotated).read_text() == signer.public_key()
     # nor when the metadata of the packages it publishes cannot be read, lost by the storage once uploaded: the
     # publication fails, rather than a latest snapshot whose metadata miss them
     read = upload.published_packages
@@ -712,7 +748,7 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
         code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
     assert code == 1
     assert "whose repositories would miss them" in " ".join(output.split())
-    assert _versions(storage, latest) == ["1.2", "1.2.9"]
+    assert _versions(storage, latest) == ["1.2", "1.2.9", "1.3"]
     spec.write_text(spec.read_text().replace("Version: 1.3.1", "Version: 1.3"))
     # nor when the metadata of an older version cannot be read: the publication fails
     primary = next(
@@ -727,9 +763,9 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
     assert trees.download_tree(storage, upload.inputs_tree(latest), root / "failed")
     inputs = upload.SnapshotInputs.model_validate_json((root / "failed" / upload.INPUTS).read_bytes())
     remote.delete(storage, [f"{latest}/{trees.MANIFEST}"])
+    config.write_text(trusting)
     with project.tmp_dir("inputs") as work:
         (work / upload.INPUTS).write_text(inputs.model_dump_json())
-        other = create_dev_key(project, "Other")
         trees.upload_tree(storage, upload.inputs_tree(latest), work, [upload.INPUTS], signer=other)
     trees.forget()
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)

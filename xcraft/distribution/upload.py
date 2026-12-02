@@ -35,7 +35,7 @@ from xcraft.distribution.publish import (
 )
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import INTERNAL
-from xcraft.signing import KEY_FILE, Signer, key_signer, repo_keys
+from xcraft.signing import KEY_FILE, Signer, key_fingerprints, key_signer, repo_keys, signer_key_file
 from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
@@ -67,6 +67,8 @@ class SnapshotInputs(BaseModel):
     """The name of the dated snapshot of a cumulative stage, whose latest one has the older versions too."""
     left: dict[str, str] = {}
     """When each older version of the latest snapshot of a cumulative stage left it, by path."""
+    retired: dict[str, str] = {}
+    """When each public key the latest snapshot of a cumulative stage keeps for its older versions left it, by path."""
 
 
 def inputs_tree(latest: str) -> str:
@@ -383,13 +385,20 @@ class Uploader:
         manifest: dict[str, str],
         snapshot: str | None = None,
         left: dict[str, str] | None = None,
+        retired: dict[str, str] | None = None,
     ) -> None:
         """Write what the latest snapshot `latest` was made from: its input `keys`, its `manifest`, and the commit;
-        of a cumulative stage, its dated `snapshot`, and the day each older version `left` it.
+        of a cumulative stage, its dated `snapshot`, the day each older version `left` it, and each key kept for them
+        `retired`.
         """
         with self.project.tmp_dir("snapshot-inputs") as work:
             inputs = SnapshotInputs(
-                keys=keys, files=manifest, commit=branches.commit(self.project), snapshot=snapshot, left=left or {}
+                keys=keys,
+                files=manifest,
+                commit=branches.commit(self.project),
+                snapshot=snapshot,
+                left=left or {},
+                retired=retired or {},
             )
             (work / INPUTS).write_text(inputs.model_dump_json())
             trees.upload_tree(self.storage, inputs_tree(latest), work, [INPUTS], signer=self._signing)
@@ -482,7 +491,7 @@ class Uploader:
         than the version of the snapshot, which the hosts would install rather than it.
         """
         latest, now = snapshot_tree(self.project, "repos", "latest"), datetime.now(UTC).replace(microsecond=0)
-        listed_before, history, complete = self._previous(latest)
+        listed_before, inputs, complete = self._previous(latest)
         previous = self._stored(latest, listed_before)
         known = published_packages(self.project, self.storage, self.signer, latest, previous)[0] if previous else {}
         new = published_packages(self.project, self.storage, self.signer, tree)[0]
@@ -493,7 +502,7 @@ class Uploader:
         olds = {f: d for f, d in previous.items() if f.endswith(".rpm") and f not in manifest}
         _check_read(olds, known, latest, "whose older versions would be lost")
         older = _not_newer({f: known[d][0] for f, d in olds.items()}, entries, latest)
-        left = {f: datetime.fromisoformat(history[f]) if f in history else now for f in older}
+        left = {f: datetime.fromisoformat(inputs.left[f]) if f in inputs.left else now for f in older}
         current = {(f.rsplit("/", 1)[0], *_name_arch(e)) for f, e in entries.items() if not _source(f)}
 
         def keep(excluded: set[str]) -> set[str]:
@@ -534,7 +543,12 @@ class Uploader:
                 for path in (work / repo / "repodata").glob("*"):
                     files[f"{repo}/repodata/{path.name}"] = sha256_of(path)
                     sources[f"{repo}/repodata/{path.name}"] = path
-            for file, text in self._latest_repo_files(manifest).items():
+            olds, written, retired = self._older_keys(
+                latest, listed_before, manifest, inputs, [left[f] for f in kept], now, work
+            )
+            files |= olds
+            sources |= written
+            for file, text in self._latest_repo_files(manifest, list(olds)).items():
                 (work / file).write_text(text)
                 files[file], sources[file] = sha256_of(work / file), work / file
             # without its manifest while it changes, see _upload()
@@ -542,7 +556,7 @@ class Uploader:
             # all of them, after a publication interrupted, which may have written some already
             changed = {f: sources[f] for f in files if previous.get(f) != files[f] or (f in sources and not complete)}
             self._write(latest, files, changed, on_line, lingering=_metadata(previous))
-        self._write_inputs(latest, keys, files, name, {f: left[f].isoformat() for f in sorted(kept)})
+        self._write_inputs(latest, keys, files, name, {f: left[f].isoformat() for f in sorted(kept)}, retired)
 
     def _intact(
         self, tree: str, keep: Callable[[set[str]], set[str]], digests: dict[str, str], *, complete: bool
@@ -574,31 +588,72 @@ class Uploader:
             warn(f"replaced in {tree} by a publication interrupted, dropped: {escape(', '.join(sorted(found)))}")
         return found
 
-    def _latest_repo_files(self, manifest: dict[str, str]) -> dict[str, str]:
+    def _latest_repo_files(self, manifest: dict[str, str], older_keys: list[str] | None = None) -> dict[str, str]:
         """Return the .repo files of the latest snapshot of repositories, made from the snapshot of `manifest`: of its
-        own repositories, which follow the stage, rather than those of the snapshot, copied.
+        own repositories, which follow the stage, rather than those of the snapshot, copied; trusting the keys of its
+        older versions too, `older_keys`, by path.
         """
         platforms = [p for p in self.project.all_platforms() if repo_file(p) in manifest]
-        return _repo_files(platforms, self.storage, "latest", _key_files(list(manifest)), keep=self.dev)
+        keys = sorted({*_key_files(list(manifest)), *(older_keys or [])})
+        return _repo_files(platforms, self.storage, "latest", keys, keep=self.dev)
 
-    def _previous(self, latest: str) -> tuple[dict[str, str], dict[str, str], bool]:
-        """Return the manifest of the latest snapshot `latest` of a cumulative stage, when its older versions left it,
-        and whether it is complete: otherwise, the manifest of what it was made from, without its own while it
-        changes, or after a publication interrupted then.
+    def _older_keys(
+        self,
+        latest: str,
+        previous: dict[str, str],
+        manifest: dict[str, str],
+        inputs: SnapshotInputs,
+        left: list[datetime],
+        now: datetime,
+        work: Path,
+    ) -> tuple[dict[str, str], dict[str, Path], dict[str, str]]:
+        """Return the public keys of the previous latest snapshot `latest` of a cumulative stage, with its `previous`
+        manifest, made from `inputs`, that the snapshot of `manifest` has not, kept for its older versions, which left
+        it on the days `left`: those which left it, when `inputs` say, or now, after one of them did, as the packages
+        they sign left it then at the latest. By path, with their SHA-256, the files written in `work`, and when they
+        left.
+
+        The key of the signer of the previous snapshot, KEY_FILE, which the new one replaces, is kept by its
+        fingerprint, see signer_key_file(): from its dated snapshot when a publication interrupted replaced it in
+        `latest`, or the storage lost it. It raises when a key kept is not the one of `previous`, before `latest`
+        changes.
+        """
+        kept, written, dates = {}, {}, {}
+        for f in _key_files(list(previous)):
+            date = datetime.fromisoformat(inputs.retired[f]) if f in inputs.retired else now
+            if not any(d <= date for d in left) or manifest.get(f) == previous[f]:
+                continue
+            dated = [snapshot_tree(self.project, "repos", inputs.snapshot)] if f == KEY_FILE and inputs.snapshot else []
+            if not any(
+                remote.download(self.storage, f"{tree}/{f}", work / f) and sha256_of(work / f) == previous[f]
+                for tree in [latest, *dated]
+            ):
+                msg = f"{latest}/{f}, a key of its older versions, is lost{', nor in its dated snapshot' * bool(dated)}"
+                raise BuildError(msg)
+            name = signer_key_file(min(key_fingerprints(work / f, work))) if f == KEY_FILE else f
+            written[name] = (work / f).rename(work / name)
+            if name not in manifest:  # retired again, by its fingerprint and as KEY_FILE: the latest date
+                kept[name], dates[name] = previous[f], max(dates.get(name, ""), date.isoformat())
+        return kept, {f: path for f, path in written.items() if f in kept}, dates
+
+    def _previous(self, latest: str) -> tuple[dict[str, str], SnapshotInputs, bool]:
+        """Return the manifest of the latest snapshot `latest` of a cumulative stage, what it was made from, and whether
+        it is complete: otherwise, the manifest of what it was made from, without its own while it changes, or after a
+        publication interrupted then.
 
         It raises when it, or what it was made from, has a manifest no key trusted signs: its older versions would be
         lost.
         """
         inputs = self._read_inputs(latest)
         if manifest := trees.read_manifest(self.storage, latest, trusted=self._trusted):
-            return manifest, inputs.left if inputs else {}, True
+            return manifest, inputs or SnapshotInputs(keys={}, files={}), True
         if inputs:
-            return inputs.files, inputs.left, False
+            return inputs.files, inputs, False
         for tree in (latest, inputs_tree(latest)):
             if remote.exists(self.storage, f"{tree}/{trees.MANIFEST}"):
                 msg = f"{tree} has a manifest no trusted key signs: the older versions of {latest} would be lost"
                 raise BuildError(msg)
-        return {}, {}, True
+        return {}, SnapshotInputs(keys={}, files={}), True
 
     def upload_snapshot(
         self,
