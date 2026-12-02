@@ -1,17 +1,18 @@
 """The copy of the latest snapshots of a stage, for the mirrors to sync from, see docs/publishing-layout-design.md.
 
-The copy has the paths of the storage, `<dir>/<kind>/<release>/<stage>/latest`, each a symlink to a version of its
-own, `.latest-<generation>`, made from the public endpoint of the storage, its signed manifest checked first, then
-switched at once: an rsync session sees one complete tree. A file has the date of the storage, its Last-Modified, and
-fixed modes, so a copy made again from scratch is the same for rsync, which compares sizes and dates: the mirrors
-transfer nothing again. A file of the previous version, of the same path, SHA-256, checked again, and date, is hard
-linked rather than downloaded.
+The copy has the paths of the storage, `<dir>/<kind>/<release>/<stage>/latest`, each a symlink to a version of its own,
+`.latest-<generation>`, or `.latest-<generation>-<n>` when made again, made from the public endpoint of the storage, its
+signed manifest checked first, then switched at once: an rsync session sees one complete tree. A file has the date of
+the storage, its Last-Modified, and fixed modes, so a copy made again from scratch is the same for rsync, which compares
+sizes and dates: the mirrors transfer nothing again. A file of the previous version, of the same path, SHA-256, checked
+again, and date, is hard linked rather than downloaded.
 """
 
 from __future__ import annotations
 
 import contextlib
 import fcntl
+import itertools
 import os
 import shutil
 from typing import TYPE_CHECKING, NoReturn
@@ -78,10 +79,12 @@ def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> boo
             msg = f"{tree}/{trees.MANIFEST} is not signed by a trusted key: its copy is left as it is"
             raise BuildError(msg)
         return False
-    version = link.parent / f"{_VERSION}{trees.generation(tree, files).rsplit('/', 1)[1]}"
     previous = _local(storage, tree, link, trusted)
-    if previous and previous[1] == files and link.resolve() == version.resolve():  # its manifest checked too
+    if previous and previous[1] == files:  # its manifest checked too
         return False
+    # another directory than the one of the same generation, without its manifest, which rsync sessions may read
+    name = f"{_VERSION}{trees.generation(tree, files).rsplit('/', 1)[1]}"
+    version = next(v for i in itertools.count() if not (v := link.parent / (f"{name}-{i}" if i else name)).exists())
     sources = {f: f"{root}/{f}" for f in files}
     with thread_pool(remote.REQUESTS) as pool:
         dates = dict(zip(sources, pool.map(lambda f: remote.modified(storage, sources[f]), sources), strict=True))
@@ -110,18 +113,17 @@ def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> boo
         shutil.rmtree(part)
         msg = f"{tree} was published again while it was copied: run again"
         raise BuildError(msg)
-    _switch(link, part, version, previous[0] if previous else None)
+    _switch(link, part, version)
     return True
 
 
-def _switch(link: Path, part: Path, version: Path, previous: Path | None) -> None:
-    """Make the copy `part` the version `version` of the latest snapshot at `link`, switched at once, then remove the
-    versions but the `previous` one: an rsync session may read it still.
+def _switch(link: Path, part: Path, version: Path) -> None:
+    """Make the copy `part` the version `version` of the latest snapshot at `link`, a new directory, switched at once,
+    then remove the versions but the one `link` was: an rsync session may read it still.
     """
     for directory in [part, *(p for p in part.rglob("*") if p.is_dir())]:
         directory.chmod(0o755)
-    if version.exists():
-        shutil.rmtree(version)
+    previous = link.resolve() if link.is_symlink() else None
     part.rename(version)
     (swap := link.with_name(f"{link.name}.new")).unlink(missing_ok=True)
     swap.symlink_to(version.name)
