@@ -122,8 +122,8 @@ build of the main branch, cached or fetched from the remote storage, in the imag
 it reuses it, as `xcraft reuse` would, and its new build is dropped: those built against it keep theirs too, unless they
 changed otherwise. A reuse accepted with the new build ends, as its release is another: the package is built and
 compared. The same, for two builds, is the same packages, with the same files, by their paths, digests, modes, owners,
-groups, flags and link targets, not their times, and the same groups of hard links, the same dependencies, with the
-release of the build replaced in those
+groups, flags, link targets and languages, not their times, and the same groups of hard links, the same dependencies,
+with the release of the build replaced in those
 on its own packages, but the requirements rpm adds for a `~` or a `^` in a release, and the same scriptlets and
 triggers, with the release replaced in the name-version-releases of its packages and in the triggers on them, see
 `buildenv/scripts/same.py`: a build environment and specs making the same files whatever the release, like
