@@ -48,7 +48,7 @@ from xcraft.builds import buildid
 from xcraft.builds.cache import BuildError
 from xcraft.distribution import metalink, mirror, prune, upload, upstream_signed
 from xcraft.distribution import publish as publisher
-from xcraft.distribution.iso import iso_name, iso_path, push_isos, pushed_isos
+from xcraft.distribution.iso import iso_inputs, iso_name, iso_path, push_isos, pushed_isos
 from xcraft.process import sha256_of
 from xcraft.project import Project, Remote, Retention
 from xcraft.signing import (
@@ -1066,7 +1066,15 @@ def should_publish_the_inputs_of_netinstall_isos_without_the_others(root: Path, 
     upload.Uploader(project, storage, signer, build=False).upload_isos(snapshot, "netinstall")()
     inputs = upload.inputs_tree(f"isos/9.0/{project.config.publish.stage}/latest")
     assert trees.download_tree(storage, inputs, tmp_path / "inputs")
-    assert upload.SnapshotInputs.model_validate_json((tmp_path / "inputs" / upload.INPUTS).read_bytes()).keys
+    # of the ISO published only
+    keys = upload.SnapshotInputs.model_validate_json((tmp_path / "inputs" / upload.INPUTS).read_bytes()).keys
+    assert keys == {f"{ARCH}/netinstall": iso_inputs(project, signer=signer)[f"{ARCH}/netinstall"]}
+    # of dev mode, whose ISOs keep the signatures of the builds: not republished as those of final mode
+    full = snapshot / "iso" / iso_name(project, netinstall=False, signer=signer)
+    shutil.copy2(image, full)
+    upload.Uploader(project, storage, signer, build=False, dev=True).upload_isos(snapshot, "dev", dev="pr7")()
+    final = upload.Uploader(project, storage, signer, build=False)
+    assert not final.republish([project], only="isos", isos=[project])
 
 
 def should_number_iso_snapshots_by_stage(root: Path, tmp_path: Path) -> None:

@@ -137,14 +137,12 @@ def iso_key(
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
-def iso_inputs(project: Project, *, signer: Signer | None) -> dict[str, str]:
-    """Return the keys of the full and netinstall ISOs of the checkout, by architecture and variant."""
-    return {
-        f"{project.arch}/{'netinstall' if netinstall else 'full'}": iso_key(
-            project, netinstall=netinstall, volid=None, signer=signer
-        )
-        for netinstall in (False, True)
-    }
+def iso_inputs(project: Project, *, signer: Signer | None, dev: str | None = None) -> dict[str, str]:
+    """Return the keys of the full and netinstall ISOs of a snapshot of the checkout, by architecture and variant: of
+    dev mode with the development builds `dev`, see _snapshot_iso_keys().
+    """
+    full, netinstall = _snapshot_iso_keys(project, signer=signer, dev=dev)
+    return {f"{project.arch}/full": full, f"{project.arch}/netinstall": netinstall}
 
 
 def iso_id(project: Project, *, signer: Signer | None) -> str:

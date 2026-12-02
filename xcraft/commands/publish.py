@@ -261,7 +261,7 @@ def _publish(  # noqa: C901, PLR0912
                 write_snapshot_files(built, dest, uploader.storage, name, keep=dev is not None)
                 latest.append(uploader.upload_snapshot(built, dest, name, stored=stored))
             if with_isos:
-                latest.append(uploader.upload_isos(dest, name, stored=isos))
+                latest.append(uploader.upload_isos(dest, name, stored=isos, dev=dev))
             # once all the dated snapshots are: a failure before leaves all the latest ones as they were
             for make in latest:
                 make()
