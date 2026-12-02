@@ -625,10 +625,22 @@ class _Assembler:
                     localrepo.link(rpm, self.dest / repo / rpm.name)
             added = [f"{repo}/{rpms[name]}" for name in missing if name not in unsigned]
         if self.with_sources:
+            # as the metadata of the packages added say, those signed again too
+            added_digests = {
+                name: stored.digest for name in names if (stored := self.stored.get(repo, {}).get(rpms[name]))
+            }
             srpms = {
                 name: repodata.sourcerpm(self.known[digest][0])
                 for name in names
-                if (digest := locked[name].sha256) in self.known
+                if (digest := added_digests.get(name, locked[name].sha256)) in self.known
+            }
+            # or else as the headers of those put in the snapshot say, signed again here too
+            srpms |= {
+                name: srpm
+                for name in names
+                if name not in srpms
+                and (rpm := self.dest / repo / rpms[name]).is_file()
+                and (srpm := localrepo.rpm_header(rpm).get("sourcerpm"))
             }
             with activity(f"getting their sources, for {source}", log=True) as on_line:
                 srpms |= _srpm_names(project, [name for name in names if not srpms.get(name)])

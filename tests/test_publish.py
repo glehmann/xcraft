@@ -123,7 +123,9 @@ def should_copy_pushed_isos_to_snapshots_rather_than_upload_them(
     assert sums.read_text() == f"{sha256_of(image)}  {published.name}\n"
 
 
-def should_publish_dated_and_latest_snapshots_of_all_architectures(root: Path, tmp_path: Path) -> None:
+def should_publish_dated_and_latest_snapshots_of_all_architectures(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     arches = list(ARCHES.values())
     platforms = ", ".join(f'"{p}"' for p in ARCHES)
     (root / "xcraft.toml").write_text(
@@ -183,6 +185,18 @@ def should_publish_dated_and_latest_snapshots_of_all_architectures(root: Path, t
     # do not have, but the upstream copy
     shutil.rmtree(root / ".xcraft/cache/rpms")
     code, output = xcraft("publish", "--local")
+    assert code == 0, output
+    # with the source packages their headers say, rather than those of the repositories, which may have dropped them
+
+    def dropped(project: Project, names: list[str]) -> dict[str, str]:
+        if names:
+            msg = f"no source package for: {', '.join(names)}"
+            raise BuildError(msg)
+        return {}
+
+    with monkeypatch.context() as patch:
+        patch.setattr("xcraft.distribution.publish._srpm_names", dropped)
+        code, output = xcraft("publish", "repos", "--local")
     assert code == 0, output
     assert sorted(p.name for p in (root / ".xcraft/publish/base").iterdir()) == ["Source", ARCH]
     if len(arches) > 1:
@@ -1412,7 +1426,9 @@ def should_publish_pull_requests_to_a_stage_of_their_own(
 
 
 @needs_gpg
-def should_sign_upstream_packages_once_in_final_mode(root: Path, tmp_path: Path) -> None:
+def should_sign_upstream_packages_once_in_final_mode(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     stage = f"signed-{secrets.token_hex(4)}"
     # an upstream package for the hosts, and an extra one, unsigned
     extra = TOYS / ARCH / f"toyarch-1-1.{os.uname().machine}.rpm"  # installable on the platform
@@ -1435,11 +1451,21 @@ def should_sign_upstream_packages_once_in_final_mode(root: Path, tmp_path: Path)
     check_signatures(Project.find(), tmp_path, upstream, what="upstream", public_key=signer.public_key())
     copies = remote.listing(storage, f".xcraft/upstream-signed/{signer.key}/{ARCH}/")
     assert any(f.endswith(".rpm") for f in copies)
-    # signed once: another snapshot copies them, even without the cache
+    # signed once: another snapshot copies them, even without the cache, with the source packages their metadata say,
+    # rather than those of the repositories, which may have dropped them
     shutil.rmtree(root / ".xcraft/cache/upstream-signed", ignore_errors=True)  # signed here, or by another test
     spec = root / "base/trivial/trivial.spec"
     spec.write_text(spec.read_text().replace('echo "hello"', 'echo "hello, signed upstream"'))
-    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
+
+    def dropped(project: Project, names: list[str]) -> dict[str, str]:
+        if names:
+            msg = f"no source package for: {', '.join(names)}"
+            raise BuildError(msg)
+        return {}
+
+    with monkeypatch.context() as patch:
+        patch.setattr("xcraft.distribution.publish._srpm_names", dropped)
+        code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
     assert code == 0, output
     assert not (root / ".xcraft/cache/upstream-signed").exists()  # none signed again
     assert remote.listing(storage, f".xcraft/upstream-signed/{signer.key}/{ARCH}/") == copies
