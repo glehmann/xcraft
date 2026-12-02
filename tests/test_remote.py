@@ -397,6 +397,27 @@ def should_tell_the_missing_files_of_the_trees_updated_in_place(
     assert remote.exists(storage, f"{cumulative}/{names[1]}")
 
 
+def should_trust_only_the_signed_metadata_of_the_copies_signed_again(
+    root: Path, tmp_path: Path, build_signer: tuple[str, Path]
+) -> None:
+    storage, build = _check_storage(root, build_signer), Signer(*build_signer)
+    (tmp_path / "key.asc").write_text(build.public_key())
+    remote.upload(storage, f"{trees.KEYS}/{build.key}.asc", tmp_path / "key.asc")
+    # of a trusted key, but without the signature of its repomd.xml, its metadata list a package of other contents,
+    # not deleted for it
+    name, signed, pkgid = "a.rpm", f"{upstream_signed.PREFIX}/{build.key}/{ARCH}", "0" * 64
+    primary = f'<package><checksum type="sha256" pkgid="YES">{pkgid}</checksum><location href="{name}"/></package>'
+    other = f'<package pkgid="{pkgid}"></package>'
+    repodata.write(tmp_path, {name: (primary, other, other)})
+    for f in (tmp_path / "repodata").iterdir():
+        remote.upload(storage, f"{signed}/repodata/{f.name}", f)
+    (tmp_path / name).write_text("other")
+    remote.upload(storage, f"{signed}/{name}", tmp_path / name)
+    code, output = xcraft("verify", "--remote", "check", "--fix")
+    assert code == 0, output
+    assert remote.exists(storage, f"{signed}/{name}")
+
+
 def should_verify_with_the_keys_the_reads_of_the_storage_trust(
     root: Path, tmp_path: Path, build_signer: tuple[str, Path]
 ) -> None:

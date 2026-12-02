@@ -44,7 +44,7 @@ def read(project: Project, storage: Remote, signer: Signer, work: Path) -> tuple
     by SHA-256, read in `work`, and the paths of their metadata files: their metadata is signed by `signer` too, as
     the bucket is not, see upstream_copy.read(). Not of the copies the storage lost, to sign again.
     """
-    entries, hrefs = upstream_copy.read(storage, project.arch, work, _prefix(signer), signer)
+    entries, hrefs = upstream_copy.read(storage, project.arch, work, _prefix(signer), (signer.key, signer.public_key()))
     stored = set(remote.listing(storage, f"{_prefix(signer)}/{project.arch}/")) if entries else set()
     return {d: e for d, e in entries.items() if repodata.location(e) in stored}, hrefs
 

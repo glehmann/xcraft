@@ -63,12 +63,12 @@ def repo_file(project: Project, directory: str = "") -> str:
 
 
 def read(
-    storage: Remote, directory: str, work: Path, prefix: str = PREFIX, signer: Signer | None = None
+    storage: Remote, directory: str, work: Path, prefix: str = PREFIX, signer: tuple[str, str] | None = None
 ) -> tuple[dict[str, Entry], list[str]]:
     """Return the metadata entries of the packages of the copy `directory`, by SHA-256, read in `work`, and the paths
     of its metadata files: nothing without metadata. Of another copy than the upstream one, under `prefix`, whose
-    metadata is signed by `signer`, if given: none of its entries without a signature, as made before they were, and
-    an error with another one.
+    metadata is signed by `signer`, if given, as its fingerprint and public key: none of its entries without a
+    signature, as made before they were, and an error with another one.
     """
     prefix = f"{prefix}/{directory}"
     repomd = work / "repodata/repomd.xml"
@@ -83,8 +83,8 @@ def read(
         signature = repomd.with_name("repomd.xml.asc")
         if not remote.download(storage, f"{prefix}/repodata/repomd.xml.asc", signature):
             return {}, hrefs
-        if not signing.signed_by(signer.public_key(), signer.key, repomd, signature):
-            msg = f"{prefix}/repodata/repomd.xml is not signed by {signer.key}"
+        if not signing.signed_by(signer[1], signer[0], repomd, signature):
+            msg = f"{prefix}/repodata/repomd.xml is not signed by {signer[0]}"
             raise UpstreamError(msg)
     with thread_pool(remote.REQUESTS) as pool:
         if not all(pool.map(lambda href: remote.download(storage, f"{prefix}/{href}", work / href), hrefs)):

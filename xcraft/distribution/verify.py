@@ -138,13 +138,24 @@ def _without_manifest(files: dict[str, remote.Entry], under: list[str], since: d
     )
 
 
-def _entries(storage: Remote, directory: str) -> dict[str, str]:
+def _entries(project: Project, storage: Remote, directory: str) -> dict[str, str]:
     """Return the packages of the copy `directory`, by SHA-256, with their paths in it, as its metadata says: that they
-    are as copied, which nothing signs.
+    are as copied, which nothing signs, but for the copies signed again, whose metadata are signed by the key they are
+    under, which must be a trusted key of the storage, or the developer's.
     """
     prefix, name = directory.rsplit("/", 1)
+    signer = None
+    if prefix.startswith(f"{upstream_signed.PREFIX}/"):
+        fingerprint, own = prefix.rsplit("/", 1)[1], project.signer or dev_signer(project)
+        if own and own.key == fingerprint:
+            signer = (fingerprint, own.public_key())
+        elif fingerprint in storage.trusted_keys and (key := trees.public_key(storage, fingerprint)):
+            signer = (fingerprint, key)
+        else:
+            msg = f"{directory}: its metadata are not signed by a trusted key"
+            raise upstream_copy.UpstreamError(msg)
     with tempfile.TemporaryDirectory(prefix="xcraft-copy-") as tmp:
-        entries = upstream_copy.read(storage, name, Path(tmp), prefix)[0]
+        entries = upstream_copy.read(storage, name, Path(tmp), prefix, signer)[0]
     return {digest: repodata.location(entry) for digest, entry in entries.items()}
 
 
@@ -200,7 +211,7 @@ def plan(
                 problems.append(Problem(directory, "no repodata/repomd.xml: lost, its packages cannot be checked"))
             continue
         try:
-            copied = {f"{directory}/{name}": digest for digest, name in _entries(storage, directory).items()}
+            copied = {f"{directory}/{name}": digest for digest, name in _entries(project, storage, directory).items()}
         except (upstream_copy.UpstreamError, remote.RemoteError) as e:
             problems.append(Problem(directory, str(e)))
             continue
@@ -310,7 +321,7 @@ def _deletable(project: Project, storage: Remote, path: str) -> dict[str, str]:
         stage = project.config.publish.stages.get(path.split("/")[-2]) if path.startswith("repos/") else None
         cumulative = bool(stage and stage.retention)
         return {f"{root}/{n}": d for n, d in manifest.items() if not (cumulative and "/repodata/" in f"/{n}")}
-    return {f"{path}/{name}": digest for digest, name in _entries(storage, path).items()}
+    return {f"{path}/{name}": digest for digest, name in _entries(project, storage, path).items()}
 
 
 def repair(
