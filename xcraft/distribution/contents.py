@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from xcraft import process
 from xcraft.buildenv import resolution
+from xcraft.buildenv.localrepo import extra_rpms, rpm_header
 from xcraft.buildenv.lock import cached_lock
 from xcraft.builds import buildkey
 from xcraft.builds.cache import release_suffix
@@ -80,7 +81,8 @@ class Change(BaseModel):
 
 def contents(project: Project, keys: dict[str, str] | None = None) -> Contents:
     """Return the contents of the snapshot of the platform of `project`, prepared, of our builds of `keys`, or else of
-    the final ones: without the release suffixes of the development builds, as once on the main branch.
+    the final ones: without the release suffixes of the development builds, as once on the main branch. The extra
+    upstream RPMs are in base, without their source packages, which it does not have.
     """
     resolved, lock = resolution.resolve(project), cached_lock(project)
     keys = keys or dev_keys(project, None, buildkey.directories(project))[0]
@@ -97,18 +99,25 @@ def contents(project: Project, keys: dict[str, str] | None = None) -> Contents:
         sources[name] = Entry(evr=package.suffixed(evr, evr, suffix), arch="src", source=name, ours=True)
     for name, pin in lock.binaries.get(project.arch, {}).items():
         binaries.setdefault(name, Entry(evr=pin.evr, arch=pin.arch, source=pin.source))
+    extras = {}  # in base, and the ISO made from it, without their source packages: but ours, of the same names
+    for h in map(rpm_header, extra_rpms(project)):
+        if not (h["name"] in binaries and binaries[h["name"]].ours):
+            epoch = f"{h['epoch']}:" if h.get("epoch", "0") != "0" else ""
+            source = h["sourcerpm"].rsplit("-", 2)[0]
+            extras[h["name"]] = Entry(evr=f"{epoch}{h['version']}-{h['release']}", arch=h["arch"], source=source)
+    published = binaries | extras
 
-    def binary_set(names: list[str]) -> dict[str, Entry]:
-        return {n: binaries[n] for n in sorted(names) if n in binaries and not n.endswith(DEBUG)}
+    def binary_set(names: list[str], packages: dict[str, Entry] = published) -> dict[str, Entry]:
+        return {n: packages[n] for n in sorted(names) if n in packages and not n.endswith(DEBUG)}
 
     def source_set(packages: dict[str, Entry]) -> dict[str, Entry]:
-        names = sorted({e.source for e in packages.values()})
+        names = sorted({e.source for n, e in packages.items() if e is not extras.get(n)})
         return {n: sources.get(n) or Entry(evr=lock.sources.get(n, ""), arch="src", source=n) for n in names}
 
-    base = binary_set([*(n for n, e in binaries.items() if e.ours), *lock.runtime.get(project.arch, [])])
+    base = binary_set([*(n for n, e in binaries.items() if e.ours), *extras, *lock.runtime.get(project.arch, [])])
     sets = {"base": base, "base/Source": source_set(base)}
-    if project.config.publish.build:
-        build = binary_set(build_dependencies(project))
+    if project.config.publish.build:  # of the pins, rather than the extra RPMs of base
+        build = binary_set(build_dependencies(project), binaries)
         sets |= {"build": build, "build/Source": source_set(build)}
     sets |= {name: binary_set(names) for name, names in resolved.sets.items()}
     return Contents(sets=sets, why=resolved.why)

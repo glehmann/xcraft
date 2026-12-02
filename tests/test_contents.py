@@ -7,9 +7,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import ARCH, TOML, commit_base, runner, xcraft
+from tests import ARCH, TOML, TOYS, commit_base, runner, xcraft
 from xcraft.__main__ import app
+from xcraft.buildenv import pinned
 from xcraft.distribution import contents
+from xcraft.process import sha256_of
+from xcraft.project import Project
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -24,16 +27,39 @@ def _requires(root: Path, name: str, requires: str) -> None:
 
 @pytest.mark.skipif(ARCH != "x86_64_v2", reason="the ISOs are for x86_64")
 def should_list_the_packages_of_the_hosts_and_the_iso(root: Path) -> None:
-    (root / "xcraft.toml").write_text(f"{TOML}{ISO}")
+    # with an extra upstream RPM, which base has without its source package
+    extra = TOYS / ARCH / "toyarch-1-1.x86_64.rpm"
+    (root / "xcraft.toml").write_text(
+        f'{TOML}{ISO}[extra_upstream.toyarch]\nurl = "{extra.as_uri()}"\nsha256 = "{sha256_of(extra)}"\n'
+    )
     code, output = xcraft("contents", "--set", "base")
     assert code == 0, output
     base = output.splitlines()
     # ours, with their final versions, and what the hosts need
     assert {"trivial-1.0-1+b1.xcpng8.99.noarch", "with-deps-1.0-1+b1.xcpng8.99.noarch"} <= set(base)
     assert any(line.startswith(("bash-", "bc-")) for line in base)
+    assert "toyarch-1-1.x86_64" in base
     assert not any("-debuginfo-" in line for line in base)
     sources = xcraft("contents", "--set", "base/Source")[1].splitlines()
     assert {"trivial-1.0-1+b1.xcpng8.99.src", "with-deps-1.0-1+b1.xcpng8.99.src"} <= set(sources)
+    assert not any(line.startswith("toyarch-") for line in sources)
+    # but that of a package of ours, which base has rather than an extra one of the same name
+    assert xcraft("build", "trivial")[0] == 0
+    (built,) = root.glob(f".xcraft/cache/builds/*/{ARCH}/trivial/*/RPMS/noarch/trivial-*.rpm")
+    with (root / "xcraft.toml").open("a") as config:
+        config.write(f'[extra_upstream.trivial]\nurl = "{built.as_uri()}"\nsha256 = "{sha256_of(built)}"\n')
+    sources = xcraft("contents", "--set", "base/Source")[1].splitlines()
+    assert {"trivial-1.0-1+b1.xcpng8.99.src", "with-deps-1.0-1+b1.xcpng8.99.src"} <= set(sources)
+    # and the build repository has the pinned packages, with their sources, rather than the extra ones
+    pin = pinned.pins(Project.find())["which"]
+    rpm = pinned.repository(Project.find(), ["which"]) / pinned.file_name("which", pin)
+    config = (root / "xcraft.toml").read_text()
+    (root / "xcraft.toml").write_text(
+        f'{config}[extra_upstream.which]\nurl = "{rpm.as_uri()}"\nsha256 = "{sha256_of(rpm)}"\n'
+    )
+    assert f"which-{pin.evr}.{pin.arch}" in xcraft("contents", "--set", "build")[1].splitlines()
+    assert f"{pin.source}-{pin.evr}.src" in xcraft("contents", "--set", "build/Source")[1].splitlines()
+    (root / "xcraft.toml").write_text(config)
     # the repository of the ISO and install.img, in base
     iso, image = (set(xcraft("contents", "--set", s)[1].splitlines()) for s in ("iso", "install.img"))
     assert any(line.startswith("bc-") for line in iso)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import struct
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -17,6 +18,13 @@ if TYPE_CHECKING:
 
     from xcraft.project import Project
     from xcraft.signing import Signer
+
+_LEAD = 96
+"""The size of the lead of an RPM, before its signature header."""
+_TAGS = {1000: "name", 1001: "version", 1002: "release", 1003: "epoch", 1022: "arch", 1044: "sourcerpm"}
+"""The tags of an RPM header rpm_header() reads, by number."""
+_INT32 = 4
+"""The type of the integers of an RPM header, like the epoch: the others it reads are strings."""
 
 # its own id in each project, {repo}, for its own metadata in the dnf cache the containers share: the builds do
 # not depend on it, nor their keys
@@ -91,6 +99,29 @@ def extra_rpms(project: Project) -> list[Path]:
             tmp.replace(rpm)
         rpms.append(rpm)
     return rpms
+
+
+def rpm_header(rpm: Path) -> dict[str, str]:
+    """Return the name, version, release, epoch, if any, architecture and source package of the RPM `rpm`, by tag
+    name, read from its header, natively.
+    """
+    with rpm.open("rb") as f:
+        f.seek(_LEAD)
+        for signature in (True, False):
+            magic, count, size = struct.unpack(">4s4xII", f.read(16))
+            if magic[:3] != b"\x8e\xad\xe8":
+                msg = f"{rpm} is not an RPM"
+                raise RepoError(msg)
+            index, store = f.read(16 * count), f.read(size)
+            if signature:
+                f.seek(-size % 8, 1)  # the signature header is padded to 8 bytes
+    return {
+        _TAGS[tag]: str(struct.unpack_from(">I", store, offset)[0])
+        if kind == _INT32
+        else store[offset : store.index(b"\0", offset)].decode()
+        for tag, kind, offset, _ in struct.iter_unpack(">IIII", index)
+        if tag in _TAGS
+    }
 
 
 @dataclass
