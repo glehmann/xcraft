@@ -18,7 +18,7 @@ from xcraft.buildenv.buildlock import load_builds, recordable, save_builds
 from xcraft.buildenv.graph import reachable
 from xcraft.buildenv.lock import Locked, load_lock
 from xcraft.buildenv.resolution import Resolved, resolve_rpm_deps, rpm_deps_context
-from xcraft.builds.cache import BuildError, cached_build, release_suffix
+from xcraft.builds.cache import BuildError, cached_build, release_suffix, usable_build
 from xcraft.display import warn
 from xcraft.packages import dep_name, is_debug
 from xcraft.process import changes, log
@@ -319,7 +319,7 @@ def record_rpm_deps(
     xcraft.builds.scheduler.
     """
     # the builds the requirements may resolve to
-    supplied = {n: k for n, k in keys.items() if cached_build(project, n, k).exists()}
+    supplied = {n: k for n, k in keys.items() if usable_build(project, n, k)}
     if not (builds := {n: cached_build(project, n, keys[n]) for n in names if n in supplied}):
         return False
     context, base = rpm_deps_context(project, supplied), rpm_deps_context(project, {})

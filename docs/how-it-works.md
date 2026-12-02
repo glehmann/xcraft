@@ -34,9 +34,10 @@ over the other repositories, so a package built locally always wins: one of its 
 as the packages independent of each other build at once, see [Builds at once](builds.md#builds-at-once). A build result is cached in
 `.xcraft/cache/builds/<fingerprint>/<arch>/<pkg>/<key>`, by its signer, under its [build key](builds.md#build-keys), with
 the manifest of its packages, `manifest.asc`, signed by the same key: written when it is built or signed again by
-another key, or the one of its tree when it is fetched. A publication uses a cached build only as its manifest
-lists it, or else fetches it again, and a push refuses it; `xcraft verify` tells those without, like the builds cached by older xcraft
-versions, which `xcraft verify --fix` or `xcraft clean --current-builds` remove. A build whose log gets larger than 256 MiB,
+another key, or the one of its tree when it is fetched. The builds use a cached build only as its manifest lists
+it, its packages and their SHA-256, or else remove it, to fetch or build it again, but in a dry run, which takes it as
+missing; a publication or a push checks them too, and refuses it. `xcraft verify` tells those which
+are not, like the builds cached by older xcraft versions, without, which `xcraft verify --fix` removes. A build whose log gets larger than 256 MiB,
 like a test suite looping forever, is stopped. After the install, the static archives of the build root are
 made as `ar`'s deterministic mode makes them, without the times and owners of their files, which `strip` writes
 again: the same objects make the same archives.

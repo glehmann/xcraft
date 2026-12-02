@@ -21,11 +21,12 @@ from xcraft.__main__ import app
 from xcraft.buildenv import container
 from xcraft.buildenv.resolution import Resolved
 from xcraft.builds import buildid
+from xcraft.builds.cache import signed_build_dir, write_build_manifest
 from xcraft.distribution.iso import Image, cached_iso, iso_key
 from xcraft.packages import Binary, Package
 from xcraft.process import sha256_of
 from xcraft.project import Config, Project
-from xcraft.signing import Signer, release_signer
+from xcraft.signing import KEY_FILE, Signer, release_signer
 
 PROJECT = Path(__file__).parent / "project"
 UPSTREAM = Path(__file__).parent / "upstream"
@@ -247,3 +248,17 @@ def pushed_iso(project: Project, tmp_path: Path) -> tuple[Signer, Path, Path]:
     assert code == 0, output
     assert "1 ISOs pushed" in output
     return signer, image, tree
+
+
+def cache_build(project: Project, name: str, key: str, signer: Signer, rpms: tuple[str, ...] = ()) -> Path:
+    """Write the cached build of `name` with `key` signed by `signer`, with the empty packages `rpms`, by path in it,
+    and its manifest, and return it.
+    """
+    build = signed_build_dir(project, signer.key, name, key)
+    for rpm in rpms:
+        (build / rpm).parent.mkdir(parents=True, exist_ok=True)
+        (build / rpm).touch()
+    build.mkdir(parents=True, exist_ok=True)
+    (build / KEY_FILE).write_text(signer.public_key())
+    write_build_manifest(project, name, key, build, signer)
+    return build

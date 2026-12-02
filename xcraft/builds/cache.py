@@ -13,10 +13,13 @@ import re
 import shutil
 from typing import TYPE_CHECKING
 
+from rich.markup import escape
+
 from xcraft.buildenv.graph import components, reachable
 from xcraft.buildenv.localrepo import LocalRepo
 from xcraft.buildenv.rpmsign import check_signatures, sign_rpms
 from xcraft.builds import buildid, buildkey
+from xcraft.display import warn
 from xcraft.process import read_tail, sha256_of
 from xcraft.project import INTERNAL
 from xcraft.signing import KEY_FILE, dev_signer
@@ -128,11 +131,6 @@ def _package_files(build: Path) -> list[Path]:
     return [p for d in ("RPMS", "SRPMS") for p in sorted((build / d).rglob("*")) if p.is_file()]
 
 
-def _packages(build: Path) -> dict[str, str]:
-    """Return the SHA-256 of the packages of the cached `build`, by path in it."""
-    return {p.relative_to(build).as_posix(): sha256_of(p) for p in _package_files(build)}
-
-
 _trusted: dict[Path, tuple[tuple[object, ...], dict[str, str]]] = {}
 """The packages of the cached builds build_packages() checked, by build, with the state of their files then: checked
 again only when it changed, in a command."""
@@ -142,8 +140,10 @@ def write_build_manifest(project: Project, name: str, key: str, build: Path, sig
     """Write in the cached `build` of `name` with `key` the MANIFEST of its packages, signed by `signer`, its key, which
     build_packages() checks.
     """
-    text = trees.signed_manifest(build_path(project, name, key, signer.key), _packages(build), signer)
-    (build / trees.MANIFEST).write_bytes(text)
+    files = {p.relative_to(build).as_posix(): sha256_of(p) for p in _package_files(build)}
+    (build / trees.MANIFEST).write_bytes(
+        trees.signed_manifest(build_path(project, name, key, signer.key), files, signer)
+    )
 
 
 def build_packages(build: Path) -> dict[str, str]:
@@ -152,33 +152,53 @@ def build_packages(build: Path) -> dict[str, str]:
     write_build_manifest(); those cached by an older xcraft, without, are not trusted.
     """
     fingerprint, name = build.parents[2].name, build.parent.name
-    manifest, public_key = build / trees.MANIFEST, build / KEY_FILE
-    state = (
-        manifest.read_bytes() if manifest.is_file() else b"",
-        *((p, (stat := p.stat()).st_size, stat.st_mtime_ns) for p in _package_files(build)),
-    )
+    invalid = f"the cached build of {name} has no valid manifest, like those of older xcraft versions"
+    try:  # unreadable, or damaged
+        text, key = (build / trees.MANIFEST).read_bytes(), (build / KEY_FILE).read_text()
+        files = {p.relative_to(build).as_posix(): p for p in _package_files(build)}
+        state = (text, key, *((p, (stat := f.stat()).st_size, stat.st_mtime_ns) for p, f in files.items()))
+    except (OSError, UnicodeDecodeError):
+        raise BuildError(invalid) from None
     if (known := _trusted.get(build)) and known[0] == state:
         return dict(known[1])
-    verified = (
-        manifest.is_file()
-        and public_key.is_file()
-        and trees.verified_manifest(
-            "/".join([BUILDS, *build.parts[-4:]]), manifest.read_bytes(), [public_key.read_text()]
-        )
-    )
+    verified = trees.verified_manifest("/".join([BUILDS, *build.parts[-4:]]), text, [key])
     if not verified or fingerprint.upper() not in verified[3]:
-        msg = (
-            f"the cached build of {name} has no valid manifest: remove the builds cached by an older xcraft with"
-            " xcraft clean --current-builds, and fetch or build them again"
-        )
-        raise BuildError(msg)
+        raise BuildError(invalid)
     listed = {p: d for p, d in verified[1].items() if p.split("/")[0] in ("RPMS", "SRPMS")}
-    if (found := _packages(build)) != listed:
-        changed = sorted(p for p in listed.keys() | found.keys() if listed.get(p) != found.get(p))
+    try:
+        found = {p: sha256_of(f) for p, f in files.items()}
+    except OSError:
+        raise BuildError(invalid) from None
+    if changed := sorted(p for p in listed.keys() | found.keys() if listed.get(p) != found.get(p)):
         msg = f"the packages of the cached build of {name} are not those of its manifest: {', '.join(changed)}"
         raise BuildError(msg)
     _trusted[build] = state, listed
     return dict(listed)
+
+
+def remove_unusable_builds(project: Project, name: str, key: str) -> None:
+    """Remove the cached builds of `name` with `key` which are not as their manifests list them, see build_packages():
+    fetched or built again then.
+    """
+    for build in cached_builds(project, name, key):
+        try:
+            build_packages(build)
+        except BuildError as e:
+            warn(f"{escape(str(e))}: removed, to fetch or build it again")
+            shutil.rmtree(build)
+
+
+def usable_build(project: Project, name: str, key: str) -> Path | None:
+    """Return the cached build of `name` with `key`, see cached_build(), when it is as its manifest lists it, see
+    build_packages(), or else None.
+    """
+    if not (build := cached_build(project, name, key)).exists():
+        return None
+    try:
+        build_packages(build)
+    except BuildError:
+        return None
+    return build
 
 
 def check_signed_build(project: Project, name: str, key: str, signer: Signer) -> Path:
@@ -186,7 +206,11 @@ def check_signed_build(project: Project, name: str, key: str, signer: Signer) ->
     see build_packages(), signed by `signer`, before a manifest of the storage records them, which a
     fetch trusts.
     """
-    packages = build_packages(build := signed_build_dir(project, signer.key, name, key))
+    try:
+        packages = build_packages(build := signed_build_dir(project, signer.key, name, key))
+    except BuildError as e:
+        msg = f"{e}: xcraft build replaces it"
+        raise BuildError(msg) from None
     rpms = [p for p in packages if p.endswith(".rpm")]
     check_signatures(project, build, rpms, what="packages of ours", public_key=signer.public_key())
     return build
@@ -230,12 +254,13 @@ def builds_repo(
     project: Project, keys: dict[str, str], names: Iterable[str] | None = None, *, build: str = ""
 ) -> LocalRepo:
     """Return the repository the builds run against, with the cached builds matching `keys`, of `names` only, or of
-    all the packages: the one of the build of `build`, if given, see LocalRepo.
+    all the packages: the one of the build of `build`, if given, see LocalRepo. Those not as their manifests list them
+    are skipped, see usable_build().
     """
     repo = LocalRepo(project, project.state / ("repos/" + build if build else "repo"), name=build)
     repo.reset()
     for name in keys if names is None else names:
-        if (cached := cached_build(project, name, keys[name])).exists():
+        if cached := usable_build(project, name, keys[name]):
             os.utime(cached)  # used, see xcraft clean --keep-days
             repo.add(cached)
     return repo

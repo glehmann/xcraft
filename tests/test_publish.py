@@ -18,6 +18,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import cast
 from urllib.parse import quote
 
 import pytest
@@ -46,7 +47,7 @@ from xcraft.buildenv import repodata, upstream_copy
 from xcraft.buildenv.lock import Pin, load_lock
 from xcraft.buildenv.resolution import resolve_image
 from xcraft.buildenv.rpmsign import check_signatures
-from xcraft.builds import buildid
+from xcraft.builds import buildid, scheduler
 from xcraft.builds.cache import BuildError, build_path, cache_keys, signed_build_dir, write_build_manifest
 from xcraft.distribution import metalink, mirror, prune, upload, upstream_signed
 from xcraft.distribution import publish as publisher
@@ -629,7 +630,9 @@ def _versions(storage: Remote, tree: str) -> list[str]:
 
 
 @needs_gpg
-def should_publish_again_what_the_storage_lost_of_the_latest_snapshot(root: Path) -> None:
+def should_publish_again_what_the_storage_lost_of_the_latest_snapshot(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     stage = f"lost-{secrets.token_hex(4)}"
     (root / "xcraft.toml").write_text(f'{REMOTE}extra = ["bc"]\n')
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
@@ -649,7 +652,8 @@ def should_publish_again_what_the_storage_lost_of_the_latest_snapshot(root: Path
     assert trees.read_manifest(storage, latest).keys() <= set(remote.listing(storage, f"{latest}/"))
     assert lost[0] in trees.read_manifest(storage, latest)
     # a cached build pushed only as its manifest lists it, and with the valid signatures of its packages, which a fetch
-    # trusts from the manifest of the storage: not one without, like those of older xcraft versions
+    # trusts from the manifest of the storage: one without, like those of older xcraft versions, built again by the
+    # builds the publication runs first
     project = Project.find()
     signer = release_signer(project)
     assert signer
@@ -661,10 +665,26 @@ def should_publish_again_what_the_storage_lost_of_the_latest_snapshot(root: Path
     remote.delete(storage, [f"{path}/{trees.MANIFEST}"])
     (signed / trees.MANIFEST).unlink()
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", f"{stage}-unsigned")
+    assert code == 0, output
+    assert (signed / trees.MANIFEST).is_file()
+
+    # but one damaged since the builds checked it refused
+    def damaging(*args: object, **kwargs: object) -> object:
+        built = builds(*args, **kwargs)
+        (signed / rpm).write_bytes(bytes([package[0] ^ 1]) + package[1:])
+        return built
+
+    remote.delete(storage, [f"{path}/{trees.MANIFEST}"])
+    rpm = next(signed.glob("RPMS/*/*.rpm")).relative_to(signed)
+    package, builds = (signed / rpm).read_bytes(), cast("Callable[..., object]", scheduler.build)
+    with monkeypatch.context() as patch:
+        patch.setattr(scheduler, "build", damaging)
+        code, output = xcraft("publish", "repos", "--to", "main", "--stage", f"{stage}-refused")
     assert code == 1, output
-    assert "the cached build of trivial has no valid manifest" in output
+    assert f"the packages of the cached build of trivial are not those of its manifest: {rpm.as_posix()}" in output
+    assert not trees.tree_exists(storage, path, trusted=signer, signer=signer.key)
     # nor one with a package damaged before its manifest was written
-    with next(signed.glob("RPMS/*/*.rpm")).open("ab") as damaged:
+    with (signed / rpm).open("ab") as damaged:
         damaged.write(b"damage")
     write_build_manifest(project, "trivial", key, signed, signer)
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", f"{stage}-damaged")

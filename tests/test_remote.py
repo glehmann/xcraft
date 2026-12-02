@@ -655,9 +655,16 @@ def should_verify_the_caches_and_remove_what_fails(root: Path) -> None:
     write_build_manifest(project, "toy", "5" * 64, built, signer)
     shutil.copytree(built, older := built.with_name("6" * 64))
     (older / trees.MANIFEST).unlink()
+    # or with a damaged key, not text
+    shutil.copytree(built, damaged := built.with_name("7" * 64))
+    (damaged / KEY_FILE).write_bytes(b"\xff\xfe")
+    # or an unreadable manifest
+    shutil.copytree(built, unreadable := built.with_name("8" * 64))
+    (unreadable / trees.MANIFEST).chmod(0)
     code, output = xcraft("verify")
     assert code == 1, output
-    assert f"✗ {older}: the cached build of toy has no valid manifest" in output
+    for broken in (older, damaged, unreadable):
+        assert f"✗ {broken}: the cached build of toy has no valid manifest" in output
     assert str(built) not in output
     assert f"✗ {bad}: not of the SHA-256 it is named by" in output
     for broken in (iso, truncated):
@@ -671,6 +678,8 @@ def should_verify_the_caches_and_remove_what_fails(root: Path) -> None:
     assert not truncated.exists()
     assert not lost.exists()
     assert not older.exists()
+    assert not damaged.exists()
+    assert not unreadable.exists()
     assert good.exists()
     assert built.exists()
     assert xcraft("verify")[0] == 0

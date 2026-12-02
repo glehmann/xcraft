@@ -38,8 +38,10 @@ from xcraft.builds.cache import (
     deps_repo,
     previous_duration,
     release_suffix,
+    remove_unusable_builds,
     signed_build_dir,
     untested,
+    usable_build,
     write_build_manifest,
 )
 from xcraft.builds.checks import BuildRootChangedError, record_build, record_dynamic, record_rpm_deps, resolved_root
@@ -223,7 +225,7 @@ def _record_cached(project: Project, dev: str | None) -> tuple[dict[str, str], d
         keys, autorev = dev_keys(project, dev, hashes)
         if not record_rpm_deps(
             project,
-            [n for n, k in keys.items() if cached_build(project, n, k).exists()],
+            [n for n, k in keys.items() if usable_build(project, n, k)],
             keys,
             quiet=True,
             loose=True,
@@ -254,8 +256,7 @@ def planned(
     to_build = [
         n
         for n in order
-        if not cached_build(project, n, keys[n]).exists()
-        or (untested(project, n, keys[n]) and not (nocheck and n in autorev))
+        if not usable_build(project, n, keys[n]) or (untested(project, n, keys[n]) and not (nocheck and n in autorev))
     ]
     stored = set()
     if fetch != "none" and project.config.remote:
@@ -707,7 +708,10 @@ class _Run:
         return not self._cached(name) and not self.stored.get(f"{name}/{self.keys[name]}", False)
 
     def _cached(self, name: str) -> bool:
-        """Return whether `name` has a cached build to use: with the tests its spec asks for, unless --nocheck."""
+        """Return whether `name` has a cached build to use: with the tests its spec asks for, unless --nocheck, and as
+        its manifest lists it.
+        """
+        remove_unusable_builds(self.project, name, self.keys[name])  # its key may have changed since the start
         if not cached_build(self.project, name, self.keys[name]).exists():
             return False
         return self._nocheck(name) or not untested(self.project, name, self.keys[name])

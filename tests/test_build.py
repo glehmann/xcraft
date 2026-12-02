@@ -71,6 +71,32 @@ def should_build_against_local_builds_and_cache_them(root: Path) -> None:
     assert output.splitlines() == ["2 cached"]  # nothing to do: no package shown
     assert xcraft("build", "with-deps", "--dry-run") == (0, "0 to build, 2 cached\n")
     assert list(root.glob(f".xcraft/cache/builds/*/{ARCH}/with-deps/*/RPMS/noarch/with-deps-1.0-*.noarch.rpm"))
+    # as their manifests list them: a cached build which lost a package built again, not used by those of the others
+    (lost,) = root.glob(f".xcraft/cache/builds/*/{ARCH}/trivial/*/RPMS/noarch/trivial-1.0-*.noarch.rpm")
+    lost.unlink()
+    # but kept by a dry run
+    planned = xcraft("build", "with-deps", "--dry-run")[1].splitlines()[-1]
+    assert (planned.split(",")[0], planned.split(", ")[-1]) == ("1 to build", "1 cached")
+    assert lost.parent.is_dir()
+    code, output = xcraft("build", "with-deps")
+    assert code == 0, output
+    assert (
+        f"the packages of the cached build of trivial are not those of its manifest: RPMS/noarch/{lost.name}" in output
+    )
+    assert [line.split(" in ")[0] for line in results(output)] == ["✓ trivial built", "1 built, 1 cached"]
+    assert lost.is_file()
+    # or with packages of other bytes, which the builds check by their SHA-256: removed, built again before a build
+    # against it
+    package = lost.read_bytes()
+    lost.write_bytes(bytes([package[0] ^ 1]) + package[1:])
+    deps = root / "base/with-deps/with-deps.spec"
+    deps.write_text(deps.read_text().replace('echo "with-deps"', 'echo "with-deps again"'))
+    code, output = xcraft("build", "with-deps")
+    assert code == 0, output
+    assert "trivial are not those of its manifest" in output
+    assert "removed, to fetch or build it again" in " ".join(output.split())
+    assert [line.split(" in ")[0] for line in results(output)] == ["✓ trivial built", "✓ with-deps built", "2 built"]
+    deps.write_text(deps.read_text().replace('echo "with-deps again"', 'echo "with-deps"'))
 
     # a change in trivial changes the key of with-deps too
     spec = root / "base/trivial/trivial.spec"
