@@ -15,7 +15,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
@@ -164,13 +164,15 @@ def should_show_the_lint_and_the_diagnostics_after_the_names_of_their_packages_i
 
 def should_not_cache_a_build_when_its_spec_changed_meanwhile(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     spec = root / "base/trivial/trivial.spec"
-    run_build = scheduler.run_build
 
-    def changed(*args: object, **kwargs: object) -> None:
-        run_build(*args, **kwargs)  # ty: ignore[invalid-argument-type]
-        spec.write_text(f"{spec.read_text()}# changed\n")  # during the build, once staged
+    def changing[**P](run_build: Callable[P, None]) -> Callable[P, None]:
+        def changed(*args: P.args, **kwargs: P.kwargs) -> None:
+            run_build(*args, **kwargs)
+            spec.write_text(f"{spec.read_text()}# changed\n")  # during the build, once staged
 
-    monkeypatch.setattr(scheduler, "run_build", changed)
+        return changed
+
+    monkeypatch.setattr(scheduler, "run_build", changing(scheduler.run_build))
     code, output = xcraft("build", "trivial")
     assert code == 1
     assert "base/trivial changed during the build, build it again" in output

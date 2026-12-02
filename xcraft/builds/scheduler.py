@@ -733,7 +733,7 @@ class _Run:
         have ended its reuse since the build IDs were updated.
         """
         i = buildid.read(self.project).get(name)
-        return bool(i and i.accepts) and self.keys[name] == f"{i.key}+b{i.build}"
+        return bool(i and i.accepts and self.keys[name] == f"{i.key}+b{i.build}")
 
     def _not_built(self, name: str) -> Result | None:
         """Return the result of `name` when it is not to build: skipped, as dependencies failed or are to build

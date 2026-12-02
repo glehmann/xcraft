@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 import keyring.core
 import pytest
 from keyring.backend import KeyringBackend
+from keyring.compat import properties
 from keyring.errors import PasswordDeleteError
 
 from tests import (
@@ -1448,7 +1449,7 @@ def should_push_only_the_compiler_cache_entries_of_the_last_build(root: Path, tm
 class _Keyring(KeyringBackend):
     """A keyring in memory, rather than the developer's."""
 
-    priority = 1
+    priority = properties.classproperty(lambda _: 1.0)
 
     def __init__(self) -> None:
         super().__init__()

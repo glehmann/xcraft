@@ -93,7 +93,7 @@ def _fold() -> None:
                 text.overflow = "fold"
         return Columns(texts)
 
-    vars(rich_utils)["Columns"] = folded  # of the help of an option, which typer has no API to change
+    rich_utils.__dict__["Columns"] = folded  # of the help of an option, which typer has no API to change
 
 
 class _Command(TyperCommand):

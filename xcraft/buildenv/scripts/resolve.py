@@ -290,8 +290,8 @@ class Resolver:
             if p.reponame in OURS:
                 continue
             # any of the repositories having the same one, the same each time, whatever the one dnf gets it from
-            same = (latest := self.binaries.get(p.name)) is not None and str(latest) == str(p)
-            chosen = self.chosen.setdefault(p.name, latest if same else p)
+            latest = self.binaries.get(p.name)
+            chosen = self.chosen.setdefault(p.name, latest if latest is not None and str(latest) == str(p) else p)
             if str(chosen) != str(p) and {self.canonical(c.sourcerpm)[0] for c in (chosen, p)} <= {
                 *self.data["sources"]
             }:

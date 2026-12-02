@@ -192,9 +192,11 @@ def should_serve_the_findings_of_the_specs_to_the_editors(root: Path) -> None:
         body = json.dumps({"jsonrpc": "2.0", "method": method, "params": params} | ({"id": id_} if id_ else {}))
         stdin.write(f"Content-Length: {len(body)}\r\n\r\n{body}".encode())
         stdin.flush()
-        while id_ and (message := _message(stdout)).get("id") != id_:
+        if not id_:
+            return {}
+        while (message := _message(stdout)).get("id") != id_:
             pass
-        return message if id_ else {}
+        return message
 
     send("initialize", {"capabilities": {}}, 1)
     send("initialized", {})

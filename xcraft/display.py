@@ -87,8 +87,8 @@ class _Messages(Console):
         return ConsoleDimensions(max(1, size.width - 1), size.height)
 
     @size.setter
-    def size(self, size: tuple[int, int]) -> None:
-        self._width, self._height = size
+    def size(self, new_size: tuple[int, int]) -> None:
+        self._width, self._height = new_size
 
 
 messages = _Messages(

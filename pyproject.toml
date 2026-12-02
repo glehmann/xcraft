@@ -53,6 +53,7 @@ extra-paths = ["stubs"]
 
 [tool.pyright]
 stubPath = "stubs"
+exclude = ["build", "**/__pycache__", "**/.*"]  # build: what setuptools copies, rather than the sources
 reportMissingModuleSource = false
 
 [tool.ruff]

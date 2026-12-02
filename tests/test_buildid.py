@@ -887,9 +887,9 @@ def should_not_reuse_a_build_for_inputs_changed_during_its_comparison(
     # trivial changed again while with-deps, built against the first change, is compared, which cannot be timed
     compare = checks.differences
 
-    def edited(*args: object) -> list[str]:
+    def edited(project: Project, name: str, key: str, other: str) -> list[str]:
         edit(root, "changed again")
-        return compare(*args)  # ty: ignore[invalid-argument-type]
+        return compare(project, name, key, other)
 
     monkeypatch.setattr(checks, "differences", edited)
     code, output = xcraft("build", "with-deps")
