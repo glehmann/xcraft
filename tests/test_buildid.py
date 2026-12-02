@@ -902,13 +902,21 @@ def should_end_the_reuses_accepted_with_builds_not_used(root: Path, caplog: pyte
 
 
 def should_compare_the_builds_but_for_the_releases_of_what_they_provide(root: Path, tmp_path: Path) -> None:
-    # their own, required with their release, another build, or another version than they provide
+    # their own, required with their release, another build, or another version than they provide; and in their
+    # scriptlets and triggers, their own, or another package, or a path of another, with the same release
     provides = "Provides: toy-other = 999\n"
-    requires = {"same": "toy", "build": "trivial", "version": "toy-other"}
+    requires = {"same": "toy", "build": "trivial", "version": "toy-other", "path": "toy", "trigger": "toy"}
+    scripts = {
+        "path": "%post\ntest -e /opt/other-%{version}-%{release}\n",
+        "trigger": "%triggerin -- trivial = %{version}-%{release}\ntrue\n",
+    }
     for name, required in requires.items():
+        script = scripts.get(
+            name, "%post\ntest -e /opt/%{name}-%{version}-%{release}\n%triggerin -- toy = %{version}-%{release}\ntrue\n"
+        )
         (tmp_path / f"{name}.spec").write_text(
             f"Name: toy\nVersion: 1\nRelease: 1%{{autorev}}\nSummary: test\nLicense: MIT\nBuildArch: noarch\n{provides}"
-            f"Requires: {required} = %{{version}}-%{{release}}\n%description\ntest\n%files\n"
+            f"Requires: {required} = %{{version}}-%{{release}}\n%description\ntest\n{script}%files\n"
         )
     project = Project.find()
     container.run(
@@ -926,6 +934,8 @@ def should_compare_the_builds_but_for_the_releases_of_what_they_provide(root: Pa
     assert differences("same") == []
     for name in ("build", "version"):
         assert [d for d in differences(name) if d.startswith(f"toy.noarch: require: {requires[name]}")], name
+    assert differences("path") == ["toy.noarch: postin"]
+    assert differences("trigger") == ["toy.noarch: triggerversion"]
 
 
 def should_not_reuse_builds_of_packages_with_ignored_files(root: Path) -> None:

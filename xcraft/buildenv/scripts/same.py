@@ -11,7 +11,8 @@ same with:
   of its epoch-version-release, like those of packages renamed: a requirement on another build of a dependency is a
   difference. Not those rpm adds for the ~ or ^ of a release;
 - the same scriptlets and triggers, with their interpreters, flags, conditions and priorities, and the release suffix
-  of the build replaced.
+  of the build replaced in the name-version-releases of its packages, and in the versions of the triggers on what it
+  provides: not in the references to other packages, or other paths, which have the same.
 
 The rest is ignored: the release, the build time and host, and the signatures and digests of the headers and payloads.
 """
@@ -69,6 +70,24 @@ def _replaced(suffix: str, values: list) -> list:
     return [pattern.sub("%{autorev}", v) if isinstance(v, str) else v for v in values]
 
 
+def _scripts(h: rpm.hdr, suffix: str, nvrs: set[str], own: set[tuple[str, str]]) -> list[list]:
+    """Return the scriptlets and triggers of `h`, see SCRIPTS and TRIGGERS, with the release `suffix` replaced in the
+    name-version-releases `nvrs` of the packages of its build, and in the versions of the triggers on the capabilities
+    `own`, by name and version.
+    """
+    nvr = re.compile(f"(?<![\\w.+~^-])({'|'.join(map(re.escape, sorted(nvrs, key=len, reverse=True)))})(?![\\w+~^])")
+    scripts = {
+        n: [nvr.sub(lambda m: _replaced(suffix, [m[1]])[0], v) if isinstance(v, str) else v for v in _tag(h, n)]
+        for n in SCRIPTS + TRIGGERS
+    }
+    for kind in ("", "FILE", "TRANSFILE"):
+        names, versions = _tag(h, f"{kind}TRIGGERNAME"), _tag(h, f"{kind}TRIGGERVERSION")
+        scripts[f"{kind}TRIGGERVERSION"] = [
+            _replaced(suffix, [v])[0] if (n, v) in own else v for n, v in zip(names, versions, strict=False)
+        ]
+    return [scripts[n] for n in SCRIPTS + TRIGGERS]
+
+
 def _deps(h: rpm.hdr, suffix: str, own: set[tuple[str, str]], evrs: set[str], kind: str) -> list[tuple]:
     """Return the dependencies `kind` of `h`, with the release `suffix` replaced in those on the capabilities `own`, by
     name and version, and in the Obsoletes of an epoch-version-release of `evrs`, but those rpm adds for the characters
@@ -94,7 +113,12 @@ def _files(h: rpm.hdr) -> dict[str, tuple]:
 
 
 def _differences(
-    a: rpm.hdr, b: rpm.hdr, suffixes: tuple[str, str], own: tuple[set, set], evrs: tuple[set[str], set[str]]
+    a: rpm.hdr,
+    b: rpm.hdr,
+    suffixes: tuple[str, str],
+    own: tuple[set, set],
+    evrs: tuple[set[str], set[str]],
+    nvrs: tuple[set[str], set[str]],
 ) -> list[str]:
     files = _files(a), _files(b)
     differences = [
@@ -107,11 +131,8 @@ def _differences(
     for kind in DEPS:
         deps = set(_deps(a, suffixes[0], own[0], evrs[0], kind)), set(_deps(b, suffixes[1], own[1], evrs[1], kind))
         differences += [f"{kind.lower()}: {' '.join(map(str, d))} only in one" for d in sorted(deps[0] ^ deps[1])]
-    differences += [
-        n.lower()
-        for n in SCRIPTS + TRIGGERS
-        if _replaced(suffixes[0], _tag(a, n)) != _replaced(suffixes[1], _tag(b, n))
-    ]
+    scripts = _scripts(a, suffixes[0], nvrs[0], own[0]), _scripts(b, suffixes[1], nvrs[1], own[1])
+    differences += [n.lower() for n, x, y in zip(SCRIPTS + TRIGGERS, *scripts, strict=True) if x != y]
     return differences
 
 
@@ -121,11 +142,12 @@ def main() -> None:
     headers = _headers(Path(a)), _headers(Path(b))
     own = _provided(headers[0]), _provided(headers[1])
     evrs = ({h[rpm.RPMTAG_EVR] for h in headers[0].values()}, {h[rpm.RPMTAG_EVR] for h in headers[1].values()})
+    nvrs = ({h[rpm.RPMTAG_NVR] for h in headers[0].values()}, {h[rpm.RPMTAG_NVR] for h in headers[1].values()})
     differences = [f"{key}: not in both" for key in sorted(headers[0].keys() ^ headers[1].keys())]
     differences += [
         f"{key}: {d}"
         for key in sorted(headers[0].keys() & headers[1].keys())
-        for d in _differences(headers[0][key], headers[1][key], (suffix_a, suffix_b), own, evrs)
+        for d in _differences(headers[0][key], headers[1][key], (suffix_a, suffix_b), own, evrs, nvrs)
     ]
     Path(output).write_text(json.dumps(differences))
 
