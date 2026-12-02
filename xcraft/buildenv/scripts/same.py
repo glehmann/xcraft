@@ -5,8 +5,8 @@ directory with the RPMs and the source RPM of one build, of the release suffix, 
 same with:
 
 - the same packages, by name and architecture;
-- the same files: path, SHA-256, mode, owner, group, flags, link target, device, capabilities and language, not
-  their times;
+- the same files: path, SHA-256, mode, owner, group, flags, link target, device, capabilities, language and what
+  rpm -V verifies of it, not their times;
   and the same groups of hard links, by their paths, not their inode numbers;
 - the same dependencies, with the release suffix of the build replaced in those on what the build provides only, by
   name and version, like its packages, config(<name>) or the python3.12-<name> of python3-<name>, and in the Obsoletes
@@ -27,7 +27,7 @@ from pathlib import Path
 import rpm  # ty: ignore[unresolved-import]  # pyright: ignore[reportMissingImports]
 
 FILES = ["FILENAMES", "FILEDIGESTS", "FILEMODES", "FILEUSERNAME", "FILEGROUPNAME", "FILEFLAGS", "FILELINKTOS"]
-FILES += ["FILERDEVS", "FILECAPS", "FILELANGS"]
+FILES += ["FILERDEVS", "FILECAPS", "FILELANGS", "FILEVERIFYFLAGS"]
 DEPS = ["REQUIRE", "PROVIDE", "CONFLICT", "OBSOLETE", "RECOMMEND", "SUGGEST", "SUPPLEMENT", "ENHANCE", "ORDER"]
 SCRIPTS = ["PREIN", "POSTIN", "PREUN", "POSTUN", "PRETRANS", "POSTTRANS", "PREUNTRANS", "POSTUNTRANS", "VERIFYSCRIPT"]
 SCRIPTS += [f"{s}{t}" for s in SCRIPTS for t in ("PROG", "FLAGS")]
