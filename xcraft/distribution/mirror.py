@@ -93,7 +93,9 @@ def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> boo
     with thread_pool(remote.REQUESTS) as pool:
         dates = dict(zip(sources, pool.map(lambda f: remote.modified(storage, sources[f]), sources), strict=True))
     part = version.with_name(f"{version.name}.part")
-    shutil.rmtree(part, ignore_errors=True)
+    # those of the runs which failed, abandoned: the runs hold the lock, see _locked()
+    for abandoned in link.parent.glob(f"{_VERSION}*.part"):
+        shutil.rmtree(abandoned)
 
     def copy(f: str) -> None:
         date = dates[f] or _missing(tree, f)
@@ -106,13 +108,17 @@ def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> boo
         else:
             _fetch(storage, sources[f], part / f, files[f], date)
 
-    with thread_pool(remote.REQUESTS) as pool:
-        list(pool.map(copy, files))
-    # the manifest checked, not downloaded again: a publication finished meanwhile would give one of other files
-    if (text := trees.manifest_bytes(storage, tree)) is None:
-        _missing(tree, trees.MANIFEST)
-    (part / trees.MANIFEST).write_bytes(text)
-    _date(part / trees.MANIFEST, dated or _missing(tree, trees.MANIFEST))
+    try:
+        with thread_pool(remote.REQUESTS) as pool:
+            list(pool.map(copy, files))
+        # the manifest checked, not downloaded again: a publication finished meanwhile would give one of other files
+        if (text := trees.manifest_bytes(storage, tree)) is None:
+            _missing(tree, trees.MANIFEST)
+        (part / trees.MANIFEST).write_bytes(text)
+        _date(part / trees.MANIFEST, dated or _missing(tree, trees.MANIFEST))
+    except BaseException:  # not left on the disk, of the size of the ISOs
+        shutil.rmtree(part, ignore_errors=True)
+        raise
     if remote.modified(storage, f"{tree}/{trees.MANIFEST}") != dated:
         shutil.rmtree(part)
         msg = f"{tree} was published again while it was copied: run again"

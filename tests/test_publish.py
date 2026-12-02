@@ -1119,6 +1119,18 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     remote.upload(storage, f"{latest}/{key}", good)
     xcraft("mirror", str(copy), "--stage", stage, "--check")
     assert (link / key).read_bytes() == good.read_bytes()
+    # nor is the copy of a failed run, made again, left, nor that of a run interrupted before
+    (link.parent / ".latest-interrupted.part").mkdir()
+    (tmp_path / "damaged").write_text("damaged")
+    remote.upload(storage, f"{latest}/{key}", tmp_path / "damaged")
+    (link / trees.MANIFEST).unlink()
+    code, output = xcraft("mirror", str(copy), "--stage", stage)
+    assert code == 1
+    assert "is missing or corrupted in the storage" in output
+    assert list(link.parent.glob("*.part")) == []
+    remote.upload(storage, f"{latest}/{key}", good)
+    code, output = xcraft("mirror", str(copy), "--stage", stage)
+    assert code == 0, output
     # a snapshot not signed by a trusted key fails, its copy left as it is, and the others made
     untrusted = tmp_path / "untrusted"
     untrusted.write_text("not signed")
