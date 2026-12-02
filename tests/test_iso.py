@@ -226,6 +226,12 @@ def should_publish_the_isos_of_emulated_architectures_made_natively_only(project
     for dev in (None, "dev"):
         iso.check_emulated_isos([emulated], None, signer=None, dev=dev)
         assert iso.fetch_isos(emulated, signer=None, dev=dev)
+    # nor made here when not cached anymore after the check, like once a template of the ISOs changed
+    checkout = publish.checkout_state(emulated)
+    (emulated.root / "iso" / "edited").write_text("edited")
+    with pytest.raises(RuntimeError, match=f"the ISOs of {emulated.arch} are made on {emulated.arch} hosts only"):
+        snapshot_isos(emulated, tmp_path / "snapshot", checkout, tmp_path / "isos", signer=None)
+    (emulated.root / "iso" / "edited").unlink()
     # those of the host's architecture are made here, when missing
     iso.check_emulated_isos([project], None, signer=None, dev=None)
     assert not iso.fetch_isos(project, signer=None)

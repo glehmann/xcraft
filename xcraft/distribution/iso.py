@@ -386,6 +386,14 @@ def pushed_isos(
         return {}
 
 
+def _made_natively(arch: str) -> str:
+    """Return why the ISOs of `arch` are not made on a host emulating it, and how to get them."""
+    return (
+        f"the ISOs of {arch} are made on {arch} hosts only. Run xcraft iso --arch {arch} there, with and without "
+        f"--netinstall, then xcraft push isos, or copy its .xcraft/cache/isos/{arch}/ here in dev mode."
+    )
+
+
 def check_emulated_isos(
     platforms: list[Project], storage: Remote | None, *, signer: Signer | None, dev: str | None
 ) -> None:
@@ -398,12 +406,7 @@ def check_emulated_isos(
             and not (storage and dev is None and pushed_isos(platform, storage, signer=signer))
             and not fetch_isos(platform, signer=signer, dev=dev)
         ):
-            msg = (
-                f"the ISOs of {platform.arch} are made on {platform.arch} hosts only. Run xcraft iso --arch "
-                f"{platform.arch} there, with and without --netinstall, then xcraft push isos, or copy its "
-                f".xcraft/cache/isos/{platform.arch}/ here in dev mode."
-            )
-            raise RuntimeError(msg)
+            raise RuntimeError(_made_natively(platform.arch))
 
 
 def _check_installed_tools(project: Project, recorded: Path) -> None:
@@ -535,6 +538,8 @@ def _snapshot_iso(
         name = iso_name(project, netinstall=netinstall, signer=signer, dev=dev, partial=partial is not None)
         if found := _existing_iso(project, key, output, name, signer=signer, fetch=not dev and partial is None):
             return found, key
+        if not project.native:  # its ISOs gone since check_emulated_isos(), or their key changed, by a template
+            raise RuntimeError(_made_natively(project.arch))
         made = _assemble_iso(project, snapshot, netinstall=netinstall, volid=volid, signer=signer, keep=keep)
         if key != iso_key(project, **modes, keep=keep, partial=partial):
             made.unlink()
