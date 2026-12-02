@@ -146,15 +146,18 @@ def update(
     project: Project,
     reuse: Callable[[str, dict[str, BuildId]], Reused | None] | None = None,
     hashes: dict[str, str] | None = None,
+    ids: dict[str, BuildId] | None = None,
 ) -> list[str]:
-    """Write the build IDs of the packages, and return those changed, those `reuse` takes reusing their builds, see
-    compute(), with the `hashes` of the package directories, without their source trees, those of now by default. When
+    """Write the build IDs of the packages, `ids`, or computed, and return those changed, those `reuse` takes reusing
+    their builds, see compute(), with the `hashes` of the package directories, without their source trees, those of now
+    by default. When
     the project is frozen, fail instead if they would change, or, on the main branch, if they reuse the numbers of the
     previous commit for other builds. Fail when a package changed gets a lower epoch-version-release than the main
     branch's, whose numbers may have been given before.
     """
     fork, current = base(project), read(project)
-    ids = compute(project, fork, hashes or buildkey.directories(project, source_trees=False), reuse=reuse)
+    if ids is None:
+        ids = compute(project, fork, hashes or buildkey.directories(project, source_trees=False), reuse=reuse)
     changed = sorted(name for name in ids.keys() | current.keys() if ids.get(name) != current.get(name))
     forked = fork.ids if fork else {}
     if lowered := sorted(n for n in changed if n in ids and (f := forked.get(n)) and _newer(f.evr, ids[n].evr)):
@@ -190,22 +193,11 @@ def directory_changed(project: Project, name: str, commit: str) -> bool:
     return branches.git(project, "diff", "--quiet", commit, "--", *paths) is None or any(f != origin for f in untracked)
 
 
-def reuse(
-    project: Project,
-    names: list[str],
-    sources: list[str],
-    ours: list[str] | None = None,
-    *,
-    identical: bool = False,
-    hashes: dict[str, str] | None = None,
-) -> list[str]:
-    """Reuse the builds of the main branch where the current one forks from it, despite changes, of the packages
-    `names`, but those whose directories changed, and of those whose only changes are updates of the upstream source
-    packages `sources`, or of the packages of ours `ours` they are built against, and return those changed. Those of
-    `names` are reused as made again the same, if `identical`, the others as chosen, see BuildId.reused. The keys
-    accepted are those of the package directories of `hashes`, those of now by default: those of the builds compared.
-
-    The packages built against them keep their builds too, unless they changed otherwise.
+def _reusable(
+    project: Project, names: list[str], sources: list[str], ours: list[str] | None, *, identical: bool
+) -> Callable[[str, dict[str, BuildId]], Reused | None]:
+    """Return what reuses the builds of the main branch where the current one forks from it, for compute(), see
+    reuse().
     """
     if not (found := branches.fork_point(project)):
         msg = f"reusing builds needs the main branch, {project.config.main_branch}, in a git repository"
@@ -250,7 +242,26 @@ def reuse(
             == buildkey.lock_inputs(forked_inputs.platforms, forked_lock, forked_builds, name, updated)
         ) else None  # fmt: skip
 
-    return update(project, reusable, hashes)
+    return reusable
+
+
+def reuse(project: Project, names: list[str], sources: list[str], ours: list[str] | None = None) -> list[str]:
+    """Reuse the builds of the main branch where the current one forks from it, despite changes, of the packages
+    `names`, but those whose directories changed, and of those whose only changes are updates of the upstream source
+    packages `sources`, or of the packages of ours `ours` they are built against, as chosen, see BuildId.reused, and
+    return those changed.
+
+    The packages built against them keep their builds too, unless they changed otherwise.
+    """
+    return update(project, _reusable(project, names, sources, ours, identical=False))
+
+
+def reproduced(project: Project, name: str, hashes: dict[str, str]) -> dict[str, BuildId]:
+    """Return the build IDs, not written, with the build of the main branch of `name` reused, as made again the same,
+    see reuse(), with the `hashes` of the package directories, without their source trees: those of the build
+    compared.
+    """
+    return compute(project, base(project), hashes, reuse=_reusable(project, [name], [], None, identical=True))
 
 
 def compute(

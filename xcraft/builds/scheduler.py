@@ -855,6 +855,43 @@ class _Run:
             console.print(f"[yellow]remote storage unavailable[/]: {escape(str(e))}")
         return None
 
+    def _accepted(self, name: str, key: str, forked: str) -> bool:
+        """Return whether the build of `name` with `key`, made the same as the main branch's of the cache key `forked`,
+        is accepted for its key, reusing that build, see _reproduced(): the build IDs are written only when they accept
+        the key of the inputs it was built from, the package directories, the lock and the build IDs of the main branch,
+        which may have changed since, and reuse that build.
+        """
+        project = self.project
+        # with the lock as it is now, and what this build recorded: not when it changed since its build, like a pin
+        self._refresh()
+        if self.keys[name] != key:
+            log.debug("%s: not reused, the lock changed since its build", name)
+            return False
+        # the package directories of the start of the run, whatever changed since; without the source trees, as the
+        # build IDs, of the packages linked to one, but those of this build, see _forked()
+        linked = {n: hash_dir(project.package_dirs[n], project.root) for n in links.links(project)}
+        hashes = self.hashes | linked
+        # the build key of the inputs compared: the build IDs giving its cache key, with the main branch as it is now
+        ids = buildid.compute(project, buildid.base(project), hashes)
+        accepted = ids[name].key if cache_keys(project, self.autorev, self.hashes, ids=ids)[name] == key else None
+        if not (proposed := buildid.reproduced(project, name, hashes))[name].accepts:
+            return False
+        if (
+            not accepted
+            or proposed[name].accepts != accepted
+            or f"{proposed[name].key}+b{proposed[name].build}" != forked
+            or _lock_state(project) != self.recorded
+        ):
+            log.debug("%s: not reused, the lock or the main branch changed while it was compared", name)
+            return False
+        before = buildid.read(project)
+        changed = buildid.update(project, ids=proposed)
+        for n in changed:
+            if n in proposed and n in before and before[n].accepts and not proposed[n].same(before[n]):
+                ended = f"no longer reuses its build +b{before[n].build}"
+                console.print(f"{n}: {ended}, accepted with the new build of {name}, reused")
+        return name in changed
+
     def _reproduced(self, name: str, key: str) -> str | None:
         """Return the release suffix of the build of the main branch, see _forked(), which the build of `name` with
         `key` made again, when it reuses it now, as xcraft reuse would, see buildid.reuse(): with the same package
@@ -873,19 +910,8 @@ class _Run:
         if found:
             log.debug("%s: not the same as its build %s: %s", name, release_suffix(forked), found[0])
             return None
-        before = buildid.read(project)
-        # accepting the key of the inputs compared, those of the start of the run, whatever changed since: a package
-        # changed has another key then, which this build is not accepted for; without the source trees, as the build
-        # IDs, of the packages linked to one, but those of this build, see _forked()
-        linked = {n: hash_dir(project.package_dirs[n], project.root) for n in links.links(project)}
-        changed = buildid.reuse(project, [name], [], identical=True, hashes=self.hashes | linked)
-        ids = buildid.read(project)
-        if name not in changed or not ids[name].accepts:
+        if not self._accepted(name, key, forked):
             return None
-        for n in changed:
-            if n in ids and n in before and before[n].accepts and not ids[n].same(before[n]):
-                ended = f"no longer reuses its build +b{before[n].build}"
-                console.print(f"{n}: {ended}, accepted with the new build of {name}, reused")
         shutil.rmtree(cached_build(project, name, key))
         self.keys, self.autorev = dev_keys(project, self.dev, self.hashes)
         self.recorded = _lock_state(project)
