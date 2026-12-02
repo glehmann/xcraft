@@ -497,11 +497,18 @@ def should_republish_the_latest_snapshot_only_when_nothing_changed(
 
 def should_select_the_dated_snapshots_past_their_days() -> None:
     names = {"latest", "2026-01-01", "2026-01-01.2", "2026-01-01.10", "2026-02-01", "other"}
-    assert upload.expired_snapshots(names, 30, date(2026, 3, 1)) == ["2026-01-01", "2026-01-01.10", "2026-01-01.2"]
+    assert upload.expired_snapshots(names, names, 30, date(2026, 3, 1)) == [
+        "2026-01-01", "2026-01-01.10", "2026-01-01.2",
+    ]  # fmt: skip
     # the latest one is kept, however old, and the order of the suffixes is numeric
-    assert upload.expired_snapshots(names, 30, date(2026, 3, 5)) == ["2026-01-01", "2026-01-01.10", "2026-01-01.2"]
-    assert upload.expired_snapshots({"2026-01-01", "2026-01-01.2", "2026-01-01.10"}, 1, date(2026, 3, 1)) == [
-        "2026-01-01", "2026-01-01.2",
+    assert upload.expired_snapshots(names, names, 30, date(2026, 3, 5)) == [
+        "2026-01-01", "2026-01-01.10", "2026-01-01.2",
+    ]  # fmt: skip
+    same_day = {"2026-01-01", "2026-01-01.2", "2026-01-01.10"}
+    assert upload.expired_snapshots(same_day, same_day, 1, date(2026, 3, 1)) == ["2026-01-01", "2026-01-01.2"]
+    # the latest complete one: not a newer one whose upload failed
+    assert upload.expired_snapshots(same_day, {"2026-01-01.2"}, 1, date(2026, 3, 1)) == [
+        "2026-01-01", "2026-01-01.10",
     ]  # fmt: skip
 
 

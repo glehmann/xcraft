@@ -134,10 +134,14 @@ _DATED = re.compile(r"(\d{4}-\d{2}-\d{2})(\.\d+)?")
 """The name of a dated snapshot, by the day of its publication, with a suffix after the first one of the day."""
 
 
-def expired_snapshots(names: set[str], days: int, today: date) -> list[str]:
-    """Return those of the snapshots `names` published more than `days` ago, but the latest one, which is kept."""
+def expired_snapshots(names: set[str], complete: set[str], days: int, today: date) -> list[str]:
+    """Return those of the snapshots `names` published more than `days` ago, but the latest one of those `complete`,
+    which is kept: not an incomplete one, whose upload failed.
+    """
     dated = {name: m for name in names if (m := _DATED.fullmatch(name))}
-    newest = max(dated, key=lambda n: (dated[n][1], int(dated[n][2][1:] if dated[n][2] else 1)), default=None)
+    newest = max(
+        dated.keys() & complete, key=lambda n: (dated[n][1], int(dated[n][2][1:] if dated[n][2] else 1)), default=None
+    )
     return sorted(n for n, m in dated.items() if n != newest and (today - date.fromisoformat(m[1])).days > days)
 
 
@@ -284,18 +288,16 @@ class Uploader:
 
     def expire(self) -> None:
         """Remove the dated snapshots of the stage, of its repositories and of its ISOs, published more than its
-        snapshot_days ago, but the latest one of each.
+        snapshot_days ago, but the latest complete one of each.
         """
         if not (days := self.project.config.publish.current().snapshot_days):
             return
-        today = datetime.now(UTC).date()
-        snapshots = [
-            snapshot_tree(self.project, kind, name)
-            for kind in ("repos", "isos")
-            for name in expired_snapshots(
-                remote.subdirectories(self.storage, snapshot_tree(self.project, kind, "")), days, today
-            )
-        ]
+        today, snapshots = datetime.now(UTC).date(), []
+        for kind in ("repos", "isos"):
+            stage = snapshot_tree(self.project, kind, "")
+            names = remote.subdirectories(self.storage, stage)
+            complete = {n for n in names if remote.exists(self.storage, f"{stage}{n}/{trees.MANIFEST}")}
+            snapshots += [snapshot_tree(self.project, kind, n) for n in expired_snapshots(names, complete, days, today)]
         if snapshots:
             with activity(f"removing the {len(snapshots)} snapshots published more than {days} days ago", log=True):
                 remove_trees(self.project, self.storage, snapshots)
