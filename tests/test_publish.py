@@ -47,7 +47,7 @@ from xcraft.buildenv.lock import Pin, load_lock
 from xcraft.buildenv.resolution import resolve_image
 from xcraft.buildenv.rpmsign import check_signatures
 from xcraft.builds import buildid
-from xcraft.builds.cache import BuildError, build_path, cache_keys
+from xcraft.builds.cache import BuildError, build_path, cache_keys, signed_build_dir
 from xcraft.distribution import metalink, mirror, prune, upload, upstream_signed
 from xcraft.distribution import publish as publisher
 from xcraft.distribution.iso import (
@@ -648,6 +648,19 @@ def should_publish_again_what_the_storage_lost_of_the_latest_snapshot(root: Path
     assert lost[0] in output
     assert trees.read_manifest(storage, latest).keys() <= set(remote.listing(storage, f"{latest}/"))
     assert lost[0] in trees.read_manifest(storage, latest)
+    # a cached build pushed only with the valid signatures of its packages, which a fetch trusts from its manifest
+    project = Project.find()
+    signer = release_signer(project)
+    assert signer
+    path = build_path(project, "trivial", cache_keys(project)["trivial"], signer.key)
+    remote.delete(storage, [f"{path}/{trees.MANIFEST}"])
+    with next(
+        signed_build_dir(project, signer.key, "trivial", cache_keys(project)["trivial"]).glob("RPMS/*/*.rpm")
+    ).open("ab") as damaged:
+        damaged.write(b"damage")
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", f"{stage}-damaged")
+    assert code == 1, output
+    assert not trees.tree_exists(storage, path, trusted=signer, signer=signer.key)
 
 
 def should_refuse_one_architecture_only_in_cumulative_stages(root: Path) -> None:
