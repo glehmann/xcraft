@@ -6,6 +6,7 @@ same with:
 
 - the same packages, by name and architecture;
 - the same files: path, SHA-256, mode, owner, group, flags, link target, device and capabilities, not their times;
+  and the same groups of hard links, by their paths, not their inode numbers;
 - the same dependencies, with the release suffix of the build replaced in those on what the build provides only, by
   name and version, like its packages, config(<name>) or the python3.12-<name> of python3-<name>, and in the Obsoletes
   of its epoch-version-release, like those of packages renamed: a requirement on another build of a dependency is a
@@ -112,6 +113,14 @@ def _files(h: rpm.hdr) -> dict[str, tuple]:
     return dict(zip(paths, zip(*(_tag(h, n) or [None] * len(paths) for n in FILES), strict=True), strict=True))
 
 
+def _hard_links(h: rpm.hdr) -> set[tuple[str, ...]]:
+    """Return the groups of the paths of the files of `h` which are hard links to the same file."""
+    groups: dict[int, list[str]] = {}
+    for path, inode in zip(_tag(h, "FILENAMES"), _tag(h, "FILEINODES"), strict=True):
+        groups.setdefault(inode, []).append(path)
+    return {tuple(sorted(paths)) for paths in groups.values() if len(paths) > 1}
+
+
 def _differences(
     a: rpm.hdr,
     b: rpm.hdr,
@@ -128,6 +137,8 @@ def _differences(
         for path in sorted(files[0].keys() | files[1].keys())
         if (fa := files[0].get(path)) != (fb := files[1].get(path))
     ]
+    links = _hard_links(a), _hard_links(b)
+    differences += [f"hard links: {' '.join(g)} only in one" for g in sorted(links[0] ^ links[1])]
     for kind in DEPS:
         deps = set(_deps(a, suffixes[0], own[0], evrs[0], kind)), set(_deps(b, suffixes[1], own[1], evrs[1], kind))
         differences += [f"{kind.lower()}: {' '.join(map(str, d))} only in one" for d in sorted(deps[0] ^ deps[1])]

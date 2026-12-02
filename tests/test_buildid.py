@@ -905,10 +905,15 @@ def should_compare_the_builds_but_for_the_releases_of_what_they_provide(root: Pa
     # their own, required with their release, another build, or another version than they provide; and in their
     # scriptlets and triggers, their own, or another package, or a path of another, with the same release
     provides = "Provides: toy-other = 999\n"
-    requires = {"same": "toy", "build": "trivial", "version": "toy-other", "path": "toy", "trigger": "toy"}
+    requires = {
+        "same": "toy", "build": "trivial", "version": "toy-other", "path": "toy", "trigger": "toy", "links": "toy",
+    }  # fmt: skip
     scripts = {
         "path": "%post\ntest -e /opt/other-%{version}-%{release}\n",
         "trigger": "%triggerin -- trivial = %{version}-%{release}\ntrue\n",
+        # the same files, linked to another one
+        "links": "%install\nmkdir %{buildroot}/opt; for f in a b c; do echo same > %{buildroot}/opt/$f; done\n"
+        "ln -f %{buildroot}/opt/a %{buildroot}/opt/%{lua: print(rpm.expand('%{autorev}') == '+b1' and 'b' or 'c')}\n",
     }
     for name, required in requires.items():
         script = scripts.get(
@@ -917,6 +922,7 @@ def should_compare_the_builds_but_for_the_releases_of_what_they_provide(root: Pa
         (tmp_path / f"{name}.spec").write_text(
             f"Name: toy\nVersion: 1\nRelease: 1%{{autorev}}\nSummary: test\nLicense: MIT\nBuildArch: noarch\n{provides}"
             f"Requires: {required} = %{{version}}-%{{release}}\n%description\ntest\n{script}%files\n"
+            + ("/opt/*\n" if name == "links" else "")
         )
     project = Project.find()
     container.run(
@@ -936,6 +942,10 @@ def should_compare_the_builds_but_for_the_releases_of_what_they_provide(root: Pa
         assert [d for d in differences(name) if d.startswith(f"toy.noarch: require: {requires[name]}")], name
     assert differences("path") == ["toy.noarch: postin"]
     assert differences("trigger") == ["toy.noarch: triggerversion"]
+    assert differences("links") == [
+        "toy.noarch: hard links: /opt/a /opt/b only in one",
+        "toy.noarch: hard links: /opt/a /opt/c only in one",
+    ]
 
 
 def should_not_reuse_builds_of_packages_with_ignored_files(root: Path) -> None:
