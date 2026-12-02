@@ -90,6 +90,15 @@ def should_fetch_pushed_isos_without_preparing_the_checkout(root: Path, tmp_path
     # a checkout signing with another key, like the developer's, gets it rather than making it, the file of its cache
     # rather than a copy
     assert checkout_iso(project, signer=Signer("0" * 40), published=True).samefile(tree / "image.iso")
+    # offline too, with the public key of the keyring of [sign]
+    config = root / "xcraft.toml"
+    text = config.read_text()
+    config.write_text(re.sub(r'^url = ".*"$', 'url = "http://localhost:1"', text, flags=re.MULTILINE))
+    trees.forget()
+    offline = Project.find()
+    offline.frozen = True
+    assert checkout_iso(offline, signer=Signer("0" * 40), published=True).samefile(tree / "image.iso")
+    config.write_text(text)
     # its signature checked with the public key of the storage trusting it: not when damaged
     (tree / SIGNATURE).write_text("damaged")
     with pytest.raises(RuntimeError, match="without a valid signature"):

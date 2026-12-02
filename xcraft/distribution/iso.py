@@ -30,7 +30,7 @@ from xcraft.display import activity, console, warn
 from xcraft.distribution import publish
 from xcraft.process import changes, code_hash, sha256_of
 from xcraft.project import INTERNAL
-from xcraft.signing import Signer, key_paths, key_signer, signed_by, signer_key_file
+from xcraft.signing import Signer, SigningError, key_paths, key_signer, signed_by, signer_key_file
 from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
@@ -658,12 +658,15 @@ def pushed_snapshot_isos(
 
 
 def _public_key(project: Project, fingerprint: str) -> str | None:
-    """Return the public key `fingerprint`, which a remote storage trusts, for all the buckets, from one of them, or
-    None when untrusted, or none gives it.
+    """Return the public key `fingerprint`, which a remote storage trusts, for all the buckets, from the keyring of
+    [sign], or gpg's, or else from one of them, or None when untrusted, or none gives it.
     """
     storages = project.config.remote.values()
     if not any(fingerprint in storage.trusted_keys for storage in storages):
         return None
+    with contextlib.suppress(SigningError):  # offline too, like with the storage unreachable
+        if local := key_signer(project, fingerprint):
+            return local.public_key()
     for storage in storages:
         with contextlib.suppress(remote.RemoteError):
             if public_key := trees.public_key(storage, fingerprint):
