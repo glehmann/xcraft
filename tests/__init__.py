@@ -222,13 +222,15 @@ def unsigned(remote: str) -> str:
 def cache_image(
     project: Project, image: Path, *, signer: Signer | None = None, netinstall: bool = False, keep: bool = False
 ) -> Path:
-    """Seed a cached image to exercise lookups and transfers independently of distribution assembly: of dev mode with
-    `keep`, like those of xcraft iso without --final.
+    """Seed a cached image to exercise lookups and transfers independently of distribution assembly, with its detached
+    signature by `signer`: of dev mode with `keep`, like those of xcraft iso without --final.
     """
     tree = cached_iso(project, iso_key(project, netinstall=netinstall, volid=None, signer=signer, keep=keep))
     tree.mkdir(parents=True)
     shutil.copy2(image, tree / "image.iso")
     (tree / "image.json").write_text(Image(sha256=sha256_of(image)).model_dump_json())
+    if signer:
+        signer.sign_file(tree / "image.iso")
     return tree
 
 

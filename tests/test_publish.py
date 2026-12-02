@@ -51,6 +51,7 @@ from xcraft.builds.cache import BuildError
 from xcraft.distribution import metalink, mirror, prune, upload, upstream_signed
 from xcraft.distribution import publish as publisher
 from xcraft.distribution.iso import (
+    SIGNATURE,
     iso_inputs,
     iso_key,
     iso_name,
@@ -93,6 +94,13 @@ def should_copy_pushed_isos_to_snapshots_rather_than_upload_them(
     # nor is one the storage lost taken for there
     directory, _ = trees.read_tree(storage, iso_path(project, cached.name), trusted=signer)
     remote.delete(storage, [f"{directory}/image.iso"])
+    # nor one whose detached signature is damaged in the cache: to make again
+    signature = (cached / SIGNATURE).read_bytes()
+    (cached / SIGNATURE).write_text("damaged")
+    code, output = xcraft("push", "isos")
+    assert code == 1
+    assert "without a valid signature" in " ".join(output.split())
+    (cached / SIGNATURE).write_bytes(signature)
     assert "1 ISOs pushed, 0 already" in xcraft("push", "isos")[1]
     assert remote.exists(storage, f"{directory}/image.iso")
     snapshot = tmp_path / "snapshot"
@@ -1104,7 +1112,7 @@ def should_publish_pushed_isos_and_their_signatures_by_copy_without_downloading_
     for netinstall in (False, True):
         images[netinstall] = tmp_path / f"test-{netinstall}.iso"
         images[netinstall].write_bytes(secrets.token_bytes(2048))
-        signer.sign_file(cache_image(project, images[netinstall], signer=signer, netinstall=netinstall) / "image.iso")
+        cache_image(project, images[netinstall], signer=signer, netinstall=netinstall)
     storage = project.config.remote["dev"]
     names = {netinstall: iso_name(project, netinstall=netinstall, signer=signer) for netinstall in (False, True)}
     # or by the publication making them, under the names they are made with, rather than those of a template edited

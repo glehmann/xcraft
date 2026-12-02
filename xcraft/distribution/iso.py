@@ -29,7 +29,7 @@ from xcraft.display import activity, console, warn
 from xcraft.distribution import publish
 from xcraft.process import changes, code_hash, sha256_of
 from xcraft.project import INTERNAL
-from xcraft.signing import Signer, key_paths, key_signer, signer_key_file
+from xcraft.signing import Signer, key_paths, key_signer, signed_by, signer_key_file
 from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
@@ -291,7 +291,7 @@ def push_isos(
 ) -> dict[str, publish.StoredFile]:
     """Upload the cached ISOs of the checkout the storage misses, and return their paths there, with their SHA-256,
     by file name: the full and netinstall ones of `isos`, by key with their file names, those of the checkout by
-    default.
+    default. Raise when one signed by `signer` has not its valid detached signature.
     """
     count = present = 0
     stored = {}
@@ -304,7 +304,13 @@ def push_isos(
         if trees.tree_complete(storage, path, trusted=trusted):
             present += 1
         else:
-            files = ["image.iso", "image.json", *([SIGNATURE] if (tree / SIGNATURE).exists() else [])]
+            if signer and not (
+                (tree / SIGNATURE).exists()
+                and signed_by(signer.public_key(), signer.key, tree / "image.iso", tree / SIGNATURE)
+            ):
+                msg = f"cached ISO without a valid signature by {signer.key}: {tree}, to make again"
+                raise RuntimeError(msg)
+            files = ["image.iso", "image.json", *([SIGNATURE] if signer else [])]
             with activity("uploading the ISO", log=True):
                 trees.upload_tree(storage, path, tree, files, signer=trusted)
             pages.update_pages(project, storage, [f"{path}/"])
