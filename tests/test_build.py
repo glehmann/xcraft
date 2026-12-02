@@ -37,7 +37,7 @@ from tests import (
 )
 from xcraft import process
 from xcraft.__main__ import app
-from xcraft.buildenv import container, localrepo, pinned, resolution
+from xcraft.buildenv import container, localrepo, pinned, repodata, resolution
 from xcraft.buildenv.buildlock import builds_path, load_builds, save_builds
 from xcraft.buildenv.localrepo import LocalRepo
 from xcraft.buildenv.lock import Recorded, load_lock, save_lock
@@ -927,6 +927,21 @@ def should_check_each_snapshot_once_with_its_own_metadata(root: Path, tmp_path: 
     assert project.log("_snapshot").stat().st_mtime_ns == checked
     with pytest.raises(BuildError, match="not self-contained"):  # toyrun-bin 2 needs toyrun 2
         _check_installable(project, [repo.path for repo in snapshots["broken"]])
+    # nor with the result of another architecture: a noarch package needing one of x86_64 only
+    native = []
+    for name, arch, needs in (("provider", "x86_64", "provides"), ("needing", "noarch", "requires")):
+        pkgid, version = hashlib.sha256(name.encode()).hexdigest(), '<version epoch="0" ver="1" rel="1"/>'
+        primary = (
+            f'<package type="rpm"><name>{name}</name><arch>{arch}</arch>{version}'
+            f'<checksum type="sha256" pkgid="YES">{pkgid}</checksum><location href="{name}.rpm"/>'
+            f'<format><rpm:{needs}><rpm:entry name="provider"/></rpm:{needs}></format></package>'
+        )
+        other = f'<package pkgid="{pkgid}" name="{name}" arch="{arch}">{version}</package>'
+        repodata.write(repo := tmp_path / "native" / name, {f"{name}.rpm": (primary, other, other)})
+        native.append(repo)
+    _check_installable(Project.at(root, "x86_64_v2"), native)
+    with pytest.raises(BuildError, match="not self-contained"):
+        _check_installable(Project.at(root, "aarch64"), native)
 
 
 def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: pytest.LogCaptureFixture) -> None:

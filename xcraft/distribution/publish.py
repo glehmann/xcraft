@@ -258,7 +258,8 @@ def build_dependencies(project: Project) -> list[str]:
 
 
 def _check_installable(project: Project, repos: list[Path]) -> None:
-    """Check each package of the last repository of `repos` can be installed from them alone.
+    """Check each package of the last repository of `repos` can be installed from them alone, on the architecture of
+    `project`: a noarch package may need one of another architecture, which some have only.
 
     That only needs their metadata: those of a remote snapshot do not have all their packages.
     """
@@ -267,7 +268,9 @@ def _check_installable(project: Project, repos: list[Path]) -> None:
         sorted(p.name for p in (repo / "repodata").iterdir() if not p.name.startswith("repomd.xml")) for repo in repos
     ]
     key = hashlib.sha256(
-        json.dumps([project.config.base_image, (BUILDENV / "installable.py").read_text(), inputs]).encode()
+        json.dumps(
+            [project.config.base_image, project.arch, (BUILDENV / "installable.py").read_text(), inputs]
+        ).encode()
     ).hexdigest()
     checked = project.state / "cache/checks/installable" / key
     if checked.exists():
