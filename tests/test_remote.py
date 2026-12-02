@@ -1819,6 +1819,22 @@ def should_copy_the_pinned_upstream_packages_to_the_storage_once(
         remote.delete(storage, [f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}"])
         code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"lost-{STAGE}", "--dev", "copy")
         assert code == 0, output
+        # and so is one of other contents under its name, like of an older build, without the SHA-256 of its pin
+        work = tmp_path / "5"
+        _copied(storage, ARCH, work)
+        entries = {repodata.location(e): e for e in (repodata.read(work) or {}).values()}
+        repodata.write(work, {f: e for f, e in entries.items() if not f.startswith("bc-")})
+        for f in sorted((work / "repodata").iterdir(), key=lambda f: f.name == "repomd.xml"):
+            remote.upload(storage, f"{prefix}/{ARCH}/repodata/{f.name}", f)
+        (tmp_path / "stale.rpm").write_bytes(b"stale")
+        remote.upload(storage, f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}", tmp_path / "stale.rpm")
+        (Project.find().state / "cache/rpms" / pinned.file_name("bc", bc)).unlink(missing_ok=True)
+        # the main bucket, which the packages are downloaded from, this one
+        dev = REMOTE.replace(WEB, WEB.replace("xcraft.web", "xcraft-dev.web"))
+        dev = dev.replace('bucket = "xcraft"\n', 'bucket = "xcraft-dev"\n')
+        (root / "xcraft.toml").write_text(f'{dev}extra = ["bc"]\n')
+        code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"stale-{STAGE}", "--dev", "copy")
+        assert code == 0, output
     finally:
         clean()
 

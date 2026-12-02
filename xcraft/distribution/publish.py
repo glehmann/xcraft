@@ -104,9 +104,11 @@ def _download(
     *,
     source: bool,
     available: bool = False,
+    digests: dict[str, str] | None = None,
 ) -> Path:
     """Download the upstream packages `files`, as file name: NEVRA, to their cache, and return it: those found only,
-    if `available`, without failing for the others.
+    if `available`, without failing for the others. A copy of the storage is taken only with its SHA-256 of `digests`,
+    by file name, if there: one of an older build under the same name is not, rather than the one of the repositories.
 
     Those not in the cache come from the latest snapshot, for the source packages, as published, the upstream copy,
     see xcraft.buildenv.upstream_copy, or from the repositories, which may not have them anymore, after an update, while
@@ -125,9 +127,12 @@ def _download(
 
             def fetch(f: str) -> None:
                 for path in paths:  # where it is, if anywhere
-                    if remote.download(storage, f"{path}/{f}", work / f):
+                    if not remote.download(storage, f"{path}/{f}", work / f):
+                        continue
+                    if (expected := (digests or {}).get(f)) is None or sha256_of(work / f) == expected:
                         on_line(f)
                         return
+                    (work / f).unlink()
 
             with contextlib.suppress(remote.RemoteError), thread_pool(remote.REQUESTS) as pool:
                 list(pool.map(fetch, missing))
@@ -176,7 +181,13 @@ def _upstream_rpms(project: Project, names: list[str], on_line: Callable[[str], 
     """Return the RPMs of pinned upstream packages: from the cache, the latest snapshot, or the repositories."""
     locked = pinned.pins(project)
     rpms = {name: _rpm_name(locked, name) for name in names}
-    cache = _download(project, {rpms[name]: _nevra(locked, name) for name in names}, on_line, source=False)
+    cache = _download(
+        project,
+        {rpms[name]: _nevra(locked, name) for name in names},
+        on_line,
+        source=False,
+        digests={rpms[name]: locked[name].sha256 for name in names},
+    )
     for name in names:
         if sha256_of(cache / rpms[name]) != locked[name].sha256:
             (cache / rpms[name]).unlink()
