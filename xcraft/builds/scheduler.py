@@ -550,26 +550,32 @@ class _Run:
         """Return the result of `name`, unless it is to build: then start its build, and return it, see _finish(). It
         is not built when it is done, in the remote storage, or not to build, like when it reuses the build of the
         main branch, made by CI. It counts in the steps the board shows, the packages to build: those counted to build
-        but not built, like those fetched or skipped, are counted out.
+        but not built, like those fetched or skipped, are counted out. What the builds of its dependencies fetched
+        generated may change its key, like to the one of the build of the main branch it reuses: it is looked for again
+        then.
         """
         project = self.project
         turn = ExitStack()
         turn.enter_context(progress.turn(project, name))
         try:
-            self._refresh()
-            if result := self._done(name) or self._from_storage(name) or self._not_built(name):
-                self._show_kept(result)
-                self.steps -= name in self.counted
-                return result
-            if result := self._lint_failed(name):
-                self.steps -= name in self.counted
-                return result
+            while True:
+                self._refresh()
+                if result := self._done(name) or self._from_storage(name) or self._not_built(name):
+                    self._show_kept(result)
+                    self.steps -= name in self.counted
+                    return result
+                if result := self._lint_failed(name):
+                    self.steps -= name in self.counted
+                    return result
+                key = self.keys[name]
+                if self.use_remote:
+                    with for_package(name, self.tag):
+                        self._fetch_for(name)
+                self._record_fetched()  # for its build root, with what the builds of its dependencies generated
+                if self.keys[name] == key:
+                    break
             self.step += 1
             self.steps = max(self.steps, self.step)  # or more than counted, when the keys changed
-            if self.use_remote:
-                with for_package(name, self.tag):
-                    self._fetch_for(name)
-            self._record_fetched()  # for its build root, with what the builds of its dependencies generated
             if isinstance(launched := self._launch(name), _Started):
                 launched.turn = turn.pop_all()
             return launched
