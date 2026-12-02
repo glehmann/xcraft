@@ -256,7 +256,10 @@ def cache_problems(project: Project) -> list[Problem]:
         for f in sorted(project.source_cache.glob("*/*"))
         if f.is_file() and not f.name.startswith(".") and sha256_of(f) != f.parent.name
     ]
-    for image in sorted((project.state / "cache/isos").glob("*/*/image.iso")):
+    for tree in sorted(t for t in (project.state / "cache/isos").glob("*/*") if t.is_dir()):
+        if not (image := tree / "image.iso").is_file():
+            problems.append(Problem(str(tree), "no image.iso", (str(tree),)))
+            continue
         try:
             recorded = Image.model_validate_json(image.with_name("image.json").read_bytes()).sha256
         except (FileNotFoundError, ValueError):  # none, or not one

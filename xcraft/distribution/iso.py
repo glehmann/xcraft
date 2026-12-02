@@ -189,6 +189,16 @@ def iso_path(project: Project, key: str) -> str:
     return f"{ISOS}/{project.arch}/{key}"
 
 
+def _cached(tree: Path) -> bool:
+    """Return whether the cached ISO `tree` is there, with its metadata: one without, which lost them, is removed, for
+    the ISO to be fetched or made again.
+    """
+    if (tree / "image.iso").is_file() and (tree / "image.json").is_file():
+        return True
+    shutil.rmtree(tree, ignore_errors=True)
+    return False
+
+
 def _verified_image(tree: Path) -> Image:
     """Return the metadata of the cached ISO in `tree`. Raise when the ISO does not match its SHA-256."""
     image = Image.model_validate_json((tree / "image.json").read_text())
@@ -227,7 +237,7 @@ def _existing_iso(project: Project, key: str, output: Path | None, name: str, *,
     which has none of development builds, nor partial ones.
     """
     tree = cached_iso(project, key)
-    if tree.exists():
+    if _cached(tree):
         os.utime(tree)  # used, see xcraft clean --keep-days
         return _copy_iso(project, tree, output, name)
     if not project.config.remote or not fetch:
@@ -256,14 +266,14 @@ def fetch_isos(project: Project, *, signer: Signer | None, dev: str | None = Non
     by xcraft iso, like on a host of their architecture, which pushes them, or hands its cache over, in dev mode.
     """
     keys = _snapshot_iso_keys(project, signer=signer, dev=dev)
-    if all(cached_iso(project, key).exists() for key in keys):
+    if all(_cached(cached_iso(project, key)) for key in keys):
         return True
     if dev is not None or not project.config.remote:
         return False
     try:
         with activity("looking for the ISOs in the remote storage"):
             return all(
-                (tree := cached_iso(project, key)).exists() or trees.fetch_tree(project, iso_path(project, key), tree)
+                _cached(tree := cached_iso(project, key)) or trees.fetch_tree(project, iso_path(project, key), tree)
                 for key in keys
             )
     except remote.RemoteError:
@@ -297,7 +307,7 @@ def push_isos(
     stored = {}
     for key, name in isos or _final_isos(project, signer=signer)[project.arch]:
         tree, path = cached_iso(project, key), iso_path(project, key)
-        if not tree.exists():
+        if not _cached(tree):
             continue
         _verified_image(tree)
         trusted = signer or key_signer(project)
@@ -517,7 +527,7 @@ def _snapshot_iso(
             if signer:  # once, like the builds, as a signature has a date: the same one in all the publications
                 signer.sign_file(staged / "image.iso")
             tree.parent.mkdir(parents=True, exist_ok=True)
-            if not tree.exists():
+            if not _cached(tree):
                 staged.rename(tree)
         return _copy_iso(project, tree, output, name), key
 

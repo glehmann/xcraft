@@ -78,7 +78,11 @@ def root(storage_root: Path) -> Path:
 def should_fetch_pushed_isos_without_preparing_the_checkout(root: Path, tmp_path: Path) -> None:
     project = Project.find()
     signer, image, tree = pushed_iso(project, tmp_path)
+    metadata = (tree / "image.json").read_text()
     shutil.rmtree(project.state / "cache")
+    # but the metadata of its entry in the cache, without its image, like deleted by hand
+    tree.mkdir(parents=True)
+    (tree / "image.json").write_text(metadata)
     # No snapshot, RPMs, prepared container state or signing operations are needed to fetch the image.
     project.frozen = True
     assert checkout_iso(project, signer=signer).read_bytes() == image.read_bytes()
@@ -527,17 +531,23 @@ def should_verify_the_caches_and_remove_what_fails(root: Path) -> None:
     truncated = iso.with_name("3" * 64)
     shutil.copytree(iso, truncated)
     (truncated / "image.json").write_text('{"sha')
+    # or without its image
+    lost = iso.with_name("4" * 64)
+    shutil.copytree(iso, lost)
+    (lost / "image.iso").unlink()
     code, output = xcraft("verify")
     assert code == 1, output
     assert f"✗ {bad}: not of the SHA-256 it is named by" in output
     for broken in (iso, truncated):
         assert f"✗ {broken}: image.iso not of the SHA-256 of its image.json" in output
+    assert f"✗ {lost}: no image.iso" in output
     assert str(good) not in output
     code, output = xcraft("verify", "--fix")
     assert code == 0, output
     assert not bad.parent.exists()
     assert not iso.exists()
     assert not truncated.exists()
+    assert not lost.exists()
     assert good.exists()
     assert xcraft("verify")[0] == 0
 
