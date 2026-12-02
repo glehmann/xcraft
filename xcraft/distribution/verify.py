@@ -324,17 +324,36 @@ def _cumulative(project: Project, storage: Remote, latest: str) -> bool:
             return True
 
 
-def _deletable(project: Project, storage: Remote, path: str) -> dict[str, str]:
+def _deletable(project: Project, storage: Remote, path: str, manifest: bytes | None) -> dict[str, str]:
     """Return the SHA-256 of the files of the latest snapshot, or the copy of upstream packages, `path` that a repair
-    deletes when the storage lost them, by path in the storage, as its manifest, or its metadata, says: not the
-    metadata of the latest snapshot of a cumulative stage, the only ones of its older versions, which the next
-    publication reads, to restore rather than delete.
+    deletes when the storage lost them, by path in the storage, as its signed `manifest`, read again rather than
+    cached, or its metadata, says: none without, while a publication writes it, nor the metadata of the latest snapshot
+    of a cumulative stage, the only ones of its older versions, which the next publication reads, to restore rather
+    than delete.
     """
     if path.startswith(PUBLISHED):
-        root, manifest = trees.read_tree(storage, path, trusted=project.signer or dev_signer(project))
+        trusted = project.signer or dev_signer(project)
+        if not manifest or not (checked := trees.checked_manifest(storage, path, manifest, trusted=trusted)):
+            return {}
+        root, files = checked
         cumulative = path.startswith("repos/") and _cumulative(project, storage, path)
-        return {f"{root}/{n}": d for n, d in manifest.items() if not (cumulative and "/repodata/" in f"/{n}")}
+        return {f"{root}/{n}": d for n, d in files.items() if not (cumulative and "/repodata/" in f"/{n}")}
     return {f"{path}/{name}": digest for digest, name in _entries(project, storage, path).items()}
+
+
+def _delete_lost(project: Project, storage: Remote, problem: Problem, *, unreadable: bool) -> bool:
+    """Delete the files of `problem`, of a latest snapshot or a copy of upstream packages, the storage lost, see
+    _deletable(), and return whether they all are: none a publication wrote meanwhile, which deletes the manifest of
+    the latest snapshot before writing them, and the repair reads it again after them.
+    """
+    manifest = f"{problem.path}/{trees.MANIFEST}"
+    text = remote.contents(storage, manifest) if problem.path.startswith(PUBLISHED) else None
+    digests = _deletable(project, storage, problem.path, text)
+    lost = [f for f in problem.files if f in digests and _lost(storage, f, digests[f], unreadable=unreadable)]
+    if text is not None and remote.contents(storage, manifest) != text:
+        return False
+    remote.delete(storage, lost)
+    return len(lost) == len(problem.files)
 
 
 def repair(
@@ -353,10 +372,7 @@ def repair(
         if not problem.files or (problem.path.startswith(PUBLISHED) and not problem.path.endswith("/latest")):
             continue
         if problem.path.startswith((*_COPIES, *PUBLISHED)):
-            digests = _deletable(project, storage, problem.path)
-            lost = [f for f in problem.files if f in digests and _lost(storage, f, digests[f], unreadable=unreadable)]
-            remote.delete(storage, lost)
-            if len(lost) == len(problem.files):  # repaired only once all are
+            if _delete_lost(project, storage, problem, unreadable=unreadable):
                 removed.append(problem.path)
             continue
         if problem.path.startswith(SOURCES):

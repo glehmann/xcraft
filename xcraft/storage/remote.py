@@ -121,6 +121,21 @@ def _read_privately(storage: Remote, path: str, dest: Path | None) -> bool:
     return True
 
 
+def contents(storage: Remote, path: str) -> bytes | None:
+    """Return the contents of `path`, read through S3, rather than the public URL, which may be cached, or None when
+    the storage does not have it.
+    """
+    from botocore.exceptions import ClientError  # noqa: PLC0415
+
+    with writing(storage, f"read {path}") as s3:
+        try:
+            return s3.get_object(Bucket=storage.bucket, Key=path)["Body"].read()
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") == "NoSuchKey":
+                return None
+            raise
+
+
 def lost(storage: Remote, path: str, digest: str, *, unreadable: bool = False) -> bool:
     """Return whether the storage lost the contents of `path`, of SHA-256 `digest`: it has others, or none, or, with
     `unreadable`, fails to give them, again and again, while it answers about it. Read through S3, with the credentials,

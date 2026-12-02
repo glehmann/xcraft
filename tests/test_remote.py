@@ -365,7 +365,7 @@ def should_verify_a_storage_and_repair_it_from_the_caches(
 
 
 def should_tell_the_missing_files_of_the_trees_updated_in_place(
-    root: Path, tmp_path: Path, build_signer: tuple[str, Path]
+    root: Path, tmp_path: Path, build_signer: tuple[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # like the snapshots and the compiler caches, whose files are in the tree itself
     storage, signer = _check_storage(root, build_signer), release_signer(Project.find())
@@ -396,6 +396,23 @@ def should_tell_the_missing_files_of_the_trees_updated_in_place(
     assert f"✗ {dated}: b: not of its SHA-256 {digest[:12]}" in output
     assert not remote.exists(storage, f"{snapshot}/b")
     assert remote.exists(storage, f"{dated}/b")
+    # but not those a publication writes meanwhile, which replaces the manifest
+    remote.upload(storage, f"{snapshot}/b", tmp_path / "damaged")
+    (tmp_path / "new").write_text("new")
+    lost = remote.lost
+
+    def publishing(storage: Remote, path: str, digest: str, *, unreadable: bool = False) -> bool:
+        remote.delete(storage, [f"{snapshot}/{trees.MANIFEST}"])
+        remote.upload(storage, f"{snapshot}/b", tmp_path / "new")
+        trees.write_manifest(storage, snapshot, {"b": sha256_of(tmp_path / "new")}, signer=signer)
+        return lost(storage, path, digest, unreadable=unreadable)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(remote, "lost", publishing)
+        code, output = xcraft("verify", snapshot, "--remote", "check", "--published", "--fix")
+    assert code == 1, output
+    assert remote.exists(storage, f"{snapshot}/b")
+    assert xcraft("verify", snapshot, "--remote", "check", "--published") == (0, "✓ no integrity problems found\n")
     # nor the metadata of the latest snapshot of a cumulative stage, the only ones of its older versions, to restore:
     # as the signed inputs of its publication say, whatever the checkout configures, or when it has none
     cumulative, names = "repos/9.0/cumulative/latest", (f"base/{ARCH}/a.rpm", f"base/{ARCH}/repodata/repomd.xml")
