@@ -331,7 +331,8 @@ class _Started:
     tree: Path
     repo: LocalRepo
     replace: list[str]
-    suffix: str
+    key: str
+    """The key it is built for, which another package reused meanwhile may change, see _checked()."""
     start: float
     on_line: Callable[[str], None]
     shown: ExitStack
@@ -611,7 +612,7 @@ class _Run:
             return self._failed(name, e)
         shown = ExitStack()
         on_line = shown.enter_context(_shown(project, name, self.tag, whole=self.verbose))
-        return _Started(name, tree, repo, replace, release_suffix(self.keys[name]), start, on_line, shown)
+        return _Started(name, tree, repo, replace, self.keys[name], start, on_line, shown)
 
     def _run_build(self, started: _Started) -> None:
         """Run the build of `started`, in a thread: against the builds of its dependencies, in its repository."""
@@ -622,7 +623,7 @@ class _Run:
             started.repo,
             "a",
             replace=started.replace,
-            suffix=started.suffix,
+            suffix=release_suffix(started.key),
             nocheck=self._nocheck(name),
             fast=name in self.autorev,
             cached_dune=self.dune_cache and name in self.autorev,
@@ -797,7 +798,7 @@ class _Run:
                 raise
             with for_package(name, self.tag):
                 ccache.note_build(project, name, started.wall_start)
-                keys = self._checked(name, tree, started.suffix)
+                keys = self._checked(name, tree, started.key)
                 self._lint_binaries(name, tree)
                 self._cache(name, keys[name], tree)
                 record_rpm_deps(project, [name], keys, quiet=True)  # see _recorded_again()
@@ -884,11 +885,15 @@ class _Run:
         self.recorded = _lock_state(project)
         return release_suffix(forked)
 
-    def _checked(self, name: str, tree: Path, suffix: str) -> dict[str, str]:
-        """Check the build of `name` in `tree`, with the release `suffix`, see _build_one(), and return the keys, with
-        what it recorded.
+    def _checked(self, name: str, tree: Path, key: str) -> dict[str, str]:
+        """Check the build of `name` in `tree`, for the cache `key`, see _launch(), and return the keys, with what it
+        recorded. It is to build again when its key changed during the build, like when a package it is built against
+        reused its build of the main branch, see _reproduced(): made against another build, or with another release.
         """
-        project, keys = self.project, self.keys
+        project, keys, suffix = self.project, self.keys, release_suffix(key)
+        if keys[name] != key:
+            msg = "what it is built against changed during its build, like a build reused: built again for its new key"
+            raise BuildRootChangedError(msg)
         if record_build(project, name, tree, suffix=suffix):
             keys = cache_keys(project, self.autorev, self.hashes)  # covering what the build recorded
             if release_suffix(keys[name]) != suffix:
