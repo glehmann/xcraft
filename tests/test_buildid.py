@@ -858,6 +858,11 @@ def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path, capl
     assert output.splitlines()[-1] == "3 built"
     for build in root.glob(f".xcraft/cache/builds/*/{ARCH}/*/*+b2*"):
         shutil.rmtree(build)
+    # nor without the tests of its spec, which the next builds would never run
+    code, output = xcraft("build", "--nocheck")
+    assert code == 0, output
+    assert "reusing" not in output
+    assert buildid.read(Project.find())["with-deps"].accepts is None
     # it reuses its build otherwise, accepting the change
     code, output = xcraft("build")
     assert code == 0, output
