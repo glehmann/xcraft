@@ -867,7 +867,7 @@ class _Run:
         if not (point := branches.fork_point(project)) or buildid.directory_changed(project, name, point.commit):
             return None
         try:
-            if cached_build(project, name, key).exists() or (self.use_remote and fetch_build(project, name, key)):
+            if usable_build(project, name, key) or (self.use_remote and fetch_build(project, name, key)):
                 return key
         except remote.RemoteError as e:
             warn(f"remote storage unavailable: {escape(str(e))}")
