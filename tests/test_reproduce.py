@@ -47,6 +47,16 @@ def should_build_the_packages_again_and_find_them_the_same(root: Path) -> None:
     assert code == 0, output
     assert "✓ trivial: all 2 rebuilds matched the original" in output
     assert cached.read_text() == "from the builds before"
+    # all put back when it cannot all be set aside, like its compiler cache: nothing removed as a rebuild would be
+    cached.parent.parent.chmod(0o555)
+    try:
+        code, output = xcraft("reproduce", "trivial")
+    finally:
+        cached.parent.parent.chmod(0o755)
+    assert code == 1, output
+    assert cached.read_text() == "from the builds before"
+    assert built("trivial").exists()
+    assert not (root / ".xcraft/reproduce/trivial/aside").exists()
 
 
 @pytest.mark.usefixtures("real_containers")

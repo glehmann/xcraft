@@ -54,6 +54,13 @@ def reproduce(
     return found
 
 
+def _put_back(work: Path, aside: list[tuple[Path, Path]]) -> None:
+    """Put back what was set `aside` in `work`, by path, with where it was moved."""
+    for path, moved in aside:
+        moved.rename(path)
+    shutil.rmtree(work / "aside", ignore_errors=True)
+
+
 def _again(
     project: Project, name: str, key: str, *, dev: str | None, nocheck: bool, verbose: bool, with_caches: bool
 ) -> list[str]:
@@ -75,6 +82,10 @@ def _again(
             if path.exists():
                 (moved := work / "aside" / str(i)).parent.mkdir(parents=True, exist_ok=True)
                 aside.append((path, path.rename(moved)))
+    except BaseException:  # not to remove the builds not moved yet, as the rebuild below
+        _put_back(work, aside)
+        raise
+    try:
         built = aside[0][1]
         # alone, from the builds of its dependencies, cached: neither fetched, nor reused, nor their compiler caches;
         # even when it reuses the build of the main branch, which is never made again otherwise
@@ -102,6 +113,4 @@ def _again(
         # the rebuild, whatever its key, and its compiler caches
         for path in [*(build for build in cached_builds(project, name) if build not in others), *caches]:
             shutil.rmtree(path, ignore_errors=True)
-        for path, moved in aside:
-            moved.rename(path)
-        shutil.rmtree(work / "aside", ignore_errors=True)
+        _put_back(work, aside)
