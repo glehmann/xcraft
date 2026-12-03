@@ -215,12 +215,11 @@ def update_build_ids(project: Project) -> list[str]:
     return changed
 
 
-def _record_cached(project: Project, dev: str | None) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
-    """Return the keys, the hashes of the package directories they have, and the suffixes of the development builds
-    `dev`, with what rpm generated for the cached builds of these keys recorded first: restored from what they kept,
-    without resolving it again but for those without it, which the builds do after them, see _recorded_again().
+def _record_cached(project: Project, dev: str | None, hashes: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
+    """Return the keys of the package directories of `hashes`, and the suffixes of the development builds `dev`, with
+    what rpm generated for the cached builds of these keys recorded first: restored from what they kept, without
+    resolving it again but for those without it, which the builds do after them, see _recorded_again().
     """
-    hashes = buildkey.directories(project)
     for _ in range(5):
         keys, autorev = dev_keys(project, dev, hashes)
         if not record_rpm_deps(
@@ -230,7 +229,7 @@ def _record_cached(project: Project, dev: str | None) -> tuple[dict[str, str], d
             quiet=True,
             loose=True,
         ):
-            return keys, hashes, autorev
+            return keys, autorev
         resolution.prepare(project)  # for what they recorded
     msg = "the build keys keep changing with what the cached builds recorded. Run again."
     raise BuildError(msg)
@@ -251,7 +250,7 @@ def planned(
     """
     if dev is None:
         links.check_none(project, "final builds")
-    keys, _, autorev = _record_cached(project, dev)
+    keys, autorev = _record_cached(project, dev, buildkey.directories(project))
     order = build_order(project.deps, targets, with_deps=with_deps)
     to_build = [
         n
@@ -1100,8 +1099,9 @@ def build(
     if dev is None:
         links.check_none(project, "final builds")
     update_build_ids(project)
+    hashes = buildkey.directories(project)  # of the start, edits made since failing the builds, see _Run._done()
     for attempt in (0, 1):
-        keys, hashes, autorev = _record_cached(project, dev)
+        keys, autorev = _record_cached(project, dev, hashes)
         plan = build_order(project.deps, targets, with_deps=with_deps)
         run = _Run(
             project,

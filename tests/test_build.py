@@ -4,6 +4,7 @@ snapshots, and the commands needing the image.
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -15,7 +16,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
@@ -988,6 +989,27 @@ def should_plan_again_the_packages_of_ours_a_build_comes_to_need(root: Path) -> 
         "✓ toyrun-bin built",
         "✓ with-deps built",
     ]
+
+
+def should_not_plan_again_with_the_packages_edited_since_the_start(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # with-deps, planned again once trivial is built, as in the test above, edited before it is
+    needs_toyrun(root)
+    write_spec(root, "toyrun-bin", files="/usr/bin/toyrun")
+    spec = root / "base/with-deps/with-deps.spec"
+    queue = progress.queue
+
+    @contextlib.contextmanager
+    def edited(project: Project) -> Generator[None]:
+        with queue(project):
+            yield
+        if "# changed" not in spec.read_text():  # after the first plan
+            spec.write_text(f"{spec.read_text()}# changed\n")
+
+    monkeypatch.setattr(progress, "queue", edited)
+    code, output = xcraft("build", "with-deps")
+    assert code == 1, output
+    assert "with-deps: it now needs toyrun-bin, not planned: replanning" in output
+    assert "with-deps changed since the builds started: build again" in output
 
 
 def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: pytest.LogCaptureFixture) -> None:
