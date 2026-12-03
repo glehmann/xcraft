@@ -43,6 +43,7 @@ from tests import (
     free_port,
     garage,
     git,
+    needs_toyrun,
     page,
     pushed_iso,
     results,
@@ -1461,6 +1462,32 @@ def should_fetch_only_the_builds_others_are_built_against(root: Path, monkeypatc
     code, output = xcraft("build", "--fetch=needed")
     assert code == 1, output
     assert "✗ with-deps: required builds not fetched from the remote storage: trivial" in output
+
+
+def should_wait_for_the_packages_a_fetched_build_comes_to_need(root: Path) -> None:
+    # trivial, which with-deps is built against, needs /usr/bin/toyrun, by its script, which rpm finds: provided
+    # upstream by toyrun-bin, in the storage only, without what rpm generated for it in the lock
+    needs_toyrun(root)
+    lock = (root / "xcraft.lock").read_text()
+    assert xcraft("build", "trivial")[0] == 0
+    assert xcraft("push", "builds", "trivial", "--to", "main")[0] == 0
+    shutil.rmtree(root / ".xcraft/cache/builds")
+    (root / "xcraft.builds").unlink()
+    (root / "xcraft.lock").write_text(lock)
+    # toyrun-bin, a name of ours too, which with-deps needs once trivial is fetched for its build; with-deps, longer to
+    # build by a former build, starts first
+    write_spec(root, "toyrun-bin", files="/usr/bin/toyrun")
+    assert Project.find().deps["with-deps"] == {"trivial"}
+    (former := Project.find().state / f"cache/builds/former/{ARCH}/with-deps/key/build.log").parent.mkdir(parents=True)
+    former.write_text("real\t2m0.000s\n")
+    code, output = xcraft("build", "toyrun-bin", "with-deps", "--jobs", "1")
+    assert code == 0, output
+    assert [line.split(" in ")[0] for line in results(output)] == [
+        "↓ trivial fetched",
+        "✓ toyrun-bin built",
+        "✓ with-deps built",
+        "2 built, 1 fetched",
+    ]
 
 
 def ccache_hits(cache: Path) -> int:

@@ -433,6 +433,8 @@ class _Run:
     """The packages of the plan each one is built against, at the start, for the time left, see _left()."""
     known: set[str] = field(default_factory=set, init=False)
     """The packages of the plan and those they need, at the start, see _unplanned()."""
+    requeued: set[str] = field(default_factory=set, init=False)
+    """The packages put back in the queue, once each, to wait for packages of the plan, see _start()."""
 
     def build(self, plan: list[str]) -> list[Result]:
         """Build the packages of `plan`, `jobs` at once, and return how it went, see xcraft.builds.scheduler.build().
@@ -467,7 +469,9 @@ class _Run:
                         pending.remove(name)
                         progress.write_queue(project, pending)
                         started = self._start(name)
-                        if isinstance(started, Result):
+                        if started is None:  # waiting for what it now needs
+                            pending.append(name)
+                        elif isinstance(started, Result):
                             self._done_with(started)
                         else:
                             running[pool.submit(self._run_build, started)] = started
@@ -553,13 +557,13 @@ class _Run:
                 f", [red]{failed} failed[/]" if failed else ""
             )
 
-    def _start(self, name: str) -> Result | _Started:
+    def _start(self, name: str) -> Result | _Started | None:
         """Return the result of `name`, unless it is to build: then start its build, and return it, see _finish(). It
         is not built when it is done, in the remote storage, or not to build, like when it reuses the build of the
         main branch, made by CI. It counts in the steps the board shows, the packages to build: those counted to build
         but not built, like those fetched or skipped, are counted out. What the builds of its dependencies fetched
         generated may change its key, like to the one of the build of the main branch it reuses: it is looked for again
-        then.
+        then. It may also make it need packages of the plan not done yet: None then, once, to put it back in the queue.
         """
         project = self.project
         turn = ExitStack()
@@ -588,6 +592,10 @@ class _Run:
                 console.print(f"[yellow]↻[/] {name}: it now needs {', '.join(unplanned)}, not planned: replanning")
                 self.steps -= name in self.counted
                 return Result(name, "again")
+            if name not in self.requeued and (waited := self._waited(name)):
+                log.debug("%s waits for %s, which it now needs", name, ", ".join(waited))
+                self.requeued.add(name)
+                return None
             self.step += 1
             self.steps = max(self.steps, self.step)  # or more than counted, when the keys changed
             if isinstance(launched := self._launch(name), _Started):
@@ -595,6 +603,13 @@ class _Run:
             return launched
         finally:
             turn.close()
+
+    def _waited(self, name: str) -> list[str]:
+        """Return the packages of the plan `name` needs now, not done yet: what the builds fetched for it recorded may
+        add some, after it was started.
+        """
+        project = self.project
+        return sorted(reachable(project.deps, project.deps[name]) & self.needs.keys() - self.results.keys() - {name})
 
     def _unplanned(self, name: str) -> list[str]:
         """Return the packages of ours `name` needs now, without builds, that it did not need at the start: what the
