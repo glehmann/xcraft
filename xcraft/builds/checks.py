@@ -15,7 +15,7 @@ from rich.markup import escape
 
 from xcraft.buildenv import container, resolution
 from xcraft.buildenv.buildlock import load_builds, recordable, save_builds
-from xcraft.buildenv.graph import reachable
+from xcraft.buildenv.graph import providers, reachable
 from xcraft.buildenv.lock import Locked, load_lock
 from xcraft.buildenv.resolution import Resolved, resolve_rpm_deps, rpm_deps_context
 from xcraft.builds.cache import BuildError, cached_build, release_suffix, usable_build
@@ -157,7 +157,7 @@ def _rpms(build: Path) -> list[Path]:
     return [p for p in (build / "RPMS").rglob("*.rpm") if not is_debug(p.name.rsplit("-", 2)[0])]
 
 
-RECORDING = 1
+RECORDING = 2
 """The version of how xcraft records what rpm generated for a build, in its rpm-deps.json: changed with it, so that
 the builds recorded before are recorded again."""
 
@@ -178,25 +178,13 @@ class _RpmDeps(BaseModel):
     provides: dict[str, list[str]]
     unresolved: list[str]
     waiting: dict[str, list[str]]
-    """The binary packages waiting for builds of ours, with those they wait for."""
+    """The binary packages waiting for builds of ours, with the capabilities they miss, which only packages of ours
+    without builds provide."""
 
 
 def _enumerate(names: list[str]) -> str:
     """Return `names` in a sentence, like ``a, b and c``."""
     return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
-
-
-def _unbuilt_providers(project: Project, supplied: dict[str, str]) -> dict[str, str]:
-    """Return the packages of ours without a build of their current keys, not in `supplied`, by the names and the
-    capabilities of their binary packages: as their specs declare them, and as their builds recorded them.
-    """
-    return {
-        capability: name
-        for name, package in project.packages.items()
-        if name not in supplied
-        for binary in package.binaries
-        for capability in (binary.name, *(p.split(" ", 1)[0] for p in binary.provides))
-    }
 
 
 def _record_new_rpm_deps(
@@ -225,14 +213,15 @@ def _record_new_rpm_deps(
         for name, build in builds.items()
     }
     result = resolve_rpm_deps(project, {b: names[n][b] for n, bs in binaries.items() for b in bs}, current)
-    unbuilt = _unbuilt_providers(project, supplied)
+    by_capability = providers(project.packages)
     for name, build in builds.items():
         failed = sorted(set(binaries[name]) & result.errors.keys())
         waiting = {}
         for binary in failed:
-            missing = re.findall(r"nothing provides (\S+) needed by", result.errors[binary])
-            if missing and all(m in unbuilt for m in missing):
-                waiting[names[name][binary]] = sorted({unbuilt[m] for m in missing})
+            # by name, like pkgconfig(foo) of pkgconfig(foo) >= 1.0, whatever the versions provided
+            missing = [dep_name(m) for m in re.findall(r"nothing provides (.+?) needed by", result.errors[binary])]
+            if missing and all(by_capability.get(m, set()) - supplied.keys() for m in missing):
+                waiting[names[name][binary]] = sorted(set(missing))
             elif not quiet:
                 warn(f"cannot record what rpm generated for {binary}: {escape(result.errors[binary])}")
         resolved = [b for b in binaries[name] if b not in failed]
@@ -263,11 +252,21 @@ def _unsuffixed(project: Project, name: str, value: str, suffix: str) -> str:
     return value.removesuffix(suffix) if suffix else value
 
 
+def _rpm_deps(project: Project, build: Path) -> _RpmDeps | None:
+    """Return what `build` kept of what rpm generated, its rpm-deps.json, of the current version of the recording, if
+    any: not when missing, unreadable, or damaged, which records it again.
+    """
+    try:
+        recorded = _RpmDeps.model_validate_json(project.read(build / "rpm-deps.json") or "")
+    except (OSError, ValueError):  # ValueError: pydantic's ValidationError too
+        return None
+    return recorded if recorded.version == RECORDING else None
+
+
 def _kept_rpm_deps(
     project: Project, build: Path, context: str, base: str, supplied: dict[str, str], *, loose: bool
 ) -> _RpmDeps | None:
-    """Return what `build` kept of what rpm generated, its rpm-deps.json, if it holds, else None: not when missing,
-    unreadable, or damaged, which records it again.
+    """Return what `build` kept of what rpm generated, its rpm-deps.json, if it holds, else None, see _rpm_deps().
 
     It holds when its `context` is the current one, or else when all of these are the same as when it was resolved:
     - the base context, `base`: the context without the builds of ours, like the lock and the repositories;
@@ -275,11 +274,7 @@ def _kept_rpm_deps(
     - the cache keys of the builds of ours its requirements resolved to.
     When `loose`, the base context is enough.
     """
-    try:
-        recorded = _RpmDeps.model_validate_json(project.read(build / "rpm-deps.json") or "")
-    except (OSError, ValueError):  # ValueError: pydantic's ValidationError too
-        return None
-    if recorded.version != RECORDING:
+    if not (recorded := _rpm_deps(project, build)):
         return None
     if recorded.context == context:
         return recorded
@@ -291,20 +286,24 @@ def _kept_rpm_deps(
     return recorded if recorded.present == sorted(supplied) and all(supplied.get(n) == k for n, k in ours) else None
 
 
-def _waits(recorded: _RpmDeps, supplied: dict[str, str]) -> bool:
+def _waits(recorded: _RpmDeps, supplied: dict[str, str], providers: dict[str, set[str]]) -> bool:
     """Return whether all the binary packages `recorded` left unresolved wait for packages of ours without builds, not
-    in `supplied`: resolving them again is useless until one of them is built.
+    in `supplied`, among the `providers` of what they miss: resolving them again is useless until one of them is built.
     """
-    waiting = recorded.waiting
-    return len(waiting) == len(recorded.unresolved) and not {p for ps in waiting.values() for p in ps} & {*supplied}
+    missing = {c for cs in recorded.waiting.values() for c in cs}
+    return len(recorded.waiting) == len(recorded.unresolved) and all(
+        providers.get(c) and not providers[c] & supplied.keys() for c in missing
+    )
 
 
-def _log_waiting(records: list[_RpmDeps]) -> None:
-    """Log the binary packages of `records` waiting for builds of ours, with those they wait for: not shown, as they
-    are recorded once those are built, by whatever builds them, with nothing to do.
+def _log_waiting(records: list[_RpmDeps], providers: dict[str, set[str]]) -> None:
+    """Log the binary packages of `records` waiting for builds of ours, with those they wait for, among the `providers`
+    of what they miss: not shown, as they are recorded once those are built, by whatever builds them, with nothing to
+    do.
     """
-    if pending := {binary: waited for recorded in records for binary, waited in recorded.waiting.items()}:
-        waiting, waited = sorted(pending), sorted({p for ps in pending.values() for p in ps})
+    if pending := {binary: missing for recorded in records for binary, missing in recorded.waiting.items()}:
+        waiting = sorted(pending)
+        waited = sorted({p for cs in pending.values() for c in cs for p in providers.get(c, ())})
         log.debug(
             "the dependencies rpm generated for %s are recorded once %s, which %s, %s built",
             _enumerate(waiting),
@@ -312,6 +311,19 @@ def _log_waiting(records: list[_RpmDeps]) -> None:
             "it needs" if len(waiting) == 1 else "they need",
             "is" if len(waited) == 1 else "are",
         )
+
+
+def _note_waits(project: Project, records: dict[str, _RpmDeps | None]) -> None:
+    """Note in the project the waits of the binary packages of the builds of `records`, by package: the capabilities
+    they miss, see Project.waits.
+    """
+    binaries = {b.name: recorded for name, recorded in records.items() for b in project.parsed[name].binaries}
+    before = {b: project.waits.pop(b, None) for b in binaries}
+    for binary, recorded in binaries.items():
+        if recorded and (missing := recorded.waiting.get(binary)):
+            project.waits[binary] = missing
+    if before != {b: project.waits.get(b) for b in binaries}:
+        project.refresh()
 
 
 def record_rpm_deps(
@@ -340,6 +352,7 @@ def record_rpm_deps(
     if not (builds := {n: cached_build(project, n, keys[n]) for n in names if n in supplied}):
         return False
     context, base = rpm_deps_context(project, supplied), rpm_deps_context(project, {})
+    by_capability = providers(project.packages)
 
     def found(build: Path) -> _RpmDeps | None:
         return _kept_rpm_deps(project, build, context, base, supplied, loose=loose)
@@ -347,11 +360,12 @@ def record_rpm_deps(
     if new := {
         name: build
         for name, build in builds.items()
-        if not (kept := found(build)) or (kept.unresolved and not _waits(kept, supplied))
+        if not (kept := found(build)) or (kept.unresolved and not _waits(kept, supplied, by_capability))
     }:
         _record_new_rpm_deps(project, new, supplied, context, quiet=quiet)
     if not quiet:
-        _log_waiting([kept for build in builds.values() if (kept := found(build))])
+        _log_waiting([kept for build in builds.values() if (kept := found(build))], by_capability)
+    _note_waits(project, {name: found(build) for name, build in builds.items()})
     # what dry runs do too, in memory only
     with project.exclusive():
         lock = load_builds(project)

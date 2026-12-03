@@ -31,6 +31,7 @@ from tests import (
     edit,
     git,
     needs_toyrun,
+    needs_xtool,
     results,
     runner,
     toypayloads,
@@ -1010,6 +1011,47 @@ def should_not_plan_again_with_the_packages_edited_since_the_start(root: Path, m
     assert code == 1, output
     assert "with-deps: it now needs toyrun-bin, not planned: replanning" in output
     assert "with-deps changed since the builds started: build again" in output
+
+
+def should_build_first_what_a_build_waits_for_of_ours(root: Path) -> None:
+    # trivial, which with-deps is built against, needs /usr/bin/xtool, which only xtool, of ours, provides: waiting for
+    # it, which the builds installing trivial need first
+    needs_xtool(root)
+    # found by the build of trivial, which does not need it
+    assert xcraft("build", "trivial")[0] == 0
+    code, output = xcraft("build", "with-deps", "--dry-run")
+    assert code == 0, output
+    assert output.splitlines() == ["build    xtool", "build    with-deps", "2 to build, 1 cached"]
+    # or once trivial is built, in the same run
+    shutil.rmtree(root / ".xcraft/cache/builds")
+    code, output = xcraft("build", "with-deps")
+    assert code == 0, output
+    assert "with-deps: it now needs xtool, not planned: replanning" in output
+    assert [line.split(" in ")[0] for line in results(output) if line.startswith("✓")] == [
+        "✓ trivial built",
+        "✓ xtool built",
+        "✓ with-deps built",
+    ]
+
+
+def should_build_against_one_of_several_packages_of_ours_a_build_waits_for(root: Path) -> None:
+    # trivial misses /usr/bin/xtool, which ytool provides too: not planned, as it is not up to xcraft to choose, but
+    # used once built, before with-deps, which installs trivial
+    needs_xtool(root)
+    write_spec(root, "ytool", files="/usr/bin/ytool")
+    spec = root / "base/ytool/ytool.spec"
+    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nProvides: /usr/bin/xtool"))
+    assert xcraft("build", "trivial")[0] == 0
+    # xtool, longer to build by a former build, comes first
+    (former := Project.find().state / f"cache/builds/former/{ARCH}/xtool/key/build.log").parent.mkdir(parents=True)
+    former.write_text("real\t3m0.000s\n")
+    code, output = xcraft("build", "xtool", "with-deps", "--jobs", "1")
+    assert code == 0, output
+    assert [line.split(" in ")[0] for line in results(output)] == [
+        "✓ xtool built",
+        "✓ with-deps built",
+        "2 built, 1 cached",
+    ]
 
 
 def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: pytest.LogCaptureFixture) -> None:

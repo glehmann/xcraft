@@ -469,6 +469,28 @@ def should_record_what_rpm_generated_once_resolvable(
         assert load_builds(project).requires.shared == {"foo": [provider]}
 
 
+def should_wait_for_what_only_packages_of_ours_provide(
+    project: Project, monkeypatch: pytest.MonkeyPatch, signer: Signer
+) -> None:
+    cache_build(project, "foo", "key", signer, ("RPMS/x86_64/foo-1.0-1.x86_64.rpm",))
+    foo = Binary(name="foo", evr="1.0-1", arch="x86_64", provides=[], requires=[])
+    project.config.platforms = [project.platform]  # the one of the specs given
+    missing = "\n".join(
+        f"nothing provides {c} needed by foo-1.0-1.x86_64" for c in ("libbar.so.1", "pkgconfig(baz) >= 1.0")
+    )
+    monkeypatch.setattr("xcraft.builds.checks.resolve_rpm_deps", lambda *_: Resolved(errors={"foo": missing}))
+    # by name, whatever the version, with the specs of the time: not when upstream may provide some
+    for provided, waits in (
+        (["libbar.so.1", "pkgconfig(baz) = 0.9"], {"foo": ["libbar.so.1", "pkgconfig(baz)"]}),
+        (["libbar.so.1"], {}),
+    ):
+        bar = Binary(name="bar", evr="1.0-1", arch="x86_64", provides=provided, requires=[])
+        project.parsed = {"foo": Package(name="foo", binaries=[foo]), "bar": Package(name="bar", binaries=[bar])}
+        project.refresh()
+        record_rpm_deps(project, ["foo"], {"foo": "key"})
+        assert project.waits == waits
+
+
 def should_record_providers_by_their_names_in_the_spec(
     project: Project, monkeypatch: pytest.MonkeyPatch, signer: Signer
 ) -> None:

@@ -6,7 +6,16 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from xcraft.buildenv.graph import GraphError, build_deps, build_order, components, dependents, reachable, upstream_deps
+from xcraft.buildenv.graph import (
+    GraphError,
+    build_deps,
+    build_order,
+    components,
+    dependents,
+    reachable,
+    upstream_deps,
+    waited_deps,
+)
 from xcraft.buildenv.upstream import UpstreamRequires
 from xcraft.packages import Binary, Package
 
@@ -62,6 +71,22 @@ def should_include_what_rich_dependencies_name() -> None:
         package("tool", ["(app or bash)"], tool=[]),
     )
     assert build_deps(pkgs) == {"app": {"tool"}, "helper": {"app"}, "tool": set()}
+
+
+def should_add_what_the_installed_binaries_wait_for() -> None:
+    # trivial misses what xtool alone provides: needed by the builds installing it, by a rich dependency too, but its
+    # own, or those xtool needs, which would make a cycle; and not what several provide, which it is not up to the plan
+    # to choose
+    pkgs = packages(
+        package("xtool", ["app"], xtool=[]),
+        package("trivial", trivial=[]),
+        package("with-deps", ["(trivial or absent)"], with_deps=[]),
+        package("app", ["trivial"], app=[]),
+        package("ytool", ytool=[]),
+        package("other", ytool=[]),
+    )
+    deps = waited_deps(build_deps(pkgs), pkgs, {"trivial": ["xtool", "ytool"]})
+    assert deps == build_deps(pkgs) | {"with-deps": {"trivial", "xtool"}}
 
 
 def should_include_ours_replacing_the_image_ones() -> None:

@@ -84,10 +84,13 @@ needing it there cannot be resolved, which says so. What differs by architecture
 like the `BuildRequires` of a package only built on some. It still gets its build IDs, and its release from the specs
 of the architectures it is built for, and `xcraft bump` changes it on any machine.
 
-**Checked builds.** A build only gets the builds of its dependencies. It records what only a build can know: its
-dynamic `BuildRequires`, before installing them, and what rpm generated for its binary packages, which a build fetched
-from the remote storage records too: each binary package as soon as its requirements resolve, those needing packages
-of ours not built yet once they are, so that the builds against the others get what they need. It then checks that dnf installed the build root resolved for it, with what it
+**Checked builds.** A build only gets the builds of its dependencies. It records what only a build can know: its dynamic
+`BuildRequires`, before installing them, and what rpm generated for its binary packages, which a build fetched from the
+remote storage records too: each binary package as soon as its requirements resolve, those needing packages of ours not
+built yet once they are, so that the builds against the others get what they need. Until then, the builds installing
+such a binary package wait for the package of ours providing what it misses, which is planned with them, when it alone
+provides it, by name, whatever its version: what several provide, or one in another version, is left to choose, by
+building it first, in another command. It then checks that dnf installed the build root resolved for it, with what it
 recorded, and that it made the binary packages parsed from its spec for the architecture, with the provides and
 requirements the spec declares. A build of a package needing one of ours it was not built after is planned again. With
 `--locked`, a build recording something fails.

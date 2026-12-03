@@ -70,6 +70,37 @@ def reachable(deps: Mapping[str, AbstractSet[str]], roots: Iterable[str]) -> set
     return found
 
 
+def providers(packages: dict[str, Package]) -> dict[str, set[str]]:
+    """Return the `packages` by the names and the capabilities of their binary packages."""
+    found: dict[str, set[str]] = {}
+    for package in packages.values():
+        for binary in package.binaries:
+            for capability in (binary.name, *map(dep_name, binary.provides)):
+                found.setdefault(capability, set()).add(package.name)
+    return found
+
+
+def waited_deps(
+    deps: Mapping[str, AbstractSet[str]], packages: dict[str, Package], waits: Mapping[str, Iterable[str]]
+) -> dict[str, set[str]]:
+    """Return `deps` with the packages the builds wait for: those alone providing the capabilities `waits` gives as
+    missing for the binary packages each build installs, or may install, see _build_root_binaries(), but those that
+    would make a cycle. What several provide waits for one of them, which it is not up to the plan to choose, even when
+    the versions would: the capabilities are matched by name, see docs/dependencies.md.
+    """
+    by_capability = providers(packages)
+    owners = {
+        binary: {p for c in missing if len(ps := by_capability.get(c, set())) == 1 for p in ps}
+        for binary, missing in waits.items()
+    }
+    result = {name: set(needed) for name, needed in deps.items()}
+    for name, binaries in sorted(_build_root_binaries(packages).items()) if waits else ():
+        for owner in sorted({o for b in binaries for o in owners.get(b.name, ())} - {name}):
+            if name not in reachable(result, [owner]):
+                result[name].add(owner)
+    return result
+
+
 def build_deps(
     packages: dict[str, Package], root: Iterable[str] = (), roots: Mapping[str, Iterable[str]] | None = None
 ) -> dict[str, set[str]]:

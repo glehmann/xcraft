@@ -24,7 +24,7 @@ from xcraft import branches
 from xcraft.buildenv import container, pinned, resolution
 from xcraft.buildenv.buildlock import load_builds
 from xcraft.buildenv.container import ContainerError, built_image
-from xcraft.buildenv.graph import build_order, reachable
+from xcraft.buildenv.graph import build_order, providers, reachable
 from xcraft.buildenv.lock import lock_path
 from xcraft.buildenv.rpmsign import sign_rpms
 from xcraft.builds import buildid, buildkey, ccache, checks, lint, progress
@@ -251,7 +251,7 @@ def planned(
     if dev is None:
         links.check_none(project, "final builds")
     keys, autorev = _record_cached(project, dev, buildkey.directories(project))
-    order = build_order(project.deps, targets, with_deps=with_deps)
+    order = build_order(project.planned_deps, targets, with_deps=with_deps)
     to_build = [
         n
         for n in order
@@ -266,7 +266,7 @@ def planned(
         except remote.RemoteError as e:
             warn(f"remote storage unavailable: {escape(str(e))}")
         to_build = [name for name in to_build if name not in stored]
-    needed = reachable(project.deps, {d for n in to_build for d in project.deps[n]})
+    needed = reachable(project.planned_deps, {d for n in to_build for d in project.planned_deps[n]})
     return Plan(order, to_build, stored, stored if fetch == "all" else stored & needed)
 
 
@@ -353,7 +353,7 @@ def _priorities(project: Project, plan: list[str]) -> dict[str, float]:
     durations = {n: previous_duration(project, n) or 60 for n in plan}
     built_against: dict[str, set[str]] = {n: set() for n in plan}
     for name in plan:
-        for dep in project.deps[name]:
+        for dep in project.planned_deps[name]:
             if dep in built_against:
                 built_against[dep].add(name)
     priorities: dict[str, float] = {}
@@ -455,8 +455,8 @@ class _Run:
         priorities = _priorities(project, plan)
         pending = self.pending = sorted(plan, key=lambda n: -priorities[n])
         running = self.running
-        self.needs = {n: project.deps[n] & set(plan) for n in plan}
-        self.known = reachable(project.deps, plan)
+        self.needs = {n: project.planned_deps[n] & set(plan) for n in plan}
+        self.known = reachable(project.planned_deps, plan)
         self.expected = {n: previous_duration(project, n) or 0 for n in plan if self._to_build(n)}
         with (
             ThreadPoolExecutor(self.jobs) as pool,
@@ -506,7 +506,9 @@ class _Run:
         """Return the first package of `pending` whose packages of the `plan` it needs are done, if any, or the first
         one when nothing is `running`, as before the builds ran at once.
         """
-        if ready := next((n for n in pending if all(d in self.results for d in self.project.deps[n] & plan)), None):
+        if ready := next(
+            (n for n in pending if all(d in self.results for d in self.project.planned_deps[n] & plan)), None
+        ):
             return ready
         return pending[0] if pending and not running else None
 
@@ -605,17 +607,18 @@ class _Run:
 
     def _waited(self, name: str) -> list[str]:
         """Return the packages of the plan `name` needs now, not done yet: what the builds fetched for it recorded may
-        add some, after it was started.
+        add some, after it was started, like packages of ours the builds it needs wait for, see Project.planned_deps.
         """
-        project = self.project
-        return sorted(reachable(project.deps, project.deps[name]) & self.needs.keys() - self.results.keys() - {name})
+        deps = self.project.planned_deps
+        return sorted(reachable(deps, deps[name]) & self.needs.keys() - self.results.keys() - {name})
 
     def _unplanned(self, name: str) -> list[str]:
         """Return the packages of ours `name` needs now, without builds, that it did not need at the start: what the
-        builds recorded may add some, like what rpm generated resolved to an upstream package of the same name.
+        builds recorded may add some, like what rpm generated resolved to an upstream package of the same name, or
+        waiting for a package of ours, see Project.planned_deps.
         """
-        project = self.project
-        return sorted(d for d in reachable(project.deps, project.deps[name]) - self.known if self._to_build(d))
+        deps = self.project.planned_deps
+        return sorted(d for d in reachable(deps, deps[name]) - self.known if self._to_build(d))
 
     def _show_kept(self, result: Result) -> None:
         """Show that the package of `result`, to build at the start, keeps the build of the main branch, as packages it
@@ -776,7 +779,8 @@ class _Run:
         """Return the result of `name` when it is not to build: skipped, as dependencies failed or are to build
         again, or failed without `build_missing`, or when it reuses the build of the main branch, but `again`.
         """
-        if failed := sorted(dep for dep in self.project.deps[name] if dep in self.results and self.results[dep].failed):
+        deps = self.project.planned_deps[name]
+        if failed := sorted(dep for dep in deps if dep in self.results and self.results[dep].failed):
             console.print(
                 f"[yellow]-[/] {name} [yellow]skipped[/]: required builds did not complete: {', '.join(failed)}"
             )
@@ -795,12 +799,13 @@ class _Run:
 
     def _fetch_for(self, name: str) -> None:
         """Fetch from the remote storage what the build of `name` needs: the compiler cache of the storage, without
-        one, and the builds of its dependencies only there, see Fetch.
+        one, and the builds of its dependencies only there, see Fetch, and of the packages of ours they wait for, see
+        Project.planned_deps.
         """
-        project = self.project
+        project, deps = self.project, self.project.planned_deps
         ccache.fetch_missing(project, name)
         try:
-            for dep in sorted(reachable(project.deps, project.deps[name])):
+            for dep in sorted(reachable(deps, deps[name])):
                 key = self.keys[dep]
                 if not cached_build(project, dep, key).exists() and fetch_build(project, dep, key):
                     self.results[dep] = self._fetched(dep)
@@ -811,10 +816,10 @@ class _Run:
         """Return the failure of `name` when builds it needs, noted in the remote storage, were not fetched, see
         _fetch_for(): not built without them.
         """
-        project = self.project
+        project, deps = self.project, self.project.planned_deps
         if missing := [
             dep
-            for dep in sorted(reachable(project.deps, project.deps[name]))
+            for dep in sorted(reachable(deps, deps[name]))
             if dep in self.results
             and self.results[dep].status == "stored"
             and not cached_build(project, dep, self.keys[dep]).exists()
@@ -830,14 +835,26 @@ class _Run:
         console.print(f"[green]↓[/] {name} [green]fetched[/]")
         return Result(name, "fetched")
 
+    def _waiting_for(self, names: list[str]) -> list[str]:
+        """Return the packages whose binary packages miss what those of `names` provide, see Project.waits: recorded
+        again once those are built or fetched, before the builds installing them, whether they alone provide it or
+        not, which dnf finds.
+        """
+        project = self.project
+        provided = {c for c, ps in providers(project.packages).items() if ps & {*names}}
+        owners = {b.name: n for n, package in project.parsed.items() for b in package.binaries}
+        return sorted({owners[b] for b, missing in project.waits.items() if b in owners and provided & {*missing}})
+
     def _record_fetched(self) -> None:
         """Record what rpm generated for the builds fetched since the last time, together, before a build, which may
         need them, and else at the end, see _recorded_again(): once, rather than after each fetch, with only some of
         our builds there, which what they generated may resolve to. Their builds are the main branch's, which CI
-        recorded, with all ours there too, like in a new checkout once all are fetched.
+        recorded, with all ours there too, like in a new checkout once all are fetched. Those waiting for them are
+        recorded again, see _waiting_for().
         """
         if self.unrecorded:
-            record_rpm_deps(self.project, self.unrecorded, self.keys, quiet=True)
+            names = [*self.unrecorded, *self._waiting_for(self.unrecorded)]
+            record_rpm_deps(self.project, names, self.keys, quiet=True)
             self.unrecorded.clear()
             self._refresh()
 
@@ -870,7 +887,8 @@ class _Run:
                 keys = self._checked(name, tree, started.key)
                 self._lint_binaries(name, tree)
                 self._cache(name, keys[name], tree)
-                if record_rpm_deps(project, [name], keys, quiet=True):  # see _recorded_again()
+                # with those waiting for it, see _waiting_for(), and _recorded_again()
+                if record_rpm_deps(project, [name, *self._waiting_for([name])], keys, quiet=True):
                     self._refresh()  # locking what it needs before the next build is checked, which resolves
                 keep_built(project, self.dev, self.autorev, [name], self.hashes)
                 reproduced = self._reproduced(name, keys[name])
@@ -1102,7 +1120,7 @@ def build(
     hashes = buildkey.directories(project)  # of the start, edits made since failing the builds, see _Run._done()
     for attempt in (0, 1):
         keys, autorev = _record_cached(project, dev, hashes)
-        plan = build_order(project.deps, targets, with_deps=with_deps)
+        plan = build_order(project.planned_deps, targets, with_deps=with_deps)
         run = _Run(
             project,
             hashes,

@@ -157,6 +157,18 @@ def needs_toyrun(root: Path) -> None:
     )
 
 
+def needs_xtool(root: Path) -> None:
+    """Make trivial need /usr/bin/xtool, by its script, which rpm finds after its build: provided by xtool only, of
+    ours, which is added.
+    """
+    needs_toyrun(root)
+    spec = root / "base/trivial/trivial.spec"
+    spec.write_text(spec.read_text().replace("/usr/bin/toyrun", "/usr/bin/xtool"))
+    write_spec(root, "xtool", files="/usr/bin/xtool")
+    spec = root / "base/xtool/xtool.spec"
+    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nProvides: /usr/bin/xtool"))
+
+
 def toypayloads(tmp_path: Path, needs: dict[str, bool]) -> Path:
     """Return the directory of a repository of toypayload-1-1.noarch by payload of `needs`, of the same name, version
     and architecture, but other contents, which requires toyrun when `needs` tells: built reproducibly, so that the

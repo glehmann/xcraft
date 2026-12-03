@@ -394,6 +394,10 @@ class Project:
     """The files changed in memory when `readonly`, by path: shared by the project on all its platforms."""
     signer: Signer | None = None
     """The key signing the builds of the command, see xcraft.signing.build_signer()."""
+    waits: dict[str, list[str]] = field(default_factory=dict, repr=False, compare=False)
+    """The capabilities each binary package misses, which only packages of ours without builds provide, as what rpm
+    generated for it waits for them, see xcraft.builds.checks.record_rpm_deps(): dependencies for the plan only, see
+    planned_deps."""
     specs: dict[str, dict[str, Package]] = field(default_factory=dict, repr=False, compare=False)
     """The packages parsed for each platform, by platform: shared by the project on all its platforms, see
     all_platforms() and on_host(), so that a command parses them once by platform."""
@@ -539,9 +543,18 @@ class Project:
 
         return build_deps(self.packages, resolve_image(self).root, cached_lock(self).roots.of(self.arch))
 
+    @cached_property
+    def planned_deps(self) -> dict[str, set[str]]:
+        """The build dependencies of each package, see deps, with the packages of ours their builds wait for, see
+        waits: those to build first, which the keys do not depend on.
+        """
+        from xcraft.buildenv.graph import waited_deps  # noqa: PLC0415, which needs the project
+
+        return waited_deps(self.deps, self.packages, self.waits)
+
     def refresh(self) -> None:
-        """Forget the packages and their dependencies, after a change of the locks."""
-        for name in ("packages", "spec_deps", "deps"):
+        """Forget the packages and their dependencies, after a change of the locks or of the waits."""
+        for name in ("packages", "spec_deps", "deps", "planned_deps"):
             self.__dict__.pop(name, None)
 
     def log(self, package: str) -> Path:

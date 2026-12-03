@@ -44,6 +44,7 @@ from tests import (
     garage,
     git,
     needs_toyrun,
+    needs_xtool,
     page,
     pushed_iso,
     results,
@@ -1487,6 +1488,24 @@ def should_wait_for_the_packages_a_fetched_build_comes_to_need(root: Path) -> No
         "✓ toyrun-bin built",
         "✓ with-deps built",
         "2 built, 1 fetched",
+    ]
+
+
+def should_fetch_what_the_builds_a_build_needs_wait_for(root: Path) -> None:
+    # trivial, which with-deps is built against, waits for xtool, of ours, in the storage only, providing what its
+    # script needs
+    needs_xtool(root)
+    assert xcraft("build", "xtool")[0] == 0
+    assert xcraft("push", "builds", "xtool", "--to", "main")[0] == 0
+    shutil.rmtree(root / ".xcraft/cache/builds")
+    assert xcraft("build", "trivial", "--fetch=none")[0] == 0
+    # even when trivial is not built with it
+    code, output = xcraft("build", "with-deps", "--fetch=needed", "--no-deps")
+    assert code == 0, output
+    assert [line.split(" in ")[0] for line in results(output)] == [
+        "↓ xtool fetched",
+        "✓ with-deps built",
+        "1 built, 1 fetched",
     ]
 
 
