@@ -29,6 +29,7 @@ from tests import (
     copy_project,
     edit,
     git,
+    needs_toyrun,
     results,
     runner,
     toypayloads,
@@ -971,6 +972,22 @@ def should_check_each_snapshot_once_with_its_own_metadata(root: Path, tmp_path: 
     _check_installable(Project.at(root, "x86_64_v2"), native)
     with pytest.raises(BuildError, match="not self-contained"):
         _check_installable(Project.at(root, "aarch64"), native)
+
+
+def should_plan_again_the_packages_of_ours_a_build_comes_to_need(root: Path) -> None:
+    # trivial, which with-deps is built against, comes to need /usr/bin/toyrun, by its script, which rpm finds: provided
+    # upstream by toyrun-bin, a name of ours too, which with-deps is built against once it is recorded
+    write_spec(root, "toyrun-bin", files="/usr/bin/toyrun")
+    needs_toyrun(root)
+    assert Project.find().deps["with-deps"] == {"trivial"}
+    code, output = xcraft("build", "with-deps")
+    assert code == 0, output
+    assert "with-deps: it now needs toyrun-bin, not planned: replanning" in output
+    assert [line.split(" in ")[0] for line in results(output) if line.startswith("✓")] == [
+        "✓ trivial built",
+        "✓ toyrun-bin built",
+        "✓ with-deps built",
+    ]
 
 
 def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: pytest.LogCaptureFixture) -> None:

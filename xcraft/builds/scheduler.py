@@ -431,6 +431,8 @@ class _Run:
     """The builds running, by their futures."""
     needs: dict[str, set[str]] = field(default_factory=dict, init=False)
     """The packages of the plan each one is built against, at the start, for the time left, see _left()."""
+    known: set[str] = field(default_factory=set, init=False)
+    """The packages of the plan and those they need, at the start, see _unplanned()."""
 
     def build(self, plan: list[str]) -> list[Result]:
         """Build the packages of `plan`, `jobs` at once, and return how it went, see xcraft.builds.scheduler.build().
@@ -453,6 +455,7 @@ class _Run:
         pending = self.pending = sorted(plan, key=lambda n: -priorities[n])
         running = self.running
         self.needs = {n: project.deps[n] & set(plan) for n in plan}
+        self.known = reachable(project.deps, plan)
         self.expected = {n: previous_duration(project, n) or 0 for n in plan if self._to_build(n)}
         with (
             ThreadPoolExecutor(self.jobs) as pool,
@@ -581,6 +584,10 @@ class _Run:
                 self._record_fetched()  # for its build root, with what the builds of its dependencies generated
                 if self.keys[name] == key:
                     break
+            if unplanned := self._unplanned(name):
+                console.print(f"[yellow]↻[/] {name}: it now needs {', '.join(unplanned)}, not planned: replanning")
+                self.steps -= name in self.counted
+                return Result(name, "again")
             self.step += 1
             self.steps = max(self.steps, self.step)  # or more than counted, when the keys changed
             if isinstance(launched := self._launch(name), _Started):
@@ -588,6 +595,13 @@ class _Run:
             return launched
         finally:
             turn.close()
+
+    def _unplanned(self, name: str) -> list[str]:
+        """Return the packages of ours `name` needs now, without builds, that it did not need at the start: what the
+        builds recorded may add some, like what rpm generated resolved to an upstream package of the same name.
+        """
+        project = self.project
+        return sorted(d for d in reachable(project.deps, project.deps[name]) - self.known if self._to_build(d))
 
     def _show_kept(self, result: Result) -> None:
         """Show that the package of `result`, to build at the start, keeps the build of the main branch, as packages it

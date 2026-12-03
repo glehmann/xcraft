@@ -143,6 +143,20 @@ def write_spec(root: Path, name: str, requires: str = "", files: str = "/usr/sha
     )
 
 
+def needs_toyrun(root: Path) -> None:
+    """Make trivial need /usr/bin/toyrun, by its script, which rpm finds after its build: provided upstream by
+    toyrun-bin.
+    """
+    spec = root / "base/trivial/trivial.spec"
+    spec.write_text(
+        spec.read_text().replace(
+            "%files\n",
+            "mkdir -p %{buildroot}/usr/bin\nprintf '#!/usr/bin/toyrun\\n' > %{buildroot}/usr/bin/trivial\n"
+            "chmod 0755 %{buildroot}/usr/bin/trivial\n%files\n/usr/bin/trivial\n",
+        )
+    )
+
+
 def toypayloads(tmp_path: Path, needs: dict[str, bool]) -> Path:
     """Return the directory of a repository of toypayload-1-1.noarch by payload of `needs`, of the same name, version
     and architecture, but other contents, which requires toyrun when `needs` tells: built reproducibly, so that the
