@@ -162,6 +162,25 @@ RECORDING = 1
 the builds recorded before are recorded again."""
 
 
+class _RpmDeps(BaseModel):
+    """What rpm generated for the binary packages of a build, kept in its rpm-deps.json, see record_rpm_deps()."""
+
+    version: int
+    context: str
+    base: str
+    """The context without the builds of ours, see record_rpm_deps()."""
+    present: list[str]
+    """Our packages with builds there, which may provide what it requires."""
+    ours: dict[str, str]
+    """The packages of ours it resolved to, with the keys of their builds."""
+    requires: dict[str, list[str]]
+    """The packages they need, ours by their names in the specs too, whatever their builds."""
+    provides: dict[str, list[str]]
+    unresolved: list[str]
+    waiting: dict[str, list[str]]
+    """The binary packages waiting for builds of ours, with those they wait for."""
+
+
 def _enumerate(names: list[str]) -> str:
     """Return `names` in a sentence, like ``a, b and c``."""
     return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
@@ -209,7 +228,7 @@ def _record_new_rpm_deps(
     unbuilt = _unbuilt_providers(project, supplied)
     for name, build in builds.items():
         failed = sorted(set(binaries[name]) & result.errors.keys())
-        waiting = {}  # the binary packages waiting for builds of ours, with those they wait for
+        waiting = {}
         for binary in failed:
             missing = re.findall(r"nothing provides (\S+) needed by", result.errors[binary])
             if missing and all(m in unbuilt for m in missing):
@@ -220,23 +239,18 @@ def _record_new_rpm_deps(
         requires = {
             names[name][b]: [in_specs.get(r, r) for r in result.requires[b]] for b in resolved if b in result.requires
         }
-        recorded = {
-            "version": RECORDING,
-            "context": context,
-            # but the builds of ours, see record_rpm_deps()
-            "base": rpm_deps_context(project, {}),
-            # and our packages there, which may provide what it requires, and those it resolved to, with their keys
-            "present": sorted(supplied),
-            "ours": {
-                o: supplied[o] for o in sorted({owners[r] for rs in requires.values() for r in rs if r in owners})
-            },
-            # the packages of ours they need by their names in the specs too, whatever their builds
-            "requires": requires,
-            "provides": {names[name][b]: result.provides[b] for b in resolved if b in result.provides},
-            "unresolved": failed,
-            "waiting": waiting,
-        }
-        project.write(build / "rpm-deps.json", json.dumps(recorded))
+        recorded = _RpmDeps(
+            version=RECORDING,
+            context=context,
+            base=rpm_deps_context(project, {}),
+            present=sorted(supplied),
+            ours={o: supplied[o] for o in sorted({owners[r] for rs in requires.values() for r in rs if r in owners})},
+            requires=requires,
+            provides={names[name][b]: result.provides[b] for b in resolved if b in result.provides},
+            unresolved=failed,
+            waiting=waiting,
+        )
+        project.write(build / "rpm-deps.json", recorded.model_dump_json())
 
 
 def _unsuffixed(project: Project, name: str, value: str, suffix: str) -> str:
@@ -251,8 +265,9 @@ def _unsuffixed(project: Project, name: str, value: str, suffix: str) -> str:
 
 def _kept_rpm_deps(
     project: Project, build: Path, context: str, base: str, supplied: dict[str, str], *, loose: bool
-) -> dict | None:
-    """Return what `build` kept of what rpm generated, its rpm-deps.json, if it holds, else None.
+) -> _RpmDeps | None:
+    """Return what `build` kept of what rpm generated, its rpm-deps.json, if it holds, else None: not when missing,
+    unreadable, or damaged, which records it again.
 
     It holds when its `context` is the current one, or else when all of these are the same as when it was resolved:
     - the base context, `base`: the context without the builds of ours, like the lock and the repositories;
@@ -260,34 +275,35 @@ def _kept_rpm_deps(
     - the cache keys of the builds of ours its requirements resolved to.
     When `loose`, the base context is enough.
     """
-    recorded = json.loads(project.read(build / "rpm-deps.json") or "{}")
-    if recorded.get("version") != RECORDING:
+    try:
+        recorded = _RpmDeps.model_validate_json(project.read(build / "rpm-deps.json") or "")
+    except (OSError, ValueError):  # ValueError: pydantic's ValidationError too
         return None
-    if recorded.get("context") == context:
+    if recorded.version != RECORDING:
+        return None
+    if recorded.context == context:
         return recorded
-    if recorded.get("base") != base or recorded.get("ours") is None:  # recorded without them
+    if recorded.base != base:
         return None
     if loose:
         return recorded
-    ours = recorded["ours"].items()
-    return (
-        recorded if recorded.get("present") == sorted(supplied) and all(supplied.get(n) == k for n, k in ours) else None
-    )
+    ours = recorded.ours.items()
+    return recorded if recorded.present == sorted(supplied) and all(supplied.get(n) == k for n, k in ours) else None
 
 
-def _waits(recorded: dict, supplied: dict[str, str]) -> bool:
+def _waits(recorded: _RpmDeps, supplied: dict[str, str]) -> bool:
     """Return whether all the binary packages `recorded` left unresolved wait for packages of ours without builds, not
     in `supplied`: resolving them again is useless until one of them is built.
     """
-    waiting = recorded.get("waiting", {})
-    return len(waiting) == len(recorded["unresolved"]) and not {p for ps in waiting.values() for p in ps} & {*supplied}
+    waiting = recorded.waiting
+    return len(waiting) == len(recorded.unresolved) and not {p for ps in waiting.values() for p in ps} & {*supplied}
 
 
-def _log_waiting(records: list[dict]) -> None:
+def _log_waiting(records: list[_RpmDeps]) -> None:
     """Log the binary packages of `records` waiting for builds of ours, with those they wait for: not shown, as they
     are recorded once those are built, by whatever builds them, with nothing to do.
     """
-    if pending := {binary: waited for recorded in records for binary, waited in recorded.get("waiting", {}).items()}:
+    if pending := {binary: waited for recorded in records for binary, waited in recorded.waiting.items()}:
         waiting, waited = sorted(pending), sorted({p for ps in pending.values() for p in ps})
         log.debug(
             "the dependencies rpm generated for %s are recorded once %s, which %s, %s built",
@@ -325,13 +341,13 @@ def record_rpm_deps(
         return False
     context, base = rpm_deps_context(project, supplied), rpm_deps_context(project, {})
 
-    def found(build: Path) -> dict | None:
+    def found(build: Path) -> _RpmDeps | None:
         return _kept_rpm_deps(project, build, context, base, supplied, loose=loose)
 
     if new := {
         name: build
         for name, build in builds.items()
-        if not (kept := found(build)) or (kept.get("unresolved") and not _waits(kept, supplied))
+        if not (kept := found(build)) or (kept.unresolved and not _waits(kept, supplied))
     }:
         _record_new_rpm_deps(project, new, supplied, context, quiet=quiet)
     if not quiet:
@@ -340,11 +356,10 @@ def record_rpm_deps(
     with project.exclusive():
         lock = load_builds(project)
         before = lock.model_dump()
-        for name, build in builds.items():
-            recorded = found(build) or {}
+        for name, recorded in {n: r for n, build in builds.items() if (r := found(build))}.items():
             parsed = {b.name: b for b in project.parsed[name].binaries}
             for field in ("requires", "provides"):
-                for binary, values in recorded.get(field, {}).items():
+                for binary, values in getattr(recorded, field).items():
                     # as the specs are parsed: the lock does not depend on the numbers of the builds
                     unsuffixed = [_unsuffixed(project, name, value, release_suffix(keys[name])) for value in values]
                     if field == "provides":

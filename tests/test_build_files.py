@@ -449,6 +449,13 @@ def should_record_what_rpm_generated_once_resolvable(
     )
     monkeypatch.setattr("xcraft.builds.checks.resolve_rpm_deps", lambda *_: pytest.fail("recorded again"))
     assert not record_rpm_deps(project, ["foo"], {"foo": "key"})
+    # unless damaged, like truncated, or not of its shape
+    monkeypatch.setattr("xcraft.builds.checks.resolve_rpm_deps", lambda *_: generated)
+    kept = json.loads((build / "rpm-deps.json").read_text())
+    for damaged in ("{", "[]", json.dumps(kept | {"requires": None})):
+        (build / "rpm-deps.json").write_text(damaged)
+        record_rpm_deps(project, ["foo"], {"foo": "key"})
+        assert json.loads((build / "rpm-deps.json").read_text()) == kept
     # but with a build of ours, which it may resolve to instead: a new one, or another of the same package
     baz = Binary(name="baz", evr="1.0-1", arch="x86_64", provides=[], requires=[])
     project.parsed = {"foo": Package(name="foo", binaries=[binary]), "baz": Package(name="baz", binaries=[baz])}
