@@ -22,7 +22,6 @@ from xcraft.builds.cache import BuildError, cached_build, release_suffix, usable
 from xcraft.display import warn
 from xcraft.packages import dep_name, is_debug
 from xcraft.process import changes, log
-from xcraft.project import write_atomically
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -237,7 +236,7 @@ def _record_new_rpm_deps(
             "unresolved": failed,
             "waiting": waiting,
         }
-        write_atomically(build / "rpm-deps.json", json.dumps(recorded))
+        project.write(build / "rpm-deps.json", json.dumps(recorded))
 
 
 def _unsuffixed(project: Project, name: str, value: str, suffix: str) -> str:
@@ -250,7 +249,9 @@ def _unsuffixed(project: Project, name: str, value: str, suffix: str) -> str:
     return value.removesuffix(suffix) if suffix else value
 
 
-def _kept_rpm_deps(build: Path, context: str, base: str, supplied: dict[str, str], *, loose: bool) -> dict | None:
+def _kept_rpm_deps(
+    project: Project, build: Path, context: str, base: str, supplied: dict[str, str], *, loose: bool
+) -> dict | None:
     """Return what `build` kept of what rpm generated, its rpm-deps.json, if it holds, else None.
 
     It holds when its `context` is the current one, or else when all of these are the same as when it was resolved:
@@ -259,7 +260,7 @@ def _kept_rpm_deps(build: Path, context: str, base: str, supplied: dict[str, str
     - the cache keys of the builds of ours its requirements resolved to.
     When `loose`, the base context is enough.
     """
-    recorded = json.loads(path.read_text()) if (path := build / "rpm-deps.json").exists() else {}
+    recorded = json.loads(project.read(build / "rpm-deps.json") or "{}")
     if recorded.get("version") != RECORDING:
         return None
     if recorded.get("context") == context:
@@ -325,7 +326,7 @@ def record_rpm_deps(
     context, base = rpm_deps_context(project, supplied), rpm_deps_context(project, {})
 
     def found(build: Path) -> dict | None:
-        return _kept_rpm_deps(build, context, base, supplied, loose=loose)
+        return _kept_rpm_deps(project, build, context, base, supplied, loose=loose)
 
     if new := {
         name: build

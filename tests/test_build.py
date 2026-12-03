@@ -74,10 +74,13 @@ def should_build_against_local_builds_and_cache_them(root: Path) -> None:
     # as their manifests list them: a cached build which lost a package built again, not used by those of the others
     (lost,) = root.glob(f".xcraft/cache/builds/*/{ARCH}/trivial/*/RPMS/noarch/trivial-1.0-*.noarch.rpm")
     lost.unlink()
-    # but kept by a dry run
+    # but kept by a dry run, which records what rpm generated in memory only
+    (record,) = root.glob(f".xcraft/cache/builds/*/{ARCH}/with-deps/*/rpm-deps.json")
+    record.unlink()
     planned = xcraft("build", "with-deps", "--dry-run")[1].splitlines()[-1]
     assert (planned.split(",")[0], planned.split(", ")[-1]) == ("1 to build", "1 cached")
     assert lost.parent.is_dir()
+    assert not record.exists()
     code, output = xcraft("build", "with-deps")
     assert code == 0, output
     assert (
