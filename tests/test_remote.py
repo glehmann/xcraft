@@ -1453,6 +1453,14 @@ def should_fetch_only_the_builds_others_are_built_against(root: Path, monkeypatc
     assert code == 0, output
     assert output.splitlines()[-1] == "1 built, 2 stored"
     assert xcraft("push", "builds", "--to", "main") == (0, "↑ other\n1 pushed, 2 already in the remote storage\n")
+    # and those it cannot fetch, like corrupted: not built without them
+    directory, files = trees.read_tree(storage, build_path(Project.find(), "trivial", keys["trivial"], signer.key))
+    remote.upload(storage, f"{directory}/{next(f for f in files if f.startswith('RPMS/'))}", root / "xcraft.toml")
+    spec = root / "base/with-deps/with-deps.spec"
+    spec.write_text(f"# changed\n{spec.read_text()}")
+    code, output = xcraft("build", "--fetch=needed")
+    assert code == 1, output
+    assert "✗ with-deps: required builds not fetched from the remote storage: trivial" in output
 
 
 def ccache_hits(cache: Path) -> int:

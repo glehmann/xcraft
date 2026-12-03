@@ -575,6 +575,9 @@ class _Run:
                 if self.use_remote:
                     with for_package(name, self.tag):
                         self._fetch_for(name)
+                if result := self._unfetched(name):
+                    self.steps -= name in self.counted
+                    return result
                 self._record_fetched()  # for its build root, with what the builds of its dependencies generated
                 if self.keys[name] == key:
                     break
@@ -775,6 +778,23 @@ class _Run:
                     self.results[dep] = self._fetched(dep)
         except remote.RemoteError as e:
             warn(f"remote storage unavailable: {escape(str(e))}")
+
+    def _unfetched(self, name: str) -> Result | None:
+        """Return the failure of `name` when builds it needs, noted in the remote storage, were not fetched, see
+        _fetch_for(): not built without them.
+        """
+        project = self.project
+        if missing := [
+            dep
+            for dep in sorted(reachable(project.deps, project.deps[name]))
+            if dep in self.results
+            and self.results[dep].status == "stored"
+            and not cached_build(project, dep, self.keys[dep]).exists()
+        ]:
+            return self._failed(
+                name, BuildError(f"required builds not fetched from the remote storage: {', '.join(missing)}")
+            )
+        return None
 
     def _fetched(self, name: str) -> Result:
         """Show the build of `name` just fetched, and return its result: recorded later, see _record_fetched()."""
