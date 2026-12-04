@@ -1,9 +1,10 @@
 # Design: security fixes under embargo
 
 Status: implemented in xcraft: the maintenance branches and their numbers, the private remote storage, the copies of
-`xcraft push --from private`, the commit of the snapshots and `xcraft maint start`. To do: the release tags of the CI
-of xcp-ng-dist, its workflows for the maintenance branches, the ruleset of its public repository denying the embargo
-branches, and finding the commit of a release by its contents.
+`xcraft push --from private`, the commit of the snapshots and `xcraft maint start`; in xcp-ng-dist: the workflows of
+the maintenance branches, the release of an embargo, `embargo-release.yml`, and the ruleset of its public repository
+denying the embargo branches. Rehearsed end to end. To do: the release tags of the CI of xcp-ng-dist, and finding the
+commit of a release by its contents.
 
 ## The problem
 
@@ -383,7 +384,8 @@ commit. Three ways, together:
 | The commit of a snapshot in its inputs | `distribution/upload.py` | done |
 | `xcraft maint start [<release>]`: the branch at the commit of the latest stable snapshot | `commands/maint.py` | done |
 | `--maintenance <branch>`, `$XCRAFT_MAINTENANCE`: the builds numbered against the target of the branch | `branches.py`, `commands/__init__.py` | done |
-| The release tags of CI, the workflows of the maintenance branches, fetching master and the maintenance branches | xcp-ng-dist's workflows | to do |
+| The workflows of the maintenance branches, fetching master, and of the release of an embargo, the ruleset denying the embargo branches | xcp-ng-dist | done |
+| The release tags of CI, master's CI fetching the maintenance branches | xcp-ng-dist's workflows | to do |
 | The commit of a release by its contents, for the snapshots published before | `commands/maint.py` | to do |
 
 ## Open questions
