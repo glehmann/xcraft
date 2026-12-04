@@ -1,8 +1,8 @@
 # Design: our own copy of the upstream packages we lock
 
 Status: implemented with the main and dev buckets, see xcraft/buildenv/upstream_copy.py and push_upstream() of
-xcraft/distribution/pushing.py; the check of the releases waits for their bucket. The pull requests have no copy of
-their own, see pr-ci-design.md.
+xcraft/distribution/pushing.py, and the base image too, see xcraft/buildenv/image_copy.py; the check of the releases
+waits for their bucket. The pull requests have no copy of their own, see pr-ci-design.md.
 
 ## The problem
 
@@ -196,6 +196,23 @@ The copy only needs the public reads of the storage, so the builds of forks use 
 The first `xcraft push upstream` copies what the lock pins today, from the store of the machine, the latest snapshot,
 or the repositories. Run on a developer's machine which built aarch64 before 2026-11-01, it copies the `xxhash` RPMs
 EPEL dropped, which makes the lock of xcp-ng-dist usable again without updating it.
+
+### The base image
+
+The image the build environment starts from, `base_image` of `xcraft.toml`, is pinned by its digest, but its registry
+may drop it too. `xcraft push image` copies it, from the registry, by its API, to
+`.xcraft/upstream-images/blobs/sha256/<sha256>`: the blobs as the registry serves them, not as podman stores them, which
+it compresses again when it saves them, under other digests. So each one is checked against its digest, from the pinned
+one: the index, the manifest of the platform, which it lists, then the configuration and the layers, which the manifest
+lists. The manifests are copied last: a copy with them is complete. The layers shared by two versions of the image are
+stored once, about 70 MB by architecture for AlmaLinux 10's.
+
+When podman cannot pull the image from its registry, `xcraft` pulls it from the copy of the main bucket, or else of the
+dev one, through an OCI layout of its blobs, and warns: the image is the same, of the same id, the digest of its
+configuration. A copy of other contents is refused. `xcraft verify` checks each blob against the SHA-256 of its name,
+and `--fix` deletes those the storage altered, for the next push to copy them again.
+
+No internal registry: the storage is already there, with its credentials, and the builds need nothing else from it.
 
 ## Sizes, on xcp-ng-dist
 

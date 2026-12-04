@@ -1,11 +1,11 @@
 """Checking that the files xcraft stored are intact, see xcraft verify.
 
-In a remote storage, each file is downloaded and compared with the checksum recorded for it: a source archive with
-the SHA-256 in its name, the copies of the upstream packages with their metadata, the other files with the signed
-manifest of their tree, like a build or an ISO. That finds
-what the storage lost or altered, like a block Garage lost when its disk filled up. The published repositories and
-ISOs are trees too, checked on demand: they are mostly copies of the others. In the local caches, the source archives,
-the ISOs, by their image.json, and the builds, by their signed manifests, and their RPMs by their digests.
+In a remote storage, each file is downloaded and compared with the checksum recorded for it: a source archive, or a
+blob of the copy of the base images, with the SHA-256 in its name, the copies of the upstream packages with their
+metadata, the other files with the signed manifest of their tree, like a build or an ISO. That finds what the storage
+lost or altered, like a block Garage lost when its disk filled up. The published repositories and ISOs are trees too,
+checked on demand: they are mostly copies of the others. In the local caches, the source archives, the ISOs, by their
+image.json, and the builds, by their signed manifests, and their RPMs by their digests.
 
 A broken file of a remote storage is repaired by uploading it again from the local caches, when they have an identical
 copy, which also repairs the copies that share its data, like those of the published snapshots; otherwise its tree is
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -26,7 +27,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from rich.markup import escape
 
 from xcraft import process
-from xcraft.buildenv import repodata, upstream_copy
+from xcraft.buildenv import image_copy, repodata, upstream_copy
 from xcraft.builds import ccache
 from xcraft.builds.cache import BUILDS, BuildError, build_packages
 from xcraft.display import warn
@@ -45,6 +46,10 @@ if TYPE_CHECKING:
 
 SOURCES = f"{INTERNAL}/sources/"
 """The source archives of a storage, as ``<sha256>/<file>``."""
+
+_NAMED = (SOURCES, f"{image_copy.PREFIX}/")
+"""The files named after their SHA-256, their own trees: the source archives, and the blobs of the copy of the base
+images, which the next push uploads again once deleted."""
 
 PUBLISHED = ("repos/", "isos/")
 """The published repositories and ISOs of a storage, checked on demand."""
@@ -186,6 +191,12 @@ def plan(
         for f in files
         if f.startswith(SOURCES) and len(parts := f.removeprefix(SOURCES).split("/")) == len(("sha256", "file"))
         for digest in parts[:1]
+    }
+    # and so the blobs of the copy of the base images, named after their SHA-256
+    expected |= {
+        f: (f, f, name)
+        for f in files
+        if f.startswith(f"{image_copy.PREFIX}/") and re.fullmatch("[0-9a-f]{64}", name := f.rsplit("/", 1)[1])
     }
     since = (now or dt.datetime.now(dt.UTC)) - dt.timedelta(days=prune.UNFINISHED)
     problems = [
@@ -369,13 +380,13 @@ def _delete_lost(project: Project, storage: Remote, problem: Problem, *, unreada
 def repair(
     project: Project, storage: Remote, problems: list[Problem], *, unreadable: bool = False
 ) -> tuple[list[str], list[str]]:
-    """Repair the `problems` of `storage`, see remote_problems(), and return those sent again from the caches, and
-    those removed, the storage having lost them, see remote.lost(): the trees with a trusted manifest, and the source
-    archives; the others, untrusted or published, are left, to remove or publish again, and so are those which only
-    could not be read, but with `unreadable` those the storage fails to give while it answers about them. Of a
-    compiler cache, of a copy of the upstream packages, or of a latest snapshot, only the files lost are, for the next
-    push, or publication, to upload them again, rather than copy those of the storage: not of a dated snapshot, which
-    nothing writes again.
+    """Repair the `problems` of `storage`, see remote_problems(), and return those sent again from the caches, and those
+    removed, the storage having lost them, see remote.lost(): the trees with a trusted manifest, the source archives and
+    the blobs of the copy of the base images; the others, untrusted or published, are left, to remove or publish again,
+    and so are those which only could not be read, but with `unreadable` those the storage fails to give while it
+    answers about them. Of a compiler cache, of a copy of the upstream packages, or of a latest snapshot, only the files
+    lost are, for the next push, or publication, to upload them again, rather than copy those of the storage: not of a
+    dated snapshot, which nothing writes again.
     """
     sent, removed = [], []
     for problem in problems:
@@ -385,9 +396,10 @@ def repair(
             if _delete_lost(project, storage, problem, unreadable=unreadable):
                 removed.append(problem.path)
             continue
-        if problem.path.startswith(SOURCES):
-            tree, root = SOURCES, SOURCES.removesuffix("/")
-            manifest = {problem.path.removeprefix(SOURCES): problem.path.removeprefix(SOURCES).split("/")[0]}
+        if problem.path.startswith(_NAMED):
+            tree = next(p for p in _NAMED if problem.path.startswith(p))
+            root, name = tree.removesuffix("/"), problem.path.removeprefix(tree)
+            manifest = {name: name.split("/")[0]}
         else:
             tree = problem.path
             root, manifest = trees.read_tree(storage, tree, trusted=project.signer or dev_signer(project))
@@ -407,7 +419,7 @@ def repair(
             )
         elif not any(_lost(storage, f"{root}/{n}", manifest[n], unreadable=unreadable) for n in names if n in manifest):
             continue
-        elif problem.path.startswith(SOURCES):
+        elif problem.path.startswith(_NAMED):
             remote.delete(storage, [problem.path])
             removed.append(problem.path)
         else:

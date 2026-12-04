@@ -7,7 +7,7 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
-from xcraft.buildenv import upstream_copy
+from xcraft.buildenv import image_copy, upstream_copy
 from xcraft.buildenv.resolution import push_resolutions
 from xcraft.builds import ccache
 from xcraft.commands import (
@@ -196,6 +196,19 @@ def upstream_packages(
         console.print(f"upstream copy: {len(rpms) - len(known)} added, {len(known)} there already")
     elif problems := _push_upstream(project, storage):
         raise RuntimeError("; ".join(problems))
+
+
+@app.command("image")
+def base_image(arch: Arch = None, to: To = "dev", _maintenance: Maintenance = None) -> None:
+    """Copy the base image of the architecture to the remote storage, from its registry, as the registry serves it:
+    the builds pull it from there once the registry drops it. Only what the storage misses is copied, the layers
+    shared with another image being stored once.
+    """
+    project = Project.find(arch)
+    if image_copy.push_image(project, remote_storage(project, to)):
+        console.print(f"[green]↑[/] the base image of {project.arch}")
+    else:
+        console.print(f"the base image of {project.arch} is in the remote storage already")
 
 
 @app.command("ccache")

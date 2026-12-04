@@ -108,14 +108,20 @@ than blocking the command, or its fallback to another server."""
 _BLOCK = 1 << 16
 
 
-def download(url: str, dest: Path, report: Callable[[int, int, int], None] | None = None) -> None:
-    """Download `url` to `dest`, giving the progress to `report`, like urlretrieve, and raise OSError when it fails,
-    like when the server closes the connection too soon, or stalls, see TIMEOUT.
+def download(
+    url: str,
+    dest: Path,
+    report: Callable[[int, int, int], None] | None = None,
+    headers: dict[str, str] | None = None,
+) -> None:
+    """Download `url` to `dest`, with the request `headers`, giving the progress to `report`, like urlretrieve, and
+    raise OSError when it fails, like when the server closes the connection too soon, or stalls, see TIMEOUT.
     """
     log.debug("downloading %s to %s", url, dest)
+    request = urllib.request.Request(url, headers=headers or {})  # noqa: S310, a URL of the specs or of xcraft.toml
     try:
         # urlretrieve, which has no timeout
-        with urllib.request.urlopen(url, timeout=TIMEOUT) as response, dest.open("wb") as file:  # noqa: S310, a URL of the specs or of xcraft.toml
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response, dest.open("wb") as file:  # noqa: S310
             total, size, blocks = int(response.headers.get("Content-Length", -1)), 0, 0
             if report:
                 report(0, _BLOCK, total)

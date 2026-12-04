@@ -7,15 +7,19 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import fcntl
+import gzip
 import hashlib
 import http.client
 import http.server
+import io
+import json
 import logging
 import os
 import re
 import secrets
 import shutil
 import subprocess
+import tarfile
 import threading
 import urllib.error
 import urllib.request
@@ -32,6 +36,7 @@ from keyring.errors import PasswordDeleteError
 
 from tests import (
     ARCH,
+    PLATFORM,
     REMOTE,
     S3_PORT,
     STAGE,
@@ -55,7 +60,7 @@ from tests import (
     xcraft,
 )  # fmt: skip
 from xcraft.__main__ import app
-from xcraft.buildenv import container, pinned, repodata, resolution, upstream_copy
+from xcraft.buildenv import container, image_copy, pinned, repodata, resolution, upstream_copy
 from xcraft.buildenv.lock import load_lock
 from xcraft.builds import ccache
 from xcraft.builds.cache import build_path, cache_keys, signed_build_dir, write_build_manifest
@@ -606,6 +611,119 @@ def should_not_remove_what_could_only_not_be_read(
     unreachable = storage.model_copy(update={"s3_endpoint": "http://localhost:1"})
     with pytest.raises(remote.RemoteError):
         remote.lost(unreachable, source, sha256_of(archive))
+
+
+def _image() -> tuple[str, dict[str, bytes]]:
+    """Return the digest of the index of a new image, of a layer of one file, for the platform of the tests and
+    another one, and its blobs, by digest, as a registry serves them.
+    """
+    blobs: dict[str, bytes] = {}
+
+    def blob(data: bytes) -> dict[str, object]:
+        blobs[digest := f"sha256:{hashlib.sha256(data).hexdigest()}"] = data
+        return {"digest": digest, "size": len(data)}
+
+    layer = io.BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as tar:
+        info = tarfile.TarInfo("unique")
+        info.size = len(content := secrets.token_hex(16).encode())
+        tar.addfile(info, io.BytesIO(content))
+    manifests = []
+    for platform in (PLATFORM, "linux/s390x"):
+        os_, architecture, *variant = platform.split("/")
+        config = {"architecture": architecture, "os": os_, **({"variant": variant[0]} if variant else {})}
+        rootfs = {"type": "layers", "diff_ids": [f"sha256:{hashlib.sha256(layer.getvalue()).hexdigest()}"]}
+        manifest = {
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "config": {
+                "mediaType": "application/vnd.oci.image.config.v1+json",
+                **blob(json.dumps({**config, "rootfs": rootfs}).encode()),
+            },
+            "layers": [
+                {"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip", **blob(gzip.compress(layer.getvalue()))}
+            ],
+        }
+        manifests.append(
+            {"mediaType": manifest["mediaType"], **blob(json.dumps(manifest).encode()), "platform": config}
+        )
+    index = {"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json", "manifests": manifests}
+    return str(blob(json.dumps(index).encode())["digest"]), blobs
+
+
+def should_pull_the_base_image_from_the_storage_once_its_registry_dropped_it(root: Path, tmp_path: Path) -> None:
+    """The base image is copied to the storage as its registry serves it, the blobs of the platform only, once,
+    checked by xcraft verify, and pulled from there when the registry cannot give it, but not a copy of other contents.
+    """
+    pinned, blobs = _image()
+
+    class Registry(http.server.BaseHTTPRequestHandler):
+        """A registry of the image, giving it with an anonymous token only, like ghcr.io."""
+
+        def do_GET(self) -> None:
+            body = b'{"token": "anonymous"}' if self.path.startswith("/token?") else b""
+            if not body and self.headers.get("Authorization") != "Bearer anonymous":
+                self.send_response(http.HTTPStatus.UNAUTHORIZED)
+                realm = f"http://localhost:{server.server_port}/token"
+                self.send_header("WWW-Authenticate", f'Bearer realm="{realm}",service="test",scope="pull"')
+            else:
+                body = body or blobs.get(self.path.rsplit("/", 1)[-1], b"")
+                self.send_response(http.HTTPStatus.OK if body else http.HTTPStatus.NOT_FOUND)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002, as http.server names it
+            pass
+
+    config = root / "xcraft.toml"
+    storage = Project.find().config.remote["dev"]
+    with http.server.ThreadingHTTPServer(("localhost", 0), Registry) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            ref = f"localhost:{server.server_port}/test/base:1@{pinned}"
+            text = re.sub(r"^base_image = .*$", f'base_image = "{ref}"', config.read_text(), flags=re.MULTILINE)
+            config.write_text(text)
+            code, output = xcraft("push", "image", "--to", "dev")
+            assert code == 0, output
+            assert f"↑ the base image of {ARCH}" in output
+            # of the platform of the tests only
+            index = json.loads(blobs[pinned])
+            manifest = json.loads(blobs[index["manifests"][0]["digest"]])
+            copied = [
+                pinned,
+                index["manifests"][0]["digest"],
+                manifest["config"]["digest"],
+                manifest["layers"][0]["digest"],
+            ]
+            assert sorted(remote.listing(storage, f"{image_copy.PREFIX}/")) == sorted(d[7:] for d in copied)
+            assert xcraft("push", "image", "--to", "dev") == (
+                0,
+                f"the base image of {ARCH} is in the remote storage already\n",
+            )
+            # a blob the storage altered is found by xcraft verify, which deletes it, for the next push to copy it
+            layer = f"{image_copy.PREFIX}/{manifest['layers'][0]['digest'][7:]}"
+            (tmp_path / "other").write_bytes(gzip.compress(b"other"))
+            remote.upload(storage, layer, tmp_path / "other")
+            code, output = xcraft("verify", image_copy.PREFIX, "--remote", "dev", "--fix")
+            assert f"not of its SHA-256 {manifest['layers'][0]['digest'][7:19]}" in output, output
+            assert not remote.exists(storage, layer)
+            assert xcraft("push", "image", "--to", "dev") == (0, f"↑ the base image of {ARCH}\n")
+            assert xcraft("verify", image_copy.PREFIX, "--remote", "dev") == (0, "✓ no integrity problems found\n")
+        finally:
+            server.shutdown()
+    try:
+        image = container.base_image(project := Project.find())
+        assert image == manifest["config"]["digest"][7:]
+        # a copy of other contents is refused
+        subprocess.run(["podman", "rmi", "-f", image], check=True, capture_output=True)
+        shutil.rmtree(project.state / "cache/base")
+        remote.upload(storage, layer, tmp_path / "other")
+        with pytest.raises(image_copy.ImageError, match="has other contents"):
+            container.base_image(Project.find())
+    finally:
+        subprocess.run(["podman", "rmi", "-f", manifest["config"]["digest"][7:]], check=False, capture_output=True)
+        remote.delete(storage, [f"{image_copy.PREFIX}/{d[7:]}" for d in copied])
 
 
 def should_take_what_a_storage_fails_to_give_for_lost_only_when_asked(root: Path) -> None:

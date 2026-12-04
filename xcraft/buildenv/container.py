@@ -25,9 +25,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from xcraft import process
-from xcraft.buildenv import host, pinned
+from xcraft.buildenv import host, image_copy, pinned
 from xcraft.buildenv.lock import Locked, cached_lock
-from xcraft.display import activity
+from xcraft.display import activity, warn
 from xcraft.process import changes, read_tail, sha256_of
 from xcraft.project import ProjectLockedError, own_id, write_atomically
 
@@ -588,9 +588,15 @@ def base_image(project: Project) -> str:
     cache = project.state / "cache/base" / hashlib.sha256(f"{ref} {project.platform}".encode()).hexdigest()
     if cache.exists() and _exists(image := cache.read_text()):
         return image
-    with activity(f"pulling the base image of {project.arch}"):
-        pulled = process.run(["podman", "pull", "-q", "--platform", project.platform, ref], capture=True)
-    image = pulled.stdout.split()[-1]
+    try:
+        with activity(f"pulling the base image of {project.arch}"):
+            image = process.run(["podman", "pull", "-q", "--platform", project.platform, ref], capture=True).stdout
+            image = image.split()[-1]
+    except subprocess.CalledProcessError:
+        # dropped by its registry, or the registry down: from our copy, see xcraft push image
+        if not (image := image_copy.restored_image(project)):
+            raise
+        warn(f"the base image of {project.arch} is pulled from the copy of the remote storage, not from its registry")
     cache.parent.mkdir(parents=True, exist_ok=True)
     write_atomically(cache, image)
     return image
