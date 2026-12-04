@@ -202,13 +202,13 @@ def boot(
     # its log on the serial console, where the installer runs on aarch64 only
     unattended_args = f"rt_answerfile={vm.ANSWER_URL}" + (" log_console=hvc0" if project.arch != "aarch64" else "")
     kernel_args = " ".join(filter(None, [unattended_args if unattended else "", kernel_args])) or None
-    vm_dir = (vm_dir or project.state / "vm" / project.arch).absolute()
-    disk = (disk or vm_dir / "disk.qcow2").absolute()
+    vm_dir = (vm_dir or project.state / "vm" / project.arch).resolve()
+    disk = (disk or vm_dir / "disk.qcow2").resolve()
     if disk.exists() and not disk.is_file():
         msg = f"virtual disk is not a file: {disk}"
         raise typer.BadParameter(msg)
     # but its disk: xcraft vm destroy deletes the directory
-    ours = vm_dir.is_relative_to(project.state.absolute()) or (vm_dir / "session.json").exists()
+    ours = vm_dir.is_relative_to(project.state.resolve()) or (vm_dir / "session.json").exists()
     if not ours and vm_dir.is_dir() and any(path != disk for path in vm_dir.iterdir()):
         msg = f"{vm_dir} has content xcraft did not make, which xcraft vm destroy would delete"
         raise typer.BadParameter(msg, param_hint="--vm-dir")

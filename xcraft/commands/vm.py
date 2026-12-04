@@ -38,7 +38,7 @@ def directory(arch: str | None, vm_dir: Path | None) -> Path:
     if vm_dir is None:
         project = Project.find(arch)
         vm_dir = project.state / "vm" / project.arch
-    if not (vm_dir := vm_dir.absolute()).joinpath("session.json").is_file():
+    if not (vm_dir := vm_dir.resolve()).joinpath("session.json").is_file():
         msg = f"no VM session in {vm_dir}: run xcraft boot first"
         raise RuntimeError(msg)
     vm.Session.model_validate_json((vm_dir / "session.json").read_text())
