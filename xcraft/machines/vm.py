@@ -157,8 +157,8 @@ def _launched(directory: Path, session: Session) -> tuple[subprocess.Popen[bytes
     finally:
         os.close(fd)
     session.pid = proc.pid
-    write_atomically(directory / "session.json", session.model_dump_json(indent=2) + "\n")
     try:
+        write_atomically(directory / "session.json", session.model_dump_json(indent=2) + "\n")
         return proc, _started(proc, directory, events=_EVENTS in session.command)
     except BaseException:
         proc.terminate()
