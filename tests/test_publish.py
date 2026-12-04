@@ -945,6 +945,13 @@ def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> No
     assert sorted(found.files) == sorted(
         [f"{first}/a.rpm", *(f"{unpublished}/{f}" for f in remote.listing(storage, f"{unpublished}/"))]
     )
+    # but while another generation of it is being pushed, its fresh files written, not its manifest yet
+    fresh = f"{unpublished}/{secrets.token_hex(32)}/b.rpm"
+    remote.upload(storage, fresh, tmp_path / "b.rpm")
+    found = prune.pruned(storage, 0, between)
+    assert unpublished not in found.trees
+    assert fresh not in found.files
+    remote.delete(storage, [fresh])
     # a dry run removes nothing
     code, output = xcraft("prune", "--to", "main", "--keep-days", "0", "-n")
     assert code == 0, output

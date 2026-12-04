@@ -133,9 +133,9 @@ def _published(storage: Remote, published: str, suffix: str) -> tuple[set[str], 
 
 def pruned(storage: Remote, keep_days: int, now: dt.datetime) -> Pruned:
     """Return what pruning the storage removes: the builds whose packages, of any of their generations, no publication
-    has, and the ISOs no snapshot of the ISOs has, pushed more than `keep_days` ago, and the files of the generations
-    of the others their manifests do not have anymore, but those published, or of no tree, written more than
-    `keep_days` ago; and the uploads unfinished since more than UNFINISHED days, to any path.
+    has, and the ISOs no snapshot of the ISOs has, pushed more than `keep_days` ago, none of their files written since,
+    and the files of the generations of the others their manifests do not have anymore, but those published, or of no
+    tree, written more than `keep_days` ago; and the uploads unfinished since more than UNFINISHED days, to any path.
 
     A build or an ISO whose manifest cannot be read is pruned too: no command uses it. It raises when the publications
     cannot all be read.
@@ -178,6 +178,8 @@ def _pruned(storage: Remote, prefix: str, published_in: str, suffix: str, since:
             or (found and published & _packages(found[1], suffix))
             or any(_likeness(f, files[f]) in like for f in copied)
             or earlier
+            # another generation being pushed, its manifest not written yet
+            or any(files[f][1] >= since for f in below[tree])
         ):
             used = current | {f"{tree}/{trees.MANIFEST}"} | earlier
             garbage += [f for f in below[tree] if f not in used and files[f][1] < since]
