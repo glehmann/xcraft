@@ -509,7 +509,8 @@ def upload_tree(
 ) -> dict[str, str]:
     """Upload the entries `names` of the directory `src` as the tree `prefix`, made once, in its generation of their
     files, and return their SHA-256: see MANIFEST. Shown by `transfer`, as a whole, as `shown_as` or else its prefix,
-    if given, see display.transfers().
+    if given, see display.transfers(). A failed upload leaves the files it wrote, of no tree, which a retry writes
+    again and xcraft prune removes: never deleted then, as another command may be writing the same generation.
     """
     required_signer(signer)
     files = sorted(f for name in names for f in [src / name, *(src / name).rglob("*")] if f.is_file())
@@ -518,7 +519,7 @@ def upload_tree(
     sizes = {name: (src / name).stat().st_size for name in manifest}
     shown = transfer(shown_as or prefix, sum(sizes.values())) if transfer else contextlib.nullcontext(None)
     with shown as moved:
-        _written_whole(storage, prefix, {f"{root}/{name}": src / name for name in manifest}, moved)
+        remote.transfer(storage, {f"{root}/{name}": src / name for name in manifest}, moved=moved)
     write_manifest(storage, prefix, manifest, signer=signer, root=root, sizes=sizes)
     return manifest
 
@@ -532,32 +533,10 @@ def copy_tree(source: Remote, storage: Remote, prefix: str, *, signer: str) -> b
     if not files:
         return False
     key = f"{KEYS}/{signer}.asc"
-    _written_whole(storage, prefix, {f"{root}/{name}": remote.Located(source, f"{root}/{name}") for name in files})
+    remote.transfer(storage, {f"{root}/{name}": remote.Located(source, f"{root}/{name}") for name in files})
     remote.transfer(storage, {key: remote.Located(source, key)})
     remote.transfer(storage, {f"{prefix}/{MANIFEST}": remote.Located(source, f"{prefix}/{MANIFEST}")})
     return True
-
-
-def _written_whole(
-    storage: Remote,
-    prefix: str,
-    files: dict[str, Path | remote.Located],
-    moved: Callable[[int], None] | None = None,
-) -> None:
-    """Write the `files` of the tree `prefix`, before its manifest, or none: those written are deleted when one fails,
-    unless the tree has its manifest, written meanwhile with the same files by another command, for no part of a tree
-    to stay in the storage, broken, or orphan; with a warning when they cannot be. The bytes uploaded are given to
-    `moved`, if any.
-    """
-    try:
-        remote.transfer(storage, files, moved=moved)
-    except BaseException:  # interrupted too
-        try:
-            if not remote.exists(storage, f"{prefix}/{MANIFEST}"):
-                remote.delete(storage, list(files))
-        except (remote.RemoteError, OSError) as e:  # like the write, when the disk of the storage is full
-            log.warning("%s may stay in the storage, without their tree: %s", ", ".join(sorted(files)), e)
-        raise
 
 
 def read_tree(

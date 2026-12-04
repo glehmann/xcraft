@@ -251,8 +251,8 @@ def should_upload_with_their_sha256_which_the_storage_checks(root: Path, tmp_pat
             s3.put_object(Bucket=storage.bucket, Key=f"{prefix}/bad", Body=b"data", ChecksumSHA256="A" * 43 + "=")
 
 
-def should_leave_no_part_of_a_tree_whose_upload_fails(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+def should_complete_on_a_retry_the_tree_whose_upload_failed(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     storage = Project.find().config.remote["main"]
     src = tmp_path / "tree"
@@ -266,33 +266,18 @@ def should_leave_no_part_of_a_tree_whose_upload_fails(
 
     def failing(storage: Remote, files: dict, *args: object, **kwargs: object) -> None:
         # one file written, then the storage fails, like when its disk is full
-        first = dict(list(files.items())[:1])
-        transfer(storage, first)
-        if len(files) > 1:
-            msg = "cannot write: No space left on device"
-            raise remote.RemoteError(msg)
+        transfer(storage, dict(list(files.items())[:1]))
+        msg = "cannot write: No space left on device"
+        raise remote.RemoteError(msg)
 
     monkeypatch.setattr(remote, "transfer", failing)
     with pytest.raises(remote.RemoteError, match="No space left"):
         trees.upload_tree(storage, prefix, src, ["a", "b"], signer=signer)
     monkeypatch.setattr(remote, "transfer", transfer)
+    # no tree, its files left for xcraft prune: another command may be uploading the same ones, as their tree
     assert not trees.tree_exists(storage, prefix)
-    assert remote.listing(storage, f"{prefix}/") == []
-    assert caplog.messages == []
-    # or says what may stay, when the storage fails to delete too
-    monkeypatch.setattr(remote, "transfer", failing)
-
-    def full(*_: object) -> None:
-        msg = "cannot delete: No space left on device"
-        raise remote.RemoteError(msg)
-
-    monkeypatch.setattr(remote, "delete", full)
-    with pytest.raises(remote.RemoteError, match="cannot write: No space left"):
-        trees.upload_tree(storage, prefix, src, ["a", "b"], signer=signer)
-    left = trees.generation(prefix, {name: sha256_of(src / name) for name in ("a", "b")})
-    assert caplog.messages == [
-        f"{left}/a, {left}/b may stay in the storage, without their tree: cannot delete: No space left on device"
-    ]
+    trees.upload_tree(storage, prefix, src, ["a", "b"], signer=signer)
+    assert trees.tree_complete(storage, prefix)
 
 
 def _check_storage(root: Path, build_signer: tuple[str, Path]) -> Remote:
