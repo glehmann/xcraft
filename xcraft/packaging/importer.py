@@ -61,9 +61,9 @@ def _is_file_to_import(path: Path, top: Path) -> bool:
     return path.is_file()
 
 
-def _unpack_srpm(project: Project, srpm: Path, dest: Path, *, on_line: Callable[[str], None]) -> None:
+def _unpack_srpm(project: Project, srpm: Path, dest: Path, *, on_line: Callable[[str], None]) -> list[str]:
     """Unpack the source RPM `srpm` into `dest`, but its archives: they go into the source cache, and the ``sources``
-    manifest of `dest`.
+    manifest of `dest`; and but the files [import] removes, replaced by notes saying so, which are returned.
     """
     with tempfile.TemporaryDirectory(prefix="xcraft-srpm-") as content:
         # rpm2cpio is not on every host
@@ -74,16 +74,20 @@ def _unpack_srpm(project: Project, srpm: Path, dest: Path, *, on_line: Callable[
             f"cd /content && rpm2cpio /srpm/{shlex.quote(srpm.name)} | cpio -idm --quiet",
             volumes=[f"{srpm.parent}:/srpm:ro", f"{content}:/content"],
         )
-        manifest = {}
+        manifest, removed = {}, []
         for path in sorted(Path(content).iterdir()):
             if not _is_file_to_import(path, Path(content)):
                 continue
-            if _ARCHIVE.search(path.name):
+            if path.name in project.config.import_.removed:
+                (dest / f"{path.name}.deleted-by-XCP-ng.txt").write_text(_DELETED)
+                removed.append(path.name)
+            elif _ARCHIVE.search(path.name):
                 manifest[path.name] = cache_source(project.source_cache, path)
             else:
                 shutil.copy2(path, dest / path.name)
         if manifest:
             write_manifest(dest / "sources", manifest)
+    return removed
 
 
 class PackageImportError(RuntimeError):
@@ -333,11 +337,7 @@ def import_srpm(
     with project.tmp_dir("import-srpm") as work:
         dest = work / "tree" / pkg_dir.resolve().relative_to(repo)
         dest.mkdir(parents=True)
-        _unpack_srpm(project, srpm, dest, on_line=on_line)
-        removed = [f for f in project.config.import_.removed if (dest / f).exists()]
-        for f in removed:
-            (dest / f).unlink()
-            (dest / f"{f}.deleted-by-XCP-ng.txt").write_text(_DELETED)
+        removed = _unpack_srpm(project, srpm, dest, on_line=on_line)
         git_dir = git("-C", repo, "rev-parse", "--absolute-git-dir")
         index = {**os.environ, "GIT_INDEX_FILE": str(work / "index")}
         # all of them, even those ignored by the user's excludes, like *.patch or *.orig

@@ -60,7 +60,7 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "project"
     root.mkdir()
     imports = '[import]\nbranches = ["master", "XS-9.0", "XS-10"]\nsrpm_branch = "XS-9.0"\n'
-    imports += 'removed = ["Citrix_Logo_Black.png"]\n'
+    imports += 'removed = ["Citrix_Logo_Black.png", "Citrix_Assets.tar.gz"]\n'
     (root / "xcraft.toml").write_text(f"{TOML}{imports}")
     git(root, "init", "-q", "-b", "master")
     for key, value in (("user.name", "Test User"), ("user.email", "test@example.com")):
@@ -139,15 +139,17 @@ def should_refuse_to_import_into_a_project_not_starting_with_an_empty_commit(roo
 
 
 def source_rpm(tmp_path: Path, name: str, version: str) -> Path:
-    """Build a source RPM of `name`, with an archive, a patch, and a logo to remove."""
+    """Build a source RPM of `name`, with an archive, a patch, and a logo and an archive to remove."""
     top = tmp_path / f"rpmbuild-{name}-{version}"
     (top / "SOURCES").mkdir(parents=True)
     (top / f"SOURCES/{name}-{version}.tar.gz").write_text(f"{version}\n")
     (top / "SOURCES/fix.patch").write_text("fix\n")
     (top / "SOURCES/Citrix_Logo_Black.png").write_text("logo\n")
+    (top / "SOURCES/Citrix_Assets.tar.gz").write_text("assets\n")
     (top / f"{name}.spec").write_text(
         f"Name: {name}\nVersion: {version}\nRelease: 1\nSummary: {name}\nLicense: MIT\n"
-        f"Source0: {name}-{version}.tar.gz\nSource1: Citrix_Logo_Black.png\nPatch0: fix.patch\n%description\n{name}\n"
+        f"Source0: {name}-{version}.tar.gz\nSource1: Citrix_Logo_Black.png\n"
+        f"Source2: Citrix_Assets.tar.gz\nPatch0: fix.patch\n%description\n{name}\n"
     )
     # in the build environment: rpmbuild is not on every host
     resolution.prepare(Project.find(), roots=False)
@@ -172,14 +174,16 @@ def should_import_a_source_rpm_on_top_of_the_imported_history(
     assert f"foo: import/foo/XS-9.0 at {commit[:12]}" in output
     assert git(root, "rev-parse", f"{commit}~") == before
     assert git(root, "ls-tree", "-r", "--name-only", commit).split() == [
-        "base/foo/Citrix_Logo_Black.png.deleted-by-XCP-ng.txt", "base/foo/fix.patch", "base/foo/foo.spec",
-        "base/foo/sources",
+        "base/foo/Citrix_Assets.tar.gz.deleted-by-XCP-ng.txt", "base/foo/Citrix_Logo_Black.png.deleted-by-XCP-ng.txt",
+        "base/foo/fix.patch", "base/foo/foo.spec", "base/foo/sources",
     ]  # fmt: skip
     digest = hashlib.sha256(b"3.0\n").hexdigest()
     assert git(root, "show", f"{commit}:base/foo/sources") == f"{digest}  foo-3.0.tar.gz"
     assert (Project.find().source_cache / digest / "foo-3.0.tar.gz").exists()
+    # neither in the manifest nor in the source cache, to push
+    assert not list(Project.find().source_cache.glob("*/Citrix_Assets.tar.gz"))
     assert git(root, "log", "-1", "--format=%B", commit) == (
-        f"Import {srpm.name}\n\nFiles deleted for legal reasons:\n - Citrix_Logo_Black.png\n\n"
+        f"Import {srpm.name}\n\nFiles deleted for legal reasons:\n - Citrix_Assets.tar.gz\n - Citrix_Logo_Black.png\n\n"
         "Signed-off-by: Test User <test@example.com>"
     )
     assert f"import/foo/XS-9.0 has the content of {srpm} already" in xcraft("import", str(srpm))[1]
