@@ -232,6 +232,13 @@ def should_run_a_wheel_of_an_xcraft_installed_from_a_local_repository(
         Installed, "read_text", staticmethod(lambda _: json.dumps({"url": remote, "vcs_info": {"commit_id": commit}}))
     )
     assert builders._source(tmp_path / "other") == f"git+{remote}@{commit}"
+    # and of the directory of a local one, not editable, rather than its version, which PyPI lacks
+    monkeypatch.setattr(
+        Installed, "read_text", staticmethod(lambda _: json.dumps({"url": f"file://{repo}", "dir_info": {}}))
+    )
+    wheel = builders._source(tmp_path / "dir")
+    assert isinstance(wheel, Path)
+    assert "xcraft/__main__.py" in zipfile.ZipFile(wheel).namelist()
 
 
 def should_number_the_builds_of_a_worktree_on_the_builder_against_the_main_branch(

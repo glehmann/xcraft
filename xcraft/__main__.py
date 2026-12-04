@@ -211,7 +211,7 @@ def _warn_of_another_xcraft() -> None:
         dist = importlib.metadata.distribution("xcraft")
         direct = json.loads(dist.read_text("direct_url.json") or "{}")
         running = direct.get("vcs_info", {}).get("commit_id", dist.version)
-        if not direct.get("dir_info") and (pinned := _pinned(root)) and running != pinned:
+        if "dir_info" not in direct and (pinned := _pinned(root)) and running != pinned:
             warn(f"xcraft {running[:12]} runs, but the project pins {pinned[:12]} in uv.lock: run uv run xcraft")
 
 

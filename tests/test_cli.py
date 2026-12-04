@@ -71,6 +71,7 @@ def should_warn_when_running_another_xcraft_than_the_project_pins(
     # not for one under development, installed from a directory
     for installed, warned in (
         ({"dir_info": {"editable": True}}, False),
+        ({"dir_info": {}}, False),
         ({"vcs_info": {"commit_id": pinned}}, False),
         ({"vcs_info": {"commit_id": "b" * 40}}, True),
     ):
