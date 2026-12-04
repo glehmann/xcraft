@@ -992,6 +992,12 @@ def should_keep_embargoed_builds_in_the_private_storage(
     )
     code, output = xcraft("push", "builds", "trivial", "--key", build_signer[0], "--to", "private")
     assert code == 0, output
+    # nor copied from the private one, but to main, for the release
+    code, output = xcraft("push", "--from", "private")
+    assert code == 2
+    assert "on an embargo branch, nothing goes to the dev remote storage" in " ".join(
+        re.sub("[│╭╮╰╯─]", " ", output).split()
+    )
     # read off the branch when it is named only
     entry = root / ".xcraft/ccache/trivial/0" / secrets.token_hex(4)
     entry.parent.mkdir(parents=True, exist_ok=True)

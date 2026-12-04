@@ -77,7 +77,9 @@ def everything(
     project = prepared_project(arch=arch)
     if from_:
         source = remote_storage(project, from_, write=False)
-        if missing := copy_packages(project, source, remote_storage(project, to, write=from_ != "private")):
+        # the release of an embargo, to main only, see docs/embargo-design.md: the others refused on its branch
+        storage = remote_storage(project, to, write=not (from_ == "private" and to == "main"))
+        if missing := copy_packages(project, source, storage):
             msg = f"in neither the {from_} nor the {to} remote storage: {', '.join(missing)}"
             raise RuntimeError(msg)
         return
