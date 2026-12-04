@@ -529,7 +529,7 @@ def _lacking(copy: _Copy, cache: str, paths: list[str]) -> list[str]:
     """
     there = f"{copy.remote}/.xcraft/cache"
     script = _MISSING.format(cache=shlex.quote(f"{there}/{cache}"), incoming=shlex.quote(f"{there}/incoming/{cache}"))
-    return process.run(copy.host.ssh(script), capture=True, input="".join(f"{p}\n" for p in paths)).stdout.split()
+    return process.run(copy.host.ssh(script), capture=True, input="".join(f"{p}\n" for p in paths)).stdout.splitlines()
 
 
 def _send(project: Project, name: str, copy: _Copy, cache: str, paths: list[str], what: str) -> None:
