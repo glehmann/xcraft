@@ -526,16 +526,18 @@ def upload_tree(
 
 def copy_tree(source: Remote, storage: Remote, prefix: str, *, signer: str) -> bool:
     """Copy the trusted tree `prefix` of `source`, signed by the key `signer`, to `storage`, another bucket of the same
-    S3 service, server-side, as it is: its files, the public key of `signer`, then its manifest, which completes it.
-    Return whether `source` has it.
+    S3 service, server-side, as it is: its files, the public key of `signer`, then its manifest, which completes it, as
+    it was read: even when `source` gets another generation meanwhile. Return whether `source` has it.
     """
     root, files = read_tree(source, prefix, signer=signer)
-    if not files:
+    if not files or (text := manifest_bytes(source, prefix)) is None:
         return False
     key = f"{KEYS}/{signer}.asc"
     remote.transfer(storage, {f"{root}/{name}": remote.Located(source, f"{root}/{name}") for name in files})
     remote.transfer(storage, {key: remote.Located(source, key)})
-    remote.transfer(storage, {f"{prefix}/{MANIFEST}": remote.Located(source, f"{prefix}/{MANIFEST}")})
+    with tempfile.TemporaryDirectory(prefix="xcraft-manifest-") as tmp:
+        (manifest := Path(tmp) / MANIFEST).write_bytes(text)
+        remote.upload(storage, f"{prefix}/{MANIFEST}", manifest)
     return True
 
 

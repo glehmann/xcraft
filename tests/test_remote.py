@@ -280,6 +280,32 @@ def should_complete_on_a_retry_the_tree_whose_upload_failed(
     assert trees.tree_complete(storage, prefix)
 
 
+def should_copy_a_tree_as_it_was_read_when_its_source_changes_meanwhile(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main, dev = Project.find().config.remote["main"], Project.find().config.remote["dev"]
+    signer = release_signer(Project.find())
+    assert signer
+    prefix = f"builds/copied/{secrets.token_hex(4)}"
+    for name in ("old", "new"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "file").write_text(name)
+    trees.upload_tree(main, prefix, tmp_path / "old", ["file"], signer=signer)
+    transfer = remote.transfer
+
+    def racing(storage: Remote, files: dict) -> None:
+        # another generation pushed to the source once the files of the one read are copied
+        transfer(storage, files)
+        monkeypatch.setattr(remote, "transfer", transfer)
+        trees.upload_tree(main, prefix, tmp_path / "new", ["file"], signer=signer)
+
+    monkeypatch.setattr(remote, "transfer", racing)
+    assert trees.copy_tree(main, dev, prefix, signer=signer.key)
+    trees.forget()  # for a new command
+    assert trees.tree_complete(dev, prefix, trusted=signer)
+    assert trees.read_manifest(dev, prefix, trusted=signer) == {"file": sha256_of(tmp_path / "old/file")}
+
+
 def _check_storage(root: Path, build_signer: tuple[str, Path]) -> Remote:
     """Configure a storage of its own, check, empty, trusting the key of the builds: not the shared bucket of the tests,
     whose trees some of them break on purpose; and return it.
