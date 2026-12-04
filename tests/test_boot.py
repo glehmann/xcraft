@@ -215,15 +215,20 @@ def should_set_the_answers_in_the_answer_file() -> None:
         '<?xml version="1.0"?>\n<!-- for test VMs -->\n<installation srtype="ext">\n'
         "  <primary-disk>sda</primary-disk>\n  <keymap>us</keymap>\n</installation>\n"
     )
-    edited = vm.answered(text, ["keymap=fr", "primary-disk.fs-type=ext4", "system-snapshot.name=installed"])
+    edited = vm.answered(
+        text, ["keymap=fr", "primary-disk.fs-type=ext4", "system-snapshot.name=installed", ".mode=upgrade"]
+    )
     # the text and the attributes of the elements, those missing added, the comments kept
     assert "<!-- for test VMs -->" in edited
     assert '<primary-disk fs-type="ext4">sda</primary-disk>' in edited
     assert "<keymap>fr</keymap>" in edited
     assert '<system-snapshot name="installed" />' in edited
+    assert '<installation srtype="ext" mode="upgrade">' in edited
     assert vm.answered(text, []).count("<keymap>us</keymap>") == 1
     with pytest.raises(ValueError, match=r"not NAME=VALUE nor NAME\.ATTR=VALUE"):
         vm.answered(text, ["keymap"])
+    with pytest.raises(ValueError, match=r"not NAME=VALUE nor NAME\.ATTR=VALUE"):
+        vm.answered(text, ["=x"])
 
 
 def should_serve_the_answer_file_to_the_guest(tmp_path: Path) -> None:

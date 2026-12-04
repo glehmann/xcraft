@@ -100,7 +100,8 @@ QEMU itself serves it to the installer, at `http://10.0.2.100/unattended.xml` on
 `rt_answerfile` on the kernel command line gives: for as long as the VM runs, even after `xcraft boot --background`
 returned. `log_console=hvc0` writes the installer's log to the serial console too, except on aarch64, where the
 installer runs: xcraft boot fails unless it says the installation succeeded. `--answer`, repeatable, changes it first: `NAME=VALUE` sets the text of the element `NAME` of the
-installation, `NAME.ATTR=VALUE` an attribute of it, each added when missing. The names are those of the answer files
+installation, `NAME.ATTR=VALUE` an attribute of it, each added when missing, and `.ATTR=VALUE` an attribute of the
+installation, like `.mode=upgrade`. The names are those of the answer files
 of the installer:
 
 ```bash

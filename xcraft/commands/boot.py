@@ -167,7 +167,8 @@ def boot(
         typer.Option(
             "--answer",
             help="NAME=VALUE sets the text of the element NAME of the unattended answer file, NAME.ATTR=VALUE an "
-            "attribute of it, each added when missing, like primary-disk.fs-type=ext4. Repeatable. "
+            "attribute of it, each added when missing, like primary-disk.fs-type=ext4, and .ATTR=VALUE an attribute of "
+            "the installation, like .mode=upgrade. Repeatable. "
             "Needs --unattended.",
             show_default=False,
             rich_help_panel=_INSTALLATION,

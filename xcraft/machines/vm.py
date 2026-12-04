@@ -370,17 +370,21 @@ def launch(directory: Path, session: Session) -> tuple[subprocess.Popen[bytes], 
 
 def answered(text: str, answers: list[str]) -> str:
     """Return the answer file `text` with the `answers`: NAME=VALUE sets the text of the element NAME of the
-    installation, NAME.ATTR=VALUE an attribute of it, each added when missing.
+    installation, NAME.ATTR=VALUE an attribute of it, each added when missing, and .ATTR=VALUE an attribute of the
+    installation itself.
 
-    Raise ValueError on an answer of neither form.
+    Raise ValueError on an answer of none of these forms.
     """
     root = ET.fromstring(text, ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))  # noqa: S314, the project's
     for answer in answers:
-        if not (match := re.fullmatch(r"([A-Za-z][\w-]*)(?:\.([A-Za-z][\w-]*))?=(.*)", answer, re.DOTALL)):
+        if not (match := re.fullmatch(r"([A-Za-z][\w-]*)?(?:\.([A-Za-z][\w-]*))?=(.*)", answer, re.DOTALL)):
             msg = f"{answer}: not NAME=VALUE nor NAME.ATTR=VALUE"
             raise ValueError(msg)
         name, attribute, value = match.groups()
-        element = root.find(name)
+        if not name and not attribute:
+            msg = f"{answer}: not NAME=VALUE nor NAME.ATTR=VALUE"
+            raise ValueError(msg)
+        element = root.find(name) if name else root
         if element is None:
             element = ET.SubElement(root, name)
         if attribute:
