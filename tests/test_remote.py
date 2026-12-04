@@ -940,6 +940,18 @@ def should_refuse_to_push_without_the_dev_bucket(root: Path) -> None:
     assert "remote.dev" in output
 
 
+def should_download_a_file_beside_one_named_like_its_part(root: Path, tmp_path: Path) -> None:
+    (root / "xcraft.toml").write_text(REMOTE)
+    storage = Project.find().config.remote["main"]
+    tree = f"trees/{secrets.token_hex(8)}"
+    for name in ("file", "file.part"):
+        (tmp_path / name).write_text(name)
+        remote.upload(storage, f"{tree}/{name}", tmp_path / name)
+    for name in ("file.part", "file"):
+        assert remote.download(storage, f"{tree}/{name}", tmp_path / "tree" / name)
+    assert {p.name: p.read_text() for p in (tmp_path / "tree").iterdir()} == {"file": "file", "file.part": "file.part"}
+
+
 def should_read_the_files_whose_names_urls_encode(root: Path, tmp_path: Path) -> None:
     (root / "xcraft.toml").write_text(REMOTE)
     storage = Project.find().config.remote["main"]

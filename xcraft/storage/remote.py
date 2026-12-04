@@ -20,6 +20,7 @@ import email.utils
 import functools
 import hashlib
 import os
+import secrets
 import urllib.error
 import urllib.request
 from http import HTTPStatus
@@ -231,7 +232,8 @@ def download(
     whether the shared storage has it.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
-    part = dest.with_name(f"{dest.name}.part")
+    # of its own, not another file of the directory, like one of a tree named so
+    part = dest.with_name(f".{dest.name}.{secrets.token_hex(8)}.part")
     if storage.private:
         if not _read_privately(storage, path, part):
             part.unlink(missing_ok=True)
