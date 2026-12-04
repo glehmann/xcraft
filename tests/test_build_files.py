@@ -29,7 +29,7 @@ from xcraft.builds.rpmbuild import prepare_tree
 from xcraft.distribution.publish import build_dependencies
 from xcraft.packages import Binary, Package
 from xcraft.packaging import specs
-from xcraft.packaging.sources import SourceError, cache_source, parse_manifest, write_manifest
+from xcraft.packaging.sources import SourceError, cache_source, fetch_sources, parse_manifest, write_manifest
 from xcraft.packaging.specs import STAGED_TIME, hash_dir, main_spec
 from xcraft.project import Extra, Project
 from xcraft.signing import Signer
@@ -146,6 +146,26 @@ def should_stage_the_archives_of_the_manifest_as_hashed(
     assert hash_dir(pkg, project.root) == hashed
     # the archive of the manifest hashed, not of the one read after
     assert sorted(p.name for p in (tree / "SOURCES").iterdir()) == ["foo-1.tar.gz"]
+
+
+def should_download_a_source_archive_from_any_url_of_its_name(project: Project, tmp_path: Path) -> None:
+    # the first of the URLs of the spec giving its name serves none, and the second another
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other/foo-1.tar.gz").write_text("other")
+    (tmp_path / "served").mkdir()
+    (served := tmp_path / "served/foo-1.tar.gz").write_text("foo")
+    # and before the one serving it, those rpm takes, but not urllib: not tried
+    urls = [
+        (tmp_path / "missing/foo-1.tar.gz").as_uri(),
+        (tmp_path / "other/foo-1.tar.gz").as_uri(),
+        "http://[invalid/foo-1.tar.gz",
+        "http://[invalid/download#/foo-1.tar.gz",
+        served.as_uri(),
+    ]
+    project.parsed = {"foo": Package(name="foo", sources=urls)}
+    digest = hashlib.sha256(b"foo").hexdigest()
+    assert fetch_sources(project, "foo", {"foo-1.tar.gz": digest}) == []
+    assert (project.source_cache / digest / "foo-1.tar.gz").read_text() == "foo"
 
 
 def should_download_extra_upstream_packages_as_pinned(project: Project, tmp_path: Path) -> None:

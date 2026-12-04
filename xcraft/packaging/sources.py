@@ -109,10 +109,25 @@ def package_archives(project: Project, names: Iterable[str]) -> list[tuple[str, 
     ]
 
 
+def _urls(sources: list[str], filename: str) -> list[str]:
+    """Return the URLs of `sources` of the archive `filename`, once each: not those urllib cannot parse, which it
+    cannot download either.
+    """
+    urls = []
+    for source in sources:
+        try:
+            urllib.parse.urlsplit(source)  # even when its #/ gives its name
+            if "://" in source and archive_name(source) == filename and source not in urls:
+                urls.append(source)
+        except ValueError:
+            continue
+    return urls
+
+
 def _fetch_source(project: Project, name: str, filename: str, digest: str) -> bool:
     """Download an archive of `name` into the source cache, and return whether it was found.
 
-    It comes from the remote storage, or else from the source of the spec of `name` whose URL is its own.
+    It comes from the remote storage, or else from the sources of the spec of `name` whose URLs are its own.
     """
     archive = project.source_cache / digest / filename
     archive.parent.mkdir(parents=True, exist_ok=True)
@@ -120,13 +135,12 @@ def _fetch_source(project: Project, name: str, filename: str, digest: str) -> bo
     fd, path = tempfile.mkstemp(dir=archive.parent, prefix=f".{filename}.", suffix=".part")
     os.close(fd)  # written by path
     part = Path(path)
-    urls = (s for s in project.parsed[name].sources if "://" in s and archive_name(s) == filename)
-    url, error = next(urls, ""), None
+    error = None
 
     try:
         with activity(f"downloading {filename}") as on_line:
             # from where it may be, until it matches
-            for origin in [*remote.storages(project), *([url] if url else [])]:
+            for origin in [*remote.storages(project), *_urls(project.parsed[name].sources, filename)]:
                 try:
                     if isinstance(origin, str):
                         process.download(origin, part, download_progress(on_line))
