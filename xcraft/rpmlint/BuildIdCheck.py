@@ -10,8 +10,8 @@ changelog name builds harmlessly.
 import re
 from pathlib import Path
 
-from rpmlint.checks.AbstractCheck import AbstractCheck  # ty: ignore[unresolved-import]  # pyright: ignore[reportMissingImports]
-from rpmlint.pkg import Pkg  # ty: ignore[unresolved-import]  # pyright: ignore[reportMissingImports]
+from rpmlint.checks.AbstractCheck import AbstractCheck  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+from rpmlint.pkg import Pkg  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
 BUILD_ID = re.compile(r"""[^\s'"=<>!|&()\[\],;]*\+b\d+(?![A-Za-z0-9])[^\s'"=<>!|&()\[\],;]*""")
 SECTION = re.compile(

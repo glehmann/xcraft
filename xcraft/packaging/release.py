@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from rpm_version import evr_compare  # ty: ignore[unresolved-import]  # pyright: ignore[reportAttributeAccessIssue]
+from rpm_version import evr_compare  # ty: ignore[missing-module-member]  # pyright: ignore[reportAttributeAccessIssue]
 
 from xcraft import process
 from xcraft.display import activity, download_progress

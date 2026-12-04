@@ -134,8 +134,8 @@ def should_start_again_from_the_disk_it_created(unprepared_root: Path, tmp_path:
     [
         (["--accel", "unknown"], "--accel must be kvm or tcg"),
         (["--arch", "aarch64", "--bios"], "--bios is for x86 only, not aarch64, which boots with UEFI"),
-        (["--memory", "0"], "'--memory': 0 is not in the range x>=512"),
-        (["--cpus", "0"], "'--cpus': 0 is not in the range x>=1"),
+        (["--memory", "0"], "'--memory': Input should be greater than or equal to 512"),
+        (["--cpus", "0"], "'--cpus': Input should be greater than or equal to 1"),
     ],
 )
 def should_reject_invalid_options_before_making_anything(unprepared_root: Path, args: list[str], message: str) -> None:

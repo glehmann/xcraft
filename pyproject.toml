@@ -46,6 +46,7 @@ fpr = "fpr"  # the fingerprint records of gpg --with-colons
 ba = "ba"    # rpmbuild -ba
 OPF = "OPF"  # binfmt_misc flags
 cmo = "cmo"  # the compiled OCaml modules, .cmo
+caf = "caf"  # café in Latin-1, b"caf\xe9", of a test of patches not in UTF-8
 
 # dnf and hawkey are system RPM packages, in the build environment only: typed by the stubs of stubs/
 [tool.ty.environment]

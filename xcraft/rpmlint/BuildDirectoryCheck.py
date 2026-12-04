@@ -8,9 +8,9 @@ sources of a new version, unpacked in a directory named after it, are all compil
 import re
 from pathlib import Path
 
-import rpm  # ty: ignore[unresolved-import]  # pyright: ignore[reportMissingImports]
-from rpmlint.checks.AbstractCheck import AbstractCheck  # ty: ignore[unresolved-import]  # pyright: ignore[reportMissingImports]
-from rpmlint.pkg import Pkg  # ty: ignore[unresolved-import]  # pyright: ignore[reportMissingImports]
+import rpm  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+from rpmlint.checks.AbstractCheck import AbstractCheck  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+from rpmlint.pkg import Pkg  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
 SETUP = re.compile(r"^\s*%(auto)?setup\b")
 

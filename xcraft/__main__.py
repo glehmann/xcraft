@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Annotated, ClassVar
 import typer
 from rich.text import Text
 from typer import _completion_shared
-from typer.core import TyperCommand, TyperGroup
+from typer.core import TyperCommand, TyperGroup, TyperOption
 
 from xcraft import process
 from xcraft.buildenv import pinned, resolution
@@ -83,6 +83,18 @@ complete --command %(prog_name)s --no-files --condition __%(complete_func)s \\
 """The completion of fish: typer's runs xcraft once to know whether there are completions, then again to get them;
 this one once only, its condition getting them, which its arguments give, for each completion."""
 _completion_shared._completion_scripts["fish"] = _FISH_COMPLETION  # noqa: SLF001, which typer has no API to change
+
+_option_type = TyperOption.display_type_rich
+
+
+def _flag_type(self: TyperOption, ctx: Context) -> str | None:
+    """Return the type of the option `self` in the help, but none for a flag: typer shows <bool>, which takes the room
+    of the names of the options, like --install-completion cut in 60 columns.
+    """
+    return None if self.is_flag else _option_type(self, ctx)
+
+
+TyperOption.display_type_rich = _flag_type  # which typer has no API to change
 
 _ORDER: dict[str, int] = {}
 """The position of each command in its panel, by name, see _Group."""

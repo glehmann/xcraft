@@ -24,7 +24,7 @@ import re
 import sys
 from pathlib import Path
 
-import rpm  # ty: ignore[unresolved-import]  # pyright: ignore[reportMissingImports]
+import rpm  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
 FILES = ["FILENAMES", "FILEDIGESTS", "FILEMODES", "FILEUSERNAME", "FILEGROUPNAME", "FILEFLAGS", "FILELINKTOS"]
 FILES += ["FILERDEVS", "FILECAPS", "FILELANGS", "FILEVERIFYFLAGS"]

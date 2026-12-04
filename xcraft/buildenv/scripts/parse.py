@@ -10,7 +10,7 @@ import pathlib
 import subprocess
 import sys
 
-import rpm  # ty: ignore[unresolved-import]  # pyright: ignore[reportMissingImports]
+import rpm  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 from rpmdeps import deps  # next to it, in /xcraft
 
 PATCH = 2
