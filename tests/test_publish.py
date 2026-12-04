@@ -698,8 +698,8 @@ def should_refuse_one_architecture_only_in_cumulative_stages(root: Path) -> None
     config = REMOTE.replace(f'["{PLATFORM}"]', '["linux/amd64/v2", "linux/arm64"]')
     (root / "xcraft.toml").write_text(f"{config}\n[publish.stages.{stage}]\nretention = {{}}\n")
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--arch", ARCH)
-    assert code == 2, output
-    assert "publish all the architectures, without --arch" in " ".join(re.sub("[│╭╮╰╯─]", " ", output).split())
+    assert code == 1, output
+    assert "publish all the architectures, without --arch" in " ".join(output.split())
 
 
 @needs_gpg

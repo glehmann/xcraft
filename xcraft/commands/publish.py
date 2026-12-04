@@ -28,7 +28,7 @@ from xcraft.display import console, warn
 from xcraft.distribution import publish as publisher
 from xcraft.distribution.iso import check_emulated_isos, check_iso_config, pushed_snapshot_isos
 from xcraft.distribution.publish import ISO_DIR, REPO, snapshot, snapshot_tree
-from xcraft.distribution.upload import Uploader, repo_file, write_snapshot_files
+from xcraft.distribution.upload import Uploader, check_architectures, repo_file, write_snapshot_files
 from xcraft.packaging import links
 from xcraft.project import Project, Remote, StorageName
 from xcraft.signing import SigningError, snapshot_signer
@@ -212,13 +212,8 @@ def _publish(  # noqa: C901, PLR0912
             f"only {project.arch} is published, not "
             f"{', '.join(p.arch for p in others if p.arch != project.arch)}: --arch all publishes them all"
         )
-    others = sorted({p.arch for p in project.all_platforms()} - {p.arch for p in platforms})
-    if others and not local and only != "isos" and project.config.publish.current().retention is not None:
-        msg = (
-            f"the stage keeps older versions, those of {', '.join(others)} too, which would lose their metadata: "
-            "publish all the architectures, without --arch"
-        )
-        raise typer.BadParameter(msg)
+    if not local and only != "isos":
+        check_architectures(project, platforms)
     storage = None if local else remote_storage(project, to)
     if not project.config.publish.release:
         msg = "no release to publish: see [publish] in xcraft.toml"

@@ -221,6 +221,19 @@ def kept_versions(
     return kept
 
 
+def check_architectures(project: Project, platforms: list[Project]) -> None:
+    """Raise unless the repositories of the `platforms` are of all the architectures of `project` when its stage keeps
+    older versions: the latest snapshot would lose the metadata of the others.
+    """
+    others = sorted({p.arch for p in project.all_platforms()} - {p.arch for p in platforms})
+    if others and project.config.publish.current().retention is not None:
+        msg = (
+            f"the stage keeps older versions, those of {', '.join(others)} too, which would lose their metadata: "
+            "publish all the architectures, without --arch"
+        )
+        raise BuildError(msg)
+
+
 def _batches(files: list[str]) -> list[list[str]]:
     """Return `files` in the batches to write one after the other: the packages, then the metadata listing them,
     then repomd.xml with its signature, as close as can be.
