@@ -322,7 +322,25 @@ def should_accelerate_the_vms_of_the_architecture_of_the_host_only(monkeypatch: 
     assert code == 1, output
     assert "KVM only runs the VMs of the architecture of the host, x86_64: use --accel tcg" in output
     monkeypatch.setattr(os, "uname", lambda: os.uname_result(("Linux", "h", "6", "1", "aarch64")))
-    assert (vm.default_accel("x86_64_v2"), vm.default_accel("aarch64")) == ("tcg", "kvm")
+    assert vm.default_accel("x86_64_v2") == "tcg"
+
+
+@pytest.mark.usefixtures("unprepared_root")
+def should_accelerate_the_aarch64_vms_only_when_kvm_gives_them_el2(monkeypatch: pytest.MonkeyPatch) -> None:
+    # an aarch64 host whose KVM is accessible, which cannot be here, the nested virtualization of its kernel, and QEMU
+    monkeypatch.setattr(os, "uname", lambda: os.uname_result(("Linux", "h", "6", "1", "aarch64")))
+    monkeypatch.setattr(os, "access", lambda *_: True)
+    monkeypatch.setattr(vm, "_kernel_el2", lambda: True)
+    monkeypatch.setattr(vm, "_qemu_version", lambda _: (10, 1))
+    assert vm.default_accel("aarch64") == "kvm"
+    monkeypatch.setattr(vm, "_qemu_version", lambda _: (10, 0))
+    assert vm.default_accel("aarch64") == "tcg"
+    monkeypatch.setattr(vm, "_qemu_version", lambda _: (10, 1))
+    monkeypatch.setattr(vm, "_kernel_el2", lambda: False)
+    assert vm.default_accel("aarch64") == "tcg"
+    code, output = xcraft("boot", "--arch", "aarch64", "--accel", "kvm")
+    assert code == 1, output
+    assert "KVM does not give the VMs EL2, which Xen runs at" in output
 
 
 @pytest.fixture

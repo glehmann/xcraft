@@ -93,12 +93,16 @@ def _vm(project: Project | None) -> tuple[list[tuple[str, str]], list[str]]:
         except RuntimeError as exc:
             checks.append(("warning", f"UEFI firmware of {arch}: {exc}"))
             missing.append("aavmf" if arch == "aarch64" else "ovmf")
-        if vm.default_accel(arch) == "tcg":
+        if vm.qemu_arch(arch) != os.uname().machine:
             checks.append(("warning", f"KVM: the {arch} installer VMs need an {arch} host, emulated with TCG here"))
-        elif os.access("/dev/kvm", os.R_OK | os.W_OK):
-            checks.append(("ok", f"KVM: /dev/kvm is accessible, for the {arch} installer VMs"))
-        else:
+        elif not os.access("/dev/kvm", os.R_OK | os.W_OK):
             checks.append(("warning", "KVM: enable it and grant access to /dev/kvm, or use xcraft boot --accel tcg"))
+        elif vm.default_accel(arch) == "tcg":
+            checks.append(
+                ("warning", f"KVM: no EL2 for Xen, needing kvm-arm.mode=nested and QEMU 10.1: {arch} emulated with TCG")
+            )
+        else:
+            checks.append(("ok", f"KVM: /dev/kvm is accessible, for the {arch} installer VMs"))
     return checks, missing
 
 

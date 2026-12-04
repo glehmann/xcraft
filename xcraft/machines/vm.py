@@ -255,11 +255,40 @@ def qemu_arch(arch: str) -> str:
     return arch.removesuffix("_v2")
 
 
+def _kernel_el2() -> bool:
+    """Return whether the KVM of the kernel gives its guests EL2: with nested virtualization."""
+    try:
+        fd = os.open("/dev/kvm", os.O_RDWR)
+    except OSError:
+        return False
+    try:
+        return fcntl.ioctl(fd, 0xAE03, 240) > 0  # KVM_CHECK_EXTENSION of KVM_CAP_ARM_EL2
+    finally:
+        os.close(fd)
+
+
+def _qemu_version(arch: str) -> tuple[int, int]:
+    """Return the major and minor version of the QEMU of `arch`, (0, 0) when it is not installed."""
+    if not (qemu := shutil.which(f"qemu-system-{qemu_arch(arch)}")):
+        return 0, 0
+    output = subprocess.run([qemu, "--version"], check=False, capture_output=True, text=True).stdout
+    found = re.search(r"version (\d+)\.(\d+)", output)
+    return (int(found[1]), int(found[2])) if found else (0, 0)
+
+
+def _kvm_el2() -> bool:
+    """Return whether KVM gives the aarch64 VMs EL2, the level Xen runs at: with the nested virtualization of the
+    kernel, and QEMU 10.1 or later, which rejects it before.
+    """
+    return _kernel_el2() and _qemu_version("aarch64") >= (10, 1)
+
+
 def default_accel(arch: str) -> str:
     """Return the accelerator of the VMs of `arch` by default: KVM for the architecture of the host, which it only
-    runs, software emulation otherwise.
+    runs, when it gives EL2 on aarch64, software emulation otherwise.
     """
-    return "kvm" if qemu_arch(arch) == os.uname().machine else "tcg"
+    native = qemu_arch(arch) == os.uname().machine
+    return "kvm" if native and (qemu_arch(arch) != "aarch64" or _kvm_el2()) else "tcg"
 
 
 def firmware(code: Path | None, template: Path | None, arch: str = "x86_64_v2") -> tuple[Path, Path]:
@@ -284,19 +313,25 @@ def firmware(code: Path | None, template: Path | None, arch: str = "x86_64_v2") 
 
 
 def check_tools(accel: str, *, new_disk: bool, arch: str = "x86_64_v2") -> None:
-    """Raise when the QEMU of `arch`, or qemu-img for a `new_disk`, is not installed, or KVM cannot run the VM, for
-    the `accel` kvm: of another architecture than the host's, or not accessible.
+    """Raise when KVM cannot run the VM, for the `accel` kvm: of another architecture than the host's, not accessible,
+    or not giving EL2 on aarch64; or when the QEMU of `arch`, or qemu-img for a `new_disk`, is not installed.
     """
     if accel == "kvm" and qemu_arch(arch) != (host := os.uname().machine):
         msg = f"KVM only runs the VMs of the architecture of the host, {host}: use --accel tcg"
+        raise RuntimeError(msg)
+    if accel == "kvm" and not os.access("/dev/kvm", os.R_OK | os.W_OK):
+        msg = "KVM is not accessible: enable it and grant access to /dev/kvm, or use --accel tcg"
+        raise RuntimeError(msg)
+    if accel == "kvm" and qemu_arch(arch) == "aarch64" and not _kvm_el2():
+        msg = (
+            "KVM does not give the VMs EL2, which Xen runs at: it needs QEMU 10.1 or later, and the host booted with"
+            " kvm-arm.mode=nested, on a CPU with nested virtualization; or use --accel tcg"
+        )
         raise RuntimeError(msg)
     for tool in [f"qemu-system-{qemu_arch(arch)}", *(["qemu-img"] if new_disk else [])]:
         if not shutil.which(tool):
             msg = f"{tool} is not installed: install QEMU to run the VM"
             raise RuntimeError(msg)
-    if accel == "kvm" and not os.access("/dev/kvm", os.R_OK | os.W_OK):
-        msg = "KVM is not accessible: enable it and grant access to /dev/kvm, or use --accel tcg"
-        raise RuntimeError(msg)
 
 
 def check_stopped(directory: Path) -> None:

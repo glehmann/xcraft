@@ -133,8 +133,8 @@ def boot(
     accel: Annotated[
         str | None,
         typer.Option(
-            help="QEMU accelerator: kvm, or tcg for software emulation; kvm for the architecture of the host, tcg "
-            "for the others, by default.",
+            help="QEMU accelerator: kvm, or tcg for software emulation; kvm for the architecture of the host, when "
+            "it gives aarch64 VMs EL2, for Xen, tcg otherwise, by default.",
             show_default=False,
             rich_help_panel=_VM,
         ),

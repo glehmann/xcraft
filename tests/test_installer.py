@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from tests import ARCH, TOML, commit_base, git, xcraft
+from xcraft.machines import vm
 from xcraft.project import Project
 from xcraft.signing import dev_signer, signed_by
 
@@ -57,7 +58,7 @@ def packages(iso: Path) -> list[str]:
 
 def booted(root: Path, *args: str) -> tuple[int, str, str]:
     """Boot the ISO of the checkout with xcraft boot, and return its exit code, its output, and the serial console."""
-    accel = "kvm" if os.access("/dev/kvm", os.R_OK | os.W_OK) else "tcg"
+    accel = vm.default_accel(ARCH) if os.access("/dev/kvm", os.R_OK | os.W_OK) else "tcg"
     vm_dir = root / "vm"
     shutil.rmtree(vm_dir, ignore_errors=True)
     code, output = xcraft(

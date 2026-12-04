@@ -118,8 +118,10 @@ that writable copy persists across installer and installed-disk boots. `--bios` 
 
 `--memory` sets RAM in MiB, and `--cpus` sets the CPU count. `--headless` disables the display window; use `xcraft vm`
 for console access. `--background` also disables the window and returns once the control monitor is ready. A foreground
-VM stops on Ctrl-C. The default accelerator is KVM, which needs access to `/dev/kvm`; `--accel tcg` uses slower
-software emulation. With KVM, QEMU exposes the host CPU, including nested virtualization when enabled on the host.
+VM stops on Ctrl-C. The default accelerator is KVM, which needs access to `/dev/kvm`, and on aarch64 nested
+virtualization, for Xen to run at EL2 (`kvm-arm.mode=nested`), with QEMU 10.1 or later; otherwise, `--accel tcg`, the
+default then, uses slower software emulation. With KVM, QEMU exposes the host CPU, including nested virtualization when
+enabled on the host.
 
 Networking uses NAT with an emulated e1000 NIC. Once SSH is running in the installed host, connect with
 `ssh -p 2222 root@127.0.0.1`, or the port `xcraft boot` shows: the first free one from 2222, as another VM may use it.
