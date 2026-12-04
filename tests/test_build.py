@@ -211,6 +211,26 @@ def should_not_cache_a_build_when_its_spec_changed_meanwhile(root: Path, monkeyp
     assert states() == {"trivial": "missing", "with-deps": "missing"}
 
 
+def should_parse_the_specs_as_hashed_when_edited_meanwhile(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    spec = root / "base/trivial/trivial.spec"
+    spec.write_text(text := f"# not parsed yet\n{spec.read_text()}")
+
+    def editing[**P](run: Callable[P, None]) -> Callable[P, None]:
+        def edited(*args: P.args, **kwargs: P.kwargs) -> None:
+            if args[1] == "specs":  # after the hashes of the directories, the keys of the cache, and undone after
+                spec.write_text(text.replace("Version: 1.0", "Version: 2.0"))
+            run(*args, **kwargs)
+            spec.write_text(text)
+
+        return edited
+
+    monkeypatch.setattr(container, "run", editing(run := container.run))
+    assert Project.find().parsed["trivial"].version == "1.0"
+    monkeypatch.setattr(container, "run", run)
+    spec.write_text(text.replace("Version: 1.0", "Version: 2.0"))
+    assert Project.find().parsed["trivial"].version == "2.0"
+
+
 def should_not_cache_a_build_when_its_spec_changed_since_the_builds_started(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

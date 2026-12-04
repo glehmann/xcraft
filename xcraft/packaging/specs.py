@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 
 
 _SCRIPTS = [(BUILDENV / script).read_text() for script in ("parse.py", "rpmdeps.py")]
+_FORMAT = 2
+"""The version of how the specs are parsed, in the keys of their cache: changed with it, to parse them again."""
 """The parser of the specs, in the cache key of what it parsed."""
 
 
@@ -93,28 +95,44 @@ def parse(project: Project, dirs: list[Path]) -> dict[str, Package]:
     native = project.on_host()
 
     def cached(arch: str) -> Path:
-        key = json.dumps([*_SCRIPTS, image_tag(native), _rpm_target(arch), *hashes])
+        key = json.dumps([_FORMAT, *_SCRIPTS, image_tag(native), _rpm_target(arch), *hashes])
         return project.state / "cache/specs" / arch / f"{hashlib.sha256(key.encode()).hexdigest()}.json"
 
-    if not (cache := cached(project.arch)).exists():
-        arches = [
-            a
-            for a in dict.fromkeys([project.arch, *(p.arch for p in project.all_platforms())])
-            if not cached(a).exists()
-        ]
+    if not cached(project.arch).exists():
         built_image(native)
-        specs = shlex.join(f"/project/{main_spec(d).relative_to(project.root)}" for d in dirs)
         with project.tmp_dir("specs") as work:
+            # parsed from a copy of the directories made from the reads of their hashes, which a later edit, even
+            # undone, cannot change
+            copy = work / "project"
+
+            def staging(pkg_dir: Path) -> Callable[[str, bytes, bool], None]:
+                def stage(path: str, data: bytes, executable: bool) -> None:  # noqa: FBT001, as hash_dir() gives them
+                    (dest := copy / pkg_dir.relative_to(project.root) / path).parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(data)
+                    dest.chmod(0o755 if executable else 0o644)
+
+                return stage
+
+            hashes = [(d.relative_to(project.root).as_posix(), hash_dir(d, project.root, staging(d))) for d in dirs]
+            arches = [
+                a
+                for a in dict.fromkeys([project.arch, *(p.arch for p in project.all_platforms())])
+                if not cached(a).exists()
+            ]
+            specs = shlex.join(
+                f"/project/{main_spec(copy / d.relative_to(project.root)).relative_to(copy)}" for d in dirs
+            )
             container.run(
                 native,
                 "specs",
                 " && ".join(f"python3 /xcraft/parse.py /work/{a}.json {_rpm_target(a)} {specs}" for a in arches),
-                volumes=[f"{project.root}:/project:ro", f"{work}:/work"],
+                volumes=[f"{copy}:/project:ro", f"{work}:/work"],
                 show="parsing the specs",
             )
             for arch in arches:
                 cached(arch).parent.mkdir(parents=True, exist_ok=True)
                 (work / f"{arch}.json").rename(cached(arch))
+    cache = cached(project.arch)
     _read.add(cache)
     os.utime(cache)  # used, see xcraft clean --keep-days
     packages = _Packages.validate_json(cache.read_bytes())
