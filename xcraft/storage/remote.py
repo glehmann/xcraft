@@ -107,22 +107,18 @@ def _absent_or_raise(storage: Remote, path: str, error: OSError) -> bool:
     raise RemoteError(msg) from error
 
 
-def _read_privately(storage: Remote, path: str, dest: Path | None) -> bool:
-    """Return whether the private storage has `path`, downloaded to `dest`, if given, through S3."""
+def _read_privately[T](storage: Remote, path: str, read: Callable[[S3Client], T]) -> T | None:
+    """Return what `read` reads of `path` in the private storage, through S3, or None when it does not have it."""
     from botocore.exceptions import ClientError  # noqa: PLC0415
 
-    log.debug("%s %s", "downloading" if dest else "checking", _s3_url(storage, path))
+    log.debug("reading %s", _s3_url(storage, path))
     with writing(storage, f"read {path}") as s3:
         try:
-            if dest:
-                s3.download_file(storage.bucket, path, str(dest))
-            else:
-                s3.head_object(Bucket=storage.bucket, Key=path)
+            return read(s3)
         except ClientError as e:
             if e.response.get("Error", {}).get("Code") in ("404", "NoSuchKey"):
-                return False
+                return None
             raise
-    return True
 
 
 def contents(storage: Remote, path: str) -> bytes | None:
@@ -173,7 +169,7 @@ def lost(storage: Remote, path: str, digest: str, *, unreadable: bool = False) -
 def exists(storage: Remote, path: str) -> bool:
     """Return whether the shared storage has `path`."""
     if storage.private:
-        return _read_privately(storage, path, None)
+        return _read_privately(storage, path, lambda s3: s3.head_object(Bucket=storage.bucket, Key=path)) is not None
     url = _url(storage, path)
     log.debug("checking %s", url)
     try:
@@ -235,7 +231,7 @@ def download(
     # of its own, not another file of the directory, like one of a tree named so
     part = dest.with_name(f".{dest.name}.{secrets.token_hex(8)}.part")
     if storage.private:
-        if not _read_privately(storage, path, part):
+        if not _read_privately(storage, path, lambda s3: s3.download_file(storage.bucket, path, str(part)) or True):
             part.unlink(missing_ok=True)
             return False
         part.rename(dest)
@@ -530,7 +526,11 @@ def cancel(storage: Remote, uploads: Iterable[Unfinished]) -> None:
 
 
 def modified(storage: Remote, path: str) -> dt.datetime | None:
-    """Return the date of the file `path` of the shared storage, its Last-Modified, or None when it does not have it."""
+    """Return the date of the file `path` of the storage, its Last-Modified, or None when it does not have it."""
+    if storage.private:
+        return _read_privately(
+            storage, path, lambda s3: s3.head_object(Bucket=storage.bucket, Key=path)["LastModified"]
+        )
     url = _url(storage, path)
     log.debug("getting the date of %s", url)
     try:

@@ -1230,6 +1230,10 @@ def should_copy_to_the_private_storage_what_the_main_one_has(
     private_storage = project.config.remote["private"]
     for name in ("trivial", "with-deps"):  # all those of the checkout, like any storage
         assert trees.tree_exists(private_storage, build_path(project, name, keys[name], build_signer[0]))
+    # their dates read with the S3 credentials, as anonymous reads cannot, like those of xcraft mirror --from private
+    manifest = f"{build_path(project, 'trivial', keys['trivial'], build_signer[0])}/{trees.MANIFEST}"
+    assert remote.modified(private_storage, manifest)
+    assert remote.modified(private_storage, f"{manifest}.missing") is None
     # nothing more the next time
     code, output = xcraft("push", "builds", "--final", "--key", build_signer[0], "--to", "private")
     assert "0 source archives and 0 builds copied" in output, output
