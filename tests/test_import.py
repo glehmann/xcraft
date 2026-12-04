@@ -187,12 +187,15 @@ def should_import_a_source_rpm_on_top_of_the_imported_history(
         "Signed-off-by: Test User <test@example.com>"
     )
     assert f"import/foo/XS-9.0 has the content of {srpm} already" in xcraft("import", str(srpm))[1]
-    # the history of XenServer's packaging repository cannot drop it
+    # the history of XenServer's packaging repository cannot drop it, nor move the other branches without it
+    master = git(root, "rev-parse", "import/foo/master")
+    commit_files(upstream, {"SPECS/foo.spec": "Name: foo\nVersion: 1.1\n"})
     assert (
         "import/foo/XS-9.0 has commits that are not imported"
         in xcraft("import", "foo", "--url", f"file://{upstream}")[1]
     )
     assert git(root, "rev-parse", "import/foo/XS-9.0") == commit
+    assert git(root, "rev-parse", "import/foo/master") == master
 
     # a new package, from the first commit of the project
     assert xcraft("import", str(source_rpm(tmp_path, "bar", "1.0")))[0] == 0

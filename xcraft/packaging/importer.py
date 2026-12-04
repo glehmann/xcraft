@@ -213,13 +213,23 @@ def _commit(repo: str, ref: str) -> str | None:
     return found.stdout.strip() if found.returncode == 0 else None
 
 
-def _fast_forward(repo: str, ref: str, commit: str) -> None:
-    """Move the branch `ref` forward to `commit`, refusing to drop its commits."""
-    old = _commit(repo, ref)
-    if old and process.run(["git", "-C", repo, "merge-base", "--is-ancestor", old, commit], check=False).returncode:
-        msg = f"{ref.removeprefix('refs/heads/')} has commits that are not imported, like those of import-srpm"
-        raise PackageImportError(msg)
-    git("-C", repo, "update-ref", ref, commit, old or "")
+def _fast_forward(repo: str, commits: dict[str, str]) -> None:
+    """Move the branches of `commits` forward to theirs, together, refusing to drop their commits: none moves when one
+    cannot, nor when one moved meanwhile.
+    """
+    olds = {ref: _commit(repo, ref) for ref in commits}
+    for ref, old in olds.items():
+        if (
+            old
+            and process.run(
+                ["git", "-C", repo, "merge-base", "--is-ancestor", old, commits[ref]], check=False
+            ).returncode
+        ):
+            msg = f"{ref.removeprefix('refs/heads/')} has commits that are not imported, like those of import-srpm"
+            raise PackageImportError(msg)
+    # a new branch from the null object ID, of the length of those of the repository
+    updates = "".join(f"update {ref} {new} {olds[ref] or '0' * len(new)}\n" for ref, new in commits.items())
+    process.run(["git", "-C", repo, "update-ref", "--stdin"], input=f"start\n{updates}commit\n", capture=True)
 
 
 def _cache_lfs_archives(project: Project, repo: str, url: str, manifests: dict[str, dict[str, str]]) -> list[str]:
@@ -310,9 +320,8 @@ def import_history(project: Project, pkg_dir: Path, url: str, branches: list[str
         stream += [b"reset %s\nfrom %s\n\n" % (ref.encode(), kept[marks[tips[b]]]) for b, ref in imported.items()]
         process.run_bytes(["git", "-C", repo, "fast-import", "--quiet", "--force"], b"".join(stream))
         heads = {b: git("-C", repo, "rev-parse", ref) for b, ref in imported.items()}
-        for branch, commit in heads.items():
-            _fast_forward(repo, f"refs/heads/import/{pkg_dir.name}/{branch}", commit)
         manifests = {fetched[b]: parse_manifest(trees[kept[marks[tips[b]]]][1].decode()) for b in imported}
+        _fast_forward(repo, {f"refs/heads/import/{pkg_dir.name}/{b}": commit for b, commit in heads.items()})
         missing = _cache_lfs_archives(project, repo, url, manifests)
     finally:
         for ref in [
@@ -356,5 +365,5 @@ def import_srpm(
     commit = process.run(
         ["git", "-C", repo, "commit-tree", tree, "-p", parent], capture=True, input=message
     ).stdout.strip()
-    _fast_forward(repo, ref, commit)
+    _fast_forward(repo, {ref: commit})
     return commit
