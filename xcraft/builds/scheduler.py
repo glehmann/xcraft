@@ -259,10 +259,12 @@ def planned(
     ]
     stored = set()
     if fetch != "none" and project.config.remote:
+        # the development builds are made, never fetched, as by build()
+        names = [n for n in to_build if n not in autorev]
         try:
             with thread_pool(remote.REQUESTS) as pool:
-                found = pool.map(lambda name: _stored_build(project, name, keys[name]), to_build)
-                stored = {name for name, has in zip(to_build, found, strict=True) if has}
+                found = pool.map(lambda name: _stored_build(project, name, keys[name]), names)
+                stored = {name for name, has in zip(names, found, strict=True) if has}
         except remote.RemoteError as e:
             warn(f"remote storage unavailable: {escape(str(e))}")
         to_build = [name for name in to_build if name not in stored]
