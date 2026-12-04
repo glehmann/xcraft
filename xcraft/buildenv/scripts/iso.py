@@ -10,11 +10,12 @@ even when it fails.
 
 The hook, ``hook <stage> <dir> <hook.json>``, makes what is particular to the distribution: ``installimg``, on the root
 of install.img, before its modules are indexed and it is archived, then ``tree``, on the tree of the ISO, before
-efiboot.img is made of its EFI/BOOT/, with EFI/BOOT/efiboot.cfg for grub.cfg, if any. hook.json is the config, with
-``rpms``, the files of the latest packages of the snapshot by name.
+efiboot.img is made of its EFI/, with each efiboot.cfg there for grub.cfg. hook.json is the config, with ``rpms``,
+the files of the latest packages of the snapshot by name.
 
-The ISO is of the architecture ``arch`` of the config, x86_64 or aarch64, see EFI: grub's image for CDs and its
-modules, of the snapshot, and on x86 only, isolinux and memtest86+ of the build environment, for the BIOS. It may be
+The ISO is of the architecture ``arch`` of the config, x86_64 or aarch64, see EFI: its EFI boot loader, the hook's,
+EFI/BOOT/BOOTX64.EFI or BOOTAA64.EFI, or else grub's image for CDs and its modules, of the snapshot, and on x86 only,
+isolinux and memtest86+ of the build environment, for the BIOS. It may be
 another than the build environment's, ``forcearch`` then, like aarch64 on x86_64: only the scriptlets of the packages
 installed in the installer's root filesystem run its programs, emulated, by binfmt_misc and qemu-user, like the builds
 of other architectures; the rest handles its files natively.
@@ -43,8 +44,9 @@ with contextlib.suppress(ImportError):
 SYSLINUX = Path("/usr/share/syslinux")
 MEMTEST = Path("/usr/lib64/memtest86+")
 EFI = {"x86_64": ("x64", "x86_64-efi"), "aarch64": ("aa64", "arm64-efi")}
-"""The names of grub's packages, images and modules of the UEFI of each architecture: its EFI architecture, like in
-grub2-efi-x64-cdboot, gcdx64.efi and BOOTX64.EFI, and the directory of its modules."""
+"""The names of grub's packages, images and modules of the UEFI of each architecture, when the hook gives no EFI boot
+loader: its EFI architecture, like in grub2-efi-x64-cdboot, gcdx64.efi and BOOTX64.EFI, and the directory of its
+modules."""
 
 
 def sh(
@@ -226,19 +228,20 @@ def install_img(dest: Path) -> None:
     shutil.rmtree(root)
 
 
-def efiboot(efi: Path, arch: str) -> None:
-    """Make the FAT image the UEFI firmwares of `arch` boot from, with grub, its modules, and efiboot.cfg or
-    grub.cfg.
+def efiboot() -> None:
+    """Make the FAT image the UEFI firmwares boot from, of the EFI/ of the tree, with each efiboot.cfg for grub.cfg,
+    which the tree then no longer has.
     """
-    name, modules = EFI[arch]
+    efi = Path(tempfile.mkdtemp()) / "EFI"
+    shutil.copytree(tree / "EFI", efi)
+    for cfg in efi.rglob("efiboot.cfg"):
+        cfg.replace(cfg.with_name("grub.cfg"))
+        (tree / cfg.relative_to(efi.parent)).unlink()
     image = tree / "boot/efiboot.img"
     size = sum(f.stat().st_size + 4096 for f in efi.rglob("*") if f.is_file()) // 1024 + 1024
     sh("mkfs.fat", "-C", "-n", "EFIBOOT", image, str(size), stdout=subprocess.DEVNULL)
-    sh("mmd", "-i", image, "::/EFI", "::/EFI/BOOT")
-    sh("mcopy", "-s", "-i", image, efi / f"BOOT{name.upper()}.EFI", efi / modules, "::/EFI/BOOT/")
-    cfg = efi / "efiboot.cfg"
-    sh("mcopy", "-i", image, cfg if cfg.exists() else efi / "grub.cfg", "::/EFI/BOOT/grub.cfg")
-    cfg.unlink(missing_ok=True)
+    sh("mcopy", "-s", "-i", image, efi, "::/")
+    shutil.rmtree(efi.parent)
 
 
 def give_back() -> None:
@@ -267,16 +270,6 @@ if __name__ == "__main__":
         (boot / "isolinux").mkdir(exist_ok=True)
         for name in ("isolinux.bin", "ldlinux.c32", "libcom32.c32", "libutil.c32", "menu.c32"):
             shutil.copy2(SYSLINUX / name, boot / "isolinux")
-    # grub's image for CDs, which reads its configuration, grub.cfg of the templates or the hook, and its modules in
-    # /EFI/BOOT
-    efi_arch, modules = EFI[arch]
-    efi = tree / "EFI/BOOT"
-    efi.mkdir(parents=True, exist_ok=True)
-    cdboot = extract(f"grub2-efi-{efi_arch}-cdboot", f"*/gcd{efi_arch}.efi") / "boot/efi/EFI"
-    shutil.copy2(one(cdboot, f"*/gcd{efi_arch}.efi"), efi / f"BOOT{efi_arch.upper()}.EFI")
-    shutil.copytree(
-        extract(f"grub2-efi-{efi_arch}-modules", "./usr/lib/grub/*") / "usr/lib/grub" / modules, efi / modules
-    )
     if not config["netinstall"]:
         packages = tree / "Packages"
         packages.mkdir()
@@ -285,4 +278,15 @@ if __name__ == "__main__":
         # with gzip, which older installers read, rather than the zstd of newer createrepo_c
         sh("createrepo_c", "-q", "--compatibility", tree)
     hook("tree", tree)
-    efiboot(efi, arch)
+    # without the EFI boot loader of the hook, grub's image for CDs, which reads its configuration, grub.cfg of the
+    # templates or the hook, and its modules in /EFI/BOOT
+    efi_arch, modules = EFI[arch]
+    efi = tree / "EFI/BOOT"
+    if not (efi / f"BOOT{efi_arch.upper()}.EFI").exists():
+        efi.mkdir(parents=True, exist_ok=True)
+        cdboot = extract(f"grub2-efi-{efi_arch}-cdboot", f"*/gcd{efi_arch}.efi") / "boot/efi/EFI"
+        shutil.copy2(one(cdboot, f"*/gcd{efi_arch}.efi"), efi / f"BOOT{efi_arch.upper()}.EFI")
+        shutil.copytree(
+            extract(f"grub2-efi-{efi_arch}-modules", "./usr/lib/grub/*") / "usr/lib/grub" / modules, efi / modules
+        )
+    efiboot()

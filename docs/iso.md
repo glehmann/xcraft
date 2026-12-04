@@ -8,8 +8,10 @@ its architecture only, without the source packages, which the ISO does not have,
   `xcraft.toml`, are published with the others. The firmware files no driver names are removed, and the files of
   `iso/installimg/` of the project are added, like its systemd units. Its packages, once installed, are cached in
   `.xcraft/cache/installroots/<arch>/`, by what they are: an ISO whose installer did not change installs nothing;
-- the boot files are its kernel, grub's image for CDs and its modules, from `grub2-efi-x64-cdboot` and
-  `grub2-efi-x64-modules` of the snapshot, for UEFI, and isolinux, for BIOS, configured by the files of `iso/tree/`;
+- the boot files are its kernel, for UEFI, the EFI boot loader the hook puts in `EFI/BOOT/`, like `BOOTX64.EFI`, or
+  else grub's image for CDs and its modules, from `grub2-efi-x64-cdboot` and `grub2-efi-x64-modules` of the snapshot,
+  and isolinux, for BIOS, configured by the files of `iso/tree/`; `boot/efiboot.img`, which the firmwares boot from,
+  has the whole `EFI/` of the tree, with each `efiboot.cfg` there as `grub.cfg`;
 - its repository has `[iso] packages`, like `xcp-ng-deps`, and what they need, signed like the snapshot, unless
   `--netinstall`, where the installer gets the packages from the network;
 - it is hybrid: it boots with BIOS and UEFI, from a CD or a USB stick.
