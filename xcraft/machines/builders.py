@@ -9,6 +9,7 @@ import hashlib
 import importlib.metadata
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -285,6 +286,23 @@ def _copy_git(project: Project, host: Host, remote: str) -> None:
         _rsync(host, f"{git_dir}/HEAD", f"{git_dir}/index", f"{host.destination}:{remote}/.git/")
 
 
+def _ignored(project: Project) -> bytes:
+    """Return the rsync patterns, each ended by NUL, of the files git ignores in the checkout of `project`, none out of
+    git: rsync reading the .gitignore files would take their exceptions for other rules, and skip the files git tracks.
+    Their wildcards are escaped, and then their backslashes, which rsync takes literally in a pattern without any. In
+    bytes, as git gives the names, which may not be text.
+    """
+    found = subprocess.run(
+        ["git", "-C", str(project.root), "ls-files", "-oiz", "--exclude-standard", "--directory"],
+        check=False,
+        capture_output=True,
+    )
+    paths = [] if found.returncode else filter(None, found.stdout.split(b"\0"))
+    return b"".join(
+        b"/" + (re.sub(rb"([*?[\\])", rb"\\\1", p) if re.search(rb"[*?[]", p) else p) + b"\0" for p in paths
+    )
+
+
 class _Copy(NamedTuple):
     """A copy of a checkout on a builder, see _copied()."""
 
@@ -361,7 +379,7 @@ def _copied(project: Project, name: str) -> Generator[_Copy]:
     and the developer's key, once checked that it runs the same xcraft, the one of the same recipe of the builds, see
     xcraft.builds.buildkey.recipe(): another one would make builds of other keys. It is held meanwhile, see _held().
 
-    The copy is the working tree, the files git has and those it does not ignore, with .git, for the build IDs, its
+    The copy is the working tree, the files git tracks and those it does not ignore, with .git, for the build IDs, its
     repository for a worktree, see _copy_git(), but not .xcraft/, which the builder keeps, with its caches, and the
     source trees the packages are linked to, see _copy_source_trees(). Its builds are numbered against the branch of
     this checkout, when one is named, see xcraft.branches.named(), which the copy may not tell, like a bookmark of jj,
@@ -379,8 +397,10 @@ def _copied(project: Project, name: str) -> Generator[_Copy]:
                 process.run(host.ssh(f"mkdir -p {remote}/.xcraft/cache/builds {remote}/.xcraft/logs"), capture=True)
                 destination = f"{host.destination}:{remote}"
                 # by their contents: an edit may keep the size of a file, and its time, to the second rsync compares
-                filters = ["--exclude=/.xcraft/", "--exclude=/.jj/", "--exclude=/.git", "--filter=:- .gitignore"]
-                _rsync(host, "--delete", "--checksum", *filters, f"{project.root}/", f"{destination}/")
+                (ignored := Path(tmp, "ignored")).write_bytes(_ignored(project))
+                # the ignored files excluded on this side only: deleted there, like those ignored since the last copy
+                filters = ["--exclude=/.xcraft/", "--exclude=/.jj/", "--exclude=/.git", f"--filter=merge,-s {ignored}"]
+                _rsync(host, "--delete", "--checksum", "--from0", *filters, f"{project.root}/", f"{destination}/")
                 _copy_git(project, host, remote)
                 if state := [p for p in ("dev-builds.json", "key") if (project.state / p).exists()]:
                     _rsync(

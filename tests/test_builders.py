@@ -247,6 +247,11 @@ def should_number_the_builds_of_a_worktree_on_the_builder_against_the_main_branc
     shutil.copytree(root / ".xcraft", worktree / ".xcraft", dirs_exist_ok=True)  # its caches
     monkeypatch.setenv("XCRAFT_PROJECT", str(worktree))
     edit(worktree, "changed")
+    # the files git ignores left behind, but its exceptions, and those it tracks all the same
+    (trivial := worktree / "base/trivial").joinpath(".gitignore").write_text("*.orig\n!kept.orig\n")
+    for name in ("kept.orig", "tracked.orig", "ignored.orig"):
+        (trivial / name).write_text(name)
+    git(worktree, "add", "-f", "base/trivial/tracked.orig")
     copy = builder / builders.ROOT / Project.find().id
     copy_project(copy, build_environment)
     code, output = xcraft("build", "trivial")
@@ -254,6 +259,12 @@ def should_number_the_builds_of_a_worktree_on_the_builder_against_the_main_branc
     # the next number of the main branch's, rather than the first, as without its history
     assert buildid.read(Project.find())["trivial"].number == 2
     assert (copy / ".git").is_dir()
+    assert sorted(p.name for p in (copy / "base/trivial").glob("*.orig")) == ["kept.orig", "tracked.orig"]
+    # and deleted there once ignored
+    (trivial / ".gitignore").write_text("*.orig\n")
+    code, output = xcraft("build", "trivial")
+    assert code == 0, output
+    assert sorted(p.name for p in (copy / "base/trivial").glob("*.orig")) == ["tracked.orig"]
 
 
 @pytest.mark.usefixtures("builder")
