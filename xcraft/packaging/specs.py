@@ -88,7 +88,8 @@ def parse(project: Project, dirs: list[Path]) -> dict[str, Package]:
     """Return the metadata of the packages of the directories `dirs`, by name, for the architecture of `project`: those
     of the other platforms are parsed with it, in the same container, when not cached either, as they are needed next.
     """
-    hashes = [(d.name, hash_dir(d, project.root)) for d in dirs]
+    # where they are too: their specs may expand their paths, like %{_sourcedir}
+    hashes = [(d.relative_to(project.root).as_posix(), hash_dir(d, project.root)) for d in dirs]
     native = project.on_host()
 
     def cached(arch: str) -> Path:

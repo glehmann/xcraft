@@ -4,6 +4,7 @@ Run in the build environment, with the rpm python API: ``parse.py <output> <targ
 ``aarch64-linux``, like rpmbuild --target, the packages named after the directories of their specs.
 """
 
+import itertools
 import json
 import pathlib
 import subprocess
@@ -12,6 +13,10 @@ import sys
 import rpm  # ty: ignore[unresolved-import]  # pyright: ignore[reportMissingImports]
 from rpmdeps import deps  # next to it, in /xcraft
 
+PATCH = 2
+SCMS = ("patch", "gendiff", "git", "git_am", "quilt", "hg", "bzr")
+"""The ways rpm applies patches, of %autosetup -S."""
+"""The kind of the patches in the sources of a spec, after 1, of the sources."""
 MARKER = "XCRAFTAUTOREV"
 """What %autorev, the release suffix of the builds, is when parsing the specs to find the names it is in."""
 
@@ -45,6 +50,21 @@ def _excluded(spec: rpm.spec, target: str) -> bool:
     arch, header = target.split("-", 1)[0], spec.sourceHeader
     exclusive = header[rpm.RPMTAG_EXCLUSIVEARCH]
     return arch in header[rpm.RPMTAG_EXCLUDEARCH] or (bool(exclusive) and arch not in exclusive)
+
+
+def _applied(spec: rpm.spec, pkg_dir: pathlib.Path) -> list[str]:
+    """Return the patch filenames whose pipelines in the expanded %prep of `spec` match the form rpm emits for
+    %autosetup and %autopatch. A hand-written pipeline with the same form also counts; this check does not verify what
+    it does when run.
+    """
+    appliers = {word for scm in SCMS for word in rpm.expandMacro(f"%{{__scm_apply_{scm}}}").split()[:1]}
+    piped = {
+        line.rstrip().removesuffix(" |")
+        for line, command in itertools.pairwise((spec.prep or "").splitlines())
+        if line.rstrip().endswith(" |") and set(command.split()[:1]) & appliers
+    }
+    patches = (pathlib.Path(patch).name for patch, _, kind in spec.sources if kind == PATCH)
+    return [name for name in patches if rpm.expandMacro(f"%{{uncompress:{pkg_dir / name}}}") in piped]
 
 
 def parse(spec_file: str, target: str) -> dict:
@@ -81,6 +101,7 @@ def parse(spec_file: str, target: str) -> dict:
         "source0": next((source for source, n, kind in spec.sources if kind == 1 and n == 0), ""),
         "sources": [source for source, n, kind in sorted(spec.sources, key=lambda s: s[1]) if kind == 1],
         "excluded": _excluded(spec, target),
+        "applied": _applied(spec, pkg_dir),
     }
     # parsed again, from the start
     for binary, autorev_name in zip(parsed["binaries"], _autorev_names(spec_file, target), strict=True):

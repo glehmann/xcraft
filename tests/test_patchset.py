@@ -7,9 +7,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import git
+from tests import git, write_spec, xcraft
 from xcraft.packages import Binary, Package
+from xcraft.packaging import specs
 from xcraft.packaging.patchset import BEGIN, END, PatchsetError, guess_base, guess_package, repo_name, update_patchset
+from xcraft.project import Project
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -136,14 +138,46 @@ def should_refuse_to_overwrite_what_is_not_its_own(repo: Path, pkg: Path) -> Non
 
 
 def should_refuse_specs_it_cannot_update(repo: Path, pkg: Path) -> None:
-    # applying the patches one by one, rather than all of them
-    (pkg / "foo.spec").write_text(SPEC.replace("%autosetup -p1", "%setup -q\n%patch -P0 -p1"))
-    with pytest.raises(PatchsetError, match="applies its patches explicitly"):
-        update_patchset(pkg, pkg / "foo.spec", repo, "v1.0", 1000)
     # with the start of a patchset, but not its end
     (pkg / "foo.spec").write_text(SPEC.replace("Patch1000", f"{BEGIN}origin branch v1.0..abc\nPatch1000"))
     with pytest.raises(PatchsetError, match="has no 'end of xcraft patchset'"):
         update_patchset(pkg, pkg / "foo.spec", repo, "v1.0", 1000)
+
+
+def should_check_that_rpm_applies_the_patches_for_each_target(root: Path, repo: Path) -> None:
+    write_spec(root, "foo")
+    spec = root / "base/foo/foo.spec"
+    # the main archive of each target, the last one in an %if, and the patches only read
+    sources = (
+        "%ifarch x86_64\nSource0: %{_sourcedir}/foo-x86.tar.gz\n%else\nSource0: %{_sourcedir}/foo-1.0.tar.gz\n%endif\n"
+    )
+    read = "cat %{PATCH1000} | wc -l\ncat %{PATCH1001} | wc -l\n"
+    text = (
+        spec.read_text()
+        .replace("BuildArch: noarch\n", sources)
+        .replace("%install", f"%prep\n%autosetup -N\n{read}%install")
+    )
+    spec.write_text(text)
+    # without parsing the spec to guess them
+    args = ("patchset", str(repo), "--package", "foo", "--base", "v1.0")
+    code, output = xcraft(*args)
+    assert code == 1
+    assert "the %prep of foo does not apply 0001-first-change.patch, 0002-second-change.patch for" in output
+    assert spec.read_text() == text
+    assert [p.name for p in spec.parent.iterdir()] == ["foo.spec"]
+    # declared for all the targets, after the %if
+    spec.write_text(text.replace("%autosetup -N", "%autosetup -p1"))
+    code, output = xcraft(*args)
+    assert code == 0, output
+    assert "%endif\n# xcraft patchset: " in spec.read_text()
+    # its parse, of a copy of the directory as updated, is not the one of the directory
+    # like for guessing its base
+    assert specs.parse(Project.find(), [root / "base/foo"])["foo"].source0.startswith("/project/base/foo/")
+    assert sorted(p.name for p in spec.parent.iterdir()) == [
+        "0001-first-change.patch",
+        "0002-second-change.patch",
+        "foo.spec",
+    ]
 
 
 def should_guess_the_base_and_package_of_a_repository(repo: Path) -> None:

@@ -48,6 +48,8 @@ class Package(BaseModel):
     excluded: bool = False
     """Whether its ExclusiveArch or ExcludeArch exclude the architecture it was parsed for, like rpmbuild: it is not
     built there, see builds.locked_packages()."""
+    applied: list[str] = []
+    """The patches its %prep applies, by file name."""
 
     @property
     def requirements(self) -> list[str]:

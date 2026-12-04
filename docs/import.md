@@ -69,7 +69,10 @@ xcraft patchset --package xapi --base v26.4.0
 - the spec lists them in a block managed by xcraft, numbered from 1000 (`--first`), and recording where they come
   from; an update replaces the block and removes the patches not used anymore. Other patches are kept. The first
   time, the patches of the spec with the same subject as exported commits are replaced, as previous exports of the
-  patchset.
+  patchset. The block goes after the last source or patch, out of the `%if` it may be in, for all the targets.
 
-The patches are applied by `%autosetup` or `%autopatch`, in the order of their numbers. Then `xcraft build` checks
-them, and `xcraft bump` makes a release of them.
+The patches are applied by `%autosetup` or `%autopatch`, in the order of their numbers. Before updating the package,
+`xcraft patchset` checks that its `%prep`, as rpm expands it for each platform the package builds on, applies them:
+that it pipes them to one of rpm's commands applying patches. It parses the spec in the build environment, which
+needs the lock, see `xcraft lock`, even with `--package` and `--base`.
+Then `xcraft build` checks them, and `xcraft bump` makes a release of them.

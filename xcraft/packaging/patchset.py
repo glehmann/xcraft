@@ -8,17 +8,20 @@ the order of their numbers.
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from xcraft.packaging import specs
 from xcraft.packaging.sources import archive_name
 from xcraft.process import git
 
 if TYPE_CHECKING:
     from xcraft.packages import Package
+    from xcraft.project import Project
 
 BEGIN = "# xcraft patchset: "
 END = "# end of xcraft patchset"
@@ -127,20 +130,46 @@ def _place(
         start = min(matching)
         lines = [line for i, line in enumerate(lines) if i == start or i not in matching]
         return lines, start, start + 1, list(matching.values()), list(matching.values())
-    # after the last patch, or the last source
-    last = [i for i, line in enumerate(lines) if re.match(r"^(Patch|Source)\d*\s*:", line)]
-    start = (max(last) + 1) if last else 0
+    # after the last patch, or the last source, out of the %if of those of some targets only
+    start, depth, pending = 0, 0, False
+    for i, line in enumerate(lines):
+        if re.match(r"\s*%if", line):
+            depth += 1
+        elif re.match(r"\s*%endif\b", line):
+            depth -= 1
+            if pending and not depth:
+                start, pending = i + 1, False
+        elif re.match(r"\s*(Patch|Source)\d*\s*:", line, re.IGNORECASE):
+            start, pending = (start, True) if depth else (i + 1, False)
     return lines, start, start, [], []
 
 
-def update_patchset(pkg_dir: Path, spec: Path, repo: Path, base: str, first: int, *, adopt: bool = False) -> Update:
+def check_applied(project: Project, pkg_dir: Path, patches: list[str]) -> None:
+    """Check that the %prep of the spec in `pkg_dir`, a package directory of `project`, applies the `patches`, for each
+    target the package builds on, as rpm expands it: raise PatchsetError otherwise.
+    """
+    for platform in project.all_platforms():
+        package = specs.parse(platform, [pkg_dir])[pkg_dir.name]
+        if package.error:
+            msg = f"the spec of {pkg_dir.name} cannot be parsed for {platform.arch}: {package.error}"
+            raise PatchsetError(msg)
+        if not package.excluded and (missing := [p for p in patches if p not in package.applied]):
+            msg = (
+                f"the %prep of {pkg_dir.name} does not apply {', '.join(missing)} for {platform.arch}: a patchset needs"
+                " %autosetup, or %autopatch applying it"
+            )
+            raise PatchsetError(msg)
+
+
+def update_patchset(
+    pkg_dir: Path, spec: Path, repo: Path, base: str, first: int, *, adopt: bool = False, project: Project | None = None
+) -> Update:
     """Replace the patchset of the package in `pkg_dir` with the commits of `base`..HEAD in `repo`, and the patches of
     the spec which are previous exports of them, see _place(), with `adopt`.
+
+    With `project`, the package directory as it would be is checked first, see check_applied(), and left as it is
+    when its spec would not apply the patches.
     """
-    text = spec.read_text()
-    if not re.search(r"^%(autosetup|autopatch)\b", text, re.MULTILINE):
-        msg = f"{spec.name} applies its patches explicitly: a patchset needs %autosetup or %autopatch"
-        raise PatchsetError(msg)
     with tempfile.TemporaryDirectory(prefix="xcraft-patchset-") as tmp:
         patches = export(repo, base, Path(tmp))
         if not patches:
@@ -167,9 +196,18 @@ def update_patchset(pkg_dir: Path, spec: Path, repo: Path, base: str, first: int
             *(f"Patch{number}: {patch.name}\n" for number, patch in zip(numbers, patches, strict=True)),
             f"{END}\n",
         ]
-        spec.write_text("".join(lines[:start] + block + lines[end:]))
-        for name in set(old) - set(names):
-            (pkg_dir / name).unlink(missing_ok=True)
-        for patch in patches:
-            (pkg_dir / patch.name).write_bytes(patch.read_bytes())
+
+        def write(dest: Path) -> None:
+            (dest / spec.relative_to(pkg_dir)).write_text("".join(lines[:start] + block + lines[end:]))
+            for name in set(old) - set(names):
+                (dest / name).unlink(missing_ok=True)
+            for patch in patches:
+                (dest / patch.name).write_bytes(patch.read_bytes())
+
+        if project:
+            with project.tmp_dir("patchset") as staged:
+                shutil.copytree(pkg_dir, staged / pkg_dir.name)
+                write(staged / pkg_dir.name)
+                check_applied(project, staged / pkg_dir.name, names)
+        write(pkg_dir)
     return Update(added=sorted(set(names) - set(old)), removed=sorted(set(old) - set(names)), replaced=replaced)

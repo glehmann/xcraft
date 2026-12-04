@@ -54,8 +54,8 @@ def patchset(
             msg = f"the spec of {package} cannot be parsed: give the base of the patchset with --base"
             raise typer.BadParameter(msg)
         base = guess_base(repo, binaries[0].evr.split(":")[-1].rsplit("-", 1)[0])
-    # like any edit of the package: the builds hash what they stage
-    result = update_patchset(dirs[package], main_spec(dirs[package]), repo, base, first, adopt=adopt)
+    # like any edit of the package: the builds hash what they stage; checked as rpm expands it, see check_applied()
+    result = update_patchset(dirs[package], main_spec(dirs[package]), repo, base, first, adopt=adopt, project=project)
     console.print(
         f"[bold]{package}[/]: patchset from {escape(base)}, {len(result.added)} added, {len(result.removed)} removed"
     )
