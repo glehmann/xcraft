@@ -99,9 +99,13 @@ def should_replace_other_patches_of_the_same_subjects_only_to_adopt_them(repo: P
 def should_replace_the_patches_changed_by_a_rebase(repo: Path, pkg: Path) -> None:
     update_patchset(pkg, pkg / "foo.spec", repo, "v1.0", 1000)
     git(repo, "reset", "-q", "--hard", "HEAD~1")
+    # of a file with CRLF line endings, not in UTF-8, which its patch keeps as they are
+    (repo / "dos").write_bytes(b"caf\xe9\r\n")
+    git(repo, "add", "dos")
     commit(repo, "third change")
     result = update_patchset(pkg, pkg / "foo.spec", repo, "v1.0", 1000)
     assert (result.added, result.removed) == (["0002-third-change.patch"], ["0002-second-change.patch"])
+    assert b"\n+caf\xe9\r\n" in (pkg / "0002-third-change.patch").read_bytes()
     assert sorted(p.name for p in pkg.iterdir()) == [
         "0001-first-change.patch",
         "0002-third-change.patch",

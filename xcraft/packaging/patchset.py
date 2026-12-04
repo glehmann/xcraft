@@ -147,7 +147,7 @@ def update_patchset(pkg_dir: Path, spec: Path, repo: Path, base: str, first: int
             msg = f"no commit in {base}..HEAD"
             raise PatchsetError(msg)
         lines, start, end, old, replaced = _place(
-            spec, pkg_dir, {_identity(p.read_text()) for p in patches}, adopt=adopt
+            spec, pkg_dir, {_identity(p.read_text(errors="replace")) for p in patches}, adopt=adopt
         )
         others = {int(m.group(1)) for m in _PATCH_RE.finditer("".join(lines[:start] + lines[end:]))}
         numbers = range(first, first + len(patches))
@@ -171,5 +171,5 @@ def update_patchset(pkg_dir: Path, spec: Path, repo: Path, base: str, first: int
         for name in set(old) - set(names):
             (pkg_dir / name).unlink(missing_ok=True)
         for patch in patches:
-            (pkg_dir / patch.name).write_text(patch.read_text())
+            (pkg_dir / patch.name).write_bytes(patch.read_bytes())
     return Update(added=sorted(set(names) - set(old)), removed=sorted(set(old) - set(names)), replaced=replaced)
