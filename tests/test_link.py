@@ -65,9 +65,13 @@ def should_unpack_the_tree_instead_of_the_sources_and_patches() -> None:
     # in the directory of the builds of the package, for the cache of the compilers
     assert "%setup -q -T -D -n linux-%{usver}\n" in spec_text(SPEC.replace("-p1", "-p1 -n linux-%{usver}"))
     assert "%setup -q -T -D -n src\n" in spec_text(SPEC.replace("%autosetup -p1", "%setup -qn src"))
-    # those of each branch of an %if, with the other archives they unpack, not those of -T, unpacking these only
+    # those of each branch of an %if, with the other archives they unpack, not those of -T, unpacking these only;
+    # and their main archives and patches, indented or not
     prep = "%if 0%{?commit:1}\n%setup -q -n a -a 1\n%else\n%setup -q -n b -a 1\n%endif\n%setup -q -D -T -n b -a 2"
-    spec = spec_text(SPEC.replace("%autosetup -p1", prep))
+    sources = "%if 0%{?commit:1}\nSource: a.tar.gz\n%else\n  Source0: b.tar.gz\n  Patch1: c.patch\n%endif"
+    spec = spec_text(SPEC.replace("%autosetup -p1", prep).replace("Source0: trivial-1.0.tar.gz", sources))
+    assert spec.count(f"Source0: {ARCHIVE}\n") == 2
+    assert "c.patch" not in spec
     assert "%setup -q -T -D -n a -a 1\n" in spec
     assert "%setup -q -T -D -n b -a 1\n" in spec
     assert "%setup -q -D -T -n b -a 2\n" in spec

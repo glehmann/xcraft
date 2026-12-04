@@ -45,7 +45,7 @@ REQUEST = "xcraft-request"
 """The file of that repository by which the builder asks the machine of the tree to push it as it is now, see
 pushed_again(): renamed REQUEST.taken once seen there, removed once pushed, with the error in REQUEST.error, if any."""
 _PUSH_TIMEOUT = 300
-FORMAT = 3
+FORMAT = 4
 """The version of how a tree is staged, in the keys of its builds: changed with it, to build them again."""
 _TREES = TypeAdapter(dict[str, str])
 _SECTION = re.compile(
@@ -214,9 +214,9 @@ def _setup(line: str) -> list[str]:
 def spec_text(text: str) -> str:
     """Return the spec `text` of a package linked to its source tree: its main archive the tree's, ARCHIVE, without
     its patches, and the %setup or %autosetup of %prep unpacking it keeping the directory of the sources, synchronized
-    with the archive, see _setup(): all of them, for those of the branches of an %if. The directory is the one of the
-    %setup, of the builds of the package, which compile in it: those of the tree compile in the same, for the cache of
-    the compilers, which tells the directories apart.
+    with the archive, see _setup(): all of them, like its Source0, for those of the branches of an %if. The directory
+    is the one of the %setup, of the builds of the package, which compile in it: those of the tree compile in the
+    same, for the cache of the compilers, which tells the directories apart.
     """
     lines, prep, replaced, source = [], False, False, False
     for line in text.splitlines():
@@ -224,9 +224,9 @@ def spec_text(text: str) -> str:
             prep = True
         elif _SECTION.match(line):
             prep = False
-        if re.match(r"Patch\d*\s*:", line, re.IGNORECASE) or (prep and re.match(r"%(auto)?patch\d*\b", line)):
+        if re.match(r"\s*Patch\d*\s*:", line, re.IGNORECASE) or (prep and re.match(r"%(auto)?patch\d*\b", line)):
             continue
-        if not source and re.match(r"Source0?\s*:", line, re.IGNORECASE):
+        if re.match(r"\s*Source0?\s*:", line, re.IGNORECASE):  # rpm takes them indented too
             lines.append(f"Source0: {ARCHIVE}")
             source = True
         elif prep and re.match(r"%(auto)?setup\b", line) and (setup := _setup(line)):
