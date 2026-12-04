@@ -75,7 +75,7 @@ def _pool() -> urllib3.PoolManager:
     """Return the connections to the storages, reused: a new one takes several round trips, with TLS."""
     import urllib3  # noqa: PLC0415, imported once needed, not at each start, like the completions'
 
-    return urllib3.PoolManager(maxsize=MANY)
+    return urllib3.PoolManager(maxsize=MANY, timeout=process.TIMEOUT)
 
 
 def _pooled(url: str) -> bool:
@@ -180,7 +180,7 @@ def exists(storage: Remote, path: str) -> bool:
         if _pooled(url):
             _request("HEAD", url).release_conn()
         else:
-            urllib.request.urlopen(urllib.request.Request(url, method="HEAD")).close()  # noqa: S310, a remote storage of xcraft.toml
+            urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=process.TIMEOUT).close()  # noqa: S310, a remote storage of xcraft.toml
     except OSError as e:
         return _absent_or_raise(storage, path, e)
     return True
@@ -539,7 +539,7 @@ def modified(storage: Remote, path: str) -> dt.datetime | None:
             response.release_conn()
             date = response.headers.get("Last-Modified")
         else:
-            with urllib.request.urlopen(urllib.request.Request(url, method="HEAD")) as found:  # noqa: S310, a remote storage of xcraft.toml
+            with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=process.TIMEOUT) as found:  # noqa: S310, a remote storage of xcraft.toml
                 date = found.headers.get("Last-Modified")
     except OSError as e:
         _absent_or_raise(storage, path, e)

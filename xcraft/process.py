@@ -101,16 +101,35 @@ def code_hash(root: Path) -> str:
     return digest.hexdigest()
 
 
+TIMEOUT = 60
+"""The seconds a request waits to connect, or for more data, like those of botocore: a server stalled fails it, rather
+than blocking the command, or its fallback to another server."""
+
+_BLOCK = 1 << 16
+
+
 def download(url: str, dest: Path, report: Callable[[int, int, int], None] | None = None) -> None:
     """Download `url` to `dest`, giving the progress to `report`, like urlretrieve, and raise OSError when it fails,
-    like when the server closes the connection too soon.
+    like when the server closes the connection too soon, or stalls, see TIMEOUT.
     """
     log.debug("downloading %s to %s", url, dest)
     try:
-        urllib.request.urlretrieve(url, dest, reporthook=report)  # noqa: S310, a URL of the specs or of xcraft.toml
+        # urlretrieve, which has no timeout
+        with urllib.request.urlopen(url, timeout=TIMEOUT) as response, dest.open("wb") as file:  # noqa: S310, a URL of the specs or of xcraft.toml
+            total, size, blocks = int(response.headers.get("Content-Length", -1)), 0, 0
+            if report:
+                report(0, _BLOCK, total)
+            while chunk := response.read(_BLOCK):
+                file.write(chunk)
+                size, blocks = size + len(chunk), blocks + 1
+                if report:
+                    report(blocks, _BLOCK, total)
     except http.client.HTTPException as e:
         msg = f"{url}: {str(e) or type(e).__name__}"
         raise OSError(msg) from e
+    if size < total:  # but without a Content-Length, -1
+        msg = f"{url}: retrieval incomplete: got only {size} out of {total} bytes"
+        raise OSError(msg)
 
 
 def git(*args: str) -> str:
