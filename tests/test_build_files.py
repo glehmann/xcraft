@@ -112,6 +112,9 @@ def should_parse_the_lines_of_a_sources_manifest() -> None:
     for text in (f"{digest.upper()}  foo", f"{digest}", "abc  foo", f"{digest}  foo\n{digest}  foo"):
         with pytest.raises(SourceError):
             parse_manifest(text)
+    # the name of the pages of the directories of the storage
+    with pytest.raises(SourceError, match=re.escape("reserved file name: 'index.html'")):
+        parse_manifest(f"{digest}  index.html")
 
 
 def should_refuse_to_link_a_file_to_itself(tmp_path: Path) -> None:

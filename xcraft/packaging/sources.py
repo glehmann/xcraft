@@ -47,6 +47,9 @@ class SourceManifest(BaseModel):
         if bad := [name for name in files if name in (".", "..") or not name.isprintable()]:
             msg = f"invalid file name: {bad[0]!r}"
             raise ValueError(msg)
+        if remote.INDEX in files:  # the page of its directory in the storage, which would replace it
+            msg = f"reserved file name: {remote.INDEX!r}"
+            raise ValueError(msg)
         return files
 
 
