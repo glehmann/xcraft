@@ -21,7 +21,7 @@ from xcraft.commands import (
     sign_builds,
 )
 from xcraft.display import console
-from xcraft.distribution.iso import checkout_iso, checkout_iso_key
+from xcraft.distribution.iso import checkout_iso, checkout_iso_key, existing_checkout_iso, published_iso_keys
 from xcraft.machines import builders
 from xcraft.project import Project
 from xcraft.signing import build_signer
@@ -41,8 +41,9 @@ def made_iso(
 ) -> Path:
     """Return the ISO of the checkout, see checkout_iso(), made on the builder of the architecture of `project`, if
     any, unless `local`, with the development builds `ident`: natively, as the programs of its packages run to make
-    it, emulated here otherwise, and copied back, see builders.iso(); of the developer's key, like its builds. A
-    partial one with `only`, of those packages built only.
+    it, emulated here otherwise, and copied back, see builders.iso(), unless cached or in the remote storage, see
+    existing_checkout_iso(); of the developer's key, like its builds. A partial one with `only`, of those packages
+    built only.
     """
     if unknown := sorted(set(only or []) - project.package_dirs.keys()):
         msg = f"unknown package(s): {', '.join(unknown)}"
@@ -57,10 +58,26 @@ def made_iso(
         flags += [*(["--nocheck"] if nocheck else []), *(["--locked"] if project.frozen else [])]
         args = [*(only or []), *flags, "--dev", ident, "--arch", project.arch, "--local"]
 
-        def made() -> str:
-            return checkout_iso_key(
-                project, netinstall=netinstall, volid=volid, signer=signer, dev=ident, nocheck=nocheck, only=only
-            )
+        if found := existing_checkout_iso(
+            project,
+            output,
+            netinstall=netinstall,
+            volid=volid,
+            signer=signer,
+            dev=ident,
+            nocheck=nocheck,
+            published=True,
+            only=only,
+        ):
+            return found
+
+        def made() -> list[str]:
+            return [
+                checkout_iso_key(
+                    project, netinstall=netinstall, volid=volid, signer=signer, dev=ident, nocheck=nocheck, only=only
+                ),
+                *published_iso_keys(project, netinstall=netinstall, volid=volid, signer=signer, dev=ident, only=only),
+            ]
 
         with project.exclusive():
             if code := builders.iso(project, host, args, made, ident):

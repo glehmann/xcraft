@@ -633,12 +633,13 @@ def build(project: Project, name: str, args: list[str], keys: list[str], dev: st
     return code, built
 
 
-def iso(project: Project, name: str, args: list[str], key: Callable[[], str], dev: str) -> int:
+def iso(project: Project, name: str, args: list[str], keys: Callable[[], list[str]], dev: str) -> int:
     """Make the ISO with xcraft iso and its `args` on the builder `name` of the architecture of `project`, from a copy
     of the checkout, see _copied(), with the development builds of `dev` here, see _send_builds(), natively, rather
     than with the programs of its packages emulated here, and return
     its exit code: copy back the builds it made, see _copy_back(), with its lock, which it may pin the ISO's packages
-    in, then the cached ISO of the `key` of the ISO of the checkout here, computed with them.
+    in, then the cached ISO it gave, the first there of the `keys` of the ISO of the checkout here, computed with
+    them: the one it made, or else one CI published, which it took rather than make it.
     """
     with _copied(project, name) as copy:
         _send_sources(project, name, copy)
@@ -646,14 +647,19 @@ def iso(project: Project, name: str, args: list[str], key: Callable[[], str], de
         code = copy.run("iso", *args, marker=(marker := _marker()))
         _copy_back(project, name, copy, marker)
         if code == 0:
-            tree = cached_iso(project, made := key())
+            isos, made = f"{copy.remote}/.xcraft/cache/isos/{project.arch}", keys()
+            found = f"for k in {shlex.join(made)}; do test -f {isos}/$k/image.json && echo $k && break; done"
+            if not (key := process.run(copy.host.ssh(found), capture=True).stdout.strip()):
+                msg = f"no ISO to copy back from {name} (expected cache keys {', '.join(made)})"
+                raise BuilderError(msg)
+            tree = cached_iso(project, key)
             tree.parent.mkdir(parents=True, exist_ok=True)
             with activity(f"copying the ISO back from {name}"):
                 try:
-                    _rsync(copy.host, f"{copy.destination}/.xcraft/cache/isos/{project.arch}/{made}/", f"{tree}/")
+                    _rsync(copy.host, f"{copy.host.destination}:{isos}/{key}/", f"{tree}/")
                 except subprocess.CalledProcessError as e:
                     error = (e.stderr or "").strip() or f"rsync exited with {e.returncode}"
-                    msg = f"could not copy the ISO from {name} (expected cache key {made}): {error}"
+                    msg = f"could not copy the ISO from {name} (cache key {key}): {error}"
                     raise BuilderError(msg) from e
     return code
 

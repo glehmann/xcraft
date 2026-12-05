@@ -727,6 +727,70 @@ def checkout_iso_key(
     )
 
 
+def _published_signers(
+    project: Project, signer: Signer | None, *, dev: str | None, published: bool, only: list[str] | None
+) -> list[Signer]:
+    """Return the keys of the ISOs CI published, which checkout_iso() takes with `published` rather than make the one
+    of `signer`: none of the development builds `dev`, as returned by _modes(), nor partial ones, of `only`.
+    """
+    if dev or not published or only is not None:
+        return []
+    return [ci for ci in _build_signers(project) if ci.key != (signer and signer.key)]
+
+
+def published_iso_keys(
+    project: Project,
+    *,
+    netinstall: bool,
+    volid: str | None,
+    signer: Signer | None,
+    dev: str | None,
+    only: list[str] | None,
+) -> list[str]:
+    """Return the keys of the ISOs CI published that checkout_iso() takes with `published` and the same arguments,
+    see _published_signers().
+    """
+    dev = _modes(project, dev, nocheck=False)[0]
+    return [
+        iso_key(project, netinstall=netinstall, volid=volid, signer=ci)
+        for ci in _published_signers(project, signer, dev=dev, published=True, only=only)
+    ]
+
+
+def existing_checkout_iso(
+    project: Project,
+    output: Path | None = None,
+    *,
+    netinstall: bool = False,
+    volid: str | None = None,
+    signer: Signer | None = None,
+    dev: str | None = None,
+    nocheck: bool = False,
+    published: bool = False,
+    only: list[str] | None = None,
+) -> Path | None:
+    """Return the ISO checkout_iso() gives with the same arguments when there is one to take rather than make: cached,
+    or in the remote storage, signed by `signer`, or else, with `published`, one CI published.
+    """
+    with project.exclusive():
+        # of a partial one, by the keys of the builds it would have, like once made on a builder
+        key = checkout_iso_key(
+            project, netinstall=netinstall, volid=volid, signer=signer, dev=dev, nocheck=nocheck, only=only
+        )
+        dev = _modes(project, dev, nocheck=nocheck)[0]
+        name = iso_name(project, netinstall=netinstall, signer=signer, dev=dev, partial=only is not None)
+        if found := _existing_iso(project, key, output, name, signer=signer, fetch=not dev and only is None):
+            return found
+        for ci in _published_signers(project, signer, dev=dev, published=published, only=only):
+            ci_key = iso_key(project, netinstall=netinstall, volid=volid, signer=ci)
+            ci_name = iso_name(project, netinstall=netinstall, signer=ci)
+            if (public_key := _public_key(project, ci.key)) and (
+                found := _existing_iso(project, ci_key, output, ci_name, signer=ci, public_key=public_key)
+            ):
+                return found
+    return None
+
+
 def checkout_iso(
     project: Project,
     output: Path | None = None,
@@ -750,23 +814,19 @@ def checkout_iso(
     builds, see publish.partial_keys(), with a key and a name of its own, which tell it apart from the checkout's.
     """
     with project.exclusive():
-        # of a partial one, by the keys of the builds it would have, like once made on a builder
-        key = checkout_iso_key(
-            project, netinstall=netinstall, volid=volid, signer=signer, dev=dev, nocheck=nocheck, only=only
-        )
-        dev, nocheck, keep = _modes(project, dev, nocheck=nocheck)
-        name = iso_name(project, netinstall=netinstall, signer=signer, dev=dev, partial=only is not None)
-        if found := _existing_iso(project, key, output, name, signer=signer, fetch=not dev and only is None):
+        if found := existing_checkout_iso(
+            project,
+            output,
+            netinstall=netinstall,
+            volid=volid,
+            signer=signer,
+            dev=dev,
+            nocheck=nocheck,
+            published=published,
+            only=only,
+        ):
             return found
-        for ci in [] if dev or not published or only is not None else _build_signers(project):
-            ci_key = iso_key(project, netinstall=netinstall, volid=volid, signer=ci)
-            ci_name = iso_name(project, netinstall=netinstall, signer=ci)
-            if (
-                ci.key != (signer and signer.key)
-                and (public_key := _public_key(project, ci.key))
-                and (found := _existing_iso(project, ci_key, output, ci_name, signer=ci, public_key=public_key))
-            ):
-                return found
+        dev, nocheck, keep = _modes(project, dev, nocheck=nocheck)
         check_iso_config(project)  # before the snapshot
         resolution.prepare(project)
         dest = (project.state / "publish").absolute()

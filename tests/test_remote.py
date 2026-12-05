@@ -44,6 +44,7 @@ from tests import (
     WEB_PORT,
     cache_image,
     commit_base,
+    copy_project,
     edit,
     free_port,
     garage,
@@ -68,6 +69,7 @@ from xcraft.builds.rpmbuild import prepare_tree
 from xcraft.distribution import upload, upstream_signed, verify
 from xcraft.distribution.iso import SIGNATURE, checkout_iso, fetch_isos, iso_key, iso_path
 from xcraft.distribution.pushing import copy_packages
+from xcraft.machines import builders
 from xcraft.packaging.sources import SourceError, cache_source, source_path, write_manifest
 from xcraft.process import sha256_of
 from xcraft.project import Project, Remote
@@ -113,6 +115,33 @@ def should_fetch_pushed_isos_without_preparing_the_checkout(root: Path, tmp_path
         checkout_iso(project, signer=Signer("0" * 40), published=True)
     assert not (project.state / "publish").exists()
     assert not (project.state / "cache/builds").exists()
+
+
+def should_take_the_iso_ci_published_rather_than_make_it_on_the_builder(
+    root: Path, builder: Path, build_environment: Path, tmp_path: Path
+) -> None:
+    project = Project.find()
+    signer, image, tree = pushed_iso(project, tmp_path)
+    shutil.rmtree(tree)
+    # of a developer, without the key of CI
+    (root / "xcraft.toml").write_text(unsigned((root / "xcraft.toml").read_text()))
+    # fetched here, rather than by the builder
+    code, output = xcraft("iso")
+    assert code == 0, output
+    assert (tree / "image.iso").read_bytes() == image.read_bytes()
+    assert not (builder / builders.ROOT).exists()
+    # but in the cache of the builder only, like when the storage lost it: copied back from there, under its key
+    storage = project.config.remote["dev"]
+    directory, _ = trees.read_tree(storage, iso_path(project, tree.name), trusted=signer)
+    remote.delete(storage, [f"{directory}/image.iso"])
+    copy = builder / builders.ROOT / project.id
+    copy_project(copy, build_environment)
+    (there := copy / ".xcraft/cache/isos" / project.arch).mkdir(parents=True)
+    shutil.move(tree, there / tree.name)
+    trees.forget()
+    code, output = xcraft("iso")
+    assert code == 0, output
+    assert (tree / "image.iso").read_bytes() == image.read_bytes()
 
 
 def _source_archive(root: Path, tmp_path: Path) -> tuple[Path, str]:

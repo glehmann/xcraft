@@ -172,9 +172,11 @@ held exclusively during the whole build, keeps from changing meanwhile. With `--
   build first, and could use the builders the same way, but may not need to: a developer builds, then uses the
   builds, which are in the cache. The ISO is different: making it runs the scriptlets of its packages, which run
   emulated on another architecture, like the SELinux policy rebuilt by `semodule`, minutes on x86_64 for an aarch64
-  ISO. Made on the builder, with `xcraft iso --local` there, it comes back with the lock, which it may pin the ISO's
-  packages in, and the builds it made; its key is computed here then, and the ISO of that key in the builder's cache
-  copied back. Of the developer's key only, like the builds.
+  ISO. Unless cached here or in the remote storage, its own or the one CI published, it is made on the builder, with
+  `xcraft iso --local` there, and comes back with the lock, which it may pin the ISO's packages in, and the builds
+  it made; its keys are computed here then, the one made and those CI published, which the builder may take rather
+  than make it, and the first ISO of them in the builder's cache copied back. Of the developer's key only, like the
+  builds.
 - **xcraft under development:** a wheel of the local one, built and copied to the host when it changed; also for
   one installed from a commit of a local git repository, like `uv tool run --from git+file://...`, which the host
   cannot reach: a wheel of that commit, from `git archive`.
