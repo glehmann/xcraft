@@ -455,8 +455,8 @@ def qemu_command(
         network += ",guestfwd=tcp:10.0.2.100:80-cmd:cat " + shlex.quote(str(answer)).replace(",", ",,")
     if arm:
         # Xen runs at EL2, which the virtualization of the virt machine gives the guest; virtio, the machine having
-        # no IDE, the disks on SCSI, sda like on x86 for the answer files, the display of the firmware, which Linux
-        # keeps with efifb, and USB for the keyboard
+        # no IDE, the disks on SCSI, sda like on x86 for the answer files, virtio-gpu, which dom0 drives, Xen giving it
+        # no framebuffer of EFI, its mode following the window's size, and USB for the keyboard
         machine = [
             "-machine", "virt,virtualization=on,gic-version=3", "-device", "virtio-scsi-pci,id=scsi",
             "-device", "virtio-gpu-pci,xres=1024,yres=768",

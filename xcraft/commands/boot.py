@@ -200,8 +200,8 @@ def boot(
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
     project = Project.find(arch)
     answers = _answer_file(project, answer or []) if unattended else None
-    # its log on the serial console, where the installer runs on aarch64 only
-    unattended_args = f"rt_answerfile={vm.ANSWER_URL}" + (" log_console=hvc0" if project.arch != "aarch64" else "")
+    # its log on the serial console, as the installer runs on the screen
+    unattended_args = f"rt_answerfile={vm.ANSWER_URL} log_console=hvc0"
     kernel_args = " ".join(filter(None, [unattended_args if unattended else "", kernel_args])) or None
     vm_dir = (vm_dir or project.state / "vm" / project.arch).resolve()
     disk = (disk or vm_dir / "disk.qcow2").resolve()
