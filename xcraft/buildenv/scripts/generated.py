@@ -1,0 +1,36 @@
+"""What rpm generated for our binary packages, built: the packages their generated requirements resolve to, and their
+generated capabilities and files our specs require.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import transactions  # next to it, in /xcraft
+
+if TYPE_CHECKING:
+    from candidates import Candidates
+    from dnf.package import Package
+    from pinning import Pinning
+
+
+def dependencies(
+    candidates: Candidates, pinning: Pinning, root: list[Package], name: str, declared: dict, wanted: list[str]
+) -> tuple[list[str], list[str]]:
+    """Return the packages the generated requirements of the built package `name` resolve to, on the `root`, with its
+    packages too, which the published repositories need, and its generated capabilities and files the specs require,
+    the `wanted` ones, but those it `declared`.
+    """
+    built = candidates.built[name]
+    installed = transactions.installed(candidates, [built], [], weak=False, on=root)
+    pinning.need(installed)
+    others = candidates.base.sack.query().filter(pkg=installed).filter(name__neq=name)
+    generated = [r for r in built.requires if str(r) not in declared["requires"]]
+    return (
+        sorted({p.name for r in generated for p in others.filter(provides=r) or others.filter(file=str(r))}),
+        # and the files, which the metadata of ours, from the specs, does not have
+        sorted(
+            {str(p) for p in built.provides if str(p).split(" ", 1)[0] in wanted} - set(declared["provides"])
+            | set(wanted) & set(built.files)
+        ),
+    )

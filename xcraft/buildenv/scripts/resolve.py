@@ -40,42 +40,16 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 # dnf, and the modules of resolve.py, next to it in /xcraft
 import buildroots
 import dnf
+import generated
 import images
 import published
-import transactions
 import why
 from candidates import Candidates
 from pinning import Pinning
-
-if TYPE_CHECKING:
-    from dnf.package import Package
-
-
-def _generated(
-    candidates: Candidates, pinning: Pinning, root: list[Package], name: str, declared: dict, wanted: list[str]
-) -> tuple[list[str], list[str]]:
-    """Return the packages the generated requirements of the built package `name` resolve to, on the `root`, with its
-    packages too, which the published repositories need, and its generated capabilities and files the specs require,
-    the `wanted` ones, but those it `declared`.
-    """
-    built = candidates.built[name]
-    installed = transactions.installed(candidates, [built], [], weak=False, on=root)
-    pinning.need(installed)
-    others = candidates.base.sack.query().filter(pkg=installed).filter(name__neq=name)
-    generated = [r for r in built.requires if str(r) not in declared["requires"]]
-    return (
-        sorted({p.name for r in generated for p in others.filter(provides=r) or others.filter(file=str(r))}),
-        # and the files, which the metadata of ours, from the specs, does not have
-        sorted(
-            {str(p) for p in built.provides if str(p).split(" ", 1)[0] in wanted} - set(declared["provides"])
-            | set(wanted) & set(built.files)
-        ),
-    )
 
 
 def main() -> None:
@@ -100,7 +74,7 @@ def main() -> None:
     lap("the root")
     for name, declared in data["record"].items():
         try:
-            result["requires"][name], result["provides"][name] = _generated(
+            result["requires"][name], result["provides"][name] = generated.dependencies(
                 candidates, pinning, root, name, declared, data["wanted"]
             )
         except dnf.exceptions.Error as e:
@@ -118,9 +92,8 @@ def main() -> None:
         if runtime["tools"]:
             result["tools"], result["tools_error"] = images.tools(candidates, pinning, image, data, "tools")
     lap("what is published")
-    roots = (
-        buildroots.resolved(candidates, pinning, data, root, result) if data["builds"] else {}
-    )  # last: on the root installed
+    # last: on the root installed
+    roots = buildroots.resolved(candidates, pinning, data, root, result) if data["builds"] else {}
     lap("the build roots")
     if roots:
         result["why"] |= why.of_build_roots(candidates, data, root, roots)
