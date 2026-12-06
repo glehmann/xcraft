@@ -489,8 +489,12 @@ class Resolver:
         found: dict[str, list[str]] = {}
         reached: list[Package] = []
 
+        providers: dict[str, list[Package]] = {}  # by dependency, which many packages share, like libc.so.6()(64bit)
+
         def reach(dep: str, how: list[str]) -> None:
-            for p in _providers(query, dep):
+            if dep not in providers:
+                providers[dep] = _providers(query, dep)
+            for p in providers[dep]:
                 if p.name not in found:
                     found[p.name] = how
                     reached.append(p)
