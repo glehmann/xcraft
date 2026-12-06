@@ -26,7 +26,7 @@ from tests import TOYS
 from xcraft.__main__ import main
 from xcraft.buildenv import container as podman
 from xcraft.buildenv import resolution, upstream_copy
-from xcraft.buildenv.container import BUILDENV, repo_file
+from xcraft.buildenv.container import repo_file
 from xcraft.buildenv.localrepo import extra_rpms
 from xcraft.buildenv.resolution import Resolved
 from xcraft.process import sha256_of
@@ -40,7 +40,7 @@ _STEPS = ("lint", "payloads", "repo", "republish", "signatures", "specs")
 they are given, that many tests give the same."""
 _ID = re.compile(r"xcraft-[0-9a-f]{8}(?![0-9a-f])")
 """The id of a project, of its path, in what its containers get, and tell."""
-_UNUSED = ("iso.py", "pin.py", "resolve.py", "same.py")
+_UNUSED = ("iso.py", "pin.py", "same.py", *(f.name for f in resolution.RESOLVER))
 """The scripts of the build environment neither the builds nor these steps run."""
 _VOLUME_STATE = ("/ccache", "/dune-cache")
 """The caches of the builds, which are shared without any only: those using them are the tests of the caches."""
@@ -281,7 +281,7 @@ def resolutions(kept: Path) -> Callable[..., Resolved]:
             repos = repos.replace(f"file://{path}/", f"file://{i}/")
         metadata = [path / "repodata/repomd.xml" for path in local]
         inputs = [
-            (BUILDENV / "resolve.py").read_text(), repos, upstream_copy.repo_file(project), project.arch,
+            *(f.read_text() for f in resolution.RESOLVER), repos, upstream_copy.repo_file(project), project.arch,
             project.config.base_image, data,
             sorted([*(unsigned_sha256(f) for f in rpms), *(sha256_of(f) for f in extra_rpms(project))]),
             [sha256_of(f) if f.exists() else "" for f in metadata],

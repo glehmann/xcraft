@@ -57,7 +57,8 @@ if TYPE_CHECKING:
     from xcraft.project import Project, Remote
     from xcraft.signing import Signer
 
-_SCRIPT = BUILDENV / "resolve.py"
+RESOLVER = [BUILDENV / "resolve.py"]
+"""The files of the resolver, resolve.py and the modules it imports, which what it resolves depends on."""
 ISO_TOOLS = ["dosfstools", "kmod", "mtools", "xorriso"]
 """The packages of the tools making the ISO, which the image does not have, on all the architectures: kmod for the
 firmware of the modules of the installer, by modinfo, see buildenv/scripts/iso.py."""
@@ -286,14 +287,14 @@ def _recorded(project: Project) -> dict:
 
 
 def _cache(project: Project, data: dict) -> Path:
-    """Return the cache of what resolve.py resolves from `data`, by its key: the script, the repositories, the
+    """Return the cache of what resolve.py resolves from `data`, by its key: the resolver, the repositories, the
     request, with the base image by reference rather than its packages, which _run() reads, the extra upstream
     RPMs, which _run() gives it, like the build keys: by their URLs, and the pinned packages, whose contents _run()
     gives it, but of those pinned again, see also _rekey(). The same on all the machines, for the remote storage, see
     remote_tree().
     """
     inputs = [
-        _SCRIPT.read_text(),
+        *(f.read_text() for f in RESOLVER),
         repo_file(project),
         data,
         project.config.base_image,
@@ -907,15 +908,15 @@ def resolve_rpm_deps(project: Project, names: dict[str, str], rpms: list[Path]) 
 
 def rpm_deps_context(project: Project, builds: dict[str, str]) -> str:
     """Return the hash of what resolve_rpm_deps() resolves with, but the binary packages it records, which their
-    builds cover: its script, the repositories, the request of _image_data(), the pinned packages, with the base
+    builds cover: the resolver, the repositories, the request of _image_data(), the pinned packages, with the base
     image by digest rather than its packages, the capabilities our specs require, the extra upstream RPMs, and the
     `builds` of ours it gets, by package and cache key.
     """
     config = project.config
     inputs = [
-        _SCRIPT.read_text(), repo_file(project), project.arch, config.release_suffixes, cached_lock(project).sources,
-        _pinned(project), config.base_image, sorted({*config.packages, *PACKAGES}), _wanted(project), _extra(project),
-        builds,
+        *(f.read_text() for f in RESOLVER), repo_file(project), project.arch, config.release_suffixes,
+        cached_lock(project).sources, _pinned(project), config.base_image, sorted({*config.packages, *PACKAGES}),
+        _wanted(project), _extra(project), builds,
     ]  # fmt: skip
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
