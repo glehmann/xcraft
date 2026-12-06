@@ -91,6 +91,9 @@ def parse(spec_file: str, target: str) -> dict:
                 "provides": deps(h, rpm.RPMTAG_PROVIDENAME),
                 "requires": deps(h, rpm.RPMTAG_REQUIRENAME),
                 "recommends": deps(h, rpm.RPMTAG_RECOMMENDNAME),
+                "supplements": deps(h, rpm.RPMTAG_SUPPLEMENTNAME),
+                "conflicts": deps(h, rpm.RPMTAG_CONFLICTNAME),
+                "obsoletes": deps(h, rpm.RPMTAG_OBSOLETENAME),
             }
             # those without %files are not built
             for h in (p.header for p in spec.packages if p.fileList is not None)

@@ -25,6 +25,9 @@ class Binary(BaseModel):
     """Its capabilities, with their versions, like ``foo = 1:2-3``."""
     requires: list[str]
     recommends: list[str] = []
+    supplements: list[str] = []
+    conflicts: list[str] = []
+    obsoletes: list[str] = []
     autorev_name: str = ""
     """Its name with ``%{autorev}`` where the release suffix of the builds goes, for those named after their
     release."""

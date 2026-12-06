@@ -42,6 +42,7 @@ def should_write_the_repository_metadata_of_our_packages(tmp_path: Path) -> None
     binary = {
         "name": "xen-libs", "evr": "4.17.6-1.xcpng8.99", "arch": "x86_64", "package": "xen",
         "provides": ["xen-libs = 4.17.6-1.xcpng8.99"], "requires": ["glibc", "lzo"], "recommends": [],
+        "supplements": [], "conflicts": ["xen-dom0-libs"], "obsoletes": ["xen-libs-compat < 4.17"],
     }  # fmt: skip
     metadata = ET.fromstring(primary([binary]))  # noqa: S314, ours
     package = metadata[0]
@@ -52,6 +53,11 @@ def should_write_the_repository_metadata_of_our_packages(tmp_path: Path) -> None
     requires = package.findall(f"{COMMON}format/{RPM}requires/{RPM}entry")
     assert [e.get("name") for e in requires] == ["glibc", "lzo"]
     assert not package.findall(f"{COMMON}format/{RPM}recommends")
+    # dnf leaves out what ours conflict with or obsolete
+    conflicts = package.findall(f"{COMMON}format/{RPM}conflicts/{RPM}entry")
+    assert [e.get("name") for e in conflicts] == ["xen-dom0-libs"]
+    obsoletes = package.findall(f"{COMMON}format/{RPM}obsoletes/{RPM}entry")
+    assert [(e.get("name"), e.get("flags"), e.get("ver")) for e in obsoletes] == [("xen-libs-compat", "LT", "4.17")]
     # the checksums of the repository metadata
     write_repo(tmp_path, [binary])
     compressed = (tmp_path / "repodata/primary.xml.gz").read_bytes()

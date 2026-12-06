@@ -97,7 +97,7 @@ def primary(ours: list[dict]) -> bytes:
         version, release = vr.rsplit("-", 1)
         deps = "".join(
             f"<rpm:{kind}>{''.join(entry(d) for d in b[kind])}</rpm:{kind}>"
-            for kind in ("provides", "requires", "recommends")
+            for kind in ("provides", "requires", "conflicts", "obsoletes", "recommends", "supplements")
             if b[kind]
         )
         nevra = f"{b['name']}-{b['evr']}.{b['arch']}"
