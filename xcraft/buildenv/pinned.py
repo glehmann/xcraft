@@ -54,7 +54,7 @@ def pins(project: Project) -> dict[str, Pin]:
     return dict(pinned)  # of the lock shared by the callers
 
 
-_checked: set[Path] = set()
+_checked: set[tuple[Path, frozenset[str]]] = set()
 """The repositories whose RPMs this process checked."""
 
 
@@ -178,19 +178,26 @@ def ident(pinned: dict[str, Pin]) -> str:
     return hashlib.sha256(json.dumps({n: p.text() for n, p in sorted(pinned.items())}).encode()).hexdigest()
 
 
-def repository(project: Project, names: Iterable[str] | None = None) -> Path:
+def repository(
+    project: Project,
+    names: Iterable[str] | None = None,
+    pinned: dict[str, Pin] | None = None,
+    unchecked: Iterable[str] = (),
+) -> Path:
     """Return the repository of the pinned binary packages `names` of the architecture of `project`, all of them by
-    default, made if needed, with RPMs of the SHA-256 of their pins, signed, see check_signed(): those missing, or of
-    other contents, in the store are downloaded again, and the repository made again, one command at a time; another
-    one using it then fails, as it would with what was damaged. The RPMs are shared by the repositories, downloaded
-    once.
+    default, of its lock, or of `pinned`, of a resolution, of which only those `unchecked` are not signed, made if
+    needed, with RPMs of the SHA-256 of their pins, signed, see check_signed(): those missing, or of other contents,
+    in the store are downloaded again, and the repository made again, one command at a time; another one using it
+    then fails, as it would with what was damaged. The RPMs are shared by the repositories, downloaded once.
     """
-    pinned = pins(project)
+    skipped = unsigned(project) if pinned is None else set(unchecked)
+    pinned = pins(project) if pinned is None else pinned
     if names is not None:
         pinned = {name: pinned[name] for name in names}
     store = _store()
     repo = store / "repos" / ident(pinned)
-    if repo in _checked:
+    checked = (repo, frozenset(skipped & pinned.keys()))  # checked with as many signatures, not fewer
+    if checked in _checked:
         return repo
     with (store / ".lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # of the projects of the machine, which share it
@@ -209,8 +216,8 @@ def repository(project: Project, names: Iterable[str] | None = None) -> Path:
                 f" again, in the store {store}: only xcraft writes there"
             )
             raise PinnedError(msg)
-    check_signed(project, pinned)
-    _checked.add(repo)
+    check_signed(project, pinned, checked[1])
+    _checked.add(checked)
     return repo
 
 
@@ -221,15 +228,15 @@ def unsigned(project: Project) -> set[str]:
     return set(cached_lock(project).unsigned.get(project.arch, []))
 
 
-def check_signed(project: Project, pinned: dict[str, Pin]) -> None:
+def check_signed(project: Project, pinned: dict[str, Pin], skipped: Iterable[str] | None = None) -> None:
     """Check the RPMs of the `pinned` packages in the store are signed with the keys of the repositories, see
     rpmsign.check_signatures(): the lock does not tell which repository each one is from, and its SHA-256 may come from
-    metadata no key signs, like that of the upstream copies. Not those of the repositories of gpgcheck = false, see
-    unsigned().
+    metadata no key signs, like that of the upstream copies. Not those `skipped`, of the repositories of
+    gpgcheck = false, those of the lock by default, see unsigned().
     """
     from xcraft.buildenv.rpmsign import check_signatures  # noqa: PLC0415, which runs containers
 
-    skipped = unsigned(project)
+    skipped = unsigned(project) if skipped is None else set(skipped)
     files = {f"{p.sha256}/{file_name(n, p)}": p.sha256 for n, p in pinned.items() if n not in skipped}
     check_signatures(project, _store() / "rpms", sorted(files), what="pinned packages", digests=files)
 

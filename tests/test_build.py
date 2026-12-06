@@ -1325,8 +1325,13 @@ def should_keep_the_build_roots_of_former_releases(root: Path, monkeypatch: pyte
     assert runs
     trivial.write_text(trivial.read_text().replace("Release: 2%{?dist}", "Release: 1%{?dist}"))
     monkeypatch.setattr(resolution, "_run", lambda *_, **__: pytest.fail("resolved again"))
+    # nor the RPMs of the root fetched, nor its rpmdb made, which only resolving needs
+    rpmdbs = root / ".xcraft/cache/rpmdb"
+    shutil.rmtree(rpmdbs, ignore_errors=True)
+    monkeypatch.setattr(pinned, "repository", lambda *_, **__: pytest.fail("RPMs of the root fetched"))
     resolved_again(monkeypatch)
     assert cached < resolutions()
+    assert not rpmdbs.exists()
 
 
 def should_keep_resolutions_when_their_packages_get_pinned(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,18 +1,19 @@
-"""The helpers of the resolver, which run in the build environment otherwise."""
+"""The resolver, resolve.py, and its helpers, which run in the build environment otherwise."""
 
 from __future__ import annotations
 
 import gzip
 import hashlib
+import json
 import xml.etree.ElementTree as ET
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
+from tests import TOYS, config
+from xcraft.buildenv.container import run_natively
 from xcraft.buildenv.scripts.resolve import canonical, entry, primary, versioned_names, write_repo
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from xcraft.project import Project
 
 RPM, COMMON = "{http://linux.duke.edu/metadata/rpm}", "{http://linux.duke.edu/metadata/common}"
 
@@ -76,3 +77,40 @@ def should_write_the_repository_metadata_of_our_packages(tmp_path: Path) -> None
 )
 def should_find_the_names_dependencies_refer_to_with_versions(dep: str, names: list[str]) -> None:
     assert versioned_names(dep) == names
+
+
+def should_resolve_the_build_roots_dnf_installs_on_the_root(root: Path) -> None:
+    config_ = config()
+    config_.repos = {"toys": config_.repos["toys"]}
+    project = Project(root, config_).on_host()
+    work = root / "work"
+    work.mkdir()
+    run_natively(
+        project,
+        "roots",
+        ["python3", "/harness/dnf_roots.py", project.arch, "/work/roots.json"],
+        volumes=[
+            f"{Path(__file__).parent / 'dnf_roots.py'}:/harness/dnf_roots.py:ro",
+            f"{TOYS}:/toys:ro",
+            f"{work}:/work",
+        ],
+        show="the build roots",
+    )
+    found = json.loads((work / "roots.json").read_text())
+    same = ("rec", "repl", "cap")
+    assert {case: found[case]["resolve.py"] for case in same} == {case: found[case]["dnf"] for case in same}
+    # without the weak dependency of the root's, the root's packages replaced by ours, and the provider installable
+    assert found["rec"]["dnf"] == [
+        "toyrec-1-1.noarch", "toyrepl-0.5-1.noarch", "toyrv-0.5-1.noarch", "toyrvweak-1-1.noarch", "toytool-1-1.noarch"
+    ]  # fmt: skip
+    assert "toyuser-1-1.noarch" in found["repl"]["dnf"]
+    assert "toycapb-1-1.noarch" in found["cap"]["dnf"]
+    # resolve.py resolves a build root in one transaction, and build.sh in several: with toyrvweak in the build's
+    # repository, the distro-sync of ours installs it, which conflicts with what the build needs after, and the build
+    # fails; without it, as when the lock does not pin it, as here, dnf installs the build root of resolve.py
+    weak = ["toyrec-1-1.noarch", "toyrepl-0.5-1.noarch", "toyrv-0.5-1.noarch", "toyrvtool-1-1.noarch"]
+    assert found["weak"]["resolve.py"] == found["weakpin"]["resolve.py"] == found["weakpin"]["dnf"] == weak
+    assert "toyrvweak" in found["weak"]["dnf"]
+    # dnf removes toyrec, obsoleted, which the lock cannot record: an error of resolve.py
+    assert "toyrec-1-1.noarch" not in found["obs"]["dnf"]
+    assert found["obs"]["resolve.py"].endswith("toyrec-1-1.noarch obsoleted by toyobs")

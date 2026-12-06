@@ -12,6 +12,17 @@ toy 1 --target aarch64 /specs/toyarch.spec
 for target in x86_64 i686 aarch64; do
     toy 1 --target $target /specs/toymulti.spec
 done
+# the build roots of test_resolve.py: their packages, ours of toyrepl, toyrv and toyobs, in their own repository, and the
+# source packages of the builds, in builds/
+toy 1 /specs/toyroots.spec && toy 1 /specs/toyrepl.spec && toy 1 /specs/toyrv.spec
+toy 0.5 --define "_rpmdir /out/repo/ours" /specs/toyrepl.spec
+toy 0.5 --define "_rpmdir /out/repo/ours" /specs/toyrv.spec
+rpmbuild -bb --define "_topdir /tmp/rpmbuild" --define "_rpmdir /out/repo/ours" /specs/toyobs.spec
+createrepo_c -q /out/repo/ours
+for case in rec repl cap weak obs; do
+    rpmbuild -bs --define "_topdir /tmp/rpmbuild" --define "_srcrpmdir /out/repo/builds" --define "case $case" \
+        /specs/toybuild.spec
+done
 for arch in x86_64_v2 x86_64 aarch64; do
     mkdir -p /out/repo/$arch
     cp /out/noarch/* /out/"${arch%_v2}"/* /out/repo/$arch

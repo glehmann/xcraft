@@ -108,7 +108,15 @@ the resolutions no longer find keeps what the lock has.
 They are resolved by dnf, without installing anything, natively for every architecture, against the upstream
 repositories in the locked versions, our copy of them, and a repository of the metadata of our binary packages,
 written from their specs and what their builds recorded, see `xcraft.buildenv.resolution` and
-`buildenv/scripts/resolve.py`. The results are cached by all they are resolved from, the epoch-version-releases of our
+`buildenv/scripts/resolve.py`. The build roots are resolved on the root installed, like `build.sh` installs them: dnf
+reads an rpmdb of the root, made natively by rpm from its pinned RPMs, their headers only, without their scriptlets,
+for any architecture without its image, and cached by the pins of the root and how their RPMs are checked: the
+packages not signed, and the keys of the repositories. A build root is resolved in one transaction, and `build.sh`
+installs it in several, with the pinned packages only: the distro-sync of ours replacing packages of the root, the
+static BuildRequires, the dynamic ones, then ccache. Their results differ rarely, like when the distro-sync installs a
+recommendation a build requirement conflicts with, but only the pins tell, which the resolutions decide: the build
+then fails, with the error of dnf. A build root from which dnf removes packages of the root, which `[roots]` cannot
+record, is an error. The results are cached by all they are resolved from, the epoch-version-releases of our
 packages too: whether dnf resolves the same with another version depends on what it can install with it, which only
 dnf can tell. A new release resolves them again, and going back to a former one finds its resolution in the cache, or
 in the remote storage, by its key. The architectures not cached are resolved at the same time.

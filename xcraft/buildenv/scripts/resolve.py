@@ -1,9 +1,10 @@
 """Write as JSON the build environment image and the build roots of an architecture, resolved from the lock.
 
 Run as root, natively, with the dnf python API, for any architecture: ``resolve.py <input> <output>``, with the
-repositories of the architecture in /etc/yum.repos.d/. Nothing is installed: dnf only resolves, against the metadata of
-the repositories, with the upstream packages of the locked versions of their sources only, and a repository of our
-binary packages, written from their specs.
+repositories of the architecture in /etc/yum.repos.d/, and the rpmdb of the root of the image in /rpmdb/, for the build
+roots. Nothing is installed: dnf only resolves, against the metadata of the repositories, with the upstream packages of
+the locked versions of their sources only, and a repository of our binary packages, written from their specs; the build
+roots on the root, installed, the last.
 
 The input has:
 - ``arch``, ``suffixes``, the release suffixes of the rebuilds for an architecture, ``sources``, the locked version of
@@ -13,7 +14,8 @@ The input has:
   ``root``, those of the build root of the image, its chroot, and ``rpms``, the paths of binary packages of ours, built,
   and of extra upstream ones;
 - ``ours``, our binary packages, and ``builds``, for each package of ours, its ``buildrequires`` and the ``allowed``
-  binary packages of ours, of its dependencies, to resolve its build root;
+  binary packages of ours, of its dependencies, to resolve its build root, on the rpmdb of the root, see
+  resolution._rpmdb();
 - ``record``, for built binary packages of ours, the ``requires`` and ``provides`` their specs declare, and ``wanted``,
   the capabilities our specs require, to resolve what rpm generated for them;
 - ``versions``, upstream source packages to give the available versions of;
@@ -38,6 +40,7 @@ import functools
 import gzip
 import hashlib
 import json
+import shutil
 import sys
 import tempfile
 import time
@@ -229,9 +232,6 @@ class Resolver:
         """The upstream packages to pin of those resolved, by name: see choose()."""
         self.conflicts: set[str] = set()
         """The upstream packages resolved in several versions, which the lock cannot pin, with them."""
-        self.excluded_from_weak = base.sack.query().filter(empty=True)
-        self._set_dnf_excludes_from_weak = base._set_excludes_from_weak_to_goal  # noqa: SLF001
-        base._set_excludes_from_weak_to_goal = self._set_excludes_from_weak  # noqa: SLF001, see _set_excludes_from_weak()
 
     def _exclude_other_contents(self, pins: dict[str, list[str]]) -> None:
         """Exclude the packages of the versions and architectures of the `pins`, but of other contents: those pinned are
@@ -296,26 +296,47 @@ class Resolver:
             raise dnf.exceptions.Error(msg)
         self.base._goal.install(select=selector)  # noqa: SLF001, like dnf builddep
 
-    def unmet_weak(self, packages: list[Package]) -> list[Package]:
-        """Return the providers of the weak dependencies of `packages` they do not have, like
-        exclude_from_weak_autodetect of dnf: they are not installed as weak dependencies after them.
+    def load_root(self, root: list[Package]) -> None:
+        """Load the rpmdb of the root of the image, in /rpmdb/, as the installed packages, for the build roots: those
+        resolved after see them installed. Exit when it does not have the packages of the `root`, resolved.
         """
-        names = {p.name for p in packages}
-        available = self.base.sack.query().available()
-        providers = [p for p in available.filter(supplements=packages) if p.name not in names]
-        for r in {r for p in packages for r in p.recommends}:
-            found = available.filter(provides=r)
-            if not any(p.name in names for p in found):
-                providers.extend(found)
-        return providers
+        rpmdb = Path(self.base.conf.installroot) / "usr/lib/sysimage/rpm"
+        rpmdb.mkdir(parents=True)
+        shutil.copy("/rpmdb/rpmdb.sqlite", rpmdb)
+        self.base.sack.load_system_repo(build_cache=False)
+        installed, resolved = {str(p) for p in self.base.sack.query().installed()}, {str(p) for p in root}
+        if installed != resolved:
+            sys.exit(f"the root of the image is not the one resolved: {', '.join(sorted(installed ^ resolved))}")
 
-    def _set_excludes_from_weak(self) -> None:
-        """Exclude from the weak dependencies those dnf excludes, then `excluded_from_weak`: as dnf's
-        exclude_from_weak, but without parsing their names again, by package, which took most of the time of resolving
-        the build roots.
+    def _buildroot(self, packages: list[Package], deps: list[str], allowed: set[str]) -> list[Package]:
+        """Return the packages of a build root on the installed root, see load_root(), with only the `allowed` packages
+        of ours, like build.sh: distro-sync of the `packages` of ours replacing those of the root, the others
+        installed, and the requirements `deps`, like dnf builddep; those of the root it keeps too.
         """
-        self._set_dnf_excludes_from_weak()
-        self.base._goal.add_exclude_from_weak(self.excluded_from_weak)  # noqa: SLF001, as dnf does
+        base = self.base
+        others = base.sack.query().filter(reponame="xcraft-ours").filter(name__neq=list(allowed))
+        base.sack.add_excludes(others)
+        try:
+            base.reset(goal=True)
+            base.conf.install_weak_deps = True
+            installed = base.sack.query().installed()
+            names = {p.name for p in installed}
+            for p in packages:
+                if p.name in names:
+                    base.distro_sync(p.name)
+                else:
+                    selector = dnf.selector.Selector(base.sack)
+                    selector.set(pkg=[p])
+                    base._goal.install(select=selector)  # noqa: SLF001, like dnf package_install
+            for dep in deps:
+                self.add(dep)
+            base.resolve()
+        finally:
+            base.sack.remove_excludes(others)
+        removed = base.transaction.remove_set
+        result = [p for p in installed if p not in removed] + list(base.transaction.install_set)
+        self.needed.update(self.canonical(p.sourcerpm)[0] for p in result if p.reponame not in OURS)
+        return result
 
     def resolve(
         self,
@@ -324,7 +345,6 @@ class Resolver:
         *,
         weak: bool,
         installed: Sequence[Package] = (),
-        exclude_from_weak: Sequence[Package] = (),
     ) -> list[Package]:
         """Return the packages to install for `packages`, and the requirements `deps`, on the `installed` ones, which
         those replacing them, by obsoleting them, can leave out, like xcp-ng-release almalinux-release.
@@ -332,10 +352,6 @@ class Resolver:
         base = self.base
         base.reset(goal=True)
         base.conf.install_weak_deps = weak
-        # those of the same NEVRAs, of any repository, like dnf's exclude_from_weak, see _set_excludes_from_weak()
-        nevras = {str(p) for p in exclude_from_weak}
-        same_names = base.sack.query().available().filter(name=sorted({p.name for p in exclude_from_weak}))
-        self.excluded_from_weak = same_names.filter(pkg=[p for p in same_names if str(p) in nevras])
         # There is no system repository: these packages are available, never already installed.
         for items, optional in ((installed, True), (packages, False)):
             for p in items:
@@ -380,25 +396,22 @@ class Resolver:
         self.choose(installed)
         return installed
 
-    def buildroot(
-        self, root: list[Package], build: dict, unmet_weak: list[Package], swappable: set[str]
-    ) -> tuple[list[Package], set[str]]:
-        """Return the build root of the `build` of a package of ours, on the `root` of the image, like dnf builddep,
-        with the weak dependencies, but the `unmet_weak` ones of the root, and with ours rather than the upstream
-        packages of their names, of the root or of the build root, but those of ours not `swappable`, which need the
-        package; and the upstream packages of the build root ours replaced.
+    def buildroot(self, root: list[Package], build: dict, swappable: set[str]) -> tuple[list[Package], set[str]]:
+        """Return the build root of the `build` of a package of ours, on the `root` of the image, installed, see
+        load_root(), like build.sh, with ours rather than the upstream packages of their names, of the root or of the
+        build root, but those of ours not `swappable`, which need the package; and the upstream packages of the build
+        root ours replaced.
         """
         allowed = set(build["allowed"])
         # those of ours replacing the root's, like kernel-headers, in the builds of the packages needing them
         packages = [self.ours[p.name] for p in root if p.name in allowed]
-        installed = [p for p in root if p.name not in allowed]
         deps, swapped, kept = list(build["buildrequires"]), set(), set()
-        root = self._buildroot(packages, deps, installed, allowed, unmet_weak)
+        root = self._buildroot(packages, deps, allowed)
         while True:
             # like build.sh, ccache with the compilers it wraps
             if {p.name for p in root} & set(CCACHE_COMPILERS) and "ccache" not in deps:
                 deps.append("ccache")
-                root = self._buildroot(packages, deps, installed, allowed, unmet_weak)
+                root = self._buildroot(packages, deps, allowed)
                 continue
             # those of ours replacing the upstream ones the build root comes with, like kernel-headers with gcc
             if not (new := {p.name for p in root if p.reponame not in OURS and p.name in swappable} - allowed - kept):
@@ -406,31 +419,13 @@ class Resolver:
             more = [*packages, *(self.ours[n] for n in sorted(new))]
             replaced = [p for p in root if p.name in new]
             try:
-                root = self._buildroot(more, deps, installed, allowed | new, unmet_weak)
+                root = self._buildroot(more, deps, allowed | new)
             except dnf.exceptions.Error:
                 # those ours cannot replace yet, like for a file they are not known to have: see checks.resolved_root()
                 kept |= new
                 continue
             self.choose(replaced)  # pinned too
             allowed, swapped, packages = allowed | new, swapped | new, more
-
-    def _buildroot(
-        self,
-        packages: list[Package],
-        deps: list[str],
-        installed: list[Package],
-        allowed: set[str],
-        unmet_weak: list[Package],
-    ) -> list[Package]:
-        """Return the packages to install for `packages` and `deps` on the `installed` ones, with only the `allowed`
-        packages of ours.
-        """
-        others = self.base.sack.query().filter(reponame="xcraft-ours").filter(name__neq=list(allowed))
-        self.base.sack.add_excludes(others)
-        try:
-            return self.resolve(packages, deps, weak=True, installed=installed, exclude_from_weak=unmet_weak)
-        finally:
-            self.base.sack.remove_excludes(others)
 
     def runtime(
         self, extra: list[str], installer: list[str], iso: list[str], errors: dict[str, str]
@@ -640,12 +635,14 @@ def _base(resolver: Resolver, data: dict, kind: str, result: dict) -> list[Packa
     return packages
 
 
-def _build_roots(
-    resolver: Resolver, data: dict, root: list[Package], unmet_weak: list[Package], result: dict
-) -> dict[str, list[Package]]:
-    """Return the packages of the build roots, on the `root` of the image, and put them in the `result`, with why they
-    cannot be resolved, or are not those to lock.
+def _build_roots(resolver: Resolver, data: dict, root: list[Package], result: dict) -> dict[str, list[Package]]:
+    """Return the packages of the build roots, on the `root` of the image, installed, see Resolver.load_root(): those
+    resolved after see it too. Put them in the `result`, with why they cannot be resolved, or are not those to lock.
     """
+    if "root" in result["errors"] or not data.get("rpmdb"):
+        result["errors"] |= dict.fromkeys(data["builds"], "the root of the image cannot be resolved")
+        return {}
+    resolver.load_root(root)
     owners = {b["name"]: b["package"] for b in data["ours"]}
     # the packages of ours each build may get: those of its dependencies, built before it
     needed = {name: {owners[b] for b in build["allowed"] if b in owners} for name, build in data["builds"].items()}
@@ -655,7 +652,7 @@ def _build_roots(
         swappable = {b for b, owner in owners.items() if owner != name and name not in needed.get(owner, set())}
         before = set(resolver.needed)
         try:
-            installed, swapped = resolver.buildroot(root, build, unmet_weak, swappable)
+            installed, swapped = resolver.buildroot(root, build, swappable)
         except dnf.exceptions.Error as e:
             result["errors"][name] = str(e)
             continue
@@ -663,6 +660,15 @@ def _build_roots(
         names = sorted(upstream - {*result["root"]})  # but the root's, as the lock has them
         if error := resolver.changed(names, data["recorded"]["buildroots"].get(name, []), root):
             result["errors"][name], resolver.needed = error, before
+            continue
+        final = {p.name for p in installed}
+        if removed := [p for p in root if p.name not in final]:
+            query = resolver.base.sack.query().filterm(pkg=installed)
+            by = {str(p): sorted(q.name for q in query.filter(obsoletes=[p])) for p in removed}
+            result["errors"][name] = "dnf removes packages of the root, which the lock cannot record: " + ", ".join(
+                f"{p} obsoleted by {', '.join(o)}" if o else p for p, o in sorted(by.items())
+            )
+            resolver.needed = before
             continue
         roots[name] = installed
         resolver.choose(installed)
@@ -690,18 +696,14 @@ def main() -> None:
         result |= _side_images(resolver, image, data)
     lap("the image and its side images")
     root = _base(resolver, data, "root", result)
-    unmet_weak = resolver.unmet_weak(root)
     lap("the root")
-    roots = _build_roots(resolver, data, root, unmet_weak, result)
-    lap("the build roots")
     for name, declared in data["record"].items():
         try:
             result["requires"][name], result["provides"][name] = resolver.generated(root, name, declared)
         except dnf.exceptions.Error as e:
             result["errors"][name] = str(e)
     lap("what rpm generated")
-    result["why"] = _why_build(resolver, data, root, roots) if roots else {}
-    lap("why the builds need their packages")
+    result["why"] = {}
     if runtime := data.get("runtime"):
         needed = set(resolver.needed)
         result["runtime"], groups = resolver.runtime(
@@ -709,11 +711,15 @@ def main() -> None:
         )
         if error := resolver.changed(result["runtime"], data["recorded"]["runtime"]):
             result["runtime_errors"]["the published packages"], resolver.needed = error, needed
-        result["sets"], why = _published_sets(resolver, groups, runtime["extra"])
-        result["why"] |= why
+        result["sets"], result["why"] = _published_sets(resolver, groups, runtime["extra"])
         if runtime["tools"]:
             result["tools"], result["tools_error"] = _tools(resolver, image, data, "tools")
     lap("what is published")
+    roots = _build_roots(resolver, data, root, result) if data["builds"] else {}  # last: on the root installed
+    lap("the build roots")
+    if roots:
+        result["why"] |= _why_build(resolver, data, root, roots)
+    lap("why the builds need their packages")
     locked = data["sources"]
     result["packages"] = _packages(resolver, locked)
     result["unsigned"] = _unsigned(resolver, data.get("unchecked", []), result["packages"])

@@ -29,7 +29,7 @@ from pydantic import BaseModel
 from rich.markup import escape
 
 from xcraft import timings
-from xcraft.buildenv import upstream_copy
+from xcraft.buildenv import pinned, upstream_copy
 from xcraft.buildenv.buildlock import drop_gone
 from xcraft.buildenv.container import (
     BUILDENV,
@@ -146,6 +146,63 @@ class Resolved(BaseModel):
         return {*self.images(), *roots, *self.runtime, *self.tools}
 
 
+def _root_pins(project: Project) -> dict[str, Pin] | None:
+    """Return the pins of the packages of the root of the build environment image, as resolved, by name, or None
+    when it cannot be: those of the lock may be of another root, until prepare() records it.
+    """
+    image = _image(project)
+    if "root" in image.errors or not all(n in image.packages for n in image.root):
+        return None
+    return {n: image.packages[n].pin() for n in image.root}
+
+
+def _rpmdb_key(pins: dict[str, Pin], project: Project) -> str:
+    """Return the key of the rpmdb of the root of the build environment image of `pins`: with its architecture, the
+    base image, whose rpm writes it, and runs resolve.py, and how their RPMs are checked, see _rpmdb(): the packages
+    not signed, and the keys of the repositories.
+    """
+    checked = [
+        sorted(set(_image(project).unsigned) & pins.keys()),
+        {n: [r.gpgcheck, r.gpgkey, r.fingerprints] for n, r in sorted(project.config.repos.items())},
+    ]
+    inputs = [project.arch, {n: pin.text() for n, pin in sorted(pins.items())}, project.config.base_image, checked]
+    return hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
+
+
+def _rpmdb(project: Project, pins: dict[str, Pin]) -> Path:
+    """Return the directory of the rpmdb of the root of the build environment image, of its `pins`, made with their
+    RPMs, signed but those the resolution of the image finds unsigned, see pinned.check_signed(), by the rpm of the
+    base image of the host, natively: their headers only, without running their scriptlets, for any architecture,
+    without its image.
+    """
+    rpmdb = project.state / "cache/rpmdb" / _rpmdb_key(pins, project)
+    if rpmdb.exists():
+        return rpmdb
+    started = time.monotonic()
+    repo = pinned.repository(project, pinned=pins, unchecked=_image(project).unsigned)
+    timings.record("fetching the pinned RPMs of the root", time.monotonic() - started)
+    started = time.monotonic()
+    work = rpmdb.with_name(f".{rpmdb.name}-{os.getpid()}")
+    work.mkdir(parents=True)
+    script = (
+        "rpm --root /tmp/root --initdb && rpm --root /tmp/root -i --justdb --noscripts --notriggers --ignorearch"
+        " /rpms/*.rpm && cp /tmp/root/usr/lib/sysimage/rpm/rpmdb.sqlite /out/"
+    )
+    run_natively(
+        project,
+        f"rpmdb-{project.arch}",
+        ["bash", "-c", script],
+        volumes=[f"{repo}:/rpms:ro", f"{work}:/out"],
+        show=f"making the rpmdb of the root of {project.arch}",
+    )
+    try:
+        work.rename(rpmdb)
+    except OSError:  # made meanwhile, by another command
+        shutil.rmtree(work)
+    timings.record("making the rpmdb of the root", time.monotonic() - started)
+    return rpmdb
+
+
 def _run(project: Project, data: dict, *, show: str, rpms: Sequence[Path] = (), quiet: bool = False) -> Resolved:
     """Return what resolve.py resolves from `data` for the platform of `project`, with the built `rpms`, in the cache,
     and the extra upstream RPMs, showing `show` unless `quiet`. Those of the platforms can run at the same time.
@@ -163,7 +220,15 @@ def _run(project: Project, data: dict, *, show: str, rpms: Sequence[Path] = (), 
             project,
             f"resolve-{project.arch}",
             ["python3", "/xcraft/resolve.py", "/work/input.json", "/work/output.json"],
-            volumes=[f"{work}:/work", f"{cache}:/cache:ro"],
+            volumes=[
+                f"{work}:/work",
+                f"{cache}:/cache:ro",
+                *(
+                    [f"{_rpmdb(project, pins)}:/rpmdb:ro"]
+                    if data.get("rpmdb") and (pins := _root_pins(project))
+                    else []
+                ),
+            ],
             show=show,
             quiet=quiet,
         )
@@ -514,6 +579,7 @@ def _roots_data(project: Project) -> dict:
     builds = {
         name: {
             "buildrequires": package.buildrequires,
+            # those of the spec, which build.sh installs first, then the dynamic ones too
             "allowed": sorted(b.name for dep in reachable(deps, deps[name]) for b in packages[dep].binaries),
         }
         for name, package in sorted(packages.items())
@@ -527,7 +593,9 @@ def _roots_data(project: Project) -> dict:
         "iso": config.iso.packages if iso else [],
         "tools": iso_tools(project.arch) if iso else [],
     }
-    return {**_image_data(project), "ours": _ours(project), "builds": builds, "runtime": runtime}
+    pins = _root_pins(project)
+    rpmdb = _rpmdb_key(pins, project) if pins else None  # by reference, see _rpmdb()
+    return {**_image_data(project), "ours": _ours(project), "builds": builds, "runtime": runtime, "rpmdb": rpmdb}
 
 
 def _roots(project: Project) -> Resolved:

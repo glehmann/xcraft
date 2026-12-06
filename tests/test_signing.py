@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import ARCH, PROJECT, TOYS, config, copy_project, git, needs_gpg, xcraft
+from tests import ARCH, PROJECT, TOML, TOYS, config, copy_project, git, needs_gpg, xcraft
 from xcraft.buildenv import pinned
 from xcraft.buildenv.container import ContainerError
 from xcraft.buildenv.lock import cached_lock, load_lock, save_lock
@@ -190,6 +190,26 @@ def should_check_the_pinned_packages_are_signed_by_their_repositories(
         lock.unsigned[project.arch] = sorted(image)
         save_lock(project, lock)
         pinned.check_signed(project, image)
+        pinned.forget()  # a new command, with these keys
+        pinned.repository(project, image)
+        # but those of a resolution the lock does not record yet: the lock's do not spare them
+        with pytest.raises(SigningError, match="some pinned packages are not signed with the keys of the repositories"):
+            pinned.repository(project, pinned=image, unchecked=[])
+
+
+def should_check_the_signatures_of_the_root_once_its_repository_checks_them(
+    build_environment: Path, root: Path
+) -> None:
+    toml = TOML.replace('"bash", "bzip2"', '"toylib", "bash", "bzip2"')
+    (root / "xcraft.toml").write_text(toml)
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
+    # the toys, not signed, with the rpmdb of the root made of them before
+    almalinux = 'gpgkey = "file:///etc/pki/rpm-gpg/RPM-GPG-KEY-AlmaLinux-10"'
+    (root / "xcraft.toml").write_text(toml.replace("gpgcheck = false", almalinux))
+    code, output = xcraft("build", "--ids")
+    assert code == 1, output
+    assert "some pinned packages are not signed with the keys of the repositories" in output
 
 
 @needs_gpg
