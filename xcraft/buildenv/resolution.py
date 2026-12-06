@@ -59,7 +59,15 @@ if TYPE_CHECKING:
 
 RESOLVER = [
     BUILDENV / name
-    for name in ("resolve.py", "metadata.py", "candidates.py", "pinning.py", "transactions.py", "buildroots.py")
+    for name in (
+        "resolve.py",
+        "metadata.py",
+        "candidates.py",
+        "pinning.py",
+        "transactions.py",
+        "buildroots.py",
+        "images.py",
+    )
 ]
 """The files of the resolver, resolve.py and the modules it imports, which what it resolves depends on."""
 ISO_TOOLS = ["dosfstools", "kmod", "mtools", "xorriso"]

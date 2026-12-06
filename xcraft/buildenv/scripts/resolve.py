@@ -45,6 +45,7 @@ from typing import TYPE_CHECKING
 import buildroots  # next to it, in /xcraft, like those below
 import dnf
 import hawkey
+import images
 import transactions
 from candidates import Candidates
 from metadata import OURS
@@ -66,44 +67,6 @@ def _providers(query: Query, dep: str) -> list[Package]:
         return list(found or (query.filter(file=dep) if dep.startswith("/") else []))
     except hawkey.Exception:
         return []
-
-
-def _installed(
-    candidates: Candidates, pinning: Pinning, wanted: list[str], what: str, errors: dict[str, str]
-) -> list[Package]:
-    """Return the packages installing the `wanted` ones on an empty system, without weak dependencies and without
-    ours, with why they cannot be in `errors`, under `what`.
-    """
-    sack = candidates.base.sack
-    ours = sack.query().filter(reponame=OURS)
-    sack.add_excludes(ours)
-    try:
-        if missing := sorted({n for n in wanted if n not in candidates.binaries}):
-            errors[what] = f"not in the repositories, in the locked version: {', '.join(missing)}"
-            return []
-        installed = transactions.installed(candidates, [candidates.binaries[n] for n in wanted], [], weak=False)
-        pinning.need(installed)
-    except dnf.exceptions.Error as e:
-        errors[what] = str(e)
-        return []
-    finally:
-        sack.remove_excludes(ours)
-    pinning.choose(installed)
-    return installed
-
-
-def _image(candidates: Candidates, pinning: Pinning, data: dict, errors: dict[str, str]) -> list[Package]:
-    """Return the packages of the image, like the Containerfile installs them: without weak dependencies, and without
-    ours, with those of the base image, as the check of the image allows pinned packages only.
-    """
-    return _installed(candidates, pinning, [*data["image"], *data["base"]], "image", errors)
-
-
-def _root(candidates: Candidates, pinning: Pinning, data: dict, errors: dict[str, str]) -> list[Package]:
-    """Return the packages of the build root of the image, like the Containerfile installs them in /buildroot: alone,
-    without those of the base image, without weak dependencies, and without ours.
-    """
-    return _installed(candidates, pinning, data["root"], "root", errors)
 
 
 def _runtime(
@@ -176,29 +139,6 @@ def _why(
     return found
 
 
-def _installed_with(
-    candidates: Candidates, pinning: Pinning, image: list[Package], tools: list[str]
-) -> tuple[list[str], str]:
-    """Return the upstream packages installed with the `tools` on the `image`, without weak dependencies, but the
-    image's, or why they cannot be.
-    """
-    sack, binaries = candidates.base.sack, candidates.binaries
-    ours = sack.query().filter(reponame=OURS)
-    sack.add_excludes(ours)
-    try:
-        packages = [binaries[n] for n in tools if n in binaries]
-        installed = transactions.installed(
-            candidates, packages, [n for n in tools if n not in binaries], weak=False, on=image
-        )
-        pinning.need(installed)
-    except dnf.exceptions.Error as e:
-        return [], str(e)
-    finally:
-        sack.remove_excludes(ours)
-    pinning.choose(installed)
-    return sorted({p.name for p in installed} - {p.name for p in image}), ""
-
-
 def _generated(
     candidates: Candidates, pinning: Pinning, root: list[Package], name: str, declared: dict, wanted: list[str]
 ) -> tuple[list[str], list[str]]:
@@ -256,44 +196,6 @@ def _published_sets(
     return sets, why
 
 
-def _side_images(candidates: Candidates, pinning: Pinning, image: list[Package], data: dict) -> dict:
-    """Return the upstream packages of the side images of the `data`, installed on the `image`, but the image's, with
-    why they cannot be.
-    """
-    result = {}
-    for kind in ("sign", "lint"):
-        if data.get(kind):
-            result[kind], result[f"{kind}_error"] = _tools(candidates, pinning, image, data, kind)
-    return result
-
-
-def _tools(
-    candidates: Candidates, pinning: Pinning, image: list[Package], data: dict, kind: str
-) -> tuple[list[str], str]:
-    """Return the upstream packages installed with the tools `kind` of the `data` on the `image`, or why they cannot be,
-    or are not those to lock.
-    """
-    needed = set(pinning.needed)
-    wanted = data["runtime"]["tools"] if kind == "tools" else data[kind]
-    names, error = _installed_with(candidates, pinning, image, wanted)
-    if changed := pinning.changed(names, data["recorded"][kind], image):
-        pinning.needed = needed
-        return names, changed
-    return names, error
-
-
-def _base(candidates: Candidates, pinning: Pinning, data: dict, kind: str, result: dict) -> list[Package]:
-    """Return the packages of the image, or of its root, as `kind` tells, and put them in the `result`, with why they
-    cannot be resolved, or are not those to lock.
-    """
-    needed = set(pinning.needed)
-    packages = (_image if kind == "image" else _root)(candidates, pinning, data, result["errors"])
-    result[kind] = sorted(p.name for p in packages)
-    if error := pinning.changed(result[kind], data["recorded"][kind]):
-        result["errors"][kind], pinning.needed = error, needed
-    return packages
-
-
 def main() -> None:
     """Resolve the input of the command line into its output."""
     timings, last = {}, time.monotonic()
@@ -308,11 +210,11 @@ def main() -> None:
     pinning = Pinning(candidates, data["sources"])
     lap("loading the repositories")
     result: dict = {"buildroots": {}, "ours": {}, "errors": {}, "requires": {}, "provides": {}, "runtime_errors": {}}
-    image = _base(candidates, pinning, data, "image", result)
+    image = images.resolved(candidates, pinning, data, "image", result)
     if "image" not in result["errors"]:
-        result |= _side_images(candidates, pinning, image, data)
+        result |= images.side_images(candidates, pinning, image, data)
     lap("the image and its side images")
-    root = _base(candidates, pinning, data, "root", result)
+    root = images.resolved(candidates, pinning, data, "root", result)
     lap("the root")
     for name, declared in data["record"].items():
         try:
@@ -332,7 +234,7 @@ def main() -> None:
             result["runtime_errors"]["the published packages"], pinning.needed = error, needed
         result["sets"], result["why"] = _published_sets(candidates, groups, runtime["extra"])
         if runtime["tools"]:
-            result["tools"], result["tools_error"] = _tools(candidates, pinning, image, data, "tools")
+            result["tools"], result["tools_error"] = images.tools(candidates, pinning, image, data, "tools")
     lap("what is published")
     roots = (
         buildroots.resolved(candidates, pinning, data, root, result) if data["builds"] else {}
