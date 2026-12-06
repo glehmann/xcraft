@@ -883,7 +883,7 @@ def resolve_rpm_deps(project: Project, names: dict[str, str], rpms: list[Path]) 
         },
         "wanted": _wanted(project),
     }
-    return _run(project, data, show="recording what rpm generated for the packages built", rpms=rpms)
+    return _run(project, data, show="finding the dependencies rpm added to the builds", rpms=rpms)
 
 
 def rpm_deps_context(project: Project, builds: dict[str, str]) -> str:

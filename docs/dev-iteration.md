@@ -65,9 +65,9 @@ generated for the builds of all the others, before and after the build. Measured
 |---|---|---|---|
 | parsing the changed spec, of both architectures | 1.5 s | 1.6 s | 1.5 s |
 | resolving the build roots | 14.3 s | 8.3 s | cached |
-| recording what rpm generated, before the build | 3.9 s | none | none |
+| finding the dependencies rpm added, before the build | 3.9 s | none | none |
 | the build, with its own record | 4.5 s | 4.1 s | 3.3 s |
-| recording what rpm generated, after the build | 3.8 s | 3.7 s | none |
+| finding the dependencies rpm added, after the build | 3.8 s | 3.7 s | none |
 | total | 30.6 s | 17.3 s | 5.3 s |
 
 1. The build roots of the architectures are resolved at the same time, in their own containers.
