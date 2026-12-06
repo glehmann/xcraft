@@ -43,7 +43,7 @@ from xcraft.buildenv.container import (
 from xcraft.buildenv.graph import dep_names, reachable
 from xcraft.buildenv.localrepo import extra_rpms
 from xcraft.buildenv.lock import Locked, Pin, cached_lock, choose_versions, load_lock, save_lock
-from xcraft.buildenv.scripts.resolve import canonical
+from xcraft.buildenv.scripts.metadata import canonical
 from xcraft.display import activity, console, warn
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import write_atomically
@@ -57,7 +57,7 @@ if TYPE_CHECKING:
     from xcraft.project import Project, Remote
     from xcraft.signing import Signer
 
-RESOLVER = [BUILDENV / "resolve.py"]
+RESOLVER = [BUILDENV / name for name in ("resolve.py", "metadata.py")]
 """The files of the resolver, resolve.py and the modules it imports, which what it resolves depends on."""
 ISO_TOOLS = ["dosfstools", "kmod", "mtools", "xorriso"]
 """The packages of the tools making the ISO, which the image does not have, on all the architectures: kmod for the

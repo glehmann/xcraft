@@ -5,7 +5,7 @@ from __future__ import annotations
 from graphlib import CycleError, TopologicalSorter
 from typing import TYPE_CHECKING
 
-from xcraft.buildenv.scripts.resolve import versioned_names
+from xcraft.buildenv.scripts.metadata import versioned_names
 from xcraft.packages import dep_name
 
 if TYPE_CHECKING:

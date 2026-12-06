@@ -12,7 +12,7 @@ import pytest
 
 from tests import TOYS, config
 from xcraft.buildenv.container import run_natively
-from xcraft.buildenv.scripts.resolve import canonical, entry, primary, versioned_names, write_repo
+from xcraft.buildenv.scripts.metadata import canonical, entry, primary, versioned_names, write_repo
 from xcraft.project import Project
 
 RPM, COMMON = "{http://linux.duke.edu/metadata/rpm}", "{http://linux.duke.edu/metadata/common}"
