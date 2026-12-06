@@ -245,6 +245,11 @@ def should_serve_the_answer_file_to_the_guest(tmp_path: Path) -> None:
         tmp_path, launch, disk=tmp_path / "disk", iso=None, ssh_port=0, headless=True, answer=response
     )
     assert f"guestfwd=tcp:10.0.2.100:80-cmd:cat {response}" in cmd[cmd.index("-nic") + 1]
+    # the installer's log on a virtio console, written to install.log of the session
+    assert "file,id=log,path=install.log" in cmd
+    assert "virtconsole,chardev=log" in cmd
+    cmd = vm.qemu_command(tmp_path, launch, disk=tmp_path / "disk", iso=None, ssh_port=0, headless=True)
+    assert "virtio-serial-pci" not in cmd
 
 
 # GRUB's editor, as it shows the default entry of host-installer's grub.cfg

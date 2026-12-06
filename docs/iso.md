@@ -98,8 +98,10 @@ unattended = "unattended.xml"
 
 QEMU itself serves it to the installer, at `http://10.0.2.100/unattended.xml` on its user network, which
 `rt_answerfile` on the kernel command line gives: for as long as the VM runs, even after `xcraft boot --background`
-returned. `log_console=hvc0` writes the installer's log to the serial console too, as the installer runs on the
-screen: xcraft boot fails unless it says the installation succeeded. `--answer`, repeatable, changes it first: `NAME=VALUE` sets the text of the element `NAME` of the
+returned. `log_console=hvc1` writes the installer's log to a virtio console, which QEMU writes to `install.log` of
+the session, as the installer runs on the screen: xcraft boot fails unless it says the installation succeeded. Dom0
+drives the console itself, while the serial console goes through Xen, a byte at a time, which slowed the installation
+down by ~5 s. `--answer`, repeatable, changes it first: `NAME=VALUE` sets the text of the element `NAME` of the
 installation, `NAME.ATTR=VALUE` an attribute of it, each added when missing, and `.ATTR=VALUE` an attribute of the
 installation, like `.mode=upgrade`. The names are those of the answer files
 of the installer:
@@ -133,7 +135,8 @@ Extra QEMU arguments can be supplied individually, like `--qemu-arg=-display --q
 
 ### Controlling a session
 
-Each session retains `session.json`, `qmp.sock`, the `serial.in` input FIFO, `serial.log`, and `qemu.log` alongside
+Each session retains `session.json`, `qmp.sock`, the `serial.in` input FIFO, `serial.log`, `qemu.log`, and the
+`install.log` of an unattended installation alongside
 its disk and firmware variables. Serial capture starts with QEMU and continues while no agent is connected. A new
 launch archives the previous transcripts. A second launch in a running session is rejected.
 

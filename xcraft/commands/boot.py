@@ -67,13 +67,13 @@ _STOPS = {
 
 def _show_end(reason: str | None, vm_dir: Path, *, unattended: bool = False) -> None:
     """Show how the VM ended, by the `reason` QEMU gave, and fail unless the installer asked to reboot, which it does
-    once it has installed the system. With `unattended`, its log on the serial console must say it succeeded too: it
-    asks to reboot after a failure as well.
+    once it has installed the system. With `unattended`, its log, vm.INSTALL_LOG, must say it succeeded too: it asks to
+    reboot after a failure as well.
     """
     if reason == "guest-reset":
-        log = (vm_dir / "serial.log").read_text(errors="replace") if unattended else ""
-        if unattended and (failed := vm.installation_failure(log)):
-            console.print(f"[bold red]✗[/] {escape(failed)}\nsee {vm_dir / 'serial.log'}")
+        log = vm_dir / vm.INSTALL_LOG
+        if unattended and (failed := vm.installation_failure(log.read_text(errors="replace") if log.exists() else "")):
+            console.print(f"[bold red]✗[/] {escape(failed)}\nsee {log}")
             raise typer.Exit(1)
         console.print(
             "[bold green]✓[/] the installer finished and asked to reboot: xcraft vm start boots the installed system"
@@ -204,8 +204,8 @@ def boot(
     The disk persists between runs. The installer VM exits when it requests a reboot, which tells it finished: xcraft vm
     start then boots the installed disk, without the ISO. Use xcraft vm to inspect or stop it. In the foreground, it
     fails when the VM stops otherwise, like powered off, or by a panic of the kernel or of Xen, on the serial console or
-    by the pvpanic driver; with --unattended, unless the installer's log, on the serial console, says it succeeded, as
-    it asks to reboot after a failure too.
+    by the pvpanic driver; with --unattended, unless the installer's log, in install.log of the session, says it
+    succeeded, as it asks to reboot after a failure too.
     """
     _check_edits(bios=bios, kernel_args=kernel_args, unattended=unattended, answer=answer)
     check_port(ssh_port)
@@ -213,8 +213,8 @@ def boot(
     project = Project.find(arch)
     nvme = ["primary-disk=nvme0n1"] if disk_bus == "nvme" else []
     answers = _answer_file(project, nvme + (answer or [])) if unattended else None
-    # its log on the serial console, as the installer runs on the screen
-    unattended_args = f"rt_answerfile={vm.ANSWER_URL} log_console=hvc0"
+    # its log on a virtio console, as the installer runs on the screen, see vm.qemu_command()
+    unattended_args = f"rt_answerfile={vm.ANSWER_URL} log_console={vm.LOG_CONSOLE}"
     kernel_args = " ".join(filter(None, [unattended_args if unattended else "", kernel_args])) or None
     vm_dir = (vm_dir or project.state / "vm" / project.arch).resolve()
     disk = (disk or vm_dir / "disk.qcow2").resolve()

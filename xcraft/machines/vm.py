@@ -161,7 +161,7 @@ def _launched(directory: Path, session: Session) -> tuple[subprocess.Popen[bytes
     fifo = directory / "serial.in"
     fifo.unlink(missing_ok=True)
     os.mkfifo(fifo, 0o600)
-    for name in ("serial.log", "qemu.log"):
+    for name in ("serial.log", "qemu.log", INSTALL_LOG):
         path = directory / name
         if path.exists():
             path.rename(path.with_name(f"{name}.{time.time_ns()}"))
@@ -438,6 +438,12 @@ def answer_file(project: Project, answers: list[str]) -> str:
         raise RuntimeError(msg) from e
 
 
+INSTALL_LOG = "install.log"
+"""The log of the installer of xcraft boot --unattended, in the session, see qemu_command()."""
+LOG_CONSOLE = "hvc1"
+"""The virtio console of the installer's log in dom0, after hvc0, Xen's: a terminal, which the installer writes to as a
+stream, where it rotates the files it logs to, which a port of virtio-serial would be."""
+
 ANSWER_URL = "http://10.0.2.100/unattended.xml"
 """Where the installer gets the answer file of xcraft boot --unattended: an address of the user network of QEMU, which
 answers with it, see qemu_command()."""
@@ -468,7 +474,8 @@ def qemu_command(
 ) -> list[str]:
     """Return the QEMU command of the VM, copying the template of the firmware variables it writes, once, with a
     monitor of the events with `events`, which launch() connects to, and the HTTP response `answer` given at
-    ANSWER_URL, by QEMU itself: for as long as the VM runs, even after xcraft boot --background returned.
+    ANSWER_URL, by QEMU itself: for as long as the VM runs, even after xcraft boot --background returned. With
+    `answer`, the installer's log goes to INSTALL_LOG, by the virtio console LOG_CONSOLE.
     """
     accel, ovmf, arm = launch.accel, launch.ovmf, qemu_arch(launch.arch) == "aarch64"
     network = f"user,model={'virtio-net-pci' if arm else 'e1000'}"
@@ -495,6 +502,11 @@ def qemu_command(
         bus, panic = launch.disk_bus or "sata", "pvpanic"
         if bus == "scsi":
             machine += ["-device", "virtio-scsi-pci,id=scsi"]
+    # the installer's log, by a console dom0 drives itself, much faster than the serial console of Xen
+    log = [
+        "-device", "virtio-serial-pci", "-chardev", f"file,id=log,path={INSTALL_LOG}",
+        "-device", "virtconsole,chardev=log",
+    ] if answer else []  # fmt: skip
     cmd = [
         f"qemu-system-{qemu_arch(launch.arch)}", "-name", f"xcraft-{launch.name}", "-accel", accel, *machine,
         # emulated, aarch64's like the Neoverse N1 of the Ampere Altra: Xen traps the registers of the PMU of later
@@ -503,6 +515,7 @@ def qemu_command(
         "-smp", str(launch.cpus), "-m", str(launch.memory),
         "-drive", f"file={str(disk).replace(',', ',,')},format=qcow2,if=none,id=disk",
         "-device", f"{DISK_BUSES[bus]},bootindex={1 if iso else 0}", "-nic", network,
+        *log,
         # QEMU's monitors take one connection at a time: the events have their own, see launch()
         *(["-qmp", _EVENTS] if events else []), "-qmp", "unix:qmp.sock,server=on,wait=off", "-monitor", "none",
         # a panic of a guest kernel with the driver of pvpanic stops it, rather than leaving it hung
@@ -616,12 +629,12 @@ def _stop_reason(events: Monitor) -> str | None:
 
 INSTALLED = "The installation completed successfully"
 FAILED = "INSTALL FAILED"
-"""What the log of the installer says at its end, on the serial console, see installation_failure()."""
+"""What the log of the installer says at its end, see installation_failure()."""
 
 
 def installation_failure(log: str) -> str | None:
-    """Return why the unattended installation of the serial console `log`, with its escape sequences, failed, as the
-    installer's log says, or None when it says it succeeded.
+    """Return why the unattended installation of the installer's `log`, with the escape sequences of a console, if
+    any, failed, as it says, or None when it says it succeeded.
     """
     log = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]|\r", "", log)
     if FAILED in log:
@@ -747,7 +760,7 @@ def collect(directory: Path, destination: Path) -> None:
     QEMU answers.
     """
     destination.mkdir(parents=True, exist_ok=False)
-    for name in ("session.json", "serial.log", "qemu.log"):
+    for name in ("session.json", "serial.log", "qemu.log", INSTALL_LOG):
         if (directory / name).is_file():
             shutil.copy2(directory / name, destination / name)
     if (destination / "serial.log").exists():
