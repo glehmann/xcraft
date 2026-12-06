@@ -44,7 +44,7 @@ What the host installer installs on a host is not a set: it depends on its answe
 
 ## What the resolution records
 
-`resolve.py` resolves the groups of the sets already: in `_runtime()`, each root of `base` alone, then the
+`resolve.py` resolves the groups of the sets already: in `published.runtime()`, each root of `base` alone, then the
 packages of `install.img` together, and those of the ISO together; the image and each build root, for `build`. It
 records, besides the unions:
 
