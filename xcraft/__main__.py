@@ -20,7 +20,7 @@ from rich.text import Text
 from typer import _completion_shared
 from typer.core import TyperCommand, TyperGroup, TyperOption
 
-from xcraft import process
+from xcraft import process, timings
 from xcraft.buildenv import pinned, resolution
 from xcraft.commands import (
     boot,
@@ -56,6 +56,7 @@ from xcraft.commands import (
     verify,
     vm,
 )
+from xcraft.commands import timings as spent  # not to hide xcraft.timings
 from xcraft.display import console, known_commands, messages, warn
 from xcraft.project import Project
 from xcraft.storage import trees
@@ -183,6 +184,7 @@ for panel, commands in {
             _ORDER[name] = len(_ORDER)
 app.command("st", hidden=True)(status.status)
 app.command("keys", hidden=True)(build.keys)
+app.command("timings", hidden=True)(spent.timings)
 
 
 def _stop_agents() -> None:
@@ -297,6 +299,7 @@ def _exit_interrupted() -> None:
     for stopping the gpg agents the command started.
     """
     _stop_agents()
+    timings.save(sys.argv[1:], 130)
     sys.stdout.flush()
     sys.stderr.flush()
     os._exit(130)
@@ -323,13 +326,15 @@ def main() -> None:
     end = _own_args(args)
     process.log.addHandler(_Handler())  # the warnings, after warning: as display.warn() shows them
     process.log.setLevel(logging.DEBUG if "--debug" in args[:end] else logging.WARNING)
+    code = 1
     try:
         app(args=[arg for arg in args[:end] if arg not in ("--debug", "--trace")] + args[end:])
     except KeyboardInterrupt:
         _exit_interrupted()
-    except SystemExit:
+    except SystemExit as e:
         if _interrupted:
             _exit_interrupted()
+        code = e.code if isinstance(e.code, int) else int(e.code is not None)
         raise
     except Exception as exc:
         if "--trace" in args[:end]:
@@ -341,6 +346,8 @@ def main() -> None:
         if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
             messages.print(exc.stderr.strip(), markup=False)
         sys.exit(1)
+    finally:
+        timings.save(args, code)
 
 
 if __name__ == "__main__":

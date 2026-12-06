@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PositiveInt, field_validator, model_validator
 
+from xcraft import timings
+
 if TYPE_CHECKING:
     from collections.abc import Generator
 
@@ -579,6 +581,7 @@ class Project:
         """
         if self.root in _users:
             return
+        timings.use(self.state / "logs")
         # of the root, which a command failing early, before making .xcraft/, has
         f = _users[self.root] = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
         try:

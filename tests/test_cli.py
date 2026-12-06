@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 import typer
 
-from tests import xcraft
+from tests import edit, xcraft
 from xcraft.__main__ import app
 
 if TYPE_CHECKING:
@@ -80,3 +80,16 @@ def should_warn_when_running_another_xcraft_than_the_project_pins(
         code, output = xcraft("log", "--help")
         assert code == 0, output
         assert ("xcraft bbbbbbbbbbbb runs, but the project pins aaaaaaaaaaaa" in " ".join(output.split())) == warned
+
+
+def should_show_what_the_commands_spent_their_time_on(root: Path) -> None:
+    assert xcraft("timings")[1].strip() == "no timings in the last 7 days"
+    for comment in ("# one", "# two"):
+        edit(root, comment)  # for status to parse the spec again
+        subprocess.run([sys.executable, "-m", "xcraft", "status"], capture_output=True, check=True, cwd=root)
+    code, output = xcraft("timings", "--command", "status")
+    assert code == 0, output
+    runs = {line.rsplit(maxsplit=5)[0]: line.split()[-5] for line in output.splitlines() if line.strip()}
+    assert runs["status"] == "2", output
+    assert runs["parsing the specs"] == "2", output  # its steps, as it shows them
+    assert xcraft("timings", "--command", "build")[1].strip() == "no timings in the last 7 days of xcraft build"

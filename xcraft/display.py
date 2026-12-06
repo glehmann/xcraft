@@ -27,7 +27,7 @@ from rich.spinner import Spinner
 from rich.table import Column, Table
 from rich.text import Text
 
-from xcraft import process
+from xcraft import process, timings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Iterator
@@ -342,6 +342,27 @@ def _still(what: str, shown: Callable[[str], None] | None = None) -> Generator[C
 
 @contextlib.contextmanager
 def activity(
+    description: str,
+    expected: float | None = None,
+    *,
+    log: bool = False,
+    still: str | None = None,
+    announced: bool = True,
+    shown: Callable[[str], None] | None = None,
+) -> Generator[Callable[[str], None]]:
+    """Show `description` with the elapsed time, and the last line given to the returned function, see _shown(), and
+    record how long it took, see xcraft.timings.
+    """
+    started, package = time.monotonic(), _package.get()
+    try:
+        with _shown(description, expected, log=log, still=still, announced=announced, shown=shown) as on_line:
+            yield on_line
+    finally:
+        timings.record(Text.from_markup(description).plain, time.monotonic() - started, package and package[0])
+
+
+@contextlib.contextmanager
+def _shown(
     description: str,
     expected: float | None = None,
     *,

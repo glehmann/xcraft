@@ -22,11 +22,13 @@ import hashlib
 import json
 import os
 import shutil
+import time
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 from rich.markup import escape
 
+from xcraft import timings
 from xcraft.buildenv import upstream_copy
 from xcraft.buildenv.buildlock import drop_gone
 from xcraft.buildenv.container import (
@@ -160,6 +162,7 @@ def _run(project: Project, data: dict, *, show: str, rpms: Sequence[Path] = (), 
         data["base"] = base_packages(project)
     with project.tmp_dir(f"resolve-{project.arch}") as work:
         (work / "input.json").write_text(json.dumps(data))
+        started = time.monotonic()
         run_natively(
             project,
             f"resolve-{project.arch}",
@@ -168,7 +171,13 @@ def _run(project: Project, data: dict, *, show: str, rpms: Sequence[Path] = (), 
             show=show,
             quiet=quiet,
         )
-        return Resolved.model_validate_json((work / "output.json").read_text())
+        output = json.loads((work / "output.json").read_text())
+        phases = output.pop("timings", {})
+        for phase, seconds in phases.items():
+            timings.record(f"resolve.py: {phase}", seconds)
+        # the container, starting python and dnf, and writing the output
+        timings.record("resolve.py: outside its phases", time.monotonic() - started - sum(phases.values()))
+        return Resolved.model_validate(output)
 
 
 _resolved: dict[Path, Resolved] = {}

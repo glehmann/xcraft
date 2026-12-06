@@ -29,7 +29,7 @@ of the ``runtime``, with its ``runtime_errors``, and of the ``tools``, besides t
 those of ``sign`` and ``lint`` likewise, with their ``sign_error`` and ``lint_error``, the ``unlocked`` source
 packages needed, the ``versions`` of those and of the given ones, oldest first, with the ``repos`` of their binary
 packages, the packages of the ``sets`` of the ISO, ``iso`` and ``install.img``, and ``why`` each package is in each
-set, see Resolver.why().
+set, see Resolver.why(), and the seconds of its phases, its ``timings``, for xcraft.timings.
 """
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ import json
 import re
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 from xml.sax.saxutils import quoteattr
@@ -713,21 +714,34 @@ def _build_roots(
 
 def main() -> None:
     """Resolve the input of the command line into its output."""
+    timings, last = {}, time.monotonic()
     data = json.loads(Path(sys.argv[1]).read_text())
+
+    def lap(phase: str) -> None:
+        nonlocal last
+        timings[phase], last = round(time.monotonic() - last, 3), time.monotonic()
+
+    lap("reading its input")
     resolver = Resolver(data)
+    lap("loading the repositories")
     result: dict = {"buildroots": {}, "ours": {}, "errors": {}, "requires": {}, "provides": {}, "runtime_errors": {}}
     image = _base(resolver, data, "image", result)
     if "image" not in result["errors"]:
         result |= _side_images(resolver, image, data)
+    lap("the image and its side images")
     root = _base(resolver, data, "root", result)
     unmet_weak = resolver.unmet_weak(root)
+    lap("the root")
     roots = _build_roots(resolver, data, root, unmet_weak, result)
+    lap("the build roots")
     for name, declared in data["record"].items():
         try:
             result["requires"][name], result["provides"][name] = resolver.generated(root, name, declared)
         except dnf.exceptions.Error as e:
             result["errors"][name] = str(e)
+    lap("what rpm generated")
     result["why"] = _why_build(resolver, data, root, roots) if roots else {}
+    lap("why the builds need their packages")
     if runtime := data.get("runtime"):
         needed = set(resolver.needed)
         result["runtime"], groups = resolver.runtime(
@@ -739,6 +753,7 @@ def main() -> None:
         result["why"] |= why
         if runtime["tools"]:
             result["tools"], result["tools_error"] = _tools(resolver, image, data, "tools")
+    lap("what is published")
     locked = data["sources"]
     result["packages"] = _packages(resolver, locked)
     result["unsigned"] = _unsigned(resolver, data.get("unchecked", []), result["packages"])
@@ -752,6 +767,8 @@ def main() -> None:
         if s in resolver.versions
     }
     result["repos"] = {s: sorted(resolver.repos[s]) for s in result["versions"]}
+    lap("the packages and their versions")
+    result["timings"] = timings
     Path(sys.argv[2]).write_text(json.dumps(result))
 
 
