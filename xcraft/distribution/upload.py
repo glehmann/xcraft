@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 from rich.markup import escape
-from rpm_version import evr_compare  # ty: ignore[missing-module-member]  # pyright: ignore[reportAttributeAccessIssue]
+from rpm_version import evr_compare
 
 from xcraft import branches
 from xcraft.buildenv import repodata

@@ -8,7 +8,7 @@ sources of a new version, unpacked in a directory named after it, are all compil
 import re
 from pathlib import Path
 
-import rpm  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+import rpm
 from rpmlint.checks.AbstractCheck import AbstractCheck  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 from rpmlint.pkg import Pkg  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
@@ -24,7 +24,7 @@ class BuildDirectoryCheck(AbstractCheck):
             parsed = rpm.spec(str(pkg.name))
         except (ValueError, rpm.error):
             return  # reported by SpecCheck
-        directory, version = rpm.expandMacro("%{?buildsubdir}"), parsed.sourceHeader["version"]
+        directory, version = rpm.expandMacro("%{?buildsubdir}"), parsed.sourceHeader[rpm.RPMTAG_VERSION]
         if not re.search(rf"(?<![0-9.]){re.escape(version)}(?![0-9])", directory):
             return
         lines = Path(pkg.name).read_text(encoding="utf-8", errors="replace").splitlines()

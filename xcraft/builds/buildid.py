@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
-from rpm_version import evr_compare  # ty: ignore[missing-module-member]  # pyright: ignore[reportAttributeAccessIssue]
+from rpm_version import evr_compare
 
 from xcraft import branches
 from xcraft.buildenv.buildlock import BuildId, Reused, builds_path, load_builds, parse_builds, save_builds

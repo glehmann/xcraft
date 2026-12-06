@@ -8,7 +8,7 @@ import json
 import sys
 from pathlib import Path
 
-import rpm  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+import rpm
 from rpmdeps import deps  # next to it, in /xcraft
 
 

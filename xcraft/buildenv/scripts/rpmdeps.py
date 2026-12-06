@@ -1,6 +1,6 @@
 """The dependencies of rpm headers, as xcraft compares them: the parsed specs, the built packages."""
 
-import rpm  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+import rpm
 
 
 def deps(header: rpm.hdr, tag: int) -> list[str]:

@@ -1,0 +1,63 @@
+# What xcraft uses of the bindings of rpm, a system package of the build environment only. The tags are ints, typed
+# here by what the headers give for them: a string, a list of strings, or an int, None when the header lacks it.
+
+from collections.abc import Iterator
+from typing import overload
+
+class error(Exception): ...  # noqa: N801, N818, as rpm names it
+class _Tag(int): ...
+class _StrTag(_Tag): ...
+class _StrsTag(_Tag): ...
+class _IntTag(_Tag): ...
+
+RPMTAG_NAME: _StrTag
+RPMTAG_VERSION: _StrTag
+RPMTAG_EVR: _StrTag
+RPMTAG_NVR: _StrTag
+RPMTAG_ARCH: _StrTag
+RPMTAG_SOURCEPACKAGE: _IntTag
+RPMTAG_EXCLUSIVEARCH: _StrsTag
+RPMTAG_EXCLUDEARCH: _StrsTag
+RPMTAG_PROVIDENAME: _StrsTag
+RPMTAG_REQUIRENAME: _StrsTag
+RPMTAG_RECOMMENDNAME: _StrsTag
+RPMTAG_SUPPLEMENTNAME: _StrsTag
+RPMTAG_CONFLICTNAME: _StrsTag
+RPMTAG_OBSOLETENAME: _StrsTag
+
+class hdr:  # noqa: N801
+    @overload
+    def __getitem__(self, tag: _StrTag) -> str: ...
+    @overload
+    def __getitem__(self, tag: _StrsTag) -> list[str]: ...
+    @overload
+    def __getitem__(self, tag: _IntTag) -> int | None: ...
+    @overload
+    def __getitem__(self, tag: int) -> str | int | bytes | list[str] | list[int] | None: ...
+
+class ds:  # noqa: N801
+    def __init__(self, header: hdr, tag: int) -> None: ...
+    def __iter__(self) -> Iterator[ds]: ...
+    def N(self) -> str: ...
+    def DNEVR(self) -> str: ...
+
+class package:  # noqa: N801
+    header: hdr
+    fileList: str | None  # noqa: N815
+
+class spec:  # noqa: N801
+    def __init__(self, specfile: str) -> None: ...
+    packages: list[package]
+    sourceHeader: hdr  # noqa: N815
+    prep: str | None
+    sources: list[tuple[str, int, int]]
+    """The sources and patches, as their paths, numbers and kinds: 1 for a source, 2 for a patch."""
+
+class TransactionSet:
+    def setVSFlags(self, flags: int) -> int: ...
+    def hdrFromFdno(self, fd: int) -> hdr: ...
+
+def reloadConfig(target: str | None = None) -> bool: ...
+def addMacro(name: str, value: str) -> None: ...
+def delMacro(name: str) -> None: ...
+def expandMacro(macro: str) -> str: ...

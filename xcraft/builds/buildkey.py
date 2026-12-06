@@ -84,6 +84,10 @@ _SAME_BUILDS: dict[str, str] = {
     "f989227cdaa06daf5aa790638582059ba28833afaa7de017ba7170f03c35e5ce": (
         "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
     ),
+    # the imports of rpm without ignore comments, typed by the stubs of stubs/, the packages untouched
+    "7e1da6a8c6b6baacffe72cf3a65a01f6b011b64173e6fead6fc49d55185fbc57": (
+        "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
+    ),
 }
 """Recipes making the same packages as an earlier one, by their hash, with the earliest one: their builds keep its
 keys."""
