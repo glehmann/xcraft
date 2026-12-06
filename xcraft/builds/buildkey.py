@@ -78,6 +78,10 @@ _SAME_BUILDS: dict[str, str] = {
     "20fab22a09a21128a73bb69535de7cb692f3a73b5380623b07063357e35042fc": (
         "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
     ),
+    # the dynamic BuildRequires found by rpmbuild -br for every spec, whose builds failed when rpmspec -P hid them
+    "f989227cdaa06daf5aa790638582059ba28833afaa7de017ba7170f03c35e5ce": (
+        "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
+    ),
 }
 """Recipes making the same packages as an earlier one, by their hash, with the earliest one: their builds keep its
 keys."""

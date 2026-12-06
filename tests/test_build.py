@@ -370,13 +370,14 @@ def should_make_the_static_archives_as_ar_does_in_its_deterministic_mode(root: P
 
 def should_build_again_after_dynamic_buildrequires_on_ours(root: Path) -> None:
     spec = root / "base/with-deps/with-deps.spec"
-    # in a file the spec includes, with a macro of its BuildRequires
+    # in a file the spec includes in the middle of %prep, with a macro of its BuildRequires, which rpmspec -P parses
+    # without the header of the section
     write_spec(root, "macros", files="/usr/lib/rpm/macros.d/macros.dynamic")
     macros = root / "base/macros/macros.spec"
     macros.write_text(macros.read_text().replace("touch ", "echo '%%dynamic 1' > "))
     (root / "base/with-deps/dynamic.inc").write_text("%generate_buildrequires\necho trivial\n\n")
     spec.write_text(spec.read_text().replace("trivial\n", "macros\nSource0: dynamic.inc\n", 1).replace(
-        "%prep", "%if 0%{?dynamic}\n%include %{SOURCE0}\n%endif\n%prep"
+        "mkdir %{name}-%{version}\n", "mkdir %{name}-%{version}\n%if 0%{?dynamic}\n%include %{SOURCE0}\n%endif\n"
     ))  # fmt: skip
     write_spec(root, "user", "with-deps")
     # not known to need trivial: built alone, then again after it, and what needs it skipped meanwhile

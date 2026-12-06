@@ -44,25 +44,26 @@ time {
     chrooted rpmbuild -bs --nodeps -D '_source_payload w0.ufdio' "${defines[@]}" "$spec" </dev/null >/dev/null
     $lock dnf -y "${installed[@]}" builddep /build/SRPMS/*.src.rpm
     rm -f /build/SRPMS/*.src.rpm
-    # the spec as the root parses it, with the macros of the build dependencies and the files it includes, like rpmbuild
-    undefined=$(sed 's/^/--undefine /' /etc/xcraft/undefined.list)
-    parsed=$(chrooted rpmspec -P $undefined "${defines[@]}" "$spec" </dev/null)
-    # the directories of the sources of a package linked to its source tree, synchronized with its archive before %prep
+    # the directories of the sources of a package linked to its source tree, synchronized with its archive before %prep:
+    # those of its spec as the root parses it, with the macros of the build dependencies, like rpmbuild
     if grep -q '^: xcraft sync ' "$spec"; then
-        python3 /xcraft/sync.py <<<"$parsed"
+        undefined=$(sed 's/^/--undefine /' /etc/xcraft/undefined.list)
+        chrooted rpmspec -P $undefined "${defines[@]}" "$spec" </dev/null | python3 /xcraft/sync.py
     fi
-    if grep -q '^%generate_buildrequires' <<<"$parsed"; then
-        # rpmbuild -br exits with 11 while some dynamic BuildRequires are missing
-        while rc=0; chrooted rpmbuild -br "${defines[@]}" "$spec" </dev/null || rc=$?; [ $rc -eq 11 ]; do
-            # all the BuildRequires, the dynamic ones included, which xcraft records, even when they cannot be installed
-            rpm -qp --requires /build/SRPMS/*.buildreqs.nosrc.rpm >/build/buildrequires.txt
-            $lock dnf -y "${installed[@]}" builddep /build/SRPMS/*.buildreqs.nosrc.rpm
-            rm /build/SRPMS/*.buildreqs.nosrc.rpm
-        done
-        [ $rc -eq 0 ]
-        rm -f /build/SRPMS/*.buildreqs.nosrc.rpm
-        # the last ones: rpmbuild -br wrote the source package
-        rpm -qp --requires /build/SRPMS/*.src.rpm >/build/buildrequires.txt
+    # the dynamic BuildRequires, wherever rpm finds %generate_buildrequires: in the spec, in a file it includes, or
+    # with a macro of a static BuildRequires; rpmbuild -br exits with 11 while some are missing
+    while rc=0; chrooted rpmbuild -br "${defines[@]}" "$spec" </dev/null || rc=$?; [ $rc -eq 11 ]; do
+        # all the BuildRequires, the dynamic ones included, which xcraft records, even when they cannot be installed
+        rpm -qp --requires /build/SRPMS/*.buildreqs.nosrc.rpm >/build/buildrequires.txt
+        $lock dnf -y "${installed[@]}" builddep /build/SRPMS/*.buildreqs.nosrc.rpm
+        rm /build/SRPMS/*.buildreqs.nosrc.rpm
+    done
+    [ $rc -eq 0 ]
+    rm -f /build/SRPMS/*.buildreqs.nosrc.rpm
+    # the last ones, of the source package rpmbuild -br wrote, which rpm marks when the spec has the section
+    requires=$(rpm -qp --requires /build/SRPMS/*.src.rpm)
+    if grep -q '^rpmlib(DynamicBuildRequires)' <<<"$requires"; then
+        printf '%s\n' "$requires" >/build/buildrequires.txt
     fi
     # with the compilers it wraps, like the build roots of resolve.py; its package makes its group after installing
     # the files of the group, which get root's, unused as the cache is /ccache: not a warning of the build
