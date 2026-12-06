@@ -5,11 +5,14 @@ Run in the base image, with the toys in /toys/ and the repository toys of their 
 ``dnf_roots.py <arch> <output>``.
 """
 
+from __future__ import annotations
+
 import json
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 sys.path.insert(0, "/xcraft")
 import buildroots  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
@@ -18,25 +21,25 @@ import images  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingIm
 from candidates import Candidates  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 from pinning import Pinning  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
+if TYPE_CHECKING:
+    from xcraft.buildenv.scripts.request import Answer, Binary, Build, Recorded, Request
+
 ROOT = ["toyrec", "toyrepl", "toyrv"]
 
 
-def ours(name: str, evr: str, recommends: list[str], obsoletes: list[str]) -> dict:
+def ours(name: str, evr: str, recommends: list[str], obsoletes: list[str]) -> Binary:
     """Return a binary package of ours, as xcraft writes it for resolve.py, from its spec."""
-    dependencies = {
-        "requires": [],
-        "recommends": recommends,
-        "supplements": [],
-        "conflicts": [],
-        "obsoletes": obsoletes,
-    }
     return {
         "name": name,
         "evr": evr,
         "arch": "noarch",
         "package": name,
         "provides": [f"{name} = {evr}"],
-        **dependencies,
+        "requires": [],
+        "recommends": recommends,
+        "supplements": [],
+        "conflicts": [],
+        "obsoletes": obsoletes,
     }
 
 
@@ -69,18 +72,21 @@ def installed(root: str, allowed: list[str], replace: list[str], srpm: str, unpi
     dnf += [f"--setopt=toys.excludepkgs={','.join(unpinned)}"] if unpinned else []
     try:
         if replace:
-            subprocess.run([*dnf, "distro-sync", *replace], check=True, capture_output=True)
-        subprocess.run([*dnf, "builddep", srpm], check=True, capture_output=True)
+            subprocess.run([*dnf, "distro-sync", *replace], check=True, capture_output=True, text=True)
+        subprocess.run([*dnf, "builddep", srpm], check=True, capture_output=True, text=True)
     except subprocess.CalledProcessError as e:
-        return e.stderr.decode().strip()
+        return str(e.stderr).strip()
     return nevras(root)
 
 
-def resolved(data: dict) -> dict[str, list[str] | str]:
+def resolved(data: Request) -> dict[str, list[str] | str]:
     """Return the build roots of `data` resolve.py resolves, by build, or their errors."""
     candidates = Candidates(data)
     pinning = Pinning(candidates, data["sources"])
-    result = {"errors": {}, "buildroots": {}, "ours": {}}
+    result: Answer = {
+        "image": [], "root": [], "buildroots": {}, "ours": {}, "errors": {}, "requires": {}, "provides": {},
+        "runtime_errors": {}, "why": {},
+    }  # fmt: skip
     root = images.resolved(candidates, pinning, data, "root", result)
     roots = buildroots.resolved(candidates, pinning, data, root, result)
     return {n: sorted(str(p) for p in roots[n]) if n in roots else result["errors"][n] for n in data["builds"]}
@@ -98,12 +104,14 @@ def main() -> None:
     )
     Path("/rpmdb").mkdir()
     shutil.copy("/db/usr/lib/sysimage/rpm/rpmdb.sqlite", "/rpmdb")
-    builds = {f"toybuild-{c}": {"buildrequires": deps, "allowed": []} for c, deps in CASES.items()}
+    builds: dict[str, Build] = {f"toybuild-{c}": {"buildrequires": deps, "allowed": []} for c, deps in CASES.items()}
     builds["toybuild-repl"]["allowed"] = ["toyrepl"]
     builds["toybuild-obs"]["allowed"] = ["toyobs"]
-    data = {
-        "arch": arch, "suffixes": [], "sources": {}, "pins": {}, "rpms": [], "ours": OURS, "root": ROOT,
-        "builds": builds, "recorded": {"root": [], "buildroots": {}}, "rpmdb": "toys",
+    recorded: Recorded = {"image": [], "root": [], "sign": [], "lint": [], "runtime": [], "tools": [], "buildroots": {}}
+    data: Request = {
+        "arch": arch, "suffixes": [], "sources": {}, "pins": {}, "unchecked": [], "base": [], "image": [], "root": ROOT,
+        "rpms": [], "ours": OURS, "builds": builds, "record": {}, "wanted": [], "versions": [], "recorded": recorded,
+        "rpmdb": "toys",
     }  # fmt: skip
     planned, found = resolved(data), {}
     # and the build of toyrvtool, with toyrvweak, which it conflicts with, not pinned: not in the build's repository

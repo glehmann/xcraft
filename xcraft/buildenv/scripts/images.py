@@ -4,7 +4,7 @@ their Containerfiles install them: on an empty system, without weak dependencies
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import dnf
 import transactions  # next to it, in /xcraft, like those below
@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from candidates import Candidates
     from dnf.package import Package
     from pinning import Pinning
+    from request import Answer, Request
 
 
 def _installed(
@@ -40,14 +41,14 @@ def _installed(
     return installed
 
 
-def _image(candidates: Candidates, pinning: Pinning, data: dict, errors: dict[str, str]) -> list[Package]:
+def _image(candidates: Candidates, pinning: Pinning, data: Request, errors: dict[str, str]) -> list[Package]:
     """Return the packages of the image, like the Containerfile installs them: without weak dependencies, and without
     ours, with those of the base image, as the check of the image allows pinned packages only.
     """
     return _installed(candidates, pinning, [*data["image"], *data["base"]], "image", errors)
 
 
-def _root(candidates: Candidates, pinning: Pinning, data: dict, errors: dict[str, str]) -> list[Package]:
+def _root(candidates: Candidates, pinning: Pinning, data: Request, errors: dict[str, str]) -> list[Package]:
     """Return the packages of the build root of the image, like the Containerfile installs them in /buildroot: alone,
     without those of the base image, without weak dependencies, and without ours.
     """
@@ -78,38 +79,38 @@ def _installed_with(
 
 
 def tools(
-    candidates: Candidates, pinning: Pinning, image: list[Package], data: dict, kind: str
+    candidates: Candidates, pinning: Pinning, image: list[Package], wanted: list[str], recorded: list[str]
 ) -> tuple[list[str], str]:
-    """Return the upstream packages installed with the tools `kind` of the `data` on the `image`, or why they cannot be,
-    or are not those to lock.
+    """Return the upstream packages installed with the tools `wanted` on the `image`, or why they cannot be, or are
+    not those to lock rather than the `recorded` ones.
     """
     needed = set(pinning.needed)
-    wanted = data["runtime"]["tools"] if kind == "tools" else data[kind]
     names, error = _installed_with(candidates, pinning, image, wanted)
-    if changed := pinning.changed(names, data["recorded"][kind], image):
+    if changed := pinning.changed(names, recorded, image):
         pinning.needed = needed
         return names, changed
     return names, error
 
 
-def side_images(candidates: Candidates, pinning: Pinning, image: list[Package], data: dict) -> dict:
-    """Return the upstream packages of the side images of the `data`, installed on the `image`, but the image's, with
-    why they cannot be.
+def side_images(candidates: Candidates, pinning: Pinning, image: list[Package], data: Request, result: Answer) -> None:
+    """Put in the `result` the upstream packages of the side images of the `data`, installed on the `image`, but the
+    image's, with why they cannot be.
     """
-    result = {}
-    for kind in ("sign", "lint"):
-        if data.get(kind):
-            result[kind], result[f"{kind}_error"] = tools(candidates, pinning, image, data, kind)
-    return result
+    if sign := data.get("sign"):
+        result["sign"], result["sign_error"] = tools(candidates, pinning, image, sign, data["recorded"]["sign"])
+    if lint := data.get("lint"):
+        result["lint"], result["lint_error"] = tools(candidates, pinning, image, lint, data["recorded"]["lint"])
 
 
-def resolved(candidates: Candidates, pinning: Pinning, data: dict, kind: str, result: dict) -> list[Package]:
+def resolved(
+    candidates: Candidates, pinning: Pinning, data: Request, kind: Literal["image", "root"], result: Answer
+) -> list[Package]:
     """Return the packages of the image, or of its root, as `kind` tells, and put them in the `result`, with why they
     cannot be resolved, or are not those to lock.
     """
     needed = set(pinning.needed)
     packages = (_image if kind == "image" else _root)(candidates, pinning, data, result["errors"])
-    result[kind] = sorted(p.name for p in packages)
-    if error := pinning.changed(result[kind], data["recorded"][kind]):
+    result[kind] = names = sorted(p.name for p in packages)
+    if error := pinning.changed(names, data["recorded"][kind]):
         result["errors"][kind], pinning.needed = error, needed
     return packages

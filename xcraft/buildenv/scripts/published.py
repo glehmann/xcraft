@@ -38,7 +38,8 @@ def runtime(
         *((n, [n]) for n in sorted({*roots, *extra})),
         *((name, group) for name, group in (("install.img", installer), ("ISO", iso)) if group),
     ]
-    needed, resolved = set(), {}
+    needed: set[str] = set()
+    resolved: dict[str, tuple[list[Package], list[str]]] = {}
     for name, group in groups:
         try:
             installed = transactions.installed(
@@ -56,7 +57,7 @@ def runtime(
 
 def sets(
     candidates: Candidates, groups: dict[str, tuple[list[Package], list[str]]], extra: list[str]
-) -> tuple[dict[str, list[str]], dict[str, dict]]:
+) -> tuple[dict[str, list[str]], dict[str, dict[str, list[str]]]]:
     """Return the packages of the sets of the ISO, from the `groups` of the runtime, and why each package of the
     published sets is there: base, of all the groups, of ours, the `extra` upstream packages, and of the ISO, and iso
     and install.img.

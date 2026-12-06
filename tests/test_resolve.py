@@ -7,6 +7,7 @@ import hashlib
 import json
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -14,6 +15,9 @@ from tests import TOYS, config
 from xcraft.buildenv.container import run_natively
 from xcraft.buildenv.scripts.metadata import canonical, entry, primary, versioned_names, write_repo
 from xcraft.project import Project
+
+if TYPE_CHECKING:
+    from xcraft.buildenv.scripts.request import Binary
 
 RPM, COMMON = "{http://linux.duke.edu/metadata/rpm}", "{http://linux.duke.edu/metadata/common}"
 
@@ -40,7 +44,7 @@ def should_write_dependencies_as_repository_entries(dep: str, attributes: dict[s
 
 
 def should_write_the_repository_metadata_of_our_packages(tmp_path: Path) -> None:
-    binary = {
+    binary: Binary = {
         "name": "xen-libs", "evr": "4.17.6-1.xcpng8.99", "arch": "x86_64", "package": "xen",
         "provides": ["xen-libs = 4.17.6-1.xcpng8.99"], "requires": ["glibc", "lzo"], "recommends": [],
         "supplements": [], "conflicts": ["xen-dom0-libs"], "obsoletes": ["xen-libs-compat < 4.17"],

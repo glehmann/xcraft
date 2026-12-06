@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
     from candidates import Candidates
     from dnf.package import Package
+    from request import Answer, Pinned, Request
 
 
 def _named(package: Package) -> set[str]:
@@ -81,11 +82,11 @@ class Pinning:
             f"{' '.join(sources)} pins them again"
         )
 
-    def _packages(self) -> dict[str, dict]:
+    def _packages(self) -> dict[str, Pinned]:
         """Return the binary packages of the locked source packages: those chosen, and the latest of each other name.
         Exit when the lock cannot pin them.
         """
-        packages = {
+        packages: dict[str, Pinned] = {
             name: {"evr": p.evr, "arch": p.arch, "source": source, "repo": p.reponame, "sha256": _sha256(p)}
             for name, p in {**self.candidates.binaries, **self.chosen}.items()
             if (source := self.candidates.canonical(p.sourcerpm)[0]) in self.locked
@@ -97,7 +98,7 @@ class Pinning:
             sys.exit(f"{problem}: {', '.join(sorted(self.conflicts))}")
         return packages
 
-    def _unsigned(self, unchecked: list[str], packages: dict[str, dict]) -> list[str]:
+    def _unsigned(self, unchecked: list[str], packages: dict[str, Pinned]) -> list[str]:
         """Return the locked binary `packages` the `unchecked` repositories have, of the same checksums."""
         if not unchecked:
             return []
@@ -105,11 +106,10 @@ class Pinning:
         same = {(p.name, p.evr, p.arch, p.chksum[1].hex()) for p in found if p.chksum}
         return sorted(name for name, p in packages.items() if (name, p["evr"], p["arch"], p["sha256"]) in same)
 
-    def output(self, data: dict) -> dict:
-        """Return what the lock gets, as resolve.py writes it, for the request `data`: the binary ``packages`` of the
-        locked source packages, those of them not signed, ``unsigned``, those ``republished``, the ``unlocked`` source
-        packages needed, and the ``versions`` of those and of those `data` asks for, with the ``repos`` of their binary
-        packages.
+    def answer(self, data: Request, result: Answer) -> None:
+        """Put in the `result` what the lock gets, for the request `data`: the binary ``packages`` of the locked source
+        packages, those of them not signed, ``unsigned``, those ``republished``, the ``unlocked`` source packages
+        needed, and the ``versions`` of those and of those `data` asks for, with the ``repos`` of their binary packages.
         """
         candidates = self.candidates
         packages = self._packages()
@@ -119,11 +119,6 @@ class Pinning:
             for s in {*unlocked, *data["versions"]}
             if s in candidates.versions
         }
-        return {
-            "packages": packages,
-            "unsigned": self._unsigned(data.get("unchecked", []), packages),
-            "republished": sorted(candidates.republished),
-            "unlocked": unlocked,
-            "versions": versions,
-            "repos": {s: sorted(candidates.repos[s]) for s in versions},
-        }
+        result["packages"], result["unsigned"] = packages, self._unsigned(data.get("unchecked", []), packages)
+        result["republished"], result["unlocked"] = sorted(candidates.republished), unlocked
+        result["versions"], result["repos"] = versions, {s: sorted(candidates.repos[s]) for s in versions}

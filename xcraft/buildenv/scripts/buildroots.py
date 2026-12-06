@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from candidates import Candidates
     from dnf.package import Package
     from pinning import Pinning
+    from request import Answer, Build, Request
 
 CCACHE_COMPILERS = ["gcc", "clang"]
 """The compilers ccache wraps, which the build roots having them get ccache with, see build.sh: g++ needs gcc, and
@@ -21,7 +22,7 @@ clang++ is clang's."""
 
 
 def buildroot(
-    candidates: Candidates, pinning: Pinning, root: list[Package], build: dict, swappable: set[str]
+    candidates: Candidates, pinning: Pinning, root: list[Package], build: Build, swappable: set[str]
 ) -> tuple[list[Package], set[str]]:
     """Return the build root of the `build` of a package of ours, on the `root` of the image, installed, see
     transactions.load_root(), like build.sh, with ours rather than the upstream packages of their names, of the root
@@ -36,7 +37,7 @@ def buildroot(
     allowed = set(build["allowed"])
     # those of ours replacing the root's, like kernel-headers, in the builds of the packages needing them
     packages = [candidates.ours[p.name] for p in root if p.name in allowed]
-    deps, swapped, kept = list(build["buildrequires"]), set(), set()
+    deps, swapped, kept = list(build["buildrequires"]), set[str](), set[str]()
     root = installed(packages, deps, allowed)
     while True:
         # like build.sh, ccache with the compilers it wraps
@@ -60,7 +61,7 @@ def buildroot(
 
 
 def resolved(
-    candidates: Candidates, pinning: Pinning, data: dict, root: list[Package], result: dict
+    candidates: Candidates, pinning: Pinning, data: Request, root: list[Package], result: Answer
 ) -> dict[str, list[Package]]:
     """Return the packages of the build roots, on the `root` of the image, installed, see transactions.load_root():
     those resolved after see it too. Put them in the `result`, with why they cannot be resolved, or are not those to
@@ -73,7 +74,7 @@ def resolved(
     owners = {b["name"]: b["package"] for b in data["ours"]}
     # the packages of ours each build may get: those of its dependencies, built before it
     needed = {name: {owners[b] for b in build["allowed"] if b in owners} for name, build in data["builds"].items()}
-    roots = {}  # the packages of the build roots, for why
+    roots: dict[str, list[Package]] = {}  # the packages of the build roots, for why
     for name, build in data["builds"].items():
         # ours of other packages than those needing it
         swappable = {b for b, owner in owners.items() if owner != name and name not in needed.get(owner, set())}

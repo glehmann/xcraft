@@ -14,6 +14,8 @@ from xml.sax.saxutils import quoteattr
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from request import Binary
+
 OPS = {"<": "LT", "<=": "LE", "=": "EQ", ">=": "GE", ">": "GT"}
 OURS = ["xcraft-ours", "@commandline"]
 """The repositories of our packages: written from the specs, and built."""
@@ -43,7 +45,7 @@ def entry(dep: str) -> str:
     return f"<rpm:entry name={quoteattr(name)}{attrs}/>"
 
 
-def primary(ours: list[dict]) -> bytes:
+def primary(ours: list[Binary]) -> bytes:
     """Return the primary metadata of a repository of our binary packages `ours`, without the packages."""
     packages = []
     for b in ours:
@@ -68,7 +70,7 @@ def primary(ours: list[dict]) -> bytes:
     ).encode()
 
 
-def write_repo(path: Path, ours: list[dict]) -> None:
+def write_repo(path: Path, ours: list[Binary]) -> None:
     """Write in `path` the metadata of a repository of our binary packages `ours`, without the packages."""
     metadata = primary(ours)
     compressed = gzip.compress(metadata, mtime=0)

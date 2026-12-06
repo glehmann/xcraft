@@ -6,7 +6,7 @@ roots. Nothing is installed: dnf only resolves, against the metadata of the repo
 the locked versions of their sources only, and a repository of our binary packages, written from their specs; the build
 roots on the root, installed, the last.
 
-The input has:
+The input, a Request of request.py, has:
 - ``arch``, ``suffixes``, the release suffixes of the rebuilds for an architecture, ``sources``, the locked version of
   each upstream source package, ``pins``, the version, architecture and SHA-256 of the pinned binary packages, the only
   ones of their names, versions and architectures resolved when a repository has them, ``unchecked``, the repositories
@@ -23,15 +23,15 @@ The input has:
   ``installer``'s, the ``iso`` packages of the repository of the ISO, and the ``tools`` making the ISO;
 - ``sign`` and ``lint``, the packages of the side images, the signing and lint images, installed on the image.
 
-The output has the locked binary ``packages``, those of them the ``unchecked`` repositories have, ``unsigned``, the
-``image``, the ``root``, the upstream ``buildroots``, on the root, and the ``ours`` binary packages of each build root,
-the ``requires`` and
-``provides`` of the recorded binary packages, the ``errors``, by package, ``image`` for the image, the upstream packages
-of the ``runtime``, with its ``runtime_errors``, and of the ``tools``, besides the image's, with their ``tools_error``,
-those of ``sign`` and ``lint`` likewise, with their ``sign_error`` and ``lint_error``, the ``unlocked`` source
-packages needed, the ``versions`` of those and of the given ones, oldest first, with the ``repos`` of their binary
-packages, the packages of the ``sets`` of the ISO, ``iso`` and ``install.img``, and ``why`` each package is in each
-set, see why.py, and the seconds of its phases, its ``timings``, for xcraft.timings.
+The output, an Answer of request.py, has the locked binary ``packages``, those of them the ``unchecked`` repositories
+have, ``unsigned``, the ``image``, the ``root``, the upstream ``buildroots``, on the root, and the ``ours`` binary
+packages of each build root, the ``requires`` and ``provides`` of the recorded binary packages, the ``errors``, by
+package, ``image`` for the image, the upstream packages of the ``runtime``, with its ``runtime_errors``, and of the
+``tools``, besides the image's, with their ``tools_error``, those of ``sign`` and ``lint`` likewise, with their
+``sign_error`` and ``lint_error``, the ``unlocked`` source packages needed, the ``versions`` of those and of the given
+ones, oldest first, with the ``repos`` of their binary packages, the packages of the ``sets`` of the ISO, ``iso`` and
+``install.img``, and ``why`` each package is in each set, see why.py, and the seconds of its phases, its ``timings``,
+for xcraft.timings.
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ import json
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 # dnf, and the modules of resolve.py, next to it in /xcraft
 import buildroots
@@ -51,11 +52,14 @@ import why
 from candidates import Candidates
 from pinning import Pinning
 
+if TYPE_CHECKING:
+    from request import Answer, Request
+
 
 def main() -> None:
     """Resolve the input of the command line into its output."""
     timings, last = {}, time.monotonic()
-    data = json.loads(Path(sys.argv[1]).read_text())
+    data = cast("Request", json.loads(Path(sys.argv[1]).read_text()))  # written by xcraft
 
     def lap(phase: str) -> None:
         nonlocal last
@@ -65,10 +69,13 @@ def main() -> None:
     candidates = Candidates(data)
     pinning = Pinning(candidates, data["sources"])
     lap("loading the repositories")
-    result: dict = {"buildroots": {}, "ours": {}, "errors": {}, "requires": {}, "provides": {}, "runtime_errors": {}}
+    result: Answer = {
+        "image": [], "root": [], "buildroots": {}, "ours": {}, "errors": {}, "requires": {}, "provides": {},
+        "runtime_errors": {}, "why": {},
+    }  # fmt: skip
     image = images.resolved(candidates, pinning, data, "image", result)
     if "image" not in result["errors"]:
-        result |= images.side_images(candidates, pinning, image, data)
+        images.side_images(candidates, pinning, image, data, result)
     lap("the image and its side images")
     root = images.resolved(candidates, pinning, data, "root", result)
     lap("the root")
@@ -80,17 +87,19 @@ def main() -> None:
         except dnf.exceptions.Error as e:
             result["errors"][name] = str(e)
     lap("what rpm generated")
-    result["why"] = {}
     if runtime := data.get("runtime"):
         needed = set(pinning.needed)
-        result["runtime"], groups = published.runtime(
+        names, groups = published.runtime(
             candidates, pinning, runtime["extra"], runtime["installer"], runtime["iso"], result["runtime_errors"]
         )
-        if error := pinning.changed(result["runtime"], data["recorded"]["runtime"]):
+        result["runtime"] = names
+        if error := pinning.changed(names, data["recorded"]["runtime"]):
             result["runtime_errors"]["the published packages"], pinning.needed = error, needed
         result["sets"], result["why"] = published.sets(candidates, groups, runtime["extra"])
         if runtime["tools"]:
-            result["tools"], result["tools_error"] = images.tools(candidates, pinning, image, data, "tools")
+            result["tools"], result["tools_error"] = images.tools(
+                candidates, pinning, image, runtime["tools"], data["recorded"]["tools"]
+            )
     lap("what is published")
     # last: on the root installed
     roots = buildroots.resolved(candidates, pinning, data, root, result) if data["builds"] else {}
@@ -98,7 +107,7 @@ def main() -> None:
     if roots:
         result["why"] |= why.of_build_roots(candidates, data, root, roots)
     lap("why the builds need their packages")
-    result |= pinning.output(data)
+    pinning.answer(data, result)
     lap("the packages and their versions")
     result["timings"] = timings
     Path(sys.argv[2]).write_text(json.dumps(result))

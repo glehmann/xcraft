@@ -215,7 +215,9 @@ def _rpmdb(project: Project, pins: dict[str, Pin]) -> Path:
     return rpmdb
 
 
-def _run(project: Project, data: dict, *, show: str, rpms: Sequence[Path] = (), quiet: bool = False) -> Resolved:
+def _run(
+    project: Project, data: dict[str, object], *, show: str, rpms: Sequence[Path] = (), quiet: bool = False
+) -> Resolved:
     """Return what resolve.py resolves from `data` for the platform of `project`, with the built `rpms`, in the cache,
     and the extra upstream RPMs, showing `show` unless `quiet`. Those of the platforms can run at the same time.
     """
@@ -255,7 +257,7 @@ def _run(project: Project, data: dict, *, show: str, rpms: Sequence[Path] = (), 
 
 _resolved: dict[Path, Resolved] = {}
 """The cached resolutions read by this command, by file."""
-_keys: dict[Path, tuple[Project, dict]] = {}
+_keys: dict[Path, tuple[Project, dict[str, object]]] = {}
 """What the cached resolutions read by this process are resolved from, by file, for _rekey()."""
 
 
@@ -288,7 +290,7 @@ def _contents(project: Project) -> dict[str, list[str]]:
     return {name: [pin.evr, pin.arch, pin.sha256] for name, pin in pins.items() if pin.source not in repinned}
 
 
-def _recorded(project: Project) -> dict:
+def _recorded(project: Project) -> dict[str, object]:
     """Return the upstream packages the lock records for the architecture of the project, for resolve.py: those of
     what it resolves from pinned packages published again, see Resolved.republished.
     """
@@ -297,7 +299,7 @@ def _recorded(project: Project) -> dict:
     return {**recorded, "tools": lock.iso.get(arch, []), "buildroots": lock.roots.of(arch)}
 
 
-def _cache(project: Project, data: dict) -> Path:
+def _cache(project: Project, data: dict[str, object]) -> Path:
     """Return the cache of what resolve.py resolves from `data`, by its key: the resolver, the repositories, the
     request, with the base image by reference rather than its packages, which _run() reads, the extra upstream
     RPMs, which _run() gives it, like the build keys: by their URLs, and the pinned packages, whose contents _run()
@@ -381,7 +383,7 @@ def push_resolutions(project: Project, storage: Remote, *, signer: Signer | None
     )
 
 
-def _cached(project: Project, data: dict, *, show: str, quiet: bool = False) -> Resolved:
+def _cached(project: Project, data: dict[str, object], *, show: str, quiet: bool = False) -> Resolved:
     """Return what resolve.py resolves from `data`, from the cache when it was resolved from the same before, here or
     by CI.
     """
@@ -429,7 +431,7 @@ def _stale(resolved: Resolved) -> bool:
     )
 
 
-def _image_data(project: Project) -> dict:
+def _image_data(project: Project) -> dict[str, object]:
     config = project.config
     return {
         "arch": project.arch,
@@ -555,7 +557,7 @@ def _locked(resolved: Resolved) -> Resolved:
     return resolved
 
 
-def _image_request(project: Project) -> dict:
+def _image_request(project: Project) -> dict[str, object]:
     # with the packages of the side images, over it
     return {**_image_data(project), **SIDE_IMAGES}
 
@@ -577,7 +579,7 @@ def resolve_image(project: Project) -> Resolved:
     return resolved
 
 
-def _ours(project: Project) -> list[dict]:
+def _ours(project: Project) -> list[dict[str, object]]:
     """Return our binary packages, for the repository of resolve.py."""
     return [
         {**binary.model_dump(), "package": name}
@@ -586,7 +588,7 @@ def _ours(project: Project) -> list[dict]:
     ]
 
 
-def _roots_data(project: Project) -> dict:
+def _roots_data(project: Project) -> dict[str, object]:
     packages, deps = project.packages, project.spec_deps
     builds = {
         name: {
@@ -616,7 +618,7 @@ def _roots(project: Project) -> Resolved:
     return _cached(project, data, show=show)
 
 
-def _together(platforms: list[Project], data: dict[str, dict], what: str) -> None:
+def _together(platforms: list[Project], data: dict[str, dict[str, object]], what: str) -> None:
     """Resolve the `data` of the `platforms`, by architecture, not cached yet, at the same time, each in its own
     container, under one activity showing `what` they are: they take as long as one of them, rather than as long as
     all, see prepare(). A single one is left to its own activity.

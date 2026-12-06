@@ -12,10 +12,11 @@ if TYPE_CHECKING:
     from candidates import Candidates
     from dnf.package import Package
     from pinning import Pinning
+    from request import Declared
 
 
 def dependencies(
-    candidates: Candidates, pinning: Pinning, root: list[Package], name: str, declared: dict, wanted: list[str]
+    candidates: Candidates, pinning: Pinning, root: list[Package], name: str, declared: Declared, wanted: list[str]
 ) -> tuple[list[str], list[str]]:
     """Return the packages the generated requirements of the built package `name` resolve to, on the `root`, with its
     packages too, which the published repositories need, and its generated capabilities and files the specs require,

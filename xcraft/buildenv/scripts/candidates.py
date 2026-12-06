@@ -15,6 +15,7 @@ from metadata import OURS, canonical, write_repo  # next to it, in /xcraft
 
 if TYPE_CHECKING:
     from dnf.package import Package
+    from request import Request
 
 
 class Candidates:
@@ -23,7 +24,7 @@ class Candidates:
     `built`, and the available `versions` of each upstream source package, with the `repos` of their binary packages.
     """
 
-    def __init__(self, data: dict) -> None:
+    def __init__(self, data: Request) -> None:
         """Load the repositories, with the upstream packages of the other versions excluded."""
         self.suffixes = data["suffixes"]
         base = self.base = dnf.Base()

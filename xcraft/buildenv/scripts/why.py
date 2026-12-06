@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from candidates import Candidates
     from dnf.package import Package
     from dnf.query import Query
+    from request import Request
 
 
 def _providers(query: Query, dep: str) -> list[Package]:
@@ -61,8 +62,8 @@ def reasons(
 
 
 def of_build_roots(
-    candidates: Candidates, data: dict, root: list[Package], roots: dict[str, list[Package]]
-) -> dict[str, dict]:
+    candidates: Candidates, data: Request, root: list[Package], roots: dict[str, list[Package]]
+) -> dict[str, dict[str, list[str]]]:
     """Return why each package of the `root` of the image and of the build `roots`, by package of ours, is there, as
     the set build.
     """
