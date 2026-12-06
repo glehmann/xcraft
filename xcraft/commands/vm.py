@@ -7,7 +7,7 @@ import json
 import shutil
 import time
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 from rich.text import Text
@@ -16,6 +16,9 @@ from xcraft import display, process
 from xcraft.commands import Arch, subcommand_defaults
 from xcraft.machines import vm
 from xcraft.project import Project, ProjectNotFoundError
+
+if TYPE_CHECKING:
+    from pydantic import JsonValue
 
 app = typer.Typer(name="vm", help="Inspect and control a local installer VM.", no_args_is_help=True)
 
@@ -177,18 +180,54 @@ def ssh_copy_id(
     process.run(["ssh-copy-id", "-f", *keys, *vm.ssh_options(port), vm.SSH_DESTINATION])
 
 
+def _show_status(root: Path, session: vm.Session, qemu: JsonValue) -> None:
+    """Show the state of the VM of `root`, launched as `session`, with the answer of QEMU to query-status, None when
+    stopped: whether it runs, what it boots, its machine and how to log in.
+    """
+    state = Text("stopped", "bold") if qemu is None else Text("running", "bold green")
+    if isinstance(qemu, dict) and qemu.get("status") not in {None, "running"}:
+        state.append(f" ({qemu['status']})", "yellow")  # like paused
+    rows = [("state", state), ("session", Text(str(root)))]
+    rows.append(("boots", Text(f"the ISO {session.iso}" if session.iso else f"the disk {session.disk}")))
+    if launch := session.launch:
+        firmware = "UEFI" if launch.ovmf else "BIOS"
+        rows.append((
+            "machine",
+            Text(f"{launch.arch}, {launch.cpus} vCPUs, {launch.memory} MiB, {firmware}, {launch.accel}, "
+                 f"disk on {vm.disk_bus(launch)}"),
+        ))  # fmt: skip
+    ssh = f"ssh -p {session.ssh_port} {vm.SSH_DESTINATION}" if session.ssh_port else ""
+    rows.append(("ssh", Text(ssh, display.COMMAND) if ssh else Text("disabled")))
+    width = max(len(name) for name, _ in rows)
+    for name, value in rows:
+        display.console.print(Text.assemble((f"{name:<{width}}  ", "dim"), value))
+
+
 @app.command()
-def status(arch: Arch = None, vm_dir: VmDir = None) -> None:
-    """Print launch details and current QEMU status as JSON."""
+def status(
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print the launch details and the status of QEMU as JSON.")
+    ] = False,
+    arch: Arch = None,
+    vm_dir: VmDir = None,
+) -> None:
+    """Show whether the VM runs, what it boots, its machine and how to log in, or its launch details and QEMU status
+    as JSON.
+    """
     root = directory(arch, vm_dir)
     session = vm.Session.model_validate_json((root / "session.json").read_text())
-    state = session.model_dump(mode="json")
-    state["directory"] = str(root)
-    state["status"] = "stopped"
+    qemu: JsonValue = None
     if vm.running(root):
         with vm.Monitor(root) as monitor:
-            state["qemu"] = monitor.execute("query-status")
-        state["status"] = "running"
+            qemu = monitor.execute("query-status")
+    if not json_output:
+        _show_status(root, session, qemu)
+        return
+    state = session.model_dump(mode="json")
+    state["directory"] = str(root)
+    state["status"] = "stopped" if qemu is None else "running"
+    if qemu is not None:
+        state["qemu"] = qemu
     typer.echo(json.dumps(state, indent=2))
 
 

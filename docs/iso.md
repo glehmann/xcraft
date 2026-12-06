@@ -152,7 +152,7 @@ launch archives the previous transcripts. A second launch in a running session i
 
 ```sh
 xcraft boot --background --iso /path/to/image.iso
-xcraft vm status                       # JSON launch details and live QEMU status
+xcraft vm status                       # whether it runs, what it boots, its machine and SSH; --json for all
 xcraft vm console --wait 'Select Keymap' --timeout 90
 xcraft vm text --escape '\t\r'         # serial input, interpreting backslash escapes
 xcraft vm text --enter 'some text'     # literal UTF-8 followed by Enter

@@ -55,6 +55,11 @@ class Launch(BaseModel):
     """The controller of the disk, or None for the default of the architecture, see DISK_BUSES."""
 
 
+def disk_bus(launch: Launch) -> DiskBus:
+    """Return the controller of the disk of the VM `launch`: its own, or the default of its architecture."""
+    return launch.disk_bus or ("scsi" if qemu_arch(launch.arch) == "aarch64" else "sata")
+
+
 class Reply(BaseModel):
     """A QMP response; asynchronous events have neither result nor error."""
 
@@ -492,15 +497,15 @@ def qemu_command(
             "-device", "virtio-gpu-pci,xres=1024,yres=768",
             "-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-tablet",
         ]  # fmt: skip
-        bus, panic = launch.disk_bus or "scsi", "pvpanic-pci"
+        panic = "pvpanic-pci"
     else:
         # OVMF exposes modes that fit in VRAM; limit it so the installer cannot select a huge framebuffer.
         machine = [
             "-machine", "q35", "-vga", "std", "-global", "VGA.xres=1024", "-global", "VGA.yres=768",
             "-global", "VGA.vgamem_mb=4",
         ]  # fmt: skip
-        bus, panic = launch.disk_bus or "sata", "pvpanic"
-        if bus == "scsi":
+        panic = "pvpanic"
+        if disk_bus(launch) == "scsi":
             machine += ["-device", "virtio-scsi-pci,id=scsi"]
     # the installer's log, by a console dom0 drives itself, much faster than the serial console of Xen
     log = [
@@ -515,7 +520,7 @@ def qemu_command(
         "-smp", str(launch.cpus), "-m", str(launch.memory),
         # the flushes of the guest ignored: a crash of the host may lose the disk of the VM, which a test makes again
         "-drive", f"file={str(disk).replace(',', ',,')},format=qcow2,if=none,id=disk,cache=unsafe",
-        "-device", f"{DISK_BUSES[bus]},bootindex={1 if iso else 0}", "-nic", network,
+        "-device", f"{DISK_BUSES[disk_bus(launch)]},bootindex={1 if iso else 0}", "-nic", network,
         *log,
         # QEMU's monitors take one connection at a time: the events have their own, see launch()
         *(["-qmp", _EVENTS] if events else []), "-qmp", "unix:qmp.sock,server=on,wait=off", "-monitor", "none",

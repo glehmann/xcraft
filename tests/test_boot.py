@@ -465,13 +465,20 @@ def should_control_a_background_vm_and_collect_its_logs(unprepared_root: Path, t
     assert started.returncode == 0, started.stdout + started.stderr
     try:
         status = subprocess.run(
-            [sys.executable, "-m", "xcraft", "vm", "--vm-dir", str(directory), "status"],
+            [sys.executable, "-m", "xcraft", "vm", "--vm-dir", str(directory), "status", "--json"],
             capture_output=True,
             text=True,
             check=True,
             timeout=20,
         )
         assert json.loads(status.stdout)["status"] == "running"
+        # for people: whether it runs, what it boots and how to log in, without the command of QEMU
+        result, output = control("status")
+        assert result == 0, output
+        lines = output.splitlines()
+        assert lines[0].split() == ["state", "running"]
+        assert lines[2].split()[:3] == ["boots", "the", "disk"]
+        assert "qemu-system" not in output
         result, output = control("console", "--wait", "READY", "--timeout", "10")
         assert result == 0, output
         assert "READY" in output
@@ -503,9 +510,10 @@ def should_control_a_background_vm_and_collect_its_logs(unprepared_root: Path, t
         assert list(directory.glob("timeout-*/console.txt"))
     finally:
         stop_vm(directory)
-    result, output = control("status")
+    result, output = control("status", "--json")
     assert result == 0, output
     assert json.loads(output)["status"] == "stopped"
+    assert control("status")[1].splitlines()[0].split() == ["state", "stopped"]
     with (directory / "launch.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         failed = subprocess.run(start, capture_output=True, text=True, check=False, timeout=20)
