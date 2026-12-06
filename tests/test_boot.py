@@ -299,6 +299,7 @@ def should_boot_aarch64_vms_on_the_virt_machine_with_uefi(tmp_path: Path) -> Non
     assert cmd[cmd.index("-cpu") + 1] == "neoverse-n1"
     assert "scsi-hd,drive=disk,bus=scsi.0,bootindex=1" in cmd
     assert "scsi-cd,drive=cdrom,bus=scsi.0,bootindex=0" in cmd
+    assert cmd[cmd.index("-drive") + 1].endswith(",cache=unsafe")  # the flushes of the guest ignored
     assert cmd[cmd.index("-nic") + 1].startswith("user,model=virtio-net-pci,hostfwd=")
     assert "pvpanic-pci" in cmd
     assert "-vga" not in cmd

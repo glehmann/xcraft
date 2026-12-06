@@ -513,7 +513,8 @@ def qemu_command(
         # cores, like PMMIR_EL1, without emulating them, which panics dom0
         "-cpu", "host" if accel == "kvm" else "neoverse-n1" if launch.arch == "aarch64" else "max",
         "-smp", str(launch.cpus), "-m", str(launch.memory),
-        "-drive", f"file={str(disk).replace(',', ',,')},format=qcow2,if=none,id=disk",
+        # the flushes of the guest ignored: a crash of the host may lose the disk of the VM, which a test makes again
+        "-drive", f"file={str(disk).replace(',', ',,')},format=qcow2,if=none,id=disk,cache=unsafe",
         "-device", f"{DISK_BUSES[bus]},bootindex={1 if iso else 0}", "-nic", network,
         *log,
         # QEMU's monitors take one connection at a time: the events have their own, see launch()

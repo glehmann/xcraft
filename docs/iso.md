@@ -67,7 +67,8 @@ repositories' RPM contents and checker environment. Changed packages, keys or ve
 
 `xcraft boot` reuses or downloads the ISO matching the checkout, building it on a cache miss, and
 boots it in QEMU/KVM. It currently supports x86_64 and x86_64_v2, with UEFI boot, 8 GiB of RAM, four virtual CPUs,
-and an 80 GiB sparse qcow2 disk in `.xcraft/vm/<arch>/disk.qcow2`.
+and an 80 GiB sparse qcow2 disk in `.xcraft/vm/<arch>/disk.qcow2`. QEMU ignores the flushes of the guest to the
+disk, which makes the installation faster, but a crash of the host may lose it.
 
 ```bash
 xcraft patchset /path/to/host-installer --package host-installer --base <ref>
