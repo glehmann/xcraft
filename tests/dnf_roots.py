@@ -75,11 +75,12 @@ def installed(root: str, allowed: list[str], replace: list[str], srpm: str, unpi
 
 def resolved(data: dict) -> dict[str, list[str] | str]:
     """Return the build roots of `data` resolve.py resolves, by build, or their errors."""
-    resolver = resolve.Resolver(data)
+    candidates = resolve.Candidates(data)
+    pinning = resolve.Pinning(candidates, data["sources"])
     result = {"errors": {}, "buildroots": {}, "ours": {}}
-    root = resolver.root(result["errors"])
+    root = resolve._root(candidates, pinning, data, result["errors"])
     result["root"] = sorted(p.name for p in root)
-    roots = resolve._build_roots(resolver, data, root, result)
+    roots = resolve._build_roots(candidates, pinning, data, root, result)
     return {n: sorted(str(p) for p in roots[n]) if n in roots else result["errors"][n] for n in data["builds"]}
 
 

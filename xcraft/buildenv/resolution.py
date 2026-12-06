@@ -57,7 +57,7 @@ if TYPE_CHECKING:
     from xcraft.project import Project, Remote
     from xcraft.signing import Signer
 
-RESOLVER = [BUILDENV / name for name in ("resolve.py", "metadata.py")]
+RESOLVER = [BUILDENV / name for name in ("resolve.py", "metadata.py", "candidates.py", "pinning.py", "transactions.py")]
 """The files of the resolver, resolve.py and the modules it imports, which what it resolves depends on."""
 ISO_TOOLS = ["dosfstools", "kmod", "mtools", "xorriso"]
 """The packages of the tools making the ISO, which the image does not have, on all the architectures: kmod for the
