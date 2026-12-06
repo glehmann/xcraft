@@ -12,8 +12,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, "/xcraft")
+import buildroots  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 import dnf  # pyright: ignore[reportMissingImports]
 import resolve  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+from candidates import Candidates  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
+from pinning import Pinning  # ty: ignore[import-not-found]  # pyright: ignore[reportMissingImports]
 
 ROOT = ["toyrec", "toyrepl", "toyrv"]
 
@@ -75,12 +78,12 @@ def installed(root: str, allowed: list[str], replace: list[str], srpm: str, unpi
 
 def resolved(data: dict) -> dict[str, list[str] | str]:
     """Return the build roots of `data` resolve.py resolves, by build, or their errors."""
-    candidates = resolve.Candidates(data)
-    pinning = resolve.Pinning(candidates, data["sources"])
+    candidates = Candidates(data)
+    pinning = Pinning(candidates, data["sources"])
     result = {"errors": {}, "buildroots": {}, "ours": {}}
     root = resolve._root(candidates, pinning, data, result["errors"])
     result["root"] = sorted(p.name for p in root)
-    roots = resolve._build_roots(candidates, pinning, data, root, result)
+    roots = buildroots.resolved(candidates, pinning, data, root, result)
     return {n: sorted(str(p) for p in roots[n]) if n in roots else result["errors"][n] for n in data["builds"]}
 
 

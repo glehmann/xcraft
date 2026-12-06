@@ -42,9 +42,10 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import buildroots  # next to it, in /xcraft, like those below
 import dnf
 import hawkey
-import transactions  # next to it, in /xcraft, like those below
+import transactions
 from candidates import Candidates
 from metadata import OURS
 from pinning import Pinning
@@ -52,10 +53,6 @@ from pinning import Pinning
 if TYPE_CHECKING:
     from dnf.package import Package
     from dnf.query import Query
-
-CCACHE_COMPILERS = ["gcc", "clang"]
-"""The compilers ccache wraps, which the build roots having them get ccache with, see build.sh: g++ needs gcc, and
-clang++ is clang's."""
 
 
 def _providers(query: Query, dep: str) -> list[Package]:
@@ -107,45 +104,6 @@ def _root(candidates: Candidates, pinning: Pinning, data: dict, errors: dict[str
     without those of the base image, without weak dependencies, and without ours.
     """
     return _installed(candidates, pinning, data["root"], "root", errors)
-
-
-def _buildroot(
-    candidates: Candidates, pinning: Pinning, root: list[Package], build: dict, swappable: set[str]
-) -> tuple[list[Package], set[str]]:
-    """Return the build root of the `build` of a package of ours, on the `root` of the image, installed, see
-    transactions.load_root(), like build.sh, with ours rather than the upstream packages of their names, of the root
-    or of the build root, but those of ours not `swappable`, which need the package; and the upstream packages of the
-    build root ours replaced.
-    """
-
-    def installed(packages: list[Package], deps: list[str], allowed: set[str]) -> list[Package]:
-        pinning.need(installed := transactions.installed_on_root(candidates, packages, deps, allowed))
-        return installed
-
-    allowed = set(build["allowed"])
-    # those of ours replacing the root's, like kernel-headers, in the builds of the packages needing them
-    packages = [candidates.ours[p.name] for p in root if p.name in allowed]
-    deps, swapped, kept = list(build["buildrequires"]), set(), set()
-    root = installed(packages, deps, allowed)
-    while True:
-        # like build.sh, ccache with the compilers it wraps
-        if {p.name for p in root} & set(CCACHE_COMPILERS) and "ccache" not in deps:
-            deps.append("ccache")
-            root = installed(packages, deps, allowed)
-            continue
-        # those of ours replacing the upstream ones the build root comes with, like kernel-headers with gcc
-        if not (new := {p.name for p in root if p.reponame not in OURS and p.name in swappable} - allowed - kept):
-            return root, swapped
-        more = [*packages, *(candidates.ours[n] for n in sorted(new))]
-        replaced = [p for p in root if p.name in new]
-        try:
-            root = installed(more, deps, allowed | new)
-        except dnf.exceptions.Error:
-            # those ours cannot replace yet, like for a file they are not known to have: see checks.resolved_root()
-            kept |= new
-            continue
-        pinning.choose(replaced)  # pinned too
-        allowed, swapped, packages = allowed | new, swapped | new, more
 
 
 def _runtime(
@@ -336,52 +294,6 @@ def _base(candidates: Candidates, pinning: Pinning, data: dict, kind: str, resul
     return packages
 
 
-def _build_roots(
-    candidates: Candidates, pinning: Pinning, data: dict, root: list[Package], result: dict
-) -> dict[str, list[Package]]:
-    """Return the packages of the build roots, on the `root` of the image, installed, see transactions.load_root():
-    those resolved after see it too. Put them in the `result`, with why they cannot be resolved, or are not those to
-    lock.
-    """
-    if "root" in result["errors"] or not data.get("rpmdb"):
-        result["errors"] |= dict.fromkeys(data["builds"], "the root of the image cannot be resolved")
-        return {}
-    transactions.load_root(candidates, root)
-    owners = {b["name"]: b["package"] for b in data["ours"]}
-    # the packages of ours each build may get: those of its dependencies, built before it
-    needed = {name: {owners[b] for b in build["allowed"] if b in owners} for name, build in data["builds"].items()}
-    roots = {}  # the packages of the build roots, for why
-    for name, build in data["builds"].items():
-        # ours of other packages than those needing it
-        swappable = {b for b, owner in owners.items() if owner != name and name not in needed.get(owner, set())}
-        before = set(pinning.needed)
-        try:
-            installed, swapped = _buildroot(candidates, pinning, root, build, swappable)
-        except dnf.exceptions.Error as e:
-            result["errors"][name] = str(e)
-            continue
-        upstream = {*(p.name for p in installed if p.reponame not in OURS), *swapped}
-        names = sorted(upstream - {*result["root"]})  # but the root's, as the lock has them
-        if error := pinning.changed(names, data["recorded"]["buildroots"].get(name, []), root):
-            result["errors"][name], pinning.needed = error, before
-            continue
-        final = {p.name for p in installed}
-        if removed := [p for p in root if p.name not in final]:
-            query = candidates.base.sack.query().filterm(pkg=installed)
-            by = {str(p): sorted(q.name for q in query.filter(obsoletes=[p])) for p in removed}
-            result["errors"][name] = "dnf removes packages of the root, which the lock cannot record: " + ", ".join(
-                f"{p} obsoleted by {', '.join(o)}" if o else p for p, o in sorted(by.items())
-            )
-            pinning.needed = before
-            continue
-        roots[name] = installed
-        pinning.choose(installed)
-        # with the upstream packages ours replace, like the root has those ours replace in the builds
-        result["buildroots"][name] = sorted(upstream)
-        result["ours"][name] = sorted(p.name for p in installed if p.reponame in OURS)
-    return roots
-
-
 def main() -> None:
     """Resolve the input of the command line into its output."""
     timings, last = {}, time.monotonic()
@@ -423,7 +335,7 @@ def main() -> None:
             result["tools"], result["tools_error"] = _tools(candidates, pinning, image, data, "tools")
     lap("what is published")
     roots = (
-        _build_roots(candidates, pinning, data, root, result) if data["builds"] else {}
+        buildroots.resolved(candidates, pinning, data, root, result) if data["builds"] else {}
     )  # last: on the root installed
     lap("the build roots")
     if roots:
