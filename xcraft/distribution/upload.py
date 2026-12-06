@@ -617,7 +617,7 @@ class Uploader:
         older versions too, `older_keys`, by path.
         """
         platforms = [p for p in self.project.all_platforms() if repo_file(p) in manifest]
-        keys = sorted({*_key_files(list(manifest)), *(older_keys or [])})
+        keys = sorted({*_key_files(list(manifest)), *(older_keys or ())})
         return _repo_files(platforms, self.storage, "latest", keys, keep=self.dev)
 
     def _older_keys(
