@@ -579,6 +579,7 @@ def should_tell_the_vm_commands_without_the_options_of_the_default_session(
     unprepared_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(display.console, "width", 500)  # the paths on one line
+    monkeypatch.setenv("XCRAFT_ARCH", "x86_64_v2")  # the default session, whatever the host's architecture
 
     def shown(root: Path, arch: str) -> list[str]:
         session = vm.Session(pid=0, arch=arch, disk=root / "disk.qcow2", iso=None, ssh_port=2222, command=[])

@@ -1616,8 +1616,10 @@ def should_parse_the_specs_with_the_image_pins_only(root: Path, store: Path) -> 
     # parsed again, once pinned
     shutil.rmtree(root / ".xcraft/cache/specs")
     assert xcraft("build", "--ids")[0] == 0
+    # the pins of the images of all the architectures, whose rpmdbs are made of those of their roots
     stored = {path.name for path in (store / "rpms").glob("*/*.rpm")}
-    assert stored <= {pinned.file_name(name, pins[name]) for name in lock.image[ARCH]}
+    images = {pinned.file_name(n, lock.binaries[arch][n]) for arch, names in lock.image.items() for n in names}
+    assert stored <= images
 
 
 def should_download_again_pinned_packages_damaged_in_the_store(root: Path, request: pytest.FixtureRequest) -> None:
