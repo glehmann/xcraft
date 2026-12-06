@@ -456,7 +456,8 @@ def objects(s3: S3Client, bucket: str, prefix: str, *, below: bool) -> tuple[set
         if below
         else paginator.paginate(Bucket=bucket, Prefix=prefix, Delimiter="/")
     )
-    dirs, files = set(), {}
+    dirs: set[str] = set()
+    files: dict[str, tuple[int, dt.datetime]] = {}
     for page in pages:
         # which S3 always gives, but its stubs do not require
         dirs |= {p["Prefix"].removeprefix(prefix).rstrip("/") for p in page.get("CommonPrefixes", [])}  # pyright: ignore[reportTypedDictNotRequiredAccess]

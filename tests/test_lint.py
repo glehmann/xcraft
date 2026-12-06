@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import IO
 
 import pytest
+from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter
 
 from tests import commit_base, git, xcraft
 
@@ -173,10 +174,36 @@ def should_fail_final_builds_when_the_packages_have_errors(root: Path) -> None:
     assert "no builds available; linted only the specs for: trivial" in output
 
 
-def _message(out: IO[bytes]) -> dict:
+class _Diagnostic(BaseModel):
+    model_config = ConfigDict(extra="allow")  # sent back in the context of the code actions
+    severity: int
+    code: str | int | None = None
+    range: dict[str, JsonValue]
+
+
+class _Params(BaseModel):
+    diagnostics: list[_Diagnostic] = []
+
+
+class _Action(BaseModel):
+    kind: str = ""
+    title: str
+    command: dict[str, JsonValue] = {}
+
+
+class _Message(BaseModel):
+    """A message of a language server: what the test reads of it."""
+
+    id: int | None = None
+    method: str | None = None
+    params: _Params = _Params()
+    result: JsonValue = None
+
+
+def _message(out: IO[bytes]) -> _Message:
     """Return the next message of a language server on `out`."""
     headers = dict(line.decode().strip().split(": ", 1) for line in iter(out.readline, b"\r\n"))
-    return json.loads(out.read(int(headers["Content-Length"])))
+    return _Message.model_validate_json(out.read(int(headers["Content-Length"])))
 
 
 def should_serve_the_findings_of_the_specs_to_the_editors(root: Path) -> None:
@@ -187,14 +214,14 @@ def should_serve_the_findings_of_the_specs_to_the_editors(root: Path) -> None:
     assert stdin
     assert stdout
 
-    def send(method: str, params: dict | None, id_: int = 0) -> dict:
+    def send(method: str, params: object, id_: int = 0) -> _Message:
         """Send a notification, or a request of `id_`, and return its response."""
         body = json.dumps({"jsonrpc": "2.0", "method": method, "params": params} | ({"id": id_} if id_ else {}))
         stdin.write(f"Content-Length: {len(body)}\r\n\r\n{body}".encode())
         stdin.flush()
         if not id_:
-            return {}
-        while (message := _message(stdout)).get("id") != id_:
+            return _Message()
+        while (message := _message(stdout)).id != id_:
             pass
         return message
 
@@ -203,21 +230,24 @@ def should_serve_the_findings_of_the_specs_to_the_editors(root: Path) -> None:
     document = {"uri": spec.as_uri(), "languageId": "spec", "version": 1, "text": spec.read_text()}
     send("textDocument/didOpen", {"textDocument": document})
     # the findings of xcraft lint --spec, as the spec is typed
-    while (message := _message(stdout)).get("method") != "textDocument/publishDiagnostics":
+    while (message := _message(stdout)).method != "textDocument/publishDiagnostics":
         pass
-    [diagnostic] = [d for d in message["params"]["diagnostics"] if d["severity"] == 1]  # the errors
-    assert (diagnostic["code"], diagnostic["range"]["start"]["line"]) == ("use-of-RPM_SOURCE_DIR", 15), diagnostic
+    [diagnostic] = [d for d in message.params.diagnostics if d.severity == 1]  # the errors
+    assert (diagnostic.code, diagnostic.range["start"]) == ("use-of-RPM_SOURCE_DIR", {"line": 15, "character": 0}), (
+        diagnostic
+    )
     # filtered in lint/<package>.rpmlintrc
-    params = {"textDocument": {"uri": spec.as_uri()}, "range": diagnostic["range"]}
-    actions = send("textDocument/codeAction", params | {"context": {"diagnostics": [diagnostic]}}, 2)["result"]
-    fix = next(a for a in actions if a["kind"] == "quickfix")
-    assert fix["title"] == "Suppress use-of-RPM_SOURCE_DIR in trivial.rpmlintrc", fix
-    send("workspace/executeCommand", fix["command"], 3)
+    context = {"diagnostics": [diagnostic.model_dump(mode="json", exclude_unset=True)]}
+    params = {"textDocument": {"uri": spec.as_uri()}, "range": diagnostic.range, "context": context}
+    actions = TypeAdapter(list[_Action]).validate_python(send("textDocument/codeAction", params, 2).result)
+    fix = next(a for a in actions if a.kind == "quickfix")
+    assert fix.title == "Suppress use-of-RPM_SOURCE_DIR in trivial.rpmlintrc", fix
+    send("workspace/executeCommand", fix.command, 3)
     assert 'addFilter("use-of-RPM_SOURCE_DIR")' in (root / "lint/trivial.rpmlintrc").read_text()
     # linted again, without it
-    while (message := _message(stdout)).get("method") != "textDocument/publishDiagnostics":
+    while (message := _message(stdout)).method != "textDocument/publishDiagnostics":
         pass
-    assert all(d["severity"] != 1 for d in message["params"]["diagnostics"]), message
+    assert all(d.severity != 1 for d in message.params.diagnostics), message
     send("shutdown", None, 4)
     send("exit", None)
     assert server.wait(timeout=30) == 0

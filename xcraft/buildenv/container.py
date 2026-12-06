@@ -24,6 +24,8 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
+from pydantic import TypeAdapter
+
 from xcraft import process
 from xcraft.buildenv import host, image_copy, pinned
 from xcraft.buildenv.lock import Locked, cached_lock
@@ -343,7 +345,7 @@ def _run_logged(cmd: list[str], log: Path, on_line: Callable[[str], None] | None
                 raise ContainerError(msg)
             if on_line:
                 on_line(line)
-    return proc.returncode
+    return proc.wait()
 
 
 def _podman_build(
@@ -612,7 +614,7 @@ def base_packages(project: Project) -> list[str]:
         cmd = ["podman", "run", "--rm", "--platform", native.platform, "--mount", mount, base_image(native)]
         names = process.run([*cmd, "rpm", "--root", "/base", "-qa", "--qf", "%{NAME}\\n"], capture=True).stdout.split()
         write_atomically(cache, json.dumps(sorted(set(names) - {"gpg-pubkey"})))
-    return json.loads(cache.read_text())
+    return TypeAdapter(list[str]).validate_json(cache.read_bytes())
 
 
 def run_natively(

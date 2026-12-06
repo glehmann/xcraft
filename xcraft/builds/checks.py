@@ -6,7 +6,6 @@ its spec.
 
 from __future__ import annotations
 
-import json
 import re
 from typing import TYPE_CHECKING
 
@@ -416,7 +415,7 @@ def compare(project: Project, name: str, build: tuple[Path, str], other: tuple[P
             volumes=[f"{build[0]}:/a:ro", f"{other[0]}:/b:ro", f"{work}:/work"],
             show=f"comparing {name} to its build {other[1]}",
         )
-        return json.loads((work / "same.json").read_text())
+        return TypeAdapter(list[str]).validate_json((work / "same.json").read_bytes())
 
 
 def differences(project: Project, name: str, key: str, other: str) -> list[str]:

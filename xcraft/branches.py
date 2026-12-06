@@ -85,7 +85,8 @@ def _branches(project: Project, patterns: list[str], *refs: str) -> dict[str, st
     if not (patterns or refs):
         return {}
     named = [*(f"refs/{p}/{pattern}" for pattern in patterns for p in ("heads", "remotes/origin")), *refs]
-    found, listed = {}, git(project, "for-each-ref", "--format=%(refname) %(*objectname) %(objectname)", *named)
+    found: dict[str, str] = {}
+    listed = git(project, "for-each-ref", "--format=%(refname) %(*objectname) %(objectname)", *named)
     for line in (listed or "").splitlines():
         ref, commit = line.split()[:2]  # the commit of an annotated tag, else of the ref
         found[ref.removeprefix("refs/heads/").removeprefix("refs/remotes/origin/")] = commit

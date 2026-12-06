@@ -50,6 +50,17 @@ class Reply(BaseModel):
     error: dict[str, JsonValue] | None = None
 
 
+class _EventData(BaseModel):
+    reason: str | None = None
+
+
+class _Event(BaseModel):
+    """An asynchronous event of QMP, like SHUTDOWN, or a reply to a command, without one."""
+
+    event: str = ""
+    data: _EventData = _EventData()
+
+
 def connect(path: Path) -> socket.socket:
     """Return a connection to the socket at `path`, even longer than Unix sockets allow, through /proc on Linux."""
     client = socket.socket(socket.AF_UNIX)
@@ -584,8 +595,8 @@ def _stop_reason(events: Monitor) -> str | None:
     events.client.settimeout(None)  # as long as the guest runs
     reason = None
     while line := events.stream.readline():
-        if (event := json.loads(line)).get("event") == "SHUTDOWN":
-            reason = event["data"]["reason"]
+        if (event := _Event.model_validate_json(line)).event == "SHUTDOWN":
+            reason = event.data.reason
     return reason
 
 

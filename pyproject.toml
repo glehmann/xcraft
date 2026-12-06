@@ -52,6 +52,12 @@ caf = "caf"  # café in Latin-1, b"caf\xe9", of a test of patches not in UTF-8
 [tool.ty.environment]
 extra-paths = ["stubs"]
 
+[tool.ty.rules]
+missing-type-argument = "error"
+unsound-return = "error"
+unsound-assignment = "error"
+unsound-yield = "error"
+
 [tool.pyright]
 stubPath = "stubs"
 exclude = ["build", "**/__pycache__", "**/.*"]  # build: what setuptools copies, rather than the sources

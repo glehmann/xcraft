@@ -74,7 +74,8 @@ def _unpack_srpm(project: Project, srpm: Path, dest: Path, *, on_line: Callable[
             f"cd /content && rpm2cpio /srpm/{shlex.quote(srpm.name)} | cpio -idm --quiet",
             volumes=[f"{srpm.parent}:/srpm:ro", f"{content}:/content"],
         )
-        manifest, removed = {}, []
+        manifest: dict[str, str] = {}
+        removed: list[str] = []
         for path in sorted(Path(content).iterdir()):
             if not _is_file_to_import(path, Path(content)):
                 continue
@@ -150,11 +151,8 @@ def _lfs_pointers(repo: str, blobs: set[bytes]) -> dict[bytes, str]:
             ["git", "-C", repo, "cat-file", "--batch-check"], b"\n".join(sorted(blobs)) + b"\n"
         ).splitlines()) if int(size) < _LFS_SIZE
     ]  # fmt: skip
-    output, pointers, pos = (
-        process.run_bytes(["git", "-C", repo, "cat-file", "--batch"], b"\n".join(small) + b"\n"),
-        {},
-        0,
-    )
+    output, pos = process.run_bytes(["git", "-C", repo, "cat-file", "--batch"], b"\n".join(small) + b"\n"), 0
+    pointers: dict[bytes, str] = {}
     for oid in small:
         end = output.index(b"\n", pos)
         size = int(output[pos:end].split()[2])
@@ -170,7 +168,8 @@ def _layout(
     """Return the files of `commit` in the package directory `prefix`, and its ``sources`` manifest: those of
     ``SPECS/`` and ``SOURCES/``, or else those at its top, but those which are not of the package.
     """
-    files, manifest = {}, {}
+    files: dict[bytes, tuple[bytes, bytes]] = {}
+    manifest: dict[str, str] = {}
     flat = not any(path.startswith((b"SPECS/", b"SOURCES/")) for path in commit.files)
     for path, (mode, blob) in commit.files.items():
         top, _, rel = path.partition(b"/")

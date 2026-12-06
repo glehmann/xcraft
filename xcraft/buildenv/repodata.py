@@ -61,7 +61,7 @@ def _decompressed(path: Path) -> str | None:
             case ".zst":
                 zstd = importlib.import_module("compression.zstd")
                 try:
-                    data = zstd.decompress(data)
+                    data = bytes(zstd.decompress(data))
                 except zstd.ZstdError:
                     return None
         return data.decode()
@@ -82,7 +82,7 @@ def nevra(entry: Entry) -> tuple[str, str, str]:
     if not (name and arch and version):
         return "", "", ""
     epoch, ver, rel = version.groups()
-    return unescape(name[1]), f"{epoch}:{ver}-{rel}" if epoch not in ("", "0") else f"{ver}-{rel}", arch[1]
+    return unescape(name[1]), f"{epoch}:{ver}-{rel}" if epoch not in ("", "0") else f"{ver}-{rel}", str(arch[1])
 
 
 def checksums(repomd: bytes) -> dict[str, str]:
@@ -138,7 +138,7 @@ def named(paths: list[str]) -> dict[str, str]:
 
 def sourcerpm(entry: Entry) -> str:
     """Return the source package of a package."""
-    return found[1] if (found := _SOURCE.search(entry[0])) else ""
+    return str(found[1]) if (found := _SOURCE.search(entry[0])) else ""
 
 
 def write(repo: Path, entries: dict[str, Entry]) -> None:

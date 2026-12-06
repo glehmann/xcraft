@@ -141,7 +141,7 @@ def should_cover_the_architectures_a_package_is_built_for_only() -> None:
         buildkey.Platform("aarch64", {}, {}),
     ]
 
-    def inputs(arm: Pin) -> dict[str, list]:
+    def inputs(arm: Pin) -> dict[str, list[object]]:
         lock = Lock(sources={"zlib": "1-1"}, binaries={"x86_64_v2": {"zlib": pin}, "aarch64": {"zlib": arm}})
         lock.root = {"x86_64_v2": ["zlib"], "aarch64": ["zlib"]}
         return buildkey.lock_inputs(platforms, lock, Builds(), "b")
@@ -154,7 +154,7 @@ def should_ignore_dependency_updates_for_reused_builds() -> None:
     pin = Pin(evr="1-1", arch="noarch", sha256="1" * 64, source="zlib")
     platforms = [buildkey.Platform("x86_64_v2", {"b": frozenset()}, {"b": ()})]
 
-    def inputs(*binaries: tuple[str, Pin]) -> dict[str, list]:
+    def inputs(*binaries: tuple[str, Pin]) -> dict[str, list[object]]:
         lock = Lock(
             sources={"zlib": "1-1", "zlib-ng": "1-1"},
             binaries={"x86_64_v2": dict(binaries)},

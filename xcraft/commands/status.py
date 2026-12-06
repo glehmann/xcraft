@@ -59,7 +59,7 @@ def _show_inputs(project: Project, names: list[str]) -> None:
     a key is the SHA-256 of its inputs, as JSON, keys sorted, then a NUL and the name of its package. The image the
     specs were parsed in, which depends on the machine, is shown too, but not in the keys.
     """
-    shown: dict[str, dict[str, list]] = {}
+    shown: dict[str, dict[str, list[object]]] = {}
     ids, parsed_in = buildid.compute(project, buildid.base(project), shown=shown), image_tag(project.on_host())
     console.file.write(
         json.dumps(

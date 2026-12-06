@@ -67,7 +67,7 @@ def pkg(tmp_path: Path, repo: Path) -> Path:
 
 
 def patches(spec: str) -> list[tuple[str, str]]:
-    return re.findall(r"^Patch(\d+): (\S+)$", spec, re.MULTILINE)
+    return [(m[1], m[2]) for m in re.finditer(r"^Patch(\d+): (\S+)$", spec, re.MULTILINE)]
 
 
 def should_replace_the_patches_exported_by_hand(repo: Path, pkg: Path) -> None:

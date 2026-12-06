@@ -171,7 +171,8 @@ def mirrored(project: Project, storage: Remote, dest: Path, trusted: Signer | No
     It raises when one cannot be copied, see _copy(), after copying the others. The runs of `dest` are one after
     the other, see _locked().
     """
-    changed, problems = [], []
+    changed: list[str] = []
+    problems: list[str] = []
     dest.mkdir(parents=True, exist_ok=True)
     with _locked(dest):
         for tree in (snapshot_tree(project, kind, "latest") for kind in KINDS):
@@ -198,7 +199,7 @@ def checked(project: Project, storage: Remote, dest: Path, trusted: Signer | Non
 
 def _checked(project: Project, storage: Remote, dest: Path, trusted: Signer | None, *, repair: bool) -> list[str]:
     """Return the problems of the copy in `dest` of the latest snapshots of the stage of `project`, see checked()."""
-    problems = []
+    problems: list[str] = []
     for kind in KINDS:
         tree = snapshot_tree(project, kind, "latest")
         if not (link := dest / tree).is_symlink():

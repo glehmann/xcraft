@@ -45,7 +45,7 @@ ts = rpm.TransactionSet()
 ts.setVSFlags(-1)  # no checks: the builds were checked already
 
 
-def _tag(h: rpm.hdr, name: str) -> list:
+def _tag(h: rpm.hdr, name: str) -> list[str | int]:
     t = getattr(rpm, f"RPMTAG_{name}", None)
     value = None if t is None else h[t]
     if value is None or value in (b"", ""):
@@ -66,20 +66,20 @@ def _headers(directory: Path) -> dict[str, rpm.hdr]:
     return found
 
 
-def _replaced(suffix: str, values: list) -> list:
+def _replaced(suffix: str, values: list[str | int]) -> list[str | int]:
     """Return `values` with the release `suffix` replaced, where it is not followed by more of a release."""
     pattern = re.compile(re.escape(suffix) + r"(?![0-9~^])")
     return [pattern.sub("%{autorev}", v) if isinstance(v, str) else v for v in values]
 
 
-def _scripts(h: rpm.hdr, suffix: str, nvrs: set[str], own: set[tuple[str, str]]) -> list[list]:
+def _scripts(h: rpm.hdr, suffix: str, nvrs: set[str], own: set[tuple[str, str]]) -> list[list[str | int]]:
     """Return the scriptlets and triggers of `h`, see SCRIPTS and TRIGGERS, with the release `suffix` replaced in the
     name-version-releases `nvrs` of the packages of its build, and in the versions of the triggers on the capabilities
     `own`, by name and version.
     """
     nvr = re.compile(f"(?<![\\w.+~^-])({'|'.join(map(re.escape, sorted(nvrs, key=len, reverse=True)))})(?![\\w+~^])")
     scripts = {
-        n: [nvr.sub(lambda m: _replaced(suffix, [m[1]])[0], v) if isinstance(v, str) else v for v in _tag(h, n)]
+        n: [nvr.sub(lambda m: str(_replaced(suffix, [m[1]])[0]), v) if isinstance(v, str) else v for v in _tag(h, n)]
         for n in SCRIPTS + TRIGGERS
     }
     for kind in ("", "FILE", "TRANSFILE"):
@@ -90,7 +90,7 @@ def _scripts(h: rpm.hdr, suffix: str, nvrs: set[str], own: set[tuple[str, str]])
     return [scripts[n] for n in SCRIPTS + TRIGGERS]
 
 
-def _deps(h: rpm.hdr, suffix: str, own: set[tuple[str, str]], evrs: set[str], kind: str) -> list[tuple]:
+def _deps(h: rpm.hdr, suffix: str, own: set[tuple[str, str]], evrs: set[str], kind: str) -> list[tuple[str | int, ...]]:
     """Return the dependencies `kind` of `h`, with the release `suffix` replaced in those on the capabilities `own`, by
     name and version, and in the Obsoletes of an epoch-version-release of `evrs`, but those rpm adds for the characters
     of a release, like the ~ of a development build, see RELEASED.
@@ -105,20 +105,26 @@ def _deps(h: rpm.hdr, suffix: str, own: set[tuple[str, str]], evrs: set[str], ki
 
 def _provided(headers: dict[str, rpm.hdr]) -> set[tuple[str, str]]:
     """Return the capabilities the packages of a build provide, by name and version."""
-    return {c for h in headers.values() for c in zip(_tag(h, "PROVIDENAME"), _tag(h, "PROVIDEVERSION"), strict=True)}
+    return {
+        (str(n), str(v))
+        for h in headers.values()
+        for n, v in zip(_tag(h, "PROVIDENAME"), _tag(h, "PROVIDEVERSION"), strict=True)
+    }
 
 
-def _files(h: rpm.hdr) -> dict[str, tuple]:
+def _files(h: rpm.hdr) -> dict[str, tuple[str | int | None, ...]]:
     """Return the attributes of the files of `h`, see FILES, by path."""
     paths = _tag(h, "FILENAMES")
-    return dict(zip(paths, zip(*(_tag(h, n) or [None] * len(paths) for n in FILES), strict=True), strict=True))
+    return dict(
+        zip(map(str, paths), zip(*(_tag(h, n) or [None] * len(paths) for n in FILES), strict=True), strict=True)
+    )
 
 
 def _hard_links(h: rpm.hdr) -> set[tuple[str, ...]]:
     """Return the groups of the paths of the files of `h` which are hard links to the same file."""
-    groups: dict[int, list[str]] = {}
+    groups: dict[str | int, list[str]] = {}
     for path, inode in zip(_tag(h, "FILENAMES"), _tag(h, "FILEINODES"), strict=True):
-        groups.setdefault(inode, []).append(path)
+        groups.setdefault(inode, []).append(str(path))
     return {tuple(sorted(paths)) for paths in groups.values() if len(paths) > 1}
 
 
@@ -126,7 +132,7 @@ def _differences(
     a: rpm.hdr,
     b: rpm.hdr,
     suffixes: tuple[str, str],
-    own: tuple[set, set],
+    own: tuple[set[tuple[str, str]], set[tuple[str, str]]],
     evrs: tuple[set[str], set[str]],
     nvrs: tuple[set[str], set[str]],
 ) -> list[str]:

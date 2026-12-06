@@ -330,7 +330,7 @@ def push_isos(
     default. Raise when one signed by `signer` has not its valid detached signature.
     """
     count = present = 0
-    stored = {}
+    stored: dict[str, publish.StoredFile] = {}
     for key, name in isos or _final_isos(project, signer=signer)[project.arch]:
         tree, path = cached_iso(project, key), iso_path(project, key)
         if not _cached(tree):

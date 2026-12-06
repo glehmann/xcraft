@@ -182,7 +182,7 @@ def status(arch: Arch = None, vm_dir: VmDir = None) -> None:
     """Print launch details and current QEMU status as JSON."""
     root = directory(arch, vm_dir)
     session = vm.Session.model_validate_json((root / "session.json").read_text())
-    state: dict[str, object] = session.model_dump(mode="json")
+    state = session.model_dump(mode="json")
     state["directory"] = str(root)
     state["status"] = "stopped"
     if vm.running(root):

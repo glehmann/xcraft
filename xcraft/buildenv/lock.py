@@ -74,16 +74,19 @@ class Pin(BaseModel):
     source: str = Field(pattern=r"^\S+$")
     """The name of its source package, whose version the lock has in its sources."""
 
+    @model_validator(mode="before")
     @classmethod
-    def parse(cls, text: str) -> Pin:
-        """Return the pin of its text in the lock: ``<evr> <arch> <sha256> <source>``."""
-        match text.split(" "):
+    def _parsed(cls, value: object) -> object:
+        """Return the fields of the text of a pin in the lock, ``<evr> <arch> <sha256> <source>``, as given."""
+        if not isinstance(value, str):
+            return value
+        match value.split(" "):
             case [evr, arch, sha256, source]:
-                return cls(evr=evr, arch=arch, sha256=sha256, source=source)
-        msg = f"not a pinned binary package: {text}"
+                return {"evr": evr, "arch": arch, "sha256": sha256, "source": source}
+        msg = f"not a pinned binary package: {value}"
         raise ValueError(msg)
 
-    def __deepcopy__(self, memo: dict | None = None) -> Pin:
+    def __deepcopy__(self, memo: dict[int, object] | None = None) -> Pin:
         """Return the pin itself, frozen: the copies of the lock, which has hundreds of them, are 10 times quicker."""
         return self
 
@@ -224,7 +227,7 @@ _parsed: dict[Path, tuple[str, Lock]] = {}
 """The last lock parsed of each file, with its content: the commands read it many times, and parsing it is slow."""
 
 
-def _recorded(entries: dict) -> dict:
+def _recorded(entries: dict[str, object]) -> dict[str, dict[str, object]]:
     """Return the data of a table of the lock by package, for all the architectures or for some."""
     return {
         "shared": {name: values for name, values in entries.items() if isinstance(values, list)},
@@ -232,12 +235,11 @@ def _recorded(entries: dict) -> dict:
     }
 
 
-def _validate(data: dict) -> Lock:
+def _validate(data: dict[str, object]) -> Lock:
     """Return the lock of the `data` of a lock file."""
-    data["binaries"] = {
-        arch: {n: Pin.parse(t) for n, t in pins.items()} for arch, pins in data.get("binaries", {}).items()
-    }
-    return Lock.model_validate(data | {"roots": _recorded(data.get("roots", {}))})
+    if isinstance(roots := data.get("roots"), dict):
+        data = data | {"roots": _recorded(roots)}
+    return Lock.model_validate(data)
 
 
 def parse_lock(text: str) -> Lock:

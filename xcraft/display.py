@@ -268,7 +268,7 @@ def in_step(lines: Iterable[str], step: str, running: str | None) -> Iterator[st
     """
     for line in lines:
         if m := _STEP_RE.match(line):
-            running = m.group(1)
+            running = str(m[1])
         if step in ("last", running):
             yield line
 

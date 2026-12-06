@@ -77,7 +77,7 @@ from xcraft.signing import KEY_FILE, Signer, create_dev_key, dev_signer, key_sig
 from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
 
 @pytest.fixture
@@ -298,7 +298,9 @@ def should_complete_on_a_retry_the_tree_whose_upload_failed(
     assert signer
     transfer = remote.transfer
 
-    def failing(storage: Remote, files: dict, *args: object, **kwargs: object) -> None:
+    def failing(
+        storage: Remote, files: Mapping[str, str | Path | remote.Located], *args: object, **kwargs: object
+    ) -> None:
         # one file written, then the storage fails, like when its disk is full
         transfer(storage, dict(list(files.items())[:1]))
         msg = "cannot write: No space left on device"
@@ -327,7 +329,7 @@ def should_copy_a_tree_as_it_was_read_when_its_source_changes_meanwhile(
     trees.upload_tree(main, prefix, tmp_path / "old", ["file"], signer=signer)
     transfer = remote.transfer
 
-    def racing(storage: Remote, files: dict) -> None:
+    def racing(storage: Remote, files: Mapping[str, str | Path | remote.Located]) -> None:
         # another generation pushed to the source once the files of the one read are copied
         transfer(storage, files)
         monkeypatch.setattr(remote, "transfer", transfer)

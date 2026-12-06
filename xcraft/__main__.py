@@ -201,7 +201,7 @@ def _pinned(root: Path) -> str | None:
         return None
     package = next((p for p in lock.get("package", []) if p.get("name") == "xcraft"), {})
     git = package.get("source", {}).get("git")
-    return git.rpartition("#")[2] if git else package.get("version")
+    return str(git).rpartition("#")[2] if git else (str(version) if (version := package.get("version")) else None)
 
 
 def _warn_of_another_xcraft() -> None:

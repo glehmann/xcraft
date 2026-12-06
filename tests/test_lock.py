@@ -87,9 +87,9 @@ def should_reject_invalid_locks(tmp_path: Path) -> None:
     project = Project(tmp_path, config())
     # pins of one format, in full
     with pytest.raises(ValueError, match="not a pinned binary package: 1-1 aarch64"):
-        Pin.parse("1-1 aarch64")
+        Pin.model_validate("1-1 aarch64")
     with pytest.raises(ValueError, match="sha256"):
-        Pin.parse(f"1-1 aarch64 {'ab' * 31} glibc")
+        Pin.model_validate(f"1-1 aarch64 {'ab' * 31} glibc")
     pin = Pin(evr="1-1", arch="aarch64", sha256="ab" * 32, source="glibc")
     # the packages of the images, of the build roots, of the published repositories and of the tools making the ISO,
     # all pinned, of locked sources

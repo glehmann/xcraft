@@ -118,6 +118,13 @@ def _xcraft(host: Host, work: Path) -> list[str]:
     return ["uv", "--quiet", "tool", "run", "--from", str(source), "xcraft"]
 
 
+class _Keys(BaseModel):
+    """What xcraft keys says: the hash of the recipe of the builds, and the cache keys of the builds, by package."""
+
+    recipe: str
+    keys: dict[str, str] = {}
+
+
 class BuilderError(RuntimeError):
     """Raised when a builder lacks what the builds need, or runs another xcraft than this one, of another recipe of the
     builds.
@@ -335,9 +342,9 @@ class _Copy(NamedTuple):
             [*self.prefix, *command]
         )
 
-    def keys(self, *options: str) -> dict:
+    def keys(self, *options: str) -> _Keys:
         """Return what xcraft keys with `options` says in the copy."""
-        return json.loads(process.run(self.host.ssh(self.script("keys", *options)), capture=True).stdout)
+        return _Keys.model_validate_json(process.run(self.host.ssh(self.script("keys", *options)), capture=True).stdout)
 
     def run(self, *command: str, marker: str | None = None) -> int:
         """Run the xcraft `command` in the copy, with a terminal when this process has one, touching `marker` first,
@@ -416,7 +423,7 @@ def _copied(project: Project, name: str) -> Generator[_Copy]:
                 xcraft_command = _xcraft(host, Path(tmp))
             copy = _Copy(host, remote, xcraft_command, env, source_trees)
             with activity(f"checking the xcraft of {name}"):
-                if (there := copy.keys("--recipe")["recipe"]) != (here := buildkey.recipe(project)):
+                if (there := copy.keys("--recipe").recipe) != (here := buildkey.recipe(project)):
                     msg = f"{name} has the recipe hash {there[:12]}, not {here[:12]}. Install the same xcraft there."
                     raise BuilderError(msg)
             yield copy
@@ -576,7 +583,7 @@ def _send_builds(project: Project, name: str, copy: _Copy, dev: str) -> None:
     packages there, which it lacks, like those of the dependencies made here, or brought back from another copy,
     rather than make them again there: the remote storage never has them.
     """
-    keys = copy.keys("--dev", dev, "--arch", project.arch)["keys"]
+    keys = copy.keys("--dev", dev, "--arch", project.arch).keys
     cache = project.state / "cache/builds"
     builds = [
         str(path.relative_to(cache))
@@ -629,7 +636,7 @@ def build(project: Project, name: str, args: list[str], keys: list[str], dev: st
             return copy.run("build", *args), {}
         code = copy.run("build", *args, marker=(marker := _marker()))
         _copy_back(project, name, copy, marker)
-        built = copy.keys(*keys)["keys"] if code == 0 else {}
+        built = copy.keys(*keys).keys if code == 0 else {}
     return code, built
 
 

@@ -81,13 +81,13 @@ def export(repo: Path, base: str, dest: Path) -> list[Path]:
 
 def _subject(patch: str) -> str:
     m = re.search(r"^Subject: (?:\[PATCH[^]]*\] )?(.*(?:\n .*)*)", patch, re.MULTILINE)
-    return " ".join(m.group(1).split()) if m else ""
+    return " ".join(str(m[1]).split()) if m else ""
 
 
 def _identity(patch: str) -> tuple[str, str, str]:
     """Return the subject, the author and the date of the commit `patch` is an export of: what a rebase keeps."""
     author, date = (re.search(rf"^{field}: (.*)$", patch, re.MULTILINE) for field in ("From", "Date"))
-    return _subject(patch), author.group(1).strip() if author else "", date.group(1).strip() if date else ""
+    return _subject(patch), str(author[1]).strip() if author else "", str(date[1]).strip() if date else ""
 
 
 @dataclass

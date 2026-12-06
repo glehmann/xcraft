@@ -74,7 +74,7 @@ def _evr(project: Project, name: str) -> str | None:
 
 def _newer(evr: str | None, than: str | None) -> bool:
     """Return whether the epoch-version-release `evr` is greater than `than`, both known: its builds start at 1."""
-    return bool(evr and than) and evr_compare(evr, than) > 0
+    return bool(evr and than and evr_compare(evr, than) > 0)
 
 
 def _given_again(i: BuildId, previous: BuildId | None) -> bool:
@@ -269,7 +269,7 @@ def compute(
     fork: Base | None,
     hashes: dict[str, str] | None = None,
     reuse: Callable[[str, dict[str, BuildId]], Reused | None] | None = None,
-    shown: dict[str, dict[str, list]] | None = None,
+    shown: dict[str, dict[str, list[object]]] | None = None,
     inputs: buildkey.Inputs | None = None,
 ) -> dict[str, BuildId]:
     """Return the build ID of each package, from those of the main branch where the current one forks from it, `fork`,

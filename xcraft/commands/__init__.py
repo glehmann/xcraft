@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from typing import TYPE_CHECKING, Annotated
+from typing import Annotated
 
 import typer
 from pydantic import ValidationError
 from typer.core import TyperGroup
+from typer.models import ArgumentInfo
 
 from xcraft import branches
 from xcraft.buildenv import resolution
@@ -17,9 +18,6 @@ from xcraft.packaging import links
 from xcraft.project import Project, Publish, Remote, StorageName
 from xcraft.signing import Signer, SigningError, use_signer
 from xcraft.storage import remote
-
-if TYPE_CHECKING:
-    from typer.models import ArgumentInfo
 
 
 def complete_package(incomplete: str) -> list[str]:
@@ -45,7 +43,7 @@ def complete_upstream(incomplete: str) -> list[str]:
 
 def package_argument(help: str) -> ArgumentInfo:  # noqa: A002, like typer's
     """Return the argument of the package, or packages, of a command, which `help` tells what it does with."""
-    return typer.Argument(help=help, show_default=False, autocompletion=complete_package)
+    return ArgumentInfo(default=..., help=help, show_default=False, autocompletion=complete_package)
 
 
 def subcommand_defaults(ctx: typer.Context) -> None:

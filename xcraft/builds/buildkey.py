@@ -20,6 +20,8 @@ from xcraft.packaging import links
 from xcraft.packaging.specs import hash_dir
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from xcraft.buildenv.buildlock import BuildId, Builds
     from xcraft.buildenv.lock import Lock
     from xcraft.project import Project
@@ -164,7 +166,7 @@ class Platform:
 
 def lock_inputs(
     on: list[Platform], lock: Lock, builds: Builds, name: str, ignored: set[str] | None = None
-) -> dict[str, list]:
+) -> dict[str, list[object]]:
     """Return what `lock` and `builds` have for `name` on the architectures `on` it is built for, but the versions and
     the SHA-256 of the binary packages of the upstream source packages `ignored`, those xcraft reuse ignores the updates
     of: see The lock.
@@ -228,7 +230,7 @@ class Inputs:
         self.recipe = recipe(project)
         self.hashes = dict(hashes or directories(project))
 
-    def of(self, component: set[str], ids: dict[str, BuildId]) -> dict[str, list]:
+    def of(self, component: set[str], ids: dict[str, BuildId]) -> dict[str, list[object]]:
         """Return the inputs of the packages of `component`, by name, with the build `ids` of their dependencies: see
         The build key, and Cycles.
         """
@@ -243,7 +245,7 @@ class Inputs:
         }
 
 
-def key(inputs: dict[str, list], name: str) -> str:
+def key(inputs: Mapping[str, Sequence[object]], name: str) -> str:
     """Return the build key of `name`, of the `inputs` of its component: see The build key."""
     return _sha256(f"{json.dumps(inputs, sort_keys=True)}\0{name}")
 

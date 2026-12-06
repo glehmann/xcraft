@@ -31,7 +31,7 @@ def main() -> None:
         if [p.evr, p.arch] == locked[p.name]:
             chosen[p.name] = p
     candidates = base.sack.query().filter(pkg=list(chosen.values()))
-    resolved = {}
+    resolved: dict[str, list[str]] = {}
 
     def providers(requirement: object) -> list[str]:
         """Return the names of the candidates providing `requirement`, a capability, a file or a rich dependency."""

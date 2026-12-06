@@ -96,7 +96,7 @@ def _metadata(repodata: Path) -> list[list[str]]:
     """
     if not (repomd := repodata / "repomd.xml").exists():
         return []
-    entries = []
+    entries: list[list[str]] = []
     for kind, href in re.findall(r'<data type="(\w+)">.*?<location href="([^"]+)"', repomd.read_text(), re.DOTALL):
         if not (path := repodata.parent / href).exists():
             entries.append([kind, ""])
@@ -142,7 +142,7 @@ def _parsed(cmd: list[str]) -> tuple[str, dict[str, tuple[str, str]]] | None:
     if re.match(r"xcraft-[0-9a-f]{8}-", name):
         step = "build"
     elif (match := re.fullmatch(r"xcraft-([a-z]+)-\d+-\d+", name)) and match[1] in _STEPS:
-        step = match[1]
+        step = str(match[1])
     else:
         return None
     volumes = {}
@@ -274,7 +274,9 @@ def resolutions(kept: Path) -> Callable[..., Resolved]:
     run = resolution._run
 
     @functools.wraps(run)
-    def shared(project: Project, data: dict, *, show: str, rpms: Sequence[Path] = (), quiet: bool = False) -> Resolved:
+    def shared(
+        project: Project, data: dict[str, object], *, show: str, rpms: Sequence[Path] = (), quiet: bool = False
+    ) -> Resolved:
         local = [Path(volume.split(":")[0]) for volume in podman.local_repos(project)]
         repos = repo_file(project)
         for i, path in enumerate(local):

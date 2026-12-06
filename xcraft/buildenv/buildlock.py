@@ -13,7 +13,7 @@ import re
 import tomllib
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 from xcraft.buildenv.lock import Recorded
 from xcraft.process import changes
@@ -113,12 +113,18 @@ def _package(line: str) -> str:
     """Return the package of a line of the file, or of its comment line."""
     if line.startswith("# "):
         return line[2:]
-    return json.loads(line[: line.index('"', 1) + 1]) if line.startswith('"') else line.split(".", 1)[0]
+    return (
+        TypeAdapter(str).validate_json(line[: line.index('"', 1) + 1])
+        if line.startswith('"')
+        else line.split(".", 1)[0]
+    )
 
 
 def _unconflicted(text: str) -> str:
     """Return `text` without its conflicts, git's or jj's, and the lines of their packages."""
-    kept, conflicted, inside = [], set(), False
+    kept: list[str] = []
+    conflicted: set[str] = set()
+    inside = False
     for line in text.splitlines():
         if line.startswith("<<<<<<<"):
             inside = True

@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 FILE = "timings.jsonl"
 
-_steps: list[dict] = []
+_steps: list[dict[str, object]] = []
 _lock = threading.Lock()
 _started = time.monotonic()
 _logs: list[Path] = []

@@ -22,7 +22,7 @@ import dnf.rpm
 STORE = Path("/store")
 
 
-def pinned_rpm(name: str, pin: dict) -> Path:
+def pinned_rpm(name: str, pin: dict[str, str]) -> Path:
     """Return the path of the RPM of the pinned package `name` in the store."""
     return STORE / "rpms" / pin["sha256"] / f"{name}-{pin['evr'].split(':')[-1]}.{pin['arch']}.rpm"
 
@@ -33,7 +33,7 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def download(arch: str, pins: dict[str, dict], *, partial: bool = False) -> None:
+def download(arch: str, pins: dict[str, dict[str, str]], *, partial: bool = False) -> None:
     """Download the pinned RPMs `pins` of `arch` into the store, checked against their SHA-256: those the repositories
     have only, if `partial`, reporting the others.
     """

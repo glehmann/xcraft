@@ -218,7 +218,8 @@ def spec_text(text: str) -> str:
     is the one of the %setup, of the builds of the package, which compile in it: those of the tree compile in the
     same, for the cache of the compilers, which tells the directories apart.
     """
-    lines, prep, replaced, source = [], False, False, False
+    lines: list[str] = []
+    prep, replaced, source = False, False, False
     for line in text.splitlines():
         if line.startswith("%prep"):
             prep = True

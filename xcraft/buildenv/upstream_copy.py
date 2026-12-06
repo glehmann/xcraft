@@ -105,7 +105,8 @@ def stored(project: Project, storage: Remote, arches: list[str]) -> tuple[dict[s
     their paths in `storage`, and the SHA-256 of the source packages, by file name, like publish.published_packages():
     not those the storage lost, downloaded from their repositories instead.
     """
-    known, sources = {}, {}
+    known: dict[str, tuple[Entry, str]] = {}
+    sources: dict[str, str] = {}
     with project.tmp_dir("upstream-copy") as work:
         for directory in [*arches, SOURCE]:
             if not (entries := read(storage, directory, work / directory)[0]):
@@ -181,7 +182,8 @@ def add(project: Project, storage: Remote, rpms: list[str]) -> list[str]:
     if wrong := [n for n in names.values() if dirs[n] != SOURCE and not _of(project, n.removesuffix(".rpm"))]:
         msg = f"not of {project.arch}: {', '.join(wrong)}"
         raise UpstreamError(msg)
-    known, changed = [], False
+    known: list[str] = []
+    changed = False
     with project.tmp_dir("upstream-add") as work:
         (files := work / "rpms").mkdir()
         for rpm, name in names.items():

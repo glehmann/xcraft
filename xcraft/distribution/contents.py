@@ -136,7 +136,8 @@ def why(contents: Contents, name: str) -> dict[str, list[str]]:
 
 def _path(why: dict[str, list[str]], name: str) -> list[str]:
     """Return the steps bringing `name` in, from its root, by `why`."""
-    steps, seen = [], {name}
+    steps: list[str] = []
+    seen = {name}
     while how := why.get(name):
         kind, by, dep = how
         if kind not in ("requires", "recommends"):
@@ -159,9 +160,10 @@ def changes(old: Contents, new: Contents) -> dict[str, list[Change]]:
     """Return the packages added, removed or updated from `old` to `new`, by set: those of ours first, then by source
     package and name.
     """
-    found = {}
+    found: dict[str, list[Change]] = {}
     for kind in SETS:
-        before, after, changed = old.sets.get(kind, {}), new.sets.get(kind, {}), []
+        before, after = old.sets.get(kind, {}), new.sets.get(kind, {})
+        changed: list[Change] = []
         for name in {*before, *after}:
             a, b = before.get(name), after.get(name)
             if (entry := b or a) and (not a or not b or (a.evr, a.arch) != (b.evr, b.arch)):

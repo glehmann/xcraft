@@ -736,7 +736,7 @@ def published_packages(
     latest = tree or snapshot_tree(project, "repos", "latest")
     if manifest is None:
         manifest = trees.read_manifest(storage, latest, trusted=trusted_key(project, signer))
-    known = {}
+    known: dict[str, tuple[Entry, str]] = {}
     stored = set(remote.listing(storage, f"{latest}/")) if manifest else set()
     with project.tmp_dir("previous") as work, activity(f"reading the metadata of {latest}", log=True):
 

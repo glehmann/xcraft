@@ -102,12 +102,12 @@ def _published(project: Project, stage: str) -> Contents:
     if not (match := re.fullmatch(r"([^@/]+)@([^@/]+)(?:/([^@/]+))?", stage)):
         msg = "a published snapshot, as <remote>@<stage>[/<snapshot>], like main@incoming or main@incoming/latest"
         raise typer.BadParameter(msg, param_hint="--diff-stage")
-    name, stage, name_of_snapshot = match.groups()
+    name, stage, name_of_snapshot = match[1], str(match[2]), str(match[3] or "latest")
     if not (storage := next((s for n, s in project.config.remote.items() if n == name), None)):
         msg = f"no {name} remote storage: see [remote.{name}] in xcraft.toml"
         raise typer.BadParameter(msg, param_hint="--diff-stage")
     with project.tmp_dir("contents") as work:
-        return contents.published(project, storage, stage, name_of_snapshot or "latest", work)
+        return contents.published(project, storage, stage, name_of_snapshot, work)
 
 
 def contents_(

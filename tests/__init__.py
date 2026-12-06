@@ -49,7 +49,7 @@ def free_port() -> int:
     """Return a port no process listens on now, of the local addresses."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+        return int(s.getsockname()[1])
 
 
 # the Garage server of the remote storage, see conftest.py: one for each worker of pytest-xdist, of each session, with
@@ -238,7 +238,7 @@ def page(directory: str) -> str:
     with urllib.request.urlopen(f"{WEB}/{directory}") as response:  # noqa: S310, the test garage
         assert response.headers["Content-Type"].startswith("text/html")
         assert response.headers["Cache-Control"] == "no-cache"
-        return response.read().decode()
+        return str(response.read(), "utf-8")
 
 
 def unsigned(remote: str) -> str:

@@ -388,7 +388,8 @@ def repair(
     lost are, for the next push, or publication, to upload them again, rather than copy those of the storage: not of a
     dated snapshot, which nothing writes again.
     """
-    sent, removed = [], []
+    sent: list[str] = []
+    removed: list[str] = []
     for problem in problems:
         if not problem.files or (problem.path.startswith(PUBLISHED) and not problem.path.endswith("/latest")):
             continue

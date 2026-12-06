@@ -67,7 +67,7 @@ def _applied(spec: rpm.spec, pkg_dir: pathlib.Path) -> list[str]:
     return [name for name in patches if rpm.expandMacro(f"%{{uncompress:{pkg_dir / name}}}") in piped]
 
 
-def parse(spec_file: str, target: str) -> dict:
+def parse(spec_file: str, target: str) -> dict[str, object]:
     """Return the binary packages, BuildRequires, %dist and sources of a spec, whether it excludes the architecture, or
     why it cannot be parsed.
     """

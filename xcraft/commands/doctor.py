@@ -77,7 +77,8 @@ def _vm(project: Project | None) -> tuple[list[tuple[str, str]], list[str]]:
     """Check QEMU, the UEFI firmware and the acceleration of the installer VMs of xcraft boot: of x86, and of the
     other architectures of `project`.
     """
-    checks, missing = [], []
+    checks: list[tuple[str, str]] = []
+    missing: list[str] = []
     arches = dict.fromkeys(
         ["x86_64", *(vm.qemu_arch(p.arch) for p in project.all_platforms())] if project else ["x86_64"]
     )
@@ -108,7 +109,8 @@ def _vm(project: Project | None) -> tuple[list[tuple[str, str]], list[str]]:
 
 def _builders(project: Project | None) -> tuple[list[tuple[str, str]], list[str]]:
     """Return the checks of the builders of the architectures of `project`, or all, and those to provision."""
-    checks, failing = [], []
+    checks: list[tuple[str, str]] = []
+    failing: list[str] = []
     for arch, name in builders.builders().items():
         if project and arch not in {p.arch for p in project.all_platforms()}:
             continue

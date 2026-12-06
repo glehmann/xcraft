@@ -18,6 +18,8 @@ import urllib.request
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from xcraft import process
 from xcraft.display import activity
 from xcraft.process import sha256_of, thread_pool
@@ -51,6 +53,42 @@ class ImageError(RuntimeError):
     """Raised when the base image cannot be copied, or its copy is not the pinned image."""
 
 
+class _Platform(BaseModel):
+    os: str = ""
+    architecture: str = ""
+    variant: str | None = None
+
+
+class _Descriptor(BaseModel):
+    """A blob of an image, as its index or its manifest describes it: with the fields xcraft does not read, as the
+    OCI layout of the copy gives the descriptor of its manifest to podman.
+    """
+
+    model_config = ConfigDict(extra="allow")
+    media_type: str = Field("", alias="mediaType")
+    digest: str
+    size: int
+    platform: _Platform = _Platform()
+
+
+class _Document(BaseModel):
+    """An index of the manifests of the platforms of an image, or the manifest of one, which has layers."""
+
+    media_type: str = Field("", alias="mediaType")
+    manifests: list[_Descriptor] = []
+    layers: list[_Descriptor] | None = None
+
+
+class _Manifest(BaseModel):
+    config: _Descriptor
+    layers: list[_Descriptor]
+
+
+class _Token(BaseModel):
+    token: str = ""
+    access_token: str = ""
+
+
 def _registry(ref: str) -> tuple[str, str, str]:
     """Return the URL of the registry of the image reference `ref`, its repository and its digest: of Docker Hub
     without a registry, and over http for one of this machine, like Docker.
@@ -75,8 +113,8 @@ def _token(challenge: str) -> str:
         raise ImageError(msg)
     query = urllib.parse.urlencode({k: v for k, v in fields.items() if k in ("service", "scope")})
     with urllib.request.urlopen(f"{fields['realm']}?{query}", timeout=process.TIMEOUT) as response:  # noqa: S310, of the registry
-        answer = json.load(response)
-    return answer.get("token") or answer["access_token"]
+        answer = _Token.model_validate_json(response.read())
+    return answer.token or answer.access_token
 
 
 def _from_registry(ref: str) -> Get:
@@ -112,12 +150,12 @@ def _checked(get: Get, digest: str, dest: Path) -> bool:
     return True
 
 
-def _platform_manifest(document: dict, platform: str) -> dict:
+def _platform_manifest(document: _Document, platform: str) -> _Descriptor:
     """Return the descriptor of the manifest of `platform`, like ``linux/amd64/v2``, in the index `document`."""
     os, architecture, *variant = platform.split("/")
-    for descriptor in document.get("manifests", []):
-        found = descriptor.get("platform", {})
-        if (found.get("os"), found.get("architecture")) == (os, architecture) and found.get("variant") in (
+    for descriptor in document.manifests:
+        found = descriptor.platform
+        if (found.os, found.architecture) == (os, architecture) and found.variant in (
             variant or [None, "v8"]  # arm64's only variant, which an image may not tell
         ):
             return descriptor
@@ -125,7 +163,7 @@ def _platform_manifest(document: dict, platform: str) -> dict:
     raise ImageError(msg)
 
 
-def _manifests(ref: str, platform: str, get: Get, blobs: Path) -> tuple[list[str], dict] | None:
+def _manifests(ref: str, platform: str, get: Get, blobs: Path) -> tuple[list[str], _Descriptor] | None:
     """Return the digests of the index of the image `ref` and of the manifest of `platform`, downloaded with `get` into
     `blobs`, named after their digests, and the descriptor of that manifest, or None when the source of `get` misses
     them. An image pinned by its manifest, of one platform, has no index.
@@ -133,20 +171,20 @@ def _manifests(ref: str, platform: str, get: Get, blobs: Path) -> tuple[list[str
     pinned = ref.split("@", 1)[1]
     if not _checked(get, pinned, blobs / f"{pinned[7:]}.manifest"):
         return None
-    document = json.loads((blobs / f"{pinned[7:]}.manifest").read_text())
-    if "layers" in document:
+    document = _Document.model_validate_json((blobs / f"{pinned[7:]}.manifest").read_bytes())
+    if document.layers is not None:
         size = (blobs / f"{pinned[7:]}.manifest").stat().st_size
-        return [pinned], {"mediaType": document.get("mediaType", ""), "digest": pinned, "size": size}
+        return [pinned], _Descriptor(mediaType=document.media_type, digest=pinned, size=size)
     descriptor = _platform_manifest(document, platform)
-    if not _checked(get, descriptor["digest"], blobs / f"{descriptor['digest'][7:]}.manifest"):
+    if not _checked(get, descriptor.digest, blobs / f"{descriptor.digest[7:]}.manifest"):
         return None
-    return [pinned, descriptor["digest"]], descriptor
+    return [pinned, descriptor.digest], descriptor
 
 
 def _layers(manifest: Path) -> list[str]:
     """Return the digests of the configuration and the layers of the manifest `manifest`."""
-    document = json.loads(manifest.read_text())
-    return [document["config"]["digest"], *(layer["digest"] for layer in document["layers"])]
+    document = _Manifest.model_validate_json(manifest.read_bytes())
+    return [document.config.digest, *(layer.digest for layer in document.layers)]
 
 
 def _from_storage(storage: Remote) -> Get:
@@ -162,7 +200,7 @@ def push_image(project: Project, storage: Remote) -> bool:
     ref = project.config.base_image
     with project.tmp_dir("image-copy") as blobs:
         if found := _manifests(ref, project.platform, _from_storage(storage), blobs):
-            paths = [f"{PREFIX}/{d[7:]}" for d in _layers(blobs / f"{found[1]['digest'][7:]}.manifest")]
+            paths = [f"{PREFIX}/{d[7:]}" for d in _layers(blobs / f"{found[1].digest[7:]}.manifest")]
             if len(remote.existing(storage, paths)) == len(paths):
                 return False
         registry = _from_registry(ref)
@@ -170,7 +208,7 @@ def push_image(project: Project, storage: Remote) -> bool:
             if not (found := _manifests(ref, project.platform, registry, blobs)):
                 msg = f"the registry of {ref} does not have it"
                 raise ImageError(msg)
-            layers = _layers(blobs / f"{found[1]['digest'][7:]}.manifest")
+            layers = _layers(blobs / f"{found[1].digest[7:]}.manifest")
             have = remote.existing(storage, [f"{PREFIX}/{d[7:]}" for d in layers])
             missing = [d for d in layers if f"{PREFIX}/{d[7:]}" not in have]
             with thread_pool(remote.REQUESTS) as pool:
@@ -191,16 +229,18 @@ def _pulled(project: Project, storage: Remote, layout: Path) -> str | None:
     try:
         if not (found := _manifests(ref, project.platform, stored, blobs)):
             return None
-        manifest = blobs / f"{found[1]['digest'][7:]}.manifest"
+        manifest = blobs / f"{found[1].digest[7:]}.manifest"
         layers = _layers(manifest)
         with thread_pool(remote.REQUESTS) as pool:
             if not all(pool.map(lambda d: _checked(stored, d, blobs / d[7:]), layers)):
                 return None
     except remote.RemoteError:
         return None
-    manifest.rename(blobs / found[1]["digest"][7:])
+    manifest.rename(blobs / found[1].digest[7:])
     (layout / "oci-layout").write_text('{"imageLayoutVersion": "1.0.0"}\n')
-    (layout / "index.json").write_text(json.dumps({"schemaVersion": 2, "manifests": [found[1]]}))
+    (layout / "index.json").write_text(
+        json.dumps({"schemaVersion": 2, "manifests": [found[1].model_dump(by_alias=True, exclude_unset=True)]})
+    )
     pulled = process.run(["podman", "pull", "-q", "--platform", project.platform, f"oci:{layout}"], capture=True)
     if (image := pulled.stdout.split()[-1]) != layers[0][7:]:
         msg = f"the copy of the base image is not {ref}"

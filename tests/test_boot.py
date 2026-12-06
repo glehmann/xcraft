@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 import pytest
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, Field, JsonValue, TypeAdapter
 
 from tests import xcraft
 from xcraft import display
@@ -83,7 +83,7 @@ def attached(socket_path: Path, args: list[str], failure: str | None = None) -> 
                         monitor.write(json.dumps({"execute": command}) + "\n")
                         monitor.flush()
                         while line := monitor.readline():
-                            response: dict[str, object] = json.loads(line)
+                            response = TypeAdapter(dict[str, JsonValue]).validate_json(line)
                             assert "error" not in response, response
                             if "return" in response:
                                 return response["return"]

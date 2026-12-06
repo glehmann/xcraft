@@ -16,7 +16,7 @@ def _repomd(revision: int) -> bytes:
 
 
 def _hashes(text: str) -> list[str]:
-    return re.findall(r'<hash type="sha256">([0-9a-f]{64})</hash>', text)
+    return [str(h) for h in re.findall(r'<hash type="sha256">([0-9a-f]{64})</hash>', text)]
 
 
 def should_list_the_mirrors_and_the_previous_metadata_as_alternates() -> None:

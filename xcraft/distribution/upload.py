@@ -641,7 +641,9 @@ class Uploader:
         `latest`, or the storage lost it. It raises when a key kept is not the one of `previous`, before `latest`
         changes.
         """
-        kept, written, dates = {}, {}, {}
+        kept: dict[str, str] = {}
+        written: dict[str, Path] = {}
+        dates: dict[str, str] = {}
         for f in _key_files(list(previous)):
             date = datetime.fromisoformat(inputs.retired[f]) if f in inputs.retired else now
             if not any(d <= date for d in left) or manifest.get(f) == previous[f]:
