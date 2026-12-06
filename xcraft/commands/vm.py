@@ -15,7 +15,7 @@ from rich.text import Text
 from xcraft import display, process
 from xcraft.commands import Arch, subcommand_defaults
 from xcraft.machines import vm
-from xcraft.project import Project
+from xcraft.project import Project, ProjectNotFoundError
 
 app = typer.Typer(name="vm", help="Inspect and control a local installer VM.", no_args_is_help=True)
 
@@ -52,15 +52,32 @@ def check_port(port: int | None) -> None:
         raise typer.BadParameter(msg, param_hint="--ssh-port")
 
 
+def _session_options(root: Path, arch: str) -> str:
+    """Return the options of xcraft vm selecting the session `root` of `arch`: none for the default one, of the
+    project, the architecture's only when not the default one, the directory's outside of it.
+    """
+    try:
+        project = Project.find(use=False)
+    except ProjectNotFoundError:
+        return f" --vm-dir {root}"
+    if root == (project.state / "vm" / project.arch).resolve():
+        return ""
+    return f" --arch {arch}" if root == (project.state / "vm" / arch).resolve() else f" --vm-dir {root}"
+
+
 def show(root: Path, session: vm.Session) -> None:
     """Show how to control the VM launched in `root`, and to log in."""
-    display.console.print(f"virtual disk: {session.disk}\nVM session: {root}", markup=False)
-    display.console.print(Text.assemble("control: ", (f"xcraft vm --vm-dir {root} status", display.COMMAND)))
+    process.log.debug("virtual disk: %s, VM session: %s", session.disk, root)
+    options = _session_options(root, session.arch)
+    display.console.print(Text.assemble("control: ", (f"xcraft vm{options} status", display.COMMAND)))
     if session.ssh_port:
         ssh = f"ssh -p {session.ssh_port} root@127.0.0.1"
         display.console.print(
             Text.assemble(
-                "ssh, when enabled in the guest: ", ("xcraft vm ssh", display.COMMAND), ", or ", (ssh, display.COMMAND)
+                "ssh, when enabled in the guest: ",
+                (f"xcraft vm{options} ssh", display.COMMAND),
+                ", or ",
+                (ssh, display.COMMAND),
             )
         )
 

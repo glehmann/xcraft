@@ -18,6 +18,8 @@ import pytest
 from pydantic import BaseModel, Field, TypeAdapter
 
 from tests import xcraft
+from xcraft import display
+from xcraft.commands.vm import show
 from xcraft.machines import vm
 
 
@@ -547,6 +549,26 @@ def should_refuse_an_ssh_port_in_use(unprepared_root: Path, tmp_path: Path) -> N
         assert code == 2, output
         assert f"port {port} is in use on localhost" in " ".join(output.split())
         assert not (unprepared_root / ".xcraft").exists()
+
+
+def should_tell_the_vm_commands_without_the_options_of_the_default_session(
+    unprepared_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(display.console, "width", 500)  # the paths on one line
+
+    def shown(root: Path, arch: str) -> list[str]:
+        session = vm.Session(pid=0, arch=arch, disk=root / "disk.qcow2", iso=None, ssh_port=2222, command=[])
+        with display.console.capture() as captured:
+            show(root, session)
+        return captured.get().splitlines()
+
+    sessions = unprepared_root.resolve() / ".xcraft/vm"
+    assert shown(sessions / "x86_64_v2", "x86_64_v2") == [
+        "control: xcraft vm status",
+        "ssh, when enabled in the guest: xcraft vm ssh, or ssh -p 2222 root@127.0.0.1",
+    ]
+    assert shown(sessions / "aarch64", "aarch64")[0] == "control: xcraft vm --arch aarch64 status"
+    assert shown(tmp_path, "x86_64_v2")[0] == f"control: xcraft vm --vm-dir {tmp_path} status"
 
 
 def should_show_why_qemu_failed(tmp_path: Path) -> None:

@@ -260,6 +260,6 @@ def boot(
         show(vm_dir, session)
         if kernel_args:
             vm.boot_with(proc, vm_dir, kernel_args)
-            console.print(f"booted the default entry with {kernel_args}", markup=False)
+            process.log.debug("booted the default entry with %s", kernel_args)
         if events:
             _show_end(vm.wait(proc, vm_dir, events), vm_dir, unattended=unattended)
