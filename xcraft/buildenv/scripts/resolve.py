@@ -230,6 +230,7 @@ class Resolver:
         self.conflicts: set[str] = set()
         """The upstream packages resolved in several versions, which the lock cannot pin, with them."""
         self.excluded_from_weak = base.sack.query().filter(empty=True)
+        self._set_dnf_excludes_from_weak = base._set_excludes_from_weak_to_goal  # noqa: SLF001
         base._set_excludes_from_weak_to_goal = self._set_excludes_from_weak  # noqa: SLF001, see _set_excludes_from_weak()
 
     def _exclude_other_contents(self, pins: dict[str, list[str]]) -> None:
@@ -309,14 +310,12 @@ class Resolver:
         return providers
 
     def _set_excludes_from_weak(self) -> None:
-        """Exclude `excluded_from_weak` from the weak dependencies, as dnf excludes those of exclude_from_weak, but
-        without parsing their names again, by package, which took most of the time of resolving the build roots.
+        """Exclude from the weak dependencies those dnf excludes, then `excluded_from_weak`: as dnf's
+        exclude_from_weak, but without parsing their names again, by package, which took most of the time of resolving
+        the build roots.
         """
-        goal = self.base._goal  # noqa: SLF001, as dnf does
-        goal.reset_exclude_from_weak()
-        if self.base.conf.exclude_from_weak_autodetect:
-            goal.exclude_from_weak_autodetect()
-        goal.add_exclude_from_weak(self.excluded_from_weak)
+        self._set_dnf_excludes_from_weak()
+        self.base._goal.add_exclude_from_weak(self.excluded_from_weak)  # noqa: SLF001, as dnf does
 
     def resolve(
         self,
