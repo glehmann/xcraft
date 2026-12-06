@@ -113,6 +113,15 @@ xcraft boot --unattended --answer primary-disk.fs-type=ext4 --answer keymap=fr
 xcraft boot --unattended --answer system-snapshot.name=installed
 ```
 
+`--fast` changes it with the answers of `fast` in `[iso]`, before those of `--answer`, for a faster installation, without
+what the tests do not need, like the checks of the signatures:
+
+```toml
+[iso]
+unattended = "unattended.xml"
+fast = ["bootloader.fallback=false", ".gpgcheck=false", ".repo-gpgcheck=false"]
+```
+
 For another answer file entirely, `--kernel-args 'rt_answerfile=<url>'` gives its URL.
 
 The firmware boots the entries of its variables first, like the one of a previous installation: use a new session,

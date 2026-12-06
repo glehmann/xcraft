@@ -260,6 +260,9 @@ class Iso(BaseModel):
     unattended: str = ""
     """Answer file of an unattended installation, relative to the project, which xcraft boot --unattended serves to the
     installer, with the changes of --answer: it does not change the ISO."""
+    fast: list[str] = []
+    """Changes of the answer file of xcraft boot --unattended --fast, like those of --answer, which make the
+    installation faster, at the cost of what tests do not need, like the checks of the signatures."""
 
     @model_validator(mode="after")
     def _named(self) -> Iso:

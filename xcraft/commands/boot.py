@@ -37,12 +37,17 @@ def _check_host(arch: str, accel: str, *, new_disk: bool, bios: bool, disk_bus: 
     vm.check_tools(accel, new_disk=new_disk, arch=arch)
 
 
-def _check_edits(*, bios: bool, kernel_args: str | None, unattended: bool, answer: list[str] | None) -> None:
+def _check_edits(
+    *, bios: bool, kernel_args: str | None, unattended: bool, answer: list[str] | None, fast: bool
+) -> None:
     if bios and (kernel_args or unattended):
         msg = "--kernel-args and --unattended edit the GRUB menu of the ISO: not with --bios"
         raise typer.BadParameter(msg)
     if answer and not unattended:
         msg = "--answer needs --unattended"
+        raise typer.BadParameter(msg)
+    if fast and not unattended:
+        msg = "--fast needs --unattended"
         raise typer.BadParameter(msg)
 
 
@@ -186,6 +191,15 @@ def boot(
             rich_help_panel=_INSTALLATION,
         ),
     ] = None,
+    fast: Annotated[
+        bool,
+        typer.Option(
+            "--fast",
+            help="Change the unattended answer file with fast in \\[iso] of xcraft.toml, before --answer, for a faster "
+            "installation, without what tests do not need, like the checks of the signatures. Needs --unattended.",
+            rich_help_panel=_INSTALLATION,
+        ),
+    ] = False,
     locked: Locked = False,
     arch: Arch = None,
     key: Key = None,
@@ -207,12 +221,13 @@ def boot(
     by the pvpanic driver; with --unattended, unless the installer's log, in install.log of the session, says it
     succeeded, as it asks to reboot after a failure too.
     """
-    _check_edits(bios=bios, kernel_args=kernel_args, unattended=unattended, answer=answer)
+    _check_edits(bios=bios, kernel_args=kernel_args, unattended=unattended, answer=answer, fast=fast)
     check_port(ssh_port)
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
     project = Project.find(arch)
     nvme = ["primary-disk=nvme0n1"] if disk_bus == "nvme" else []
-    answers = _answer_file(project, nvme + (answer or [])) if unattended else None
+    quick = project.config.iso.fast if fast else []
+    answers = _answer_file(project, nvme + quick + (answer or [])) if unattended else None
     # its log on a virtio console, as the installer runs on the screen, see vm.qemu_command()
     unattended_args = f"rt_answerfile={vm.ANSWER_URL} log_console={vm.LOG_CONSOLE}"
     kernel_args = " ".join(filter(None, [unattended_args if unattended else "", kernel_args])) or None

@@ -214,6 +214,15 @@ def should_refuse_answers_without_unattended_boot(unprepared_root: Path, tmp_pat
     assert not (unprepared_root / ".xcraft").exists()
 
 
+def should_refuse_a_fast_boot_without_unattended_boot(unprepared_root: Path, tmp_path: Path) -> None:
+    iso = tmp_path / "installer.iso"
+    iso.touch()
+    code, output = xcraft("boot", "--fast", "--iso", str(iso))
+    assert code == 2, output
+    assert "--fast needs --unattended" in " ".join(output.split())
+    assert not (unprepared_root / ".xcraft").exists()
+
+
 def should_set_the_answers_in_the_answer_file() -> None:
     text = (
         '<?xml version="1.0"?>\n<!-- for test VMs -->\n<installation srtype="ext">\n'
