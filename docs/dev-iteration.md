@@ -76,11 +76,10 @@ generated for the builds of all the others, before and after the build. Measured
 3. What a build kept holds while the base context, the names of the packages of ours there and the builds of those its
    requirements resolved to are the same: a new build of another package resolves again only the records which
    resolved to it. See [Build keys](build-keys.md).
-4. The resolutions of the build roots are cached by what they are resolved from without the epoch-version-releases of
-   our packages: a new release of a package resolves nothing again. The resolution reports the binary packages of ours
-   any package of the repositories, upstream ones included, a build of ours, or what is published refers to with a
-   version, or in a rich dependency, with their epoch-version-releases: a cached resolution is used only while they are the same, and a
-   resolution made again replaces the one of the remote storage. See [the locks](lock-design.md).
+4. The resolutions of the build roots were cached without the epoch-version-releases of our packages, a new release
+   resolving nothing again. That reused resolutions dnf could make otherwise, with what it can install with another
+   version, and was dropped: a new release resolves them again, in about 3 s since resolve.py no longer searched the
+   dependencies of the repositories with a regex, see [the locks](lock-design.md).
 
 The record of the build itself, about 1 s, is still made right after it, for the packages built after it in the same
 run.

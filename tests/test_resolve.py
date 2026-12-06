@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from xcraft.buildenv.scripts.resolve import canonical, entry, evrs_of, follows, primary, versioned_names, write_repo
+from xcraft.buildenv.scripts.resolve import canonical, entry, primary, versioned_names, write_repo
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -70,17 +70,3 @@ def should_write_the_repository_metadata_of_our_packages(tmp_path: Path) -> None
 )
 def should_find_the_names_dependencies_refer_to_with_versions(dep: str, names: list[str]) -> None:
     assert versioned_names(dep) == names
-
-
-@pytest.mark.parametrize(
-    ("dep", "followed"),
-    [
-        ("pair-libs = 1.0-2.xcpng8.99", True),  # like Requires: pair-libs = %{version}-%{release}
-        ("pkgconfig(pair) >= 1.0-2.xcpng8.99", True),  # by a capability, with the version of the package having it
-        ("pair-libs >= 1.0-1.xcpng8.99", False),  # another version: its key changes with another release
-        ("(pair-libs = 1.0-2.xcpng8.99 or upstream)", False),  # rich
-    ],
-)
-def should_follow_only_exact_versions_of_our_packages(dep: str, followed: bool) -> None:  # noqa: FBT001, parametrized
-    ours = [{"name": "pair-libs", "evr": "1.0-2.xcpng8.99", "provides": ["pkgconfig(pair) = 1.0"]}]
-    assert follows(dep, evrs_of(ours)) == followed

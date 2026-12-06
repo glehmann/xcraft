@@ -1498,12 +1498,12 @@ def should_fetch_resolutions_rather_than_resolving_again(root: Path, monkeypatch
     assert re.search(r"^resolutions: 0 pushed", pushed(), re.MULTILINE)
     resolved, log = root / ".xcraft/cache/resolved", root / f".xcraft/logs/_resolve-{ARCH}.log"
     before = {c: c.read_bytes() for c in resolved.rglob("*.json")}
-    # another release of trivial: the same key, resolved again, which replaces those of the storage
+    # another release of trivial: other keys, resolved, which the storage gets too
     spec.write_text(spec.read_text().replace("Release: 1%{?dist}", "Release: 2%{?dist}"))
     assert re.search(r"^resolutions: [1-9]\d* pushed", pushed(), re.MULTILINE)
     caches = sorted(c for c in resolution.resolutions_read() if c.is_relative_to(resolved))
-    # one resolved again for that release: of this test only, with its trivial
-    changed = next(c for c in caches if c in before and c.read_bytes() != before[c])
+    # one resolved for that release: of this test only, with its trivial
+    added = next(c for c in caches if c not in before)
 
     def new_checkout() -> str:
         """Run xcraft status like in a new checkout, without the resolutions."""
@@ -1520,8 +1520,8 @@ def should_fetch_resolutions_rather_than_resolving_again(root: Path, monkeypatch
     # resolved, when what the storage has is not what was signed
     project = Project.find()
     (tampered := root / "tampered.json").write_text("{}")
-    storage, tree = remote.storages(project)[0], resolution.remote_tree(changed)
-    remote.upload(storage, f"{trees.read_tree(storage, tree)[0]}/{changed.name}", tampered)
+    storage, tree = remote.storages(project)[0], resolution.remote_tree(added)
+    remote.upload(storage, f"{trees.read_tree(storage, tree)[0]}/{added.name}", tampered)
     assert "no resolutions from the remote storage" in new_checkout()
     assert log.exists()
     assert sorted(resolved.rglob("*.json")) == caches

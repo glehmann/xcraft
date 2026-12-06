@@ -43,7 +43,7 @@ from xcraft.buildenv.container import (
 from xcraft.buildenv.graph import dep_names, reachable
 from xcraft.buildenv.localrepo import extra_rpms
 from xcraft.buildenv.lock import Locked, Pin, cached_lock, choose_versions, load_lock, save_lock
-from xcraft.buildenv.scripts.resolve import canonical, evrs_of, follows
+from xcraft.buildenv.scripts.resolve import canonical
 from xcraft.display import activity, console, warn
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import write_atomically
@@ -125,10 +125,6 @@ class Resolved(BaseModel):
     republished: list[str] = []
     """The pinned packages the repositories have with other contents only, resolved from those: what it changes of the
     lock cannot be resolved, see the errors."""
-    versioned: dict[str, str] = {}
-    """The binary packages of ours a package refers to with a version, or in a rich dependency, with their
-    epoch-version-releases when resolved: another of them may resolve otherwise, see _unversioned(). Not those ours
-    refer to with their own epoch-version-releases, like ``foo = %{version}-%{release}``, which the key covers."""
     sets: dict[str, list[str]] = {}
     """The binary packages, ours and upstream, of the repository of the ISO, iso, and of install.img."""
     why: dict[str, dict[str, list[str]]] = {}
@@ -282,8 +278,8 @@ def _fetched(project: Project, cache: Path) -> bool:
 
 def push_resolutions(project: Project, storage: Remote, *, signer: Signer | None) -> None:
     """Upload the resolutions this process read, those of the project as it is once loaded, which `storage` misses, or
-    has others of: resolved again here, as the versions of the packages of ours they depend on changed, see _holds(),
-    which the storage gets in their place, a new generation of their tree.
+    has others of, like those resolved again here after a failure, see _stale(): in their place, a new generation of
+    their tree.
     """
     caches = project.state / "cache/resolved"
     cache_files = {remote_tree(cache): cache for cache in sorted(resolutions_read()) if cache.is_relative_to(caches)}
@@ -308,19 +304,17 @@ def push_resolutions(project: Project, storage: Remote, *, signer: Signer | None
     )
 
 
-def _cached(project: Project, data: dict, *, show: str, quiet: bool = False, key: dict | None = None) -> Resolved:
-    """Return what resolve.py resolves from `data`, from the cache when it was resolved before, here or by CI: by
-    `data`, or what of it changes the result, `key`.
+def _cached(project: Project, data: dict, *, show: str, quiet: bool = False) -> Resolved:
+    """Return what resolve.py resolves from `data`, from the cache when it was resolved from the same before, here or
+    by CI.
     """
-    cache = _cache(project, key or data)
-    if (resolved := _resolved.get(cache)) is not None and _holds(resolved, data):
+    cache = _cache(project, data)
+    if (resolved := _resolved.get(cache)) is not None:
         return resolved
     cache.parent.mkdir(parents=True, exist_ok=True)
-    # read again from the file, but when what this process read does not hold, like after a change of a version
-    found = resolved is None and (cache.exists() or _fetched(project, cache))
-    if not found or _stale(read := Resolved.model_validate_json(cache.read_text())) or not _holds(read, data):
+    if not (cache.exists() or _fetched(project, cache)) or _stale(Resolved.model_validate_json(cache.read_text())):
         write_atomically(cache, _run(project, data, show=show, quiet=quiet).model_dump_json())  # for the commands too
-    _resolved[cache], _keys[cache] = Resolved.model_validate_json(cache.read_text()), (project, key or data)
+    _resolved[cache], _keys[cache] = Resolved.model_validate_json(cache.read_text()), (project, data)
     os.utime(cache)  # used, see xcraft clean --keep-days
     return _resolved[cache]
 
@@ -336,26 +330,11 @@ def _rekey(project: Project) -> None:
             _keys[new] = platform, key
 
 
-def _holding(cache: Path, data: dict) -> bool:
-    """Return whether the resolution `cache` is here, and holds for `data`: one not here may be in the remote
-    storage, see _cached().
+def _here(cache: Path) -> bool:
+    """Return whether the resolution `cache` is here, and did not fail: one not here may be in the remote storage, see
+    _cached().
     """
-    if (
-        (resolved := _resolved.get(cache)) is None
-        and cache.exists()
-        and not _stale(read := Resolved.model_validate_json(cache.read_text()))
-    ):
-        resolved = read
-    return resolved is not None and _holds(resolved, data)
-
-
-def _holds(resolved: Resolved, data: dict) -> bool:
-    """Return whether what was `resolved` holds for `data`: with the same epoch-version-releases of the binary packages
-    of ours referred to with a version, which _unversioned() leaves out of the key; an epoch 0, which dnf leaves out,
-    the same as none.
-    """
-    evrs = {b["name"]: b["evr"].removeprefix("0:") for b in data.get("ours", [])}
-    return all(evrs.get(name) == evr.removeprefix("0:") for name, evr in resolved.versioned.items())
+    return cache in _resolved or (cache.exists() and not _stale(Resolved.model_validate_json(cache.read_text())))
 
 
 def _stale(resolved: Resolved) -> bool:
@@ -551,61 +530,33 @@ def _roots_data(project: Project) -> dict:
     return {**_image_data(project), "ours": _ours(project), "builds": builds, "runtime": runtime}
 
 
-def _unversioned(data: dict) -> dict:
-    """Return the `data` of the build roots, for their cache key, with the epoch-version-releases of our packages as
-    placeholders, in their binary packages and where they are given: a new release of one of them resolves nothing
-    again, but when a package refers to it with another version, or upstream, which what was resolved tells, see
-    Resolved.versioned.
-    """
-    evrs = evrs_of(data["ours"])
-
-    def unversioned(capability: str) -> str:
-        if follows(capability, evrs):
-            name, op, _ = capability.split()
-            return f"{name} {op} @evr@"
-        return capability
-
-    ours = [
-        b
-        | {
-            "evr": "@evr@",
-            **{field: [unversioned(c) for c in b[field]] for field in ("provides", "requires", "recommends")},
-        }
-        for b in data["ours"]
-    ]
-    builds = {n: b | {"buildrequires": [unversioned(r) for r in b["buildrequires"]]} for n, b in data["builds"].items()}
-    return data | {"ours": ours, "builds": builds}
-
-
 def _roots(project: Project) -> Resolved:
     data = _roots_data(project)
     show = f"resolving the build roots of {project.arch}, and what is published"
-    return _cached(project, data, show=show, key=_unversioned(data))
+    return _cached(project, data, show=show)
 
 
-def _together(platforms: list[Project], data: dict[str, dict], keys: dict[str, dict], what: str) -> None:
-    """Resolve the `data` of the `platforms`, by architecture, not cached yet by their `keys`, or cached for other
-    versions of ours, see _holds(), at the same time, each in its own container, under one activity showing `what`
-    they are: they take as long as one of them, rather than as long as all, see prepare(). A single one is left to
-    its own activity.
+def _together(platforms: list[Project], data: dict[str, dict], what: str) -> None:
+    """Resolve the `data` of the `platforms`, by architecture, not cached yet, at the same time, each in its own
+    container, under one activity showing `what` they are: they take as long as one of them, rather than as long as
+    all, see prepare(). A single one is left to its own activity.
     """
-    pending = [p for p in platforms if not _holding(_cache(p, keys[p.arch]), data[p.arch])]
+    pending = [p for p in platforms if not _here(_cache(p, data[p.arch]))]
     if len(pending) < 2:  # noqa: PLR2004, a single one
         return
     show = what.format(", ".join(p.arch for p in pending))
     with activity(show), thread_pool(len(pending)) as pool:
-        list(pool.map(lambda p: _cached(p, data[p.arch], show=show, quiet=True, key=keys[p.arch]), pending))
+        list(pool.map(lambda p: _cached(p, data[p.arch], show=show, quiet=True), pending))
 
 
 def _images_together(platforms: list[Project]) -> None:
     data = {p.arch: _image_request(p) for p in platforms}
-    _together(platforms, data, data, "resolving the images of {}")
+    _together(platforms, data, "resolving the images of {}")
 
 
 def _roots_together(platforms: list[Project]) -> None:
     data = {p.arch: _roots_data(p) for p in platforms}  # parsing the specs, which shows its activity
-    keys = {p.arch: _unversioned(data[p.arch]) for p in platforms}
-    _together(platforms, data, keys, "resolving the build roots of {}, and what is published")
+    _together(platforms, data, "resolving the build roots of {}, and what is published")
 
 
 def resolve(project: Project) -> Resolved:

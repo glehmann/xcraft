@@ -1272,13 +1272,12 @@ def should_resolve_build_roots_again_when_a_required_version_changes(
     *,
     new_process: bool,
 ) -> None:
-    # what requires a version of trivial it does not have resolves again for another release, under the same key: on
-    # all the architectures at once, also when the process read the resolution of the former release already
+    # what requires a version of trivial it does not have resolves again for another release: on all the
+    # architectures at once, also when the process read the resolution of the former release already
     spec = root / "base/with-deps/with-deps.spec"
     spec.write_text(spec.read_text().replace(*required))
     (root / "xcraft.toml").write_text(f"{TOML}{published}")
     assert getattr(resolved_again(monkeypatch), errors)
-    cached = resolutions()
     trivial = root / "base/trivial/trivial.spec"
     trivial.write_text(trivial.read_text().replace("Release: 1%{?dist}", "Release: 3%{?dist}"))
     shown: list[str] = []
@@ -1290,7 +1289,6 @@ def should_resolve_build_roots_again_when_a_required_version_changes(
 
     monkeypatch.setattr(resolution, "activity", recorded)
     assert not getattr(resolved_again(monkeypatch, new_process=new_process), errors)
-    assert resolutions() == cached
     arches = ", ".join(p.arch for p in Project.find().all_platforms())
     assert [s for s in shown if s.startswith("resolving the build roots of ")] == [
         f"resolving the build roots of {arches}, and what is published"
@@ -1313,21 +1311,22 @@ def should_resolve_failed_resolutions_again_in_new_processes(root: Path, monkeyp
     assert resolutions() == cached
 
 
-def should_keep_build_roots_when_subpackages_require_their_release(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # pair requires pair-libs of its own version-release, as subpackages do: another release resolves nothing again
-    write_spec(root, "pair")
-    spec = root / "base/pair/pair.spec"
-    text = spec.read_text().replace("%description", "Requires: pair-libs = %{version}-%{release}\n%description", 1)
-    text = text.replace("%files\n", "touch %{buildroot}/usr/share/doc/pair-libs\n%files\n")
-    spec.write_text(
-        f"{text}%package libs\nSummary: test\n%description libs\ntest\n%files libs\n/usr/share/doc/pair-libs\n"
-    )
-    assert "pair-libs" not in resolved_again(monkeypatch).versioned
+def should_keep_the_build_roots_of_former_releases(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # another release of trivial resolves the build roots again, which dnf may resolve otherwise with it: but not when
+    # it gets back to the former one
+    resolved_again(monkeypatch)
     cached = resolutions()
-    spec.write_text(spec.read_text().replace("Release: 1%{?dist}", "Release: 2%{?dist}"))
+    trivial = root / "base/trivial/trivial.spec"
+    trivial.write_text(trivial.read_text().replace("Release: 1%{?dist}", "Release: 2%{?dist}"))
+    runs: list[str] = []
+    run = resolution._run
+    monkeypatch.setattr(resolution, "_run", lambda project, *a, **k: runs.append(project.arch) or run(project, *a, **k))
+    resolved_again(monkeypatch)
+    assert runs
+    trivial.write_text(trivial.read_text().replace("Release: 2%{?dist}", "Release: 1%{?dist}"))
     monkeypatch.setattr(resolution, "_run", lambda *_, **__: pytest.fail("resolved again"))
     resolved_again(monkeypatch)
-    assert resolutions() == cached
+    assert cached < resolutions()
 
 
 def should_keep_resolutions_when_their_packages_get_pinned(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -108,12 +108,10 @@ the resolutions no longer find keeps what the lock has.
 They are resolved by dnf, without installing anything, natively for every architecture, against the upstream
 repositories in the locked versions, our copy of them, and a repository of the metadata of our binary packages,
 written from their specs and what their builds recorded, see `xcraft.buildenv.resolution` and
-`buildenv/scripts/resolve.py`. The results are cached by what they are resolved from, but the epoch-version-releases of
-our packages: a new release of one of them resolves nothing again. A cached result is used only while the binary
-packages of ours that a package refers to with a version, or in a rich dependency, have the epoch-version-releases it
-was resolved with: the resolution itself lists them, from all the packages of the repositories, upstream ones included,
-the build requirements of ours, and the requests of what is published. The architectures
-not cached are resolved at the same time.
+`buildenv/scripts/resolve.py`. The results are cached by all they are resolved from, the epoch-version-releases of our
+packages too: whether dnf resolves the same with another version depends on what it can install with it, which only
+dnf can tell. A new release resolves them again, and going back to a former one finds its resolution in the cache, or
+in the remote storage, by its key. The architectures not cached are resolved at the same time.
 
 ### What the builds record
 
