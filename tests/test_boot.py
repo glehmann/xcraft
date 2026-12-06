@@ -136,6 +136,8 @@ def should_start_again_from_the_disk_it_created(unprepared_root: Path, tmp_path:
     [
         (["--accel", "unknown"], "--accel must be kvm or tcg"),
         (["--arch", "aarch64", "--bios"], "--bios is for x86 only, not aarch64, which boots with UEFI"),
+        (["--arch", "aarch64", "--disk-bus", "sata"], "--disk-bus sata is for x86 only, not aarch64"),
+        (["--disk-bus", "ide"], "'ide' is not one of 'sata',"),
         (["--memory", "0"], "'--memory': Input should be greater than or equal to 512"),
         (["--cpus", "0"], "'--cpus': Input should be greater than or equal to 1"),
     ],
@@ -303,6 +305,28 @@ def should_boot_aarch64_vms_on_the_virt_machine_with_uefi(tmp_path: Path) -> Non
     assert cmd[cmd.index("-machine") + 1] == "q35"
     assert cmd[cmd.index("-cpu") + 1] == "max"
     assert "ide-hd,drive=disk,bus=ide.0,bootindex=0" in cmd
+
+
+def should_put_the_disk_on_the_controller_chosen(tmp_path: Path) -> None:
+    launch = vm.Launch(name="test", memory=512, cpus=1, accel="tcg", ovmf=None, qemu_args=[], disk_bus="nvme")
+    cmd = vm.qemu_command(tmp_path, launch, disk=tmp_path / "disk", iso=tmp_path / "iso", ssh_port=0, headless=True)
+    # the ISO on the SATA of q35 still
+    assert "nvme,drive=disk,serial=xcraft,bootindex=1" in cmd
+    assert "ide-cd,drive=cdrom,bus=ide.2,bootindex=0" in cmd
+    assert "virtio-scsi-pci,id=scsi" not in cmd
+    cmd = vm.qemu_command(
+        tmp_path, launch.model_copy(update={"disk_bus": "scsi"}), disk=tmp_path / "disk", iso=None, ssh_port=0,
+        headless=True,
+    )  # fmt: skip
+    assert "virtio-scsi-pci,id=scsi" in cmd
+    assert "scsi-hd,drive=disk,bus=scsi.0,bootindex=0" in cmd
+    # the ISO on the virtio-scsi of aarch64 still
+    arm = launch.model_copy(update={"arch": "aarch64", "ovmf": (tmp_path / "code.fd", tmp_path / "vars.fd")})
+    for path in arm.ovmf or ():
+        path.touch()
+    cmd = vm.qemu_command(tmp_path, arm, disk=tmp_path / "disk", iso=tmp_path / "iso", ssh_port=0, headless=True)
+    assert "nvme,drive=disk,serial=xcraft,bootindex=1" in cmd
+    assert "scsi-cd,drive=cdrom,bus=scsi.0,bootindex=0" in cmd
 
 
 def should_find_the_uefi_firmware_of_the_architecture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

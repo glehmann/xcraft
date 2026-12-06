@@ -16,7 +16,7 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import BaseModel, Field, JsonValue
 
@@ -27,6 +27,16 @@ if TYPE_CHECKING:
     from types import TracebackType
 
     from xcraft.project import Project
+
+
+DiskBus = Literal["sata", "scsi", "nvme"]
+DISK_BUSES: dict[DiskBus, str] = {
+    "sata": "ide-hd,drive=disk,bus=ide.0",
+    "scsi": "scsi-hd,drive=disk,bus=scsi.0",
+    "nvme": "nvme,drive=disk,serial=xcraft",
+}
+"""The QEMU devices of the disk by controller: the SATA of q35 by default on x86, which has no SCSI controller,
+virtio-scsi by default on aarch64, whose virt machine has no SATA, and NVMe on both, its disk nvme0n1, not sda."""
 
 
 class Launch(BaseModel):
@@ -41,6 +51,8 @@ class Launch(BaseModel):
     qemu_args: list[str]
     arch: str = "x86_64_v2"
     """The RPM architecture of the VM, x86_64_v2 for the sessions of the versions of xcraft before aarch64."""
+    disk_bus: DiskBus | None = None
+    """The controller of the disk, or None for the default of the architecture, see DISK_BUSES."""
 
 
 class Reply(BaseModel):
@@ -465,22 +477,24 @@ def qemu_command(
         # commas doubled, which QEMU reads as part of the value
         network += ",guestfwd=tcp:10.0.2.100:80-cmd:cat " + shlex.quote(str(answer)).replace(",", ",,")
     if arm:
-        # Xen runs at EL2, which the virtualization of the virt machine gives the guest; virtio, the machine having
-        # no IDE, the disks on SCSI, sda like on x86 for the answer files, virtio-gpu, which dom0 drives, Xen giving it
-        # no framebuffer of EFI, its mode following the window's size, and USB for the keyboard
+        # Xen runs at EL2, which the virtualization of the virt machine gives the guest; virtio-scsi, the machine
+        # having no IDE, for the ISO, virtio-gpu, which dom0 drives, Xen giving it no framebuffer of EFI, its mode
+        # following the window's size, and USB for the keyboard
         machine = [
             "-machine", "virt,virtualization=on,gic-version=3", "-device", "virtio-scsi-pci,id=scsi",
             "-device", "virtio-gpu-pci,xres=1024,yres=768",
             "-device", "qemu-xhci", "-device", "usb-kbd", "-device", "usb-tablet",
         ]  # fmt: skip
-        hd, panic = "scsi-hd,drive=disk,bus=scsi.0", "pvpanic-pci"
+        bus, panic = launch.disk_bus or "scsi", "pvpanic-pci"
     else:
         # OVMF exposes modes that fit in VRAM; limit it so the installer cannot select a huge framebuffer.
         machine = [
             "-machine", "q35", "-vga", "std", "-global", "VGA.xres=1024", "-global", "VGA.yres=768",
             "-global", "VGA.vgamem_mb=4",
         ]  # fmt: skip
-        hd, panic = "ide-hd,drive=disk,bus=ide.0", "pvpanic"
+        bus, panic = launch.disk_bus or "sata", "pvpanic"
+        if bus == "scsi":
+            machine += ["-device", "virtio-scsi-pci,id=scsi"]
     cmd = [
         f"qemu-system-{qemu_arch(launch.arch)}", "-name", f"xcraft-{launch.name}", "-accel", accel, *machine,
         # emulated, aarch64's like the Neoverse N1 of the Ampere Altra: Xen traps the registers of the PMU of later
@@ -488,7 +502,7 @@ def qemu_command(
         "-cpu", "host" if accel == "kvm" else "neoverse-n1" if launch.arch == "aarch64" else "max",
         "-smp", str(launch.cpus), "-m", str(launch.memory),
         "-drive", f"file={str(disk).replace(',', ',,')},format=qcow2,if=none,id=disk",
-        "-device", f"{hd},bootindex={1 if iso else 0}", "-nic", network,
+        "-device", f"{DISK_BUSES[bus]},bootindex={1 if iso else 0}", "-nic", network,
         # QEMU's monitors take one connection at a time: the events have their own, see launch()
         *(["-qmp", _EVENTS] if events else []), "-qmp", "unix:qmp.sock,server=on,wait=off", "-monitor", "none",
         # a panic of a guest kernel with the driver of pvpanic stops it, rather than leaving it hung

@@ -21,7 +21,7 @@ _VM, _FIRMWARE, _INSTALLATION = "Virtual machine", "Firmware", "Installation"
 """The panels of the options."""
 
 
-def _check_host(arch: str, accel: str, *, new_disk: bool, bios: bool) -> None:
+def _check_host(arch: str, accel: str, *, new_disk: bool, bios: bool, disk_bus: vm.DiskBus | None) -> None:
     if accel not in {"kvm", "tcg"}:
         msg = "--accel must be kvm or tcg"
         raise typer.BadParameter(msg)
@@ -30,6 +30,9 @@ def _check_host(arch: str, accel: str, *, new_disk: bool, bios: bool) -> None:
         raise typer.BadParameter(msg)
     if bios and vm.qemu_arch(arch) != "x86_64":
         msg = f"--bios is for x86 only, not {arch}, which boots with UEFI"
+        raise typer.BadParameter(msg)
+    if disk_bus == "sata" and vm.qemu_arch(arch) != "x86_64":
+        msg = f"--disk-bus sata is for x86 only, not {arch}, whose virt machine has no SATA"
         raise typer.BadParameter(msg)
     vm.check_tools(accel, new_disk=new_disk, arch=arch)
 
@@ -93,6 +96,15 @@ def boot(
     disk_size: Annotated[
         str, typer.Option(help="Size of a new disk. Existing disks are not resized.", rich_help_panel=_VM)
     ] = "80G",
+    disk_bus: Annotated[
+        vm.DiskBus | None,
+        typer.Option(
+            help="Controller of the disk: sata, scsi (virtio-scsi) or nvme, whose disk is nvme0n1 rather than sda, "
+            "which --unattended answers. sata on x86 and scsi on aarch64 by default.",
+            show_default=False,
+            rich_help_panel=_VM,
+        ),
+    ] = None,
     memory: Annotated[int, typer.Option(min=512, help="VM memory in MiB.", rich_help_panel=_VM)] = 8192,
     cpus: Annotated[int, typer.Option(min=1, help="Number of virtual CPUs.", rich_help_panel=_VM)] = 4,
     ssh_port: Annotated[
@@ -199,7 +211,8 @@ def boot(
     check_port(ssh_port)
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
     project = Project.find(arch)
-    answers = _answer_file(project, answer or []) if unattended else None
+    nvme = ["primary-disk=nvme0n1"] if disk_bus == "nvme" else []
+    answers = _answer_file(project, nvme + (answer or [])) if unattended else None
     # its log on the serial console, as the installer runs on the screen
     unattended_args = f"rt_answerfile={vm.ANSWER_URL} log_console=hvc0"
     kernel_args = " ".join(filter(None, [unattended_args if unattended else "", kernel_args])) or None
@@ -214,7 +227,7 @@ def boot(
         msg = f"{vm_dir} has content xcraft did not make, which xcraft vm destroy would delete"
         raise typer.BadParameter(msg, param_hint="--vm-dir")
     accel = accel or vm.default_accel(project.arch)
-    _check_host(project.arch, accel, new_disk=not disk.exists(), bios=bios)
+    _check_host(project.arch, accel, new_disk=not disk.exists(), bios=bios, disk_bus=disk_bus)
     if bios and (firmware_code or firmware_vars):
         msg = "--bios cannot be used with --firmware-code or --firmware-vars"
         raise typer.BadParameter(msg)
@@ -239,6 +252,7 @@ def boot(
             ovmf=ovmf,
             qemu_args=qemu_arg or [],
             arch=project.arch,
+            disk_bus=disk_bus,
         )
         cmd = vm.qemu_command(
             vm_dir,

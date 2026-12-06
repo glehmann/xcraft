@@ -119,7 +119,7 @@ OVMF firmware is detected in common distribution locations. Use `--firmware-code
 to supply another CODE image and VARS template. The template is copied only once to the session's `OVMF_VARS.fd`;
 that writable copy persists across installer and installed-disk boots. `--bios` selects legacy BIOS explicitly.
 
-`--memory` sets RAM in MiB, and `--cpus` sets the CPU count. `--headless` disables the display window; use `xcraft vm`
+`--memory` sets RAM in MiB, and `--cpus` sets the CPU count. `--disk-bus` puts the disk on another controller than the SATA of q35 on x86 and the virtio-scsi of aarch64: `scsi`, virtio-scsi, or `nvme`, to install on NVMe, whose disk is `nvme0n1` rather than `sda`: `--unattended` answers it as the primary disk. `xcraft vm start` keeps the controller. `--headless` disables the display window; use `xcraft vm`
 for console access. `--background` also disables the window and returns once the control monitor is ready. A foreground
 VM stops on Ctrl-C. The default accelerator is KVM, which needs access to `/dev/kvm`, and on aarch64 nested
 virtualization, for Xen to run at EL2 (`kvm-arm.mode=nested`), with QEMU 10.1 or later; otherwise, `--accel tcg`, the
