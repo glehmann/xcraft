@@ -95,9 +95,9 @@ Out of a git repository, or without the main branch, there is nothing to number 
 working tree, 1 for new packages.
 
 The builds check the build IDs, like `--locked` checks the lock: in CI, every build checks that the committed ones are
-those xcraft computes, failing otherwise; locally, xcraft updates them. On the main branch, a key differing from the
-first parent's must come with a greater number than the first parent's, so that no number is given to two different
-builds, even when a merge conflict was resolved by keeping one side. This needs that commit in CI, with
+those xcraft computes, failing otherwise; locally, xcraft updates them. On an official branch, a key differing from the
+first parent's, or from another parent's of an official branch, must come with a greater number than theirs, so that no
+number is given to two different builds, even when a merge conflict was resolved by keeping one side. This needs that commit in CI, with
 `fetch-depth: 2`, and relies on the main branch's history never being rewritten, and on one CI run at a time on it,
 per architecture.
 

@@ -85,11 +85,14 @@ xcraft.builds` then marks the conflict resolved.
 The builds update the build IDs first; `xcraft build --ids` only updates them, without building, like after changing a
 package or resolving a merge conflict, to commit them; `xcraft status` shows them without writing them.
 
-With `--locked`, the builds fail instead of changing the build IDs; on the main branch, they also fail when a package
-gets the number of the previous commit, its first parent, for another key, like when a merge conflict is resolved by
-keeping one side, or by a rebase keeping a stale `xcraft.builds`: CI needs that commit, with `fetch-depth: 2` for
-`actions/checkout`. Such numbers are not kept by the next commits: they are numbered after those of the commit before,
-so that `xcraft build --ids` fixes them, to commit, and `xcraft status` names them, in its hint. Official builds are
+With `--locked`, the builds fail instead of changing the build IDs; on an official branch, they also fail when a
+package gets the number of the previous commit, its first parent, or of another parent of an official branch, like the
+release of another maintenance branch, for another key, or a lower number than theirs: like when a merge conflict is
+resolved by keeping one side, or by a rebase keeping a stale `xcraft.builds`. CI needs those commits, with
+`fetch-depth: 2` for `actions/checkout`, and the official branches, or the release tags, of the other parents. Such
+numbers are not kept by the next commits: they are numbered after the highest of those parents, so that
+`xcraft build --ids` fixes them, to commit, and `xcraft status` names them, in its hint. A merge in progress is
+numbered after the official commits it merges already. Official builds are
 only made by CI on the main branch, so the history of its build IDs is the record of the official numbers.
 
 ## Reusing builds

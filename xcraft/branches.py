@@ -244,6 +244,14 @@ def embargoed(project: Project) -> bool | None:
     return any(tip != main and tip in forks and all(_ancestor(project, f, tip) for f in forks) for tip in tips)
 
 
+def merged(project: Project) -> list[str]:
+    """Return the commits of official branches the checkout merges, see owner(): the other parents of a merge in
+    progress, git's, or those of the working copy of jj, which git does not have.
+    """
+    jj = (_jj(project, "@", 'parents.map(|c| c.commit_id()).join(" ")') or "").split()[1:]
+    return [c for c in [git(project, "rev-parse", "-q", "--verify", "MERGE_HEAD"), *jj] if c and owner(project, c)]
+
+
 def fork_branch(project: Project) -> str | None:
     """Return the official branch the current one forks from, see fork_point(): None out of a git repository, or
     without the main branch.

@@ -439,6 +439,34 @@ def should_refuse_maintenance_numbers_merged_by_fast_forward(root: Path) -> None
         locked()
 
 
+def should_number_after_the_release_of_a_concurrent_maintenance_branch(root: Path) -> None:
+    commit_base(root)
+    release = git(root, "rev-parse", "HEAD")
+    edit(root, "master", name="with-deps")
+    git(root, "commit", "-qam", "master")
+    # a zero-day on maint/a, released while maint/b, of the same release, fixes the same package
+    for name in ("a", "b"):
+        git(root, "checkout", "-qb", f"maint/{name}", release)
+        edit(root, name)
+        assert update() == {"trivial": "1.1", "with-deps": "1.1"}
+        git(root, "commit", "-qam", name)
+    # maint/b integrates maint/a's release, keeping its own side: numbered after maint/a's, not given again
+    with pytest.raises(subprocess.CalledProcessError):
+        git(root, "merge", "-q", "maint/a")
+    git(root, "checkout", "-q", "--ours", "--", ".")
+    assert update() == {"trivial": "1.2", "with-deps": "1.2"}
+    # committed with its numbers kept, which --locked refuses, and the next update numbers again
+    git(root, "checkout", "-q", "--ours", "--", builds_path(Project.find()).name)
+    git(root, "commit", "-qam", "merged")
+    with pytest.raises(
+        buildid.BuildIdError, match=r"given again to other builds, since the previous commits: trivial, with-deps; "
+    ):
+        locked()
+    assert update() == {"trivial": "1.2", "with-deps": "1.2"}
+    git(root, "commit", "-qam", "numbered again")
+    locked()
+
+
 def should_skip_spec_tests_only_for_development_builds(root: Path) -> None:
     trivial, with_deps = (root / f"base/{n}/{n}.spec" for n in ("trivial", "with-deps"))
     trivial.write_text(trivial.read_text().replace("%files\n", "%check\necho trivial-checked\n\n%files\n"))
@@ -694,7 +722,7 @@ def should_refuse_numbers_given_again_on_the_main_branch(root: Path) -> None:
     git(root, "checkout", "-q", "--theirs", "--", ".")
     git(root, "commit", "-qam", "merged")
     with pytest.raises(
-        buildid.BuildIdError, match=r"given again to other builds, since the previous commit: trivial, with-deps; "
+        buildid.BuildIdError, match=r"given again to other builds, since the previous commits: trivial, with-deps; "
     ):
         locked()
     # which xcraft status names, and the next update numbers after those of the previous commit, to commit

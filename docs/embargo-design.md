@@ -97,8 +97,12 @@ with another next number:
 This needs no knowledge of the release the branch forks from, R, only of the build IDs before: the fork point of the
 branch with master is not R anymore once it is merged.
 
-Each official number must be given once: one maintenance branch at a time for a release, which all its fixes go to,
-under embargo or not. Two embargoes at the same time share the branch.
+Each official number must be given once, even by several maintenance branches of a release at the same time, like a
+long-running one and a zero-day released meanwhile: both may give `+b42.1` to xen. The one released last merges the
+release of the other first, as its stage only fast-forwards, and its packages are then numbered after the highest
+number of the parents of the merge: xen gets `+b42.2`, even when the merge keeps its side of the conflict. `--locked`
+refuses a number of the merge that one of its parents of an official branch gave to another build, like the first
+parent's, see [Merging into master](#merging-into-master).
 
 ### Development builds
 
@@ -347,7 +351,9 @@ A build ID of another parent is only kept when its number is above the first par
 then got its previous key back, by a revert, keeping `+b42.1` would take its hosts down.
 
 With `--locked`, on master, a number taken from another parent than the first must have the same key there, and the
-check of the numbers given again for other keys holds for the dotted numbers too.
+check of the numbers given again for other keys holds for the dotted numbers too, against every parent of an official
+branch, not only the first one: a package keeping master's `+b42` after merging `+b42.1` would leave the hosts of the
+security release on it.
 
 So the record of the official numbers stays the history of the main branch: those of the maintenance branches are in
 it, once merged.
