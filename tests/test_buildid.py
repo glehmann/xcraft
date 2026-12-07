@@ -736,6 +736,37 @@ def should_refuse_numbers_given_again_on_the_main_branch(root: Path) -> None:
     locked()
 
 
+def should_number_a_revert_after_the_reverted_builds(root: Path) -> None:
+    def evrs() -> dict[str, str]:
+        return {n: f"{i.evr}+b{i.build}" for n, i in buildid.read(Project.find()).items()}
+
+    commit_base(root)
+    edit(root, "change")
+    update()
+    git(root, "commit", "-qam", "change")
+    # its old numbers back, below those of the reverted builds: the hosts would not upgrade to them
+    git(root, "revert", "--no-edit", "HEAD")
+    with pytest.raises(
+        buildid.BuildIdError, match=r"given again to other builds, since the previous commits: trivial, "
+    ):
+        locked()
+    assert update() == {"trivial": 3, "with-deps": 3}
+    git(root, "commit", "-qam", "numbered again")
+    locked()
+    # a release bump reverted: the package back to the older epoch-version-release keeps its build, but not those built
+    # against it, of the same one
+    spec = root / "base/trivial/trivial.spec"
+    spec.write_text(spec.read_text().replace("Release: 1%", "Release: 2%"))
+    update()
+    git(root, "commit", "-qam", "release bump")
+    assert evrs() == {"trivial": "1.0-2+b1", "with-deps": "1.0-1+b4"}
+    git(root, "revert", "--no-edit", "HEAD")
+    with pytest.raises(buildid.BuildIdError, match=r"since the previous commits: with-deps; "):
+        locked()
+    update()
+    assert evrs() == {"trivial": "1.0-1+b3", "with-deps": "1.0-1+b5"}
+
+
 def should_number_from_1_again_for_a_new_release(root: Path) -> None:
     commit_base(root)
     assert buildid.read(Project.find())["trivial"].evr == "1.0-1"
