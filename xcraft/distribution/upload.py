@@ -181,6 +181,36 @@ def _not_newer(older: dict[str, Entry], entries: dict[str, Entry], latest: str) 
     return {f: e for f, e in older.items() if f not in withdrawn}
 
 
+def check_versions(previous: dict[str, list[Entry]], current: dict[str, list[Entry]], latest: str) -> None:
+    """Raise unless the binary packages `current`, by repository, keep those of `previous`, of the latest snapshot
+    `latest`: a package whose versions in `current` are all lower, of the same architecture, or one of them noarch,
+    which the hosts would not install, or a version of another build, by its build time, one number given to two
+    builds.
+    """
+    versions: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+    for repo, entries in current.items():
+        for entry in entries:
+            name, evr, arch = repodata.nevra(entry)
+            versions.setdefault((repo, name), []).append((evr, arch, repodata.build_time(entry)))
+    lowered, rebuilt = set(), set()
+    for repo, entries in previous.items():
+        for entry in entries:
+            name, evr, arch = repodata.nevra(entry)
+            if arch == "src" or not (
+                found := [v for v in versions.get((repo, name), []) if arch == v[1] or "noarch" in (arch, v[1])]
+            ):
+                continue
+            if any((e, a) == (evr, arch) and t != repodata.build_time(entry) for e, a, t in found):
+                rebuilt.add(f"{name}-{evr}.{arch}")
+            elif all(evr_compare(evr, version) > 0 for version, _, _ in found):
+                lowered.add(f"{name}-{evr}.{arch}")
+    problems = [f"lower versions than {', '.join(sorted(lowered))}"] if lowered else []
+    problems += [f"other builds of {', '.join(sorted(rebuilt))}, one number given to two builds"] if rebuilt else []
+    if problems:
+        msg = f"the snapshot withdraws packages of {latest}: {'; '.join(problems)}. --withdraw publishes it anyway"
+        raise BuildError(msg)
+
+
 def _repos(manifest: dict[str, str]) -> list[str]:
     """Return the repositories of a snapshot of `manifest`, by path in it."""
     return sorted(f.removesuffix("/repodata/repomd.xml") for f in manifest if f.endswith("/repodata/repomd.xml"))
@@ -300,6 +330,22 @@ class Uploader:
                 return name
         msg = f"too many snapshots on {day}"
         raise BuildError(msg)
+
+    def check_withdrawals(self, dest: Path) -> None:
+        """Raise when the snapshot in `dest` withdraws packages of the latest one, on a stage without withdrawals, see
+        check_versions().
+        """
+        if self.project.config.publish.current().withdrawals:
+            return
+        latest, previous = snapshot_tree(self.project, "repos", "latest"), {}
+        for entry, path in published_packages(self.project, self.storage, self.signer)[0].values():
+            repo = path.removeprefix(f"{latest}/").removesuffix(f"/{repodata.location(entry)}")
+            previous.setdefault(repo, []).append(entry)
+        current = {
+            repo.parent.relative_to(dest).as_posix(): list((repodata.read(repo.parent) or {}).values())
+            for repo in dest.glob("**/repodata")
+        }
+        check_versions(previous, current, latest)
 
     def expire(self) -> None:
         """Remove the dated snapshots of the stage, of its repositories and of its ISOs, published more than its

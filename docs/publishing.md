@@ -60,6 +60,18 @@ retention = { days = 90, keep = 2 }
 - The metadata files of the previous `latest` are deleted at the next publication, not at once: a host which has read
   the previous `repomd.xml` still finds them.
 
+A publication may withdraw packages of the latest snapshot: a revert on master, after a failed test run, brings back
+the lower versions it reverts, which the next publication to incoming replaces the reverted ones with. A stage the
+hosts must always upgrade in, like the release, refuses that with `withdrawals = false`: a publication fails, naming
+the packages, when the snapshot has a lower version than one of the latest snapshot, of the same architecture or one
+of them noarch, which the hosts would not install, or another build of one of its versions, by its build time, which
+tells a number given to two builds, like by two maintenance branches of a release. `--withdraw` publishes it anyway.
+
+```toml
+[publish.stages.release]
+withdrawals = false
+```
+
 Each repository has a metalink, `repodata/metalink.xml`, for the `metalink=` of the hosts' repository files: the URL
 of its `repomd.xml` on each server, with its size and SHA-256, and for `latest`, those of its last three previous
 ones, for the mirrors a few syncs behind. dnf takes the repository from the first server whose `repomd.xml` matches,

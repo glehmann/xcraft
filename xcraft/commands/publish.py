@@ -88,6 +88,14 @@ FetchOnly = Annotated[
         "publishes the builds of another stage.",
     ),
 ]
+Withdraw = Annotated[
+    bool,
+    typer.Option(
+        "--withdraw",
+        help="Publish even when the snapshot withdraws packages of the latest one, on a stage without withdrawals, see "
+        "\\[publish.stages] of xcraft.toml: by lower versions, or by other builds of theirs.",
+    ),
+]
 Arch = Annotated[
     str | None,
     typer.Option(
@@ -189,9 +197,11 @@ def _publish(  # noqa: C901, PLR0912
     dev: str | None,
     summary: Path | None,
     fetch_only: bool,
+    withdraw: bool = False,
 ) -> None:
     """Publish the repositories and the ISOs of a snapshot, or `only` the repos or the isos, of dev mode with `dev`,
-    with a `summary` of where it is published; only of what the storage has with `fetch_only`.
+    with a `summary` of where it is published; only of what the storage has with `fetch_only`; even when it withdraws
+    packages of the latest one with `withdraw`, see Uploader.check_withdrawals().
     """
     if dev is not None:
         check_dev_ident(dev, "--dev")
@@ -250,6 +260,8 @@ def _publish(  # noqa: C901, PLR0912
             for repo in sorted({path.rsplit("/", 1)[0] for path in files}):
                 publisher.materialize(storage, dest, files, repo)
         if uploader:
+            if only != "isos" and not withdraw:
+                uploader.check_withdrawals(dest)
             publisher.check_checkout(project, checkout)  # which the keys of what is uploaded are computed from
             name, latest = uploader.snapshot_name(), []
             if only != "isos":
@@ -288,6 +300,7 @@ def everything(
     dev: PublishDev = None,
     summary: Summary = None,
     fetch_only: FetchOnly = False,
+    withdraw: Withdraw = False,
     _maintenance: Maintenance = None,
 ) -> None:
     r"""Publish a snapshot of the distribution in the remote storage, as the latest one, for all the architectures.
@@ -317,6 +330,7 @@ def repos(
     dev: PublishDev = None,
     summary: Summary = None,
     fetch_only: FetchOnly = False,
+    withdraw: Withdraw = False,
     _maintenance: Maintenance = None,
 ) -> None:
     """Publish repositories as repos/<release>/<stage>/<date>/, and as the stage's latest snapshot."""

@@ -202,6 +202,9 @@ class Stage(BaseModel):
     metalinks of its repositories with our server."""
     snapshot_days: PositiveInt | None = None
     """How long its dated snapshots are kept, but the latest one; for the life of the release without it."""
+    withdrawals: bool = True
+    """Whether a publication may withdraw packages of its latest snapshot, by lower versions, or by other builds of
+    theirs: refused otherwise, unless asked, for a stage the hosts must always upgrade in, like the release."""
 
 
 class Publish(BaseModel):

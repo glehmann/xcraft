@@ -772,7 +772,19 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
     # one of the architecture
     noarch = spec.read_text()
     spec.write_text(noarch.replace("Version: 1.3", "Version: 1.2.9").replace("BuildArch: noarch\n", ""))
+    # refused on a stage without withdrawals, unless asked
+    toml = root / "xcraft.toml"
+    withdrawing = toml.read_text()
+    toml.write_text(withdrawing.replace("retention = ", "withdrawals = false\nretention = "))
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
+    assert code != 0, output
+    # with-deps too, built against it: out of git, the numbers are not given again
+    assert (
+        "lower versions than trivial-1.3-1+b1.xcpng8.99.noarch; other builds of with-deps-1.0-1+b1.xcpng8.99.noarch, "
+        "one number given to two builds. --withdraw publishes it anyway" in output
+    )
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--withdraw")
+    toml.write_text(withdrawing)
     assert code == 0, output
     assert "withdrawn from" in output
     assert _versions(storage, latest) == ["1.2", "1.2.9"]
@@ -1595,6 +1607,26 @@ def should_sign_upstream_packages_once_in_final_mode(
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", f"{stage}-other")
     assert code == 0, output
     assert lost in remote.listing(storage, f".xcraft/upstream-signed/{signer.key}/{ARCH}/")
+
+
+def should_refuse_the_withdrawals_of_published_packages() -> None:
+    def entry(nevra: str, built: int = 1) -> repodata.Entry:
+        nevr, arch = nevra.rsplit(".", 1)
+        name, ver, rel = nevr.rsplit("-", 2)
+        version = f'<version epoch="0" ver="{ver}" rel="{rel}"/><time file="9" build="{built}"/>'
+        return (f"<package><name>{name}</name><arch>{arch}</arch>{version}</package>", "", "")
+
+    def check(previous: list[str], current: list[repodata.Entry]) -> None:
+        upload.check_versions({"base/x86_64": [entry(p) for p in previous]}, {"base/x86_64": current}, "latest")
+
+    # kept: upgraded, the same builds, removed, or the older versions of a cumulative stage
+    check(["a-1-1.x86_64", "b-1-1.noarch", "c-1-1.x86_64", "d-1-1.src"], [entry("a-1-2.x86_64"), entry("b-1-1.noarch")])
+    check(["a-1-1.x86_64", "a-1-2.x86_64"], [entry("a-1-2.x86_64")])
+    # withdrawn: by a lower version, noarch or not, or by another build of a version
+    with pytest.raises(BuildError, match=r"of latest: lower versions than a-1-2\.x86_64, b-1-2\.noarch\. --withdraw "):
+        check(["a-1-2.x86_64", "b-1-2.noarch"], [entry("a-1-1.x86_64"), entry("b-1-1.x86_64")])
+    with pytest.raises(BuildError, match=r"other builds of a-1-1\.x86_64, one number given to two builds"):
+        check(["a-1-1.x86_64"], [entry("a-1-1.x86_64", built=2)])
 
 
 def should_accept_only_upstream_entries_of_their_pinned_versions() -> None:

@@ -36,6 +36,7 @@ _HREF = re.compile(r'<location\b[^>]*\bhref="([^"]*)"')
 _SOURCE = re.compile(r"<rpm:sourcerpm>([^<]*)</rpm:sourcerpm>")
 _NAME = re.compile(r"<name>([^<]*)</name>")
 _ARCH = re.compile(r"<arch>([^<]*)</arch>")
+_BUILD_TIME = re.compile(r'<time\b[^>]*\bbuild="(\d+)"')
 _VERSION = re.compile(r'<version epoch="([^"]*)" ver="([^"]*)" rel="([^"]*)"/>')
 _METADATA = re.compile(r"repodata/(?!\.)[\w.+-]+")
 _NAMED = re.compile(r"repodata/[0-9a-f]{64}-(\w+)\.xml\.\w+")
@@ -134,6 +135,11 @@ def named(paths: list[str]) -> dict[str, str]:
     """
     found = [(m[1], path) for path in paths if (m := _NAMED.fullmatch(path)) and m[1] in KINDS]
     return dict(found) if len(found) == len(KINDS) == len(dict(found)) else {}
+
+
+def build_time(entry: Entry) -> str:
+    """Return the build time of a package, which tells two builds of a version apart, whatever their signatures."""
+    return str(found[1]) if (found := _BUILD_TIME.search(entry[0])) else ""
 
 
 def sourcerpm(entry: Entry) -> str:
