@@ -43,8 +43,8 @@ def reproduce(
         bool,
         typer.Option(
             "--with-caches",
-            help="Keep the compiler caches, for a quick check of what they do not cache, like the links and the "
-            "packaging: what they cache is the same by construction.",
+            help="Keep the compiler caches, the remote storage's fetched without one here, for a quick check of what "
+            "they do not cache, like the links and the packaging: what they cache is the same by construction.",
         ),
     ] = False,
     times: Annotated[
@@ -63,9 +63,10 @@ def reproduce(
 
     Their builds must be ready, built or in the remote storage, like those of what they need, which are fetched: it
     fails otherwise, without building them, see xcraft build. Each one is built again alone, against the same builds of
-    the packages it is built against, without its compiler caches, unless --with-caches, nor anything fetched, with the
-    same key and release, then compared with its build: the same packages, files, by their paths, digests, modes,
-    owners, groups, flags and link targets, not their times, dependencies and scriptlets. Its build stays; the rebuild
+    the packages it is built against, without its compiler caches, unless --with-caches, which fetches that of the
+    remote storage when there is none, nor anything else fetched, with the same key and release, then compared with its
+    build: the same packages, files, by their paths, digests, modes, owners, groups, flags and link targets, not their
+    times, dependencies and scriptlets. Its build stays; the rebuild
     is dropped, or kept in .xcraft/reproduce/<package>/again when it differs, which fails. With --times, it is built
     again that many times, until a rebuild differs: some differences come only sometimes.
 

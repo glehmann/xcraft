@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import commit_base, edit, git, xcraft
-from xcraft.builds import buildid, checks
+from xcraft.builds import buildid, ccache, checks
 from xcraft.builds.cache import cache_keys, cached_build
 from xcraft.project import Project
 
@@ -22,7 +22,7 @@ def built(name: str) -> Path:
 
 
 @pytest.mark.usefixtures("real_containers")  # what differs each time
-def should_build_the_packages_again_and_find_them_the_same(root: Path) -> None:
+def should_build_the_packages_again_and_find_them_the_same(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # not built yet: nothing to reproduce, and nothing built only to be compared with
     code, output = xcraft("reproduce", "trivial")
     assert code == 1, output
@@ -42,10 +42,14 @@ def should_build_the_packages_again_and_find_them_the_same(root: Path) -> None:
     assert built("trivial").exists()
     assert not (root / ".xcraft/reproduce/trivial/again").exists()
     assert not (root / ".xcraft/reproduce/trivial/aside").exists()
-    # or with its compiler cache, quicker, several times, for the differences that come only sometimes
+    # or with its compiler cache, quicker, several times, for the differences that come only sometimes, that of the
+    # remote storage fetched when there is none, like on a runner
+    fetched: list[str] = []
+    monkeypatch.setattr(ccache, "fetch_missing", lambda _, name: fetched.append(name))
     code, output = xcraft("reproduce", "trivial", "--with-caches", "--times", "2")
     assert code == 0, output
     assert "✓ trivial: all 2 rebuilds matched the original" in output
+    assert fetched == ["trivial", "trivial"]
     assert cached.read_text() == "from the builds before"
     # all put back when it cannot all be set aside, like its compiler cache: nothing removed as a rebuild would be
     cached.parent.parent.chmod(0o555)

@@ -65,7 +65,7 @@ def _again(
     project: Project, name: str, key: str, *, dev: str | None, nocheck: bool, verbose: bool, with_caches: bool
 ) -> list[str]:
     """Build `name` again with `key`, its builds of all the signers and its compiler caches, but `with_caches`, set
-    aside, and return how
+    aside, the compiler cache of the remote storage fetched then, when there is none, and return how
     it differs from the build of `key`: the rebuild, compared, is dropped, or kept when it differs, and all that was
     set aside is put back.
     """
@@ -75,6 +75,8 @@ def _again(
     work = project.state / DIR / name
     shutil.rmtree(work, ignore_errors=True)
     others = set(cached_builds(project, name)) - set(builds)
+    if with_caches:  # from the remote storage, without one here, like on a runner, as the rebuild fetches nothing
+        ccache.fetch_missing(project, name)
     caches = [] if with_caches else [ccache.local_path(project, name)]
     aside: list[tuple[Path, Path]] = []
     try:
