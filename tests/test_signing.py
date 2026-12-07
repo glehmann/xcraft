@@ -284,7 +284,7 @@ def should_sign_development_builds_with_the_developer_key(build_environment: Pat
     repo = root / "repo-key"
     assert (repo / "repodata/repomd.xml.asc").exists()
     assert (repo / "RPM-GPG-KEY-xcraft-test").read_text() == signer.public_key()
-    assert "gpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file://" in (repo / "xcraft-key.repo").read_text()
+    assert "priority=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey=file://" in (repo / "xcraft-key.repo").read_text()
 
 
 @pytest.mark.skipif(ARCH != "x86_64_v2", reason="two architectures the host runs: x86_64_v2 and x86_64")

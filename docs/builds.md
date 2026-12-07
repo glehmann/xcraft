@@ -227,7 +227,9 @@ than at the level 19 of the final builds: their packaging takes a third of the t
 which stay on the machine and its test hosts.
 
 `xcraft repo <pkg>...` puts the development builds of the given packages alone in a repository, `repo-ID/` by default,
-with a `xcraft-ID.repo` file for the hosts, which keep their usual repositories for everything else. Their
+with a `xcraft-ID.repo` file for the hosts, which keep their usual repositories for everything else. Its
+`priority=1`, the highest dnf documents, is that of XCP-ng's repositories: dnf would ignore the builds of a lower one,
+of the packages these have. Their
 dependencies are checked with our other current builds. `--dependents` adds the packages built against them.
 
 With `--host`, as given to ssh, or as `ssh://[user@]host[:port]` for another port, and repeatable, xcraft copies the

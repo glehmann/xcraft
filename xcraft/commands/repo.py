@@ -156,9 +156,11 @@ def repo(
         url = baseurl or (f"file://{REMOTE}/{ident}" if targets else f"file://{output}")
         repo_file = output / f"xcraft-{ident}.repo"
         gpgkey = " ".join(f"{url.rstrip('/')}/{file}" for file in devbuilds.sign_repo(project, output, developed, keys))
+        # the highest priority dnf documents, which the hosts' own repositories may have, like XCP-ng's: dnf
+        # ignores the packages of a repository of a lower priority, the default one, that a higher one has
         repo_file.write_text(
             f"[xcraft-{ident}]\nname=xcraft development builds {ident}\nbaseurl={url}\n"
-            f"enabled=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey={gpgkey}\nmetadata_expire=0\n"
+            f"enabled=1\npriority=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey={gpgkey}\nmetadata_expire=0\n"
         )
         binaries = [
             n
