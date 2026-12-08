@@ -883,6 +883,19 @@ def should_reuse_the_builds_built_against_a_changed_package_of_ours(root: Path) 
     assert scheduler.missing_builds(project, ["with-deps"]) == {}
     # trivial itself is built again
     assert update() == {"trivial": 2, "with-deps": 1}
+    # not one whose build environment changed too, like by an upstream package trivial requires now: said, with the
+    # way to reuse it anyway
+    spec = root / "base/trivial/trivial.spec"
+    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nRequires: toytool"))
+    code, output, errors = streams("reuse", "--built-against", "trivial")
+    assert code == 0, errors
+    assert (
+        "warning: with-deps: not reusing its build of master: its build environment changed: toyrec, toytool"
+    ) in " ".join(errors.split())
+    assert (
+        "hint: when these changes don't need a rebuild either, xcraft reuse with-deps keeps their builds anyway"
+    ) in " ".join(errors.split())
+    assert update() == {"trivial": 2, "with-deps": 2}
     # not a package changed otherwise
     edit(root, "changed too", name="with-deps")
     assert update() == {"trivial": 2, "with-deps": 2}

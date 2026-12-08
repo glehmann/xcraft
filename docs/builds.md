@@ -109,6 +109,9 @@ current branch forks from it, despite changes, with the reason in the commit:
 - `xcraft reuse --built-against <package>...` does the same for packages of ours, by package or binary name: it reuses the
   builds of the packages whose only changes are that they are built against these, changed, like a fix of xen leaving
   its interfaces as they are, which would rebuild blktap, qemu or xapi otherwise. The given packages are built again.
+  The packages built against them are not reused when their build environment changed too, like with an upstream
+  package that a given one requires now: `xcraft reuse` warns of each package it does not reuse, with why, and hints at
+  naming them, to reuse their builds anyway.
 
 The build ID then has the number and the key of the reused build, and the key it accepts, an equivalence chosen by
 the maintainer, in its `accepts` line, with `reused = "manual"`, rather than `"identical"` for a build made again the

@@ -10,7 +10,7 @@ from xcraft import branches
 from xcraft.buildenv.resolution import upstream_sources
 from xcraft.builds import buildid, scheduler
 from xcraft.commands import BuiltAgainst, Maintenance, package_argument, prepared_project
-from xcraft.display import console, warn
+from xcraft.display import console, hint, warn
 from xcraft.project import Project
 
 
@@ -18,6 +18,18 @@ def _ours(project: Project, names: list[str]) -> dict[str, str]:
     """Return those of `names` that are packages of ours, by package or binary name, with their packages."""
     binaries = {b.name: name for name, package in project.packages.items() for b in package.binaries}
     return {n: n if n in project.packages else binaries[n] for n in names if n in project.packages or n in binaries}
+
+
+def _show_refused(refused: dict[str, str], branch: str | None) -> None:
+    """Warn of the packages not reused, with why, `refused`, and hint how to reuse their builds of `branch` anyway."""
+    for name, reason in sorted(refused.items()):
+        warn(f"{name}: not reusing its build of {branch}: {reason}")
+    if refused:
+        hint(
+            "when these changes don't need a rebuild either, ",
+            f"xcraft reuse {' '.join(sorted(refused))}",
+            " keeps their builds anyway",
+        )
 
 
 def reuse(
@@ -45,7 +57,8 @@ def reuse(
         # first, as it may lock them
         upstream = [d for d in built_against or [] if d not in ours]
         sources = upstream_sources(project, upstream) if upstream else []
-        changed = buildid.reuse(project, packages, sources, sorted({*ours.values()}))
+        refused: dict[str, str] = {}
+        changed = buildid.reuse(project, packages, sources, sorted({*ours.values()}), refused)
         ids, branch = buildid.read(project), branches.fork_branch(project)
         forked = base.ids if (base := buildid.base(project)) else {}
         reused = sorted(n for n in {*changed, *packages} if (i := ids.get(n)) and i.accepts)
@@ -70,5 +83,6 @@ def reuse(
                     f"{name}: cannot reuse the build from {branch} because the package files "
                     f"changed. The build number stays +b{i.build}; the build key reflects the current dependencies."
                 )
-            else:
+            elif name not in refused:
                 console.print(f"{name}: build +b{i.build}")
+        _show_refused(refused, branch)

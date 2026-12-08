@@ -197,67 +197,116 @@ def directory_changed(project: Project, name: str, commit: str) -> bool:
     return branches.git(project, "diff", "--quiet", commit, "--", *paths) is None or any(f != origin for f in untracked)
 
 
-def _reusable(
-    project: Project, names: list[str], sources: list[str], ours: list[str] | None, *, identical: bool
-) -> Callable[[str, dict[str, BuildId]], Reused | None]:
-    """Return what reuses the builds of the main branch where the current one forks from it, for compute(), see
-    reuse().
+def _upstream_changes(before: dict[str, list[object]], after: dict[str, list[object]]) -> list[str]:
+    """Return the upstream binary packages pinned differently in the lock inputs `before` and `after` of a package, see
+    buildkey.lock_inputs(), on the architectures of both.
     """
-    if not (found := branches.fork_point(project)):
-        msg = f"reusing builds needs the main branch, {project.config.main_branch}, in a git repository"
-        raise BuildIdError(msg)
-    fork = found.commit
-    forked, forked_builds = _at(project, fork), _builds_at(project, fork)
-    forked_lock = parse_lock(branches.git(project, "show", f"{fork}:./{lock_path(project).name}") or "")
-    lock, builds, updated, dependencies = load_lock(project), load_builds(project), set(sources), set(ours or [])
-    # the inputs of the keys with the locks of the fork, the rest as it is now
-    forked_inputs, current = buildkey.Inputs(project, lock=forked_lock, builds=forked_builds), buildkey.Inputs(project)
-    component_of = {name: component for component in components(forked_inputs.deps) for name in component}
+    pins = [
+        (b, a) for arch in before.keys() & after.keys() for b, a in zip(before[arch][:2], after[arch][:2], strict=True)
+    ]
+    return sorted(
+        {
+            n
+            for b, a in pins
+            if isinstance(b, dict) and isinstance(a, dict)
+            for n in b.keys() | a.keys()
+            if b.get(n) != a.get(n)
+        }
+    )
 
-    def built_alike(name: str) -> bool:
+
+class _Reuses:
+    """What reuses the builds of the main branch where the current one forks from it, for compute(), see reuse(): those
+    of the packages `names`, and of those whose only changes are the updates of `sources` or `ours`, putting in
+    `refused` why it does not reuse the others of these.
+    """
+
+    def __init__(
+        self,
+        project: Project,
+        names: list[str],
+        sources: list[str],
+        ours: list[str] | None,
+        *,
+        identical: bool,
+        refused: dict[str, str] | None = None,
+    ) -> None:
+        if not (found := branches.fork_point(project)):
+            msg = f"reusing builds needs the main branch, {project.config.main_branch}, in a git repository"
+            raise BuildIdError(msg)
+        self.project, self.names, self.identical, self.refused = project, names, identical, refused
+        self.fork = found.commit
+        self.forked, self.forked_builds = _at(project, self.fork), _builds_at(project, self.fork)
+        self.forked_lock = parse_lock(branches.git(project, "show", f"{self.fork}:./{lock_path(project).name}") or "")
+        self.lock, self.builds = load_lock(project), load_builds(project)
+        self.updated, self.dependencies = set(sources), set(ours or [])
+        # the inputs of the keys with the locks of the fork, the rest as it is now
+        self.forked_inputs = buildkey.Inputs(project, lock=self.forked_lock, builds=self.forked_builds)
+        self.current = buildkey.Inputs(project)
+        self.component_of = {n: component for component in components(self.forked_inputs.deps) for n in component}
+
+    def built_alike(self, name: str) -> bool:
         """Return whether `name` has the key of the fork with its lock: only the lock changed since, not the recipe,
         nor the build IDs of the packages it is built against.
         """
-        component = component_of[name]
-        if name not in forked or any(d not in forked for n in component for d in forked_inputs.deps[n] - component):
+        component, forked, deps = self.component_of[name], self.forked, self.forked_inputs.deps
+        if name not in forked or any(d not in forked for n in component for d in deps[n] - component):
             return False
-        return forked[name].matches(buildkey.key(forked_inputs.of(component, forked), name))  # or reuses its build
+        return forked[name].matches(buildkey.key(self.forked_inputs.of(component, forked), name))  # or reuses its build
 
-    def reusable(name: str, ids: dict[str, BuildId]) -> Reused | None:
-        if directory_changed(project, name, fork):
+    def refusal(self, name: str, ids: dict[str, BuildId]) -> str | None:
+        """Return why `name` cannot reuse its build for the updates of `sources` and `ours` only, or None."""
+        if not self.built_alike(name):
+            return f"it changed otherwise since {self.project.config.main_branch}"
+        # the packages it is built against now only, or no longer, on an architecture, but those it ignores the changes
+        # of
+        platforms = zip(self.forked_inputs.platforms, self.current.platforms, strict=True)
+        changed = set().union(*(f.deps.get(name, frozenset()) ^ c.deps.get(name, frozenset()) for f, c in platforms))
+        if others := sorted(changed - self.dependencies):
+            return f"the packages it is built against changed: {', '.join(others)}"
+        # those it is built against reuse their builds too, or are those it ignores the changes of
+        if rebuilt := sorted(
+            d
+            for d in self.forked_inputs.deps[name] - self.dependencies
+            if d in ids and d in self.forked and not ids[d].same(self.forked[d])
+        ):
+            return f"it is built against {', '.join(rebuilt)}, not reused either"
+        before = buildkey.lock_inputs(
+            self.forked_inputs.platforms, self.forked_lock, self.forked_builds, name, self.updated
+        )
+        after = buildkey.lock_inputs(self.current.platforms, self.lock, self.builds, name, self.updated)
+        if before == after:
             return None
-        if name in names:
-            return "identical" if identical else "manual"
-        return "manual" if (
-            bool(updated or dependencies)
-            and built_alike(name)
-            # the packages it is built against reuse their builds too, or are those it ignores the changes of, like
-            # those it is built against now only, or no longer, on an architecture
-            and all(
-                (f.deps.get(name, frozenset()) ^ c.deps.get(name, frozenset())) <= dependencies
-                for f, c in zip(forked_inputs.platforms, current.platforms, strict=True)
-            )
-            and all(
-                d in dependencies or ids[d].same(forked[d])
-                for d in forked_inputs.deps[name]
-                if d in ids and d in forked
-            )
-            and buildkey.lock_inputs(current.platforms, lock, builds, name, updated)
-            == buildkey.lock_inputs(forked_inputs.platforms, forked_lock, forked_builds, name, updated)
-        ) else None  # fmt: skip
+        changes = _upstream_changes(before, after)
+        return f"its build environment changed{': ' + ', '.join(changes) if changes else ''}"
 
-    return reusable
+    def __call__(self, name: str, ids: dict[str, BuildId]) -> Reused | None:
+        if directory_changed(self.project, name, self.fork):
+            return None
+        if name in self.names:
+            return "identical" if self.identical else "manual"
+        if not (self.updated or self.dependencies):
+            return None
+        if (reason := self.refusal(name, ids)) and self.refused is not None:
+            self.refused[name] = reason
+        return None if reason else "manual"
 
 
-def reuse(project: Project, names: list[str], sources: list[str], ours: list[str] | None = None) -> list[str]:
+def reuse(
+    project: Project,
+    names: list[str],
+    sources: list[str],
+    ours: list[str] | None = None,
+    refused: dict[str, str] | None = None,
+) -> list[str]:
     """Reuse the builds of the main branch where the current one forks from it, despite changes, of the packages
     `names`, but those whose directories changed, and of those whose only changes are updates of the upstream source
     packages `sources`, or of the packages of ours `ours` they are built against, as chosen, see BuildId.reused, and
-    return those changed.
+    return those changed. Why the others are not reused goes in `refused`, by package.
 
     The packages built against them keep their builds too, unless they changed otherwise.
     """
-    return update(project, _reusable(project, names, sources, ours, identical=False))
+    return update(project, _Reuses(project, names, sources, ours, identical=False, refused=refused))
 
 
 def reproduced(project: Project, name: str, hashes: dict[str, str]) -> dict[str, BuildId]:
@@ -265,7 +314,7 @@ def reproduced(project: Project, name: str, hashes: dict[str, str]) -> dict[str,
     see reuse(), with the `hashes` of the package directories, without their source trees: those of the build
     compared.
     """
-    return compute(project, base(project), hashes, reuse=_reusable(project, [name], [], None, identical=True))
+    return compute(project, base(project), hashes, reuse=_Reuses(project, [name], [], None, identical=True))
 
 
 def compute(
