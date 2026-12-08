@@ -569,6 +569,23 @@ def should_bump_the_release_with_a_changelog_entry(root: Path) -> None:
     assert "warning: trivial was already bumped in this branch, to 1.0-4\n" in output
     assert "hint: a branch bumps each package once: for the next changes, add a line to the changelog entry" in output
     assert "trivial: 1.0-4 -> 1.0-5\n" in output
+    # a changelog changed with the release of the main branch, like a bump it made too, after a rebase: warned
+    git(root, "checkout", "-qf", "master")
+    git(root, "checkout", "-qb", "rebased")
+    spec_path = root / "base/trivial/trivial.spec"
+    spec_path.write_text(spec_path.read_text().replace(" - 1.0-3\n-\n", " - 1.0-3\n- Fix\n"))
+    code, output, errors = streams("build", "--ids")
+    assert code == 0, errors
+    assert (
+        "warning: trivial: its changelog changed since master, but not its release, 1.0-3, which the builds" in errors
+    )
+    assert "hint: bump it, once in the branch: xcraft bump trivial" in " ".join(errors.split())
+    # not a change of the spec alone
+    git(root, "checkout", "-qf", "master")
+    edit(root, "changed")
+    code, output, errors = streams("build", "--ids")
+    assert code == 0, errors
+    assert "warning" not in errors
 
 
 @pytest.mark.usefixtures("me")

@@ -83,7 +83,9 @@ packages in a merge conflict of `xcraft.builds`, git's or jj's, get their lines 
 build IDs names; with git, `git add xcraft.builds` then marks the conflict resolved.
 
 The builds update the build IDs first; `xcraft build --ids` only updates them, without building, like after changing a
-package or resolving a merge conflict, to commit them; `xcraft status` shows them without writing them.
+package or resolving a merge conflict, to commit them; `xcraft status` shows them without writing them. The update
+warns of a package whose changelog changed since the main branch, but not its release, like after a rebase on a main
+branch which bumped it too: its builds would have the release of those of the main branch, for other changes.
 
 With `--locked`, the builds fail instead of changing the build IDs; on an official branch, they also fail when a
 package gets the number of the previous commit, its first parent, or of another parent of an official branch, like the

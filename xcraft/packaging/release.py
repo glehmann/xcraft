@@ -87,6 +87,20 @@ def bumped(project: Project, spec: Path) -> bool:
     return bool((was := _ENTRY_RE.search(forked)) and (now := _ENTRY_RE.search(spec.read_text())) and was[1] != now[1])
 
 
+def changelog_changed(project: Project, spec: Path) -> bool:
+    """Return whether the changelog of `spec` changed since the branch the checkout forks from: False without that
+    branch, or a changelog there, like for a new package.
+    """
+    if not (fork := branches.fork_point(project)):
+        return False
+    path = spec.resolve().relative_to(project.root.resolve()).as_posix()  # the file of a link
+    forked = branches.git(project, "show", f"{fork.commit}:./{path}") or ""
+    if not (was := _CHANGELOG_RE.search(forked)):
+        return False
+    now = _CHANGELOG_RE.search(text := spec.read_text())
+    return not now or forked[was.end() :].rstrip() != text[now.end() :].rstrip()  # git() strips its output
+
+
 def author(project: Project) -> str:
     """Return the git user of the project, the author of its changelog entries: ``name <email>``."""
     name, email = (process.git("-C", str(project.root), "config", key) for key in ("user.name", "user.email"))

@@ -64,8 +64,8 @@ from xcraft.display import (
     tagged,
     warn,
 )
-from xcraft.packaging import links
-from xcraft.packaging.specs import hash_dir
+from xcraft.packaging import links, release
+from xcraft.packaging.specs import hash_dir, main_spec
 from xcraft.process import log, read_tail, thread_pool
 from xcraft.signing import KEY_FILE, run_signer
 from xcraft.storage import remote, trees
@@ -231,6 +231,28 @@ def _hint_ended_reuses(project: Project, before: dict[str, BuildId], ids: dict[s
         )
 
 
+def _warn_unbumped(project: Project, names: list[str], ids: dict[str, BuildId]) -> None:
+    """Warn of the packages of `names` whose changelog changed since the main branch, but not their
+    epoch-version-release, in `ids`: like a bump of the branch which the main branch made too meanwhile, after a
+    rebase. Their builds would have the release of the main branch's, for other changes.
+    """
+    if not (fork := buildid.base(project)):
+        return
+    for name in names:
+        evr = (i := ids.get(name)) and i.evr
+        if (
+            evr
+            and (f := fork.ids.get(name))
+            and f.evr == evr
+            and release.changelog_changed(project, main_spec(project.package_dirs[name]))
+        ):
+            warn(
+                f"{name}: its changelog changed since {branches.fork_branch(project)}, but not its release, {evr}, "
+                "which the builds there have"
+            )
+            hint("bump it, once in the branch: ", f"xcraft bump {name}")
+
+
 def update_build_ids(project: Project) -> list[str]:
     """Update the build IDs of the packages, showing the changed ones, and return them, or fail with --locked, see
     xcraft.builds.buildid, and the packages of the merge conflicts of xcraft.builds it numbered again. Hint at keeping
@@ -245,6 +267,7 @@ def update_build_ids(project: Project) -> list[str]:
             console.print(f"resolved the merge conflicts of xcraft.builds: {', '.join(conflicted)} numbered again")
             project.conflicted.clear()
         _hint_ended_reuses(project, before, ids)
+        _warn_unbumped(project, changed, ids)
     return changed
 
 
