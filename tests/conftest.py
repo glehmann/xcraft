@@ -220,6 +220,13 @@ def real_containers(monkeypatch: pytest.MonkeyPatch, build_environment: Path) ->
 
 
 @pytest.fixture
+def me(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make git give the changelog entries a user of its global configuration."""
+    (gitconfig := tmp_path / "gitconfig").write_text("[user]\n\tname = Me\n\temail = me@example.com\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
+
+
+@pytest.fixture
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, build_environment: Path) -> Path:
     """Return a copy of the prepared test project, the project of xcraft: in the build environment, whose image is
     built the first time, which needs the network, see the podman marker.

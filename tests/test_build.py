@@ -504,13 +504,6 @@ def should_report_missing_archives_and_broken_specs(root: Path) -> None:
     assert re.search(r"^broken +error *$", xcraft("status")[1], re.MULTILINE)
 
 
-@pytest.fixture
-def me(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make git give the changelog entries a user of its global configuration."""
-    (gitconfig := tmp_path / "gitconfig").write_text("[user]\n\tname = Me\n\temail = me@example.com\n")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
-
-
 @pytest.mark.usefixtures("me")
 def should_not_build_packages_whose_specs_exclude_the_architecture(root: Path) -> None:
     # like rpmbuild, for the architecture of the target, x86_64 for x86_64_v2

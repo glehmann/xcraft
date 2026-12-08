@@ -208,6 +208,7 @@ def should_check_that_rpm_applies_the_patches_for_each_target(root: Path, repo: 
     ]
 
 
+@pytest.mark.usefixtures("me")
 def should_list_the_patches_changed_since_the_fork_in_the_changelog(root: Path, repo: Path) -> None:
     write_spec(root, "foo")
     spec = root / "base/foo/foo.spec"
