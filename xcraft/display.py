@@ -60,9 +60,9 @@ def known_commands(names: Iterable[str]) -> None:
 
 def hint(before: str, command: str, after: str = "") -> None:
     """Print a hint of a command to run next, `command`, whole in the style of the commands, with its arguments,
-    between `before` and `after`.
+    between `before` and `after`, on stderr with the other messages, apart from the results.
     """
-    console.print(Text.assemble(("hint: ", HINT), before, (command, COMMAND), after))
+    messages.print(Text.assemble(("hint: ", HINT), before, (command, COMMAND), after))
 
 
 def warn(text: str) -> None:

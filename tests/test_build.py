@@ -34,6 +34,7 @@ from tests import (
     needs_xtool,
     results,
     runner,
+    streams,
     toypayloads,
     write_spec,
     xcraft,
@@ -796,6 +797,12 @@ def should_lock_versions_that_all_the_architectures_have(root: Path) -> None:
     assert xcraft("build", "trivial")[0] == 0
     assert load_lock(Project.find()).sources["toyarch"] == "1-1"
     assert xcraft("lock", "--outdated", "toyarch") == (0, f"{UP_TO_DATE}\n")
+    # the hint apart from the results, for a pipe or file to get the results only
+    assert streams("lock", "--outdated", "toyarch") == (
+        0,
+        "locked versions are up to date\n",
+        "hint: pin new contents of the same versions with xcraft lock --update\n",
+    )
     # by binary name, of the locked versions only
     assert xcraft("lock", "--outdated", "toyarch-new")[1].endswith("not locked: toyarch-new")
     table = [LOCK_HEADER, "toyrun 1-1 2-1 toyrun"]
