@@ -233,13 +233,17 @@ def _hint_ended_reuses(project: Project, before: dict[str, BuildId], ids: dict[s
 
 def update_build_ids(project: Project) -> list[str]:
     """Update the build IDs of the packages, showing the changed ones, and return them, or fail with --locked, see
-    xcraft.builds.buildid. Hint at keeping the builds of the main branch it reused, when they stop being reused.
+    xcraft.builds.buildid, and the packages of the merge conflicts of xcraft.builds it numbered again. Hint at keeping
+    the builds of the main branch it reused, when they stop being reused.
     """
-    before = buildid.read(project)
+    before, conflicted = buildid.read(project), sorted(project.conflicted)
     if changed := buildid.update(project):
         ids = buildid.read(project)
         shown = (f"{name} +b{ids[name].build}" if name in ids else f"{name} removed" for name in changed)
         console.print(f"updated the build IDs: {', '.join(shown)}")
+        if conflicted:
+            console.print(f"resolved the merge conflicts of xcraft.builds: {', '.join(conflicted)} numbered again")
+            project.conflicted.clear()
         _hint_ended_reuses(project, before, ids)
     return changed
 

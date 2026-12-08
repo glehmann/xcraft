@@ -120,8 +120,8 @@ def _package(line: str) -> str:
     )
 
 
-def _unconflicted(text: str) -> str:
-    """Return `text` without its conflicts, git's or jj's, and the lines of their packages."""
+def _conflicts(text: str) -> tuple[list[str], set[str]]:
+    """Return the lines of `text` out of its merge conflicts, git's or jj's, and the packages of the lines in them."""
     kept: list[str] = []
     conflicted: set[str] = set()
     inside = False
@@ -132,8 +132,14 @@ def _unconflicted(text: str) -> str:
             inside = False
         elif not inside:
             kept.append(line)
-        elif (line := line.lstrip("+- ")) and not re.match(r"([=|%+\\-])\1{6}", line):
+        elif not re.match(r"([=|%+\\-])\1{6}", line) and (line := line.lstrip("+- ")):
             conflicted.add(_package(line))
+    return kept, conflicted
+
+
+def _unconflicted(text: str) -> str:
+    """Return `text` without its merge conflicts, and the lines of their packages."""
+    kept, conflicted = _conflicts(text)
     return "\n".join(line for line in kept if not line or _package(line) not in conflicted)
 
 
@@ -242,10 +248,12 @@ def save_builds(project: Project, builds: Builds) -> None:
 
 
 def drop_gone(project: Project) -> None:
-    """Drop from the lock of the builds what the builds of packages and binary packages gone recorded, holding the
-    project exclusively only then, for the commands only reading the project, like xcraft status during a build.
+    """Drop from the lock of the builds what the builds of packages and binary packages gone recorded, and its merge
+    conflicts, whose packages go in `conflicted` of the project, holding the project exclusively only then, for the
+    commands only reading the project, like xcraft status during a build.
     """
     current = project.read(builds_path(project)) or ""
+    project.conflicted.update(_conflicts(current)[1])
     if render(project, parse_builds(current)) != (current or _HEADER):
         with project.exclusive():
             save_builds(project, load_builds(project))

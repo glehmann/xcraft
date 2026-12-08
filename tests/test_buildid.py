@@ -17,7 +17,7 @@ import pytest
 from tests import ARCH, TOML, commit_base, config, edit, git, ours, streams, write_spec, xcraft
 from xcraft import branches
 from xcraft.buildenv import container
-from xcraft.buildenv.buildlock import BuildId, builds_path, load_builds, save_builds
+from xcraft.buildenv.buildlock import BuildId, builds_path, drop_gone, load_builds, save_builds
 from xcraft.buildenv.lock import Lock, load_lock, save_lock
 from xcraft.builds import buildid, buildkey, checks, devbuilds, scheduler
 from xcraft.builds.cache import cache_keys, cached_build
@@ -99,6 +99,8 @@ def should_forget_the_build_ids_in_merge_conflicts(tmp_path: Path, monkeypatch: 
     for conflict in (git_conflict, jj_conflict):
         path.write_text(text.replace("foo.build = 2\n", conflict))
         assert buildid.read(Project.find()) == {"bar": ids["bar"]}
+        drop_gone(project := Project.find())
+        assert project.conflicted == {"foo"}
 
 
 def should_number_the_builds_until_locked(root: Path) -> None:
@@ -121,6 +123,19 @@ def should_number_the_builds_until_locked(root: Path) -> None:
     edit(root, "changed")
     assert update() == {"trivial": 1, "with-deps": 1}
     assert all(i.key != ids[name].key for name, i in buildid.read(Project.find()).items())
+    # a merge conflict of xcraft.builds, which xcraft status says xcraft build --ids resolves
+    path = builds_path(Project.find())
+    path.write_text(
+        path.read_text().replace(
+            "trivial.build = 1\n", "<<<<<<< ours\ntrivial.build = 1\n=======\ntrivial.build = 2\n>>>>>>> theirs\n"
+        )
+    )
+    code, output, errors = streams("status")
+    assert code == 0, errors
+    assert "numbered again for the merge conflicts of xcraft.builds, of trivial" in " ".join(errors.split())
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
+    assert "resolved the merge conflicts of xcraft.builds: trivial numbered again\n" in output
     # checked by all the builds, of the ISOs too, of x86_64, whatever the host
     edit(root, "changed again")
     code, output = xcraft("build", "--locked")

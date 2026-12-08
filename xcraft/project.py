@@ -400,6 +400,9 @@ class Project:
     see write(), and it never holds the project exclusively, which another command may do meanwhile."""
     written: dict[Path, str] = field(default_factory=dict, repr=False, compare=False)
     """The files changed in memory when `readonly`, by path: shared by the project on all its platforms."""
+    conflicted: set[str] = field(default_factory=set, repr=False, compare=False)
+    """The packages of the merge conflicts of xcraft.builds, which xcraft.buildenv.buildlock.drop_gone() dropped from
+    it, for the next update of the build IDs to number them again: shared by the project on all its platforms."""
     signer: Signer | None = None
     """The key signing the builds of the command, see xcraft.signing.build_signer()."""
     waits: dict[str, list[str]] = field(default_factory=dict, repr=False, compare=False)
