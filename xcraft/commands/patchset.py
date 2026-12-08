@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
-from xcraft.display import console
+from xcraft.display import console, hint
 from xcraft.packaging import specs
 from xcraft.packaging.patchset import guess_base, guess_package, repo_name, update_patchset
 from xcraft.packaging.specs import main_spec
@@ -31,11 +31,20 @@ def patchset(
             help="Replace the patches of the spec with the subjects of the commits, of other authors or dates too.",
         ),
     ] = False,
+    changelog: Annotated[
+        bool,
+        typer.Option(
+            "--changelog/--no-changelog",
+            help="List the patches added, removed and updated since the branch the checkout forks from in the latest "
+            "changelog entry, unless it is the one of that branch: xcraft bump makes a new one.",
+        ),
+    ] = True,
 ) -> None:
     """Replace the patches of a package with the commits of a git branch since its --base.
 
     The first time, the patches of the spec exported from these commits before are replaced: those of the same subjects,
-    authors and dates.
+    authors and dates. The patches added, removed and updated are listed in the latest changelog entry, with those it
+    lists already.
 
     Run it in the repository of the patchset, on its branch.
     """
@@ -55,11 +64,20 @@ def patchset(
             raise typer.BadParameter(msg)
         base = guess_base(repo, binaries[0].evr.split(":")[-1].rsplit("-", 1)[0])
     # like any edit of the package: the builds hash what they stage; checked as rpm expands it, see check_applied()
-    result = update_patchset(dirs[package], main_spec(dirs[package]), repo, base, first, adopt=adopt, project=project)
+    result = update_patchset(
+        dirs[package], main_spec(dirs[package]), repo, base, first, adopt=adopt, changelog=changelog, project=project
+    )
     console.print(
-        f"[bold]{package}[/]: patchset from {escape(base)}, {len(result.added)} added, {len(result.removed)} removed"
+        f"[bold]{package}[/]: patchset from {escape(base)}, {len(result.added)} added, {len(result.removed)} removed, "
+        f"{len(result.updated)} updated"
     )
     if result.replaced:
         console.print(f"replaced {len(result.replaced)} previous exports of the same commits:")
         for patch in result.replaced:
             console.print(f"  {patch}", markup=False)
+    if result.unlogged:
+        hint(
+            "the patches are not listed in the changelog, whose latest entry is released: list them in a new one with ",
+            f"xcraft bump {package}",
+            " then xcraft patchset again",
+        )

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import git, write_spec, xcraft
+from tests import commit_base, git, write_spec, xcraft
 from xcraft.packages import Binary, Package
 from xcraft.packaging import specs
 from xcraft.packaging.patchset import BEGIN, END, PatchsetError, guess_base, guess_package, repo_name, update_patchset
@@ -206,6 +206,51 @@ def should_check_that_rpm_applies_the_patches_for_each_target(root: Path, repo: 
         "0002-second-change.patch",
         "foo.spec",
     ]
+
+
+def should_list_the_patches_changed_since_the_fork_in_the_changelog(root: Path, repo: Path) -> None:
+    write_spec(root, "foo")
+    spec = root / "base/foo/foo.spec"
+    released = "* Mon Dec 07 2026 test <test@example.com> - 1.0-1\n- First release\n"
+    spec.write_text(
+        spec.read_text().replace("%install", "%prep\n%autosetup -p1\n%install") + f"\n%changelog\n{released}"
+    )
+    commit_base(root)
+    args = ("patchset", str(repo), "--package", "foo", "--base", "v1.0")
+    # not in the entry of a release, which xcraft bump replaces with a new one
+    code, output = xcraft(*args)
+    assert code == 0, output
+    assert "the patches are not listed in the changelog, whose latest entry is released" in output
+    assert spec.read_text().endswith(f"%changelog\n{released}")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "patchset")
+    # on a branch: the first change revised, the second one replaced
+    git(root, "checkout", "-qb", "feature")
+    git(repo, "reset", "-q", "--hard", "v1.0")
+    (repo / "file").write_text("upstream\nfirst change, revised\n")
+    git(repo, "commit", "-qam", "first change")
+    commit(repo, "third change")
+    assert xcraft("bump", "foo", "-m", "Update the patchset")[0] == 0
+    code, output = xcraft(*args)
+    assert code == 0, output
+    assert "foo: patchset from v1.0, 1 added, 1 removed, 1 updated" in output
+    entry = spec.read_text().split("%changelog\n")[1]
+    assert entry.endswith(
+        "- Update the patchset\n"
+        "- Add new patches:\n  - 0002-third-change.patch\n"
+        "- Removed patches:\n  - 0002-second-change.patch\n"
+        "- Updated patches:\n  - 0001-first-change.patch\n"
+        f"\n{released}"
+    )
+    # those since the fork, not since the previous update; unless asked not to list them
+    commit(repo, "fourth change")
+    code, output = xcraft(*args, "--no-changelog")
+    assert code == 0, output
+    assert "Patch1002: 0003-fourth-change.patch" in spec.read_text()
+    assert spec.read_text().split("%changelog\n")[1] == entry
+    code, output = xcraft(*args)
+    assert code == 0, output
+    assert "- Add new patches:\n  - 0002-third-change.patch\n  - 0003-fourth-change.patch\n" in spec.read_text()
 
 
 def should_guess_the_base_and_package_of_a_repository(repo: Path) -> None:

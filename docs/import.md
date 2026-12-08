@@ -77,3 +77,19 @@ The patches are applied by `%autosetup` or `%autopatch`, in the order of their n
 that it pipes them to one of rpm's commands applying patches. It parses the spec in the build environment, which
 needs the lock, see `xcraft lock`, even with `--package` and `--base`.
 Then `xcraft build` checks them, and `xcraft bump` makes a release of them.
+
+The latest changelog entry lists the patches added, removed and updated since the branch the checkout forks from, as
+the changelog of sm does, replacing the lists of a previous update:
+
+```
+- Add new patches:
+  - 0003-fix-the-error-message.patch
+- Removed patches:
+  - 0002-old-fix.patch
+- Updated patches:
+  - 0001-first-change.patch
+```
+
+A patch is updated when its diff changed, not its message, nor what depends on the export, like the hashes of its
+index lines. The entry of a release, the latest one of the branch the checkout forks from, is left as it is: `xcraft
+bump` makes a new one, which the next `xcraft patchset` lists them in. `--no-changelog` lists nothing.

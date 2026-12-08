@@ -15,11 +15,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from xcraft import branches
 from xcraft.packaging import specs
 from xcraft.packaging.sources import archive_name
-from xcraft.process import git
+from xcraft.process import git, run_bytes
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from xcraft.packages import Package
     from xcraft.project import Project
 
@@ -28,6 +31,10 @@ END = "# end of xcraft patchset"
 _PATCH_RE = re.compile(r"^Patch(\d+)\s*:\s*(\S+)\s*$", re.MULTILINE)
 _USED_RE = re.compile(r"^(?:Patch|Source)\d*\s*:\s*(\S+)\s*$", re.MULTILINE)
 """The files a spec uses, as its patches and sources."""
+_ENTRY_RE = re.compile(r"^%changelog[ \t]*\n(\*.*\n?)((?:(?!\*).*\n?)*)", re.MULTILINE)
+"""The latest changelog entry: its first line, and its items."""
+_LISTS = {"added": "- Add new patches:", "removed": "- Removed patches:", "updated": "- Updated patches:"}
+"""The lists of the patches of the changelog entries, by change."""
 
 
 class PatchsetError(RuntimeError):
@@ -97,8 +104,71 @@ class Update:
 
     added: list[str]
     removed: list[str]
+    updated: list[str]
+    """Patches of the same names whose changes differ."""
     replaced: list[str]
     """Patches of the spec outside of a patchset block, replaced as previous exports of the same commits."""
+    unlogged: bool = False
+    """Whether the patches changed are not listed in the changelog: its latest entry is the one of the branch the
+    checkout forks from, already released."""
+
+
+def _change(patch: str) -> str:
+    """Return the change of `patch`: its diff, without what depends on the export, its index lines, whose hashes take
+    the length of the user's configuration, and the signature of git's version.
+    """
+    diff = re.sub(r"\n-- \n[^\n]*\n*\Z", "\n", patch[patch.find("\ndiff --git ") :] if "\ndiff --git " in patch else "")
+    return "".join(line for line in diff.splitlines(keepends=True) if not line.startswith("index "))
+
+
+def _logged(spec: str, changes: dict[str, list[str]]) -> str:
+    """Return `spec` with the patches `changes`, by kind of _LISTS, listed in its latest changelog entry, in place of
+    those it lists, as in sm.spec.
+    """
+    if not (m := _ENTRY_RE.search(spec)):
+        return spec
+    body = str(m[2])
+    items = body.rstrip("\n")
+    kept, listing = [], False
+    for line in items.split("\n") if items else []:
+        listing = line in _LISTS.values() or (listing and re.fullmatch(r"  - \S+", line) is not None)
+        if not listing:
+            kept.append(line)
+    for kind, header in _LISTS.items():
+        kept += [header, *(f"  - {patch}" for patch in changes[kind])] if changes[kind] else []
+    # the blank lines after the items, before the next entry
+    return (
+        spec[: m.start(2)] + "".join(f"{line}\n" for line in kept) + body[len(items) + bool(items) :] + spec[m.end(2) :]
+    )
+
+
+def _patches(spec: str, read: Callable[[str], str | None]) -> dict[str, str]:
+    """Return the changes of the patches of `spec`, see _change(), by name, from their contents `read` gives."""
+    return {
+        name: _change(text)
+        for m in _PATCH_RE.finditer(spec)
+        if (text := read(name := Path(m.group(2)).name)) is not None
+    }
+
+
+def _forked(project: Project, spec: Path) -> tuple[str | None, dict[str, str]] | None:
+    """Return the first line of the latest changelog entry of `spec` on the branch the checkout forks from, if any,
+    and the changes of its patches there, or None without that branch.
+    """
+    if not (fork := branches.fork_point(project)):
+        return None
+    directory = spec.parent.relative_to(project.root).as_posix()
+
+    def read(name: str) -> str | None:
+        try:
+            return run_bytes(["git", "-C", str(project.root), "show", f"{fork.commit}:./{directory}/{name}"]).decode(
+                errors="replace"
+            )
+        except subprocess.CalledProcessError:
+            return None
+
+    text = read(spec.name) or ""
+    return (str(m[1]) if (m := _ENTRY_RE.search(text)) else None), _patches(text, read)
 
 
 def _place(
@@ -163,10 +233,22 @@ def check_applied(project: Project, pkg_dir: Path, patches: list[str]) -> None:
 
 
 def update_patchset(
-    pkg_dir: Path, spec: Path, repo: Path, base: str, first: int, *, adopt: bool = False, project: Project | None = None
+    pkg_dir: Path,
+    spec: Path,
+    repo: Path,
+    base: str,
+    first: int,
+    *,
+    adopt: bool = False,
+    changelog: bool = True,
+    project: Project | None = None,
 ) -> Update:
     """Replace the patchset of the package in `pkg_dir` with the commits of `base`..HEAD in `repo`, and the patches of
     the spec which are previous exports of them, see _place(), with `adopt`.
+
+    With `changelog`, its latest changelog entry lists the patches of the spec added, removed and updated since the
+    branch the checkout forks from, with `project`, or else since before, see _logged(): not when that entry is the
+    one of that branch, released, which the result tells.
 
     With `project`, the package directory as it would be is checked first, see check_applied(), and left as it is
     when its spec would not apply the patches.
@@ -197,9 +279,36 @@ def update_patchset(
             *(f"Patch{number}: {patch.name}\n" for number, patch in zip(numbers, patches, strict=True)),
             f"{END}\n",
         ]
+        text = "".join(lines[:start] + block + lines[end:])
+        added, removed = sorted(set(names) - set(old)), sorted(set(old) - set(names))
+        updated = sorted(
+            p.name for p in patches
+            if p.name in old and (pkg_dir / p.name).is_file()
+            and _change((pkg_dir / p.name).read_text(errors="replace")) != _change(p.read_text(errors="replace"))
+        )  # fmt: skip
+        exported = {p.name: p for p in patches}
+
+        def read(name: str, *, now: bool) -> str | None:
+            path = exported.get(name, pkg_dir / name) if now else pkg_dir / name
+            return path.read_text(errors="replace") if path.is_file() else None
+
+        current = _patches(text, lambda name: read(name, now=True))
+        released, before = (_forked(project, spec) if project else None) or (
+            None,
+            _patches(spec.read_text(), lambda name: read(name, now=False)),
+        )
+        changes = {
+            "added": sorted(current.keys() - before.keys()),
+            "removed": sorted(before.keys() - current.keys()),
+            "updated": sorted(n for n in current.keys() & before.keys() if current[n] != before[n]),
+        }
+        entry = _ENTRY_RE.search(text)
+        unlogged = bool(changelog and entry and entry[1] == released and any(changes.values()))
+        if changelog and entry and entry[1] != released:
+            text = _logged(text, changes)
 
         def write(dest: Path) -> None:
-            (dest / spec.relative_to(pkg_dir)).write_text("".join(lines[:start] + block + lines[end:]))
+            (dest / spec.relative_to(pkg_dir)).write_text(text)
             for name in set(old) - set(names):
                 (dest / name).unlink(missing_ok=True)
             for patch in patches:
@@ -211,4 +320,4 @@ def update_patchset(
                 write(staged / pkg_dir.name)
                 check_applied(project, staged / pkg_dir.name, names)
         write(pkg_dir)
-    return Update(added=sorted(set(names) - set(old)), removed=sorted(set(old) - set(names)), replaced=replaced)
+    return Update(added=added, removed=removed, updated=updated, replaced=replaced, unlogged=unlogged)
