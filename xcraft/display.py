@@ -58,9 +58,9 @@ def known_commands(names: Iterable[str]) -> None:
     _commands.pattern = re.compile(rf"\bxcraft(?: (?:{alternatives}|--?[a-z][\w-]*)\b)+")
 
 
-def hint(before: str, command: str, after: str = "") -> None:
-    """Print a hint of a command to run next, `command`, whole in the style of the commands, with its arguments,
-    between `before` and `after`, on stderr with the other messages, apart from the results.
+def hint(before: str, command: str = "", after: str = "") -> None:
+    """Print a hint of what to do next, `before`, then a command to run, `command`, whole in the style of the commands,
+    with its arguments, then `after`, on stderr with the other messages, apart from the results.
     """
     messages.print(Text.assemble(("hint: ", HINT), before, (command, COMMAND), after))
 

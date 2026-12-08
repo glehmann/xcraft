@@ -27,6 +27,7 @@ from tests import (
     TOML,
     TOYS,
     UPSTREAM,
+    commit_base,
     copy_project,
     edit,
     git,
@@ -565,6 +566,16 @@ def should_bump_the_release_with_a_changelog_entry(root: Path) -> None:
     assert code == 0, output
     assert " Me <me@example.com> - 1.0-3\n-\n\n" in (root / "base/trivial/trivial.spec").read_text()
     assert xcraft("build", "trivial")[0] == 0
+    # once per branch: a second bump warns, still bumping
+    commit_base(root)
+    git(root, "checkout", "-qb", "feature")
+    code, output = xcraft("bump", "trivial")
+    assert (code, output) == (0, "trivial: 1.0-3 -> 1.0-4\n")
+    code, output = xcraft("bump", "trivial")
+    assert code == 0, output
+    assert "warning: trivial was already bumped in this branch, to 1.0-4\n" in output
+    assert "hint: a branch bumps each package once: for the next changes, add a line to the changelog entry" in output
+    assert "trivial: 1.0-4 -> 1.0-5\n" in output
 
 
 @pytest.mark.usefixtures("me")

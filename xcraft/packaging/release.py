@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from rpm_version import evr_compare
 
-from xcraft import process
+from xcraft import branches, process
 from xcraft.display import activity, download_progress
 from xcraft.packaging.sources import archive_name, cache_source, read_manifest, write_manifest
 from xcraft.packaging.specs import load_packages, main_spec
@@ -24,6 +24,8 @@ _RELEASE_RE = re.compile(r"^Release:[ \t]*(\S.*?)[ \t]*$", re.MULTILINE)
 _VERSION_RE = re.compile(r"^Version:[ \t]*(\S.*?)[ \t]*$", re.MULTILINE)
 _MACRO_RE = re.compile(r"%\{[^}]*\}|%\w+")
 _CHANGELOG_RE = re.compile(r"^%changelog[ \t]*\n", re.MULTILINE)
+_ENTRY_RE = re.compile(r"^%changelog[ \t]*\n(\*.*)$", re.MULTILINE)
+"""The first line of the latest changelog entry."""
 
 
 def _release(spec: str) -> re.Match[str]:
@@ -72,6 +74,17 @@ def set_version(spec: str, version: str) -> str:
         msg = f"the macro of the Version, {m.group(1)}, must be defined once in the spec"
         raise ValueError(msg)
     return f"{spec[: found[0].start(1)]}{version}{spec[found[0].end(1) :]}"
+
+
+def bumped(project: Project, spec: Path) -> bool:
+    """Return whether the branch of the checkout bumped the release of `spec` already: its latest changelog entry is not
+    the one of the branch it forks from. False without that branch, or a changelog there, like for a new package.
+    """
+    if not (fork := branches.fork_point(project)):
+        return False
+    path = spec.resolve().relative_to(project.root.resolve()).as_posix()  # the file of a link
+    forked = branches.git(project, "show", f"{fork.commit}:./{path}") or ""
+    return bool((was := _ENTRY_RE.search(forked)) and (now := _ENTRY_RE.search(spec.read_text())) and was[1] != now[1])
 
 
 def author(project: Project) -> str:

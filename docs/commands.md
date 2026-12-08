@@ -9,7 +9,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 |---|---|
 | `xcraft import <pkg or srpm>... [--branch b] [--url u] [--repo r]` | Import the history of packages from their packaging repositories, or source RPMs, as the git branches `import/<pkg>/<branch>` to merge, new packages into `base/`, or `<r>/` |
 | `xcraft import --all` | Import again the packages which have import branches of histories, not of source RPMs only, on their branches |
-| `xcraft bump <pkg>... [-m message]` | Bump the release of packages, with a changelog entry, empty to fill in without `-m` |
+| `xcraft bump <pkg>... [-m message]` | Bump the release of packages, with a changelog entry, empty to fill in without `-m`; with a warning for a package the branch bumped already: its latest changelog entry is not the one of the branch it forks from |
 | `xcraft bump <pkg> --version v [-m message]` | Update a package to a new version, with the archive of its `Source0`, and the packages of the same version; the changelog entry is `Update to <v>` by default |
 | `xcraft patchset [repo] [--package p] [--base ref] [--first n] [--adopt] [--no-changelog] [--no-bump] [-m message]` | Update the patches of a package with the commits of the current git branch, from the developer's repository, listing those changed in the latest changelog entry, unless `--no-changelog`; in a new one, of a bumped release, with the summary `-m`, when the latest one is released, unless `--no-bump` |
 | `xcraft link [tree...] [--package p]` | Link packages to their source trees, the git trees of their projects, to build them as they are, for the development builds, or show those linked (see [Linking a package to its source tree](builds.md#linking-a-package-to-its-source-tree)) |
