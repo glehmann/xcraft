@@ -26,7 +26,8 @@ def _log_patches(project: Project, package: str, spec: Path, repo: Path, *, bump
     if not bump:
         hint(
             "the patches are not listed in the changelog, whose latest entry is released: list them in a new one with ",
-            f"xcraft patchset --bump {escape(str(repo))} --package {package}",
+            f"xcraft patchset {escape(str(repo))} --package {package}",
+            ", without --no-bump",
         )
         return
     before = project.parsed
@@ -71,31 +72,28 @@ def patchset(
     bump: Annotated[
         bool,
         typer.Option(
-            "--bump",
+            "--bump/--no-bump",
             help="When the latest changelog entry is the one of the branch the checkout forks from, released, bump the "
-            "release, like xcraft bump, for a new entry listing the patches changed.",
+            "release, like xcraft bump, for a new entry listing the patches changed; --no-bump lists nothing then.",
         ),
-    ] = False,
+    ] = True,
     message: Annotated[
         str,
         typer.Option(
-            "--message", "-m", help="Summary of the changelog entry of --bump; empty, to fill in, by default."
+            "--message", "-m", help="Summary of the changelog entry of a bump; empty, to fill in, by default."
         ),
     ] = "",
 ) -> None:
     """Replace the patches of a package with the commits of a git branch since its --base.
 
     The first time, the patches of the spec exported from these commits before are replaced: those of the same subjects,
-    authors and dates. The patches added, removed and updated are listed in the latest changelog entry, with those it
-    lists already.
+    authors and dates. The patches added, removed and updated since the branch the checkout forks from are listed in
+    the latest changelog entry, or in a new one, of a bumped release, when it is the one of that branch, released.
 
     Run it in the repository of the patchset, on its branch.
     """
-    if bump and not changelog:
-        msg = "--bump makes a changelog entry for the patches: not with --no-changelog"
-        raise typer.BadParameter(msg)
-    if message and not bump:
-        msg = "--message is the summary of the changelog entry of --bump"
+    if message and not (bump and changelog):
+        msg = "--message is the summary of the changelog entry of a bump: not with --no-bump nor --no-changelog"
         raise typer.BadParameter(msg)
     project = Project.find()
     dirs = project.package_dirs

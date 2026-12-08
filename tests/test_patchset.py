@@ -217,12 +217,12 @@ def should_list_the_patches_changed_since_the_fork_in_the_changelog(root: Path, 
     )
     commit_base(root)
     args = ("patchset", str(repo), "--package", "foo", "--base", "v1.0")
-    # not in the entry of a release, unless asked for a new one
-    code, output = xcraft(*args)
+    # not in the entry of a release, without a bump
+    code, output = xcraft(*args, "--no-bump")
     assert code == 0, output
     assert (
         "the patches are not listed in the changelog, whose latest entry is released: list them in a new one with "
-        f"xcraft patchset --bump {repo} --package foo" in output
+        f"xcraft patchset {repo} --package foo, without --no-bump" in output
     )
     assert spec.read_text().endswith(f"%changelog\n{released}")
     git(root, "add", "-A")
@@ -233,7 +233,7 @@ def should_list_the_patches_changed_since_the_fork_in_the_changelog(root: Path, 
     (repo / "file").write_text("upstream\nfirst change, revised\n")
     git(repo, "commit", "-qam", "first change")
     commit(repo, "third change")
-    code, output = xcraft(*args, "--bump", "-m", "Update the patchset")
+    code, output = xcraft(*args, "-m", "Update the patchset")
     assert code == 0, output
     assert "foo: patchset from v1.0, 1 added, 1 removed, 1 updated" in output
     assert "foo: 1.0-1 -> 1.0-2" in output

@@ -93,7 +93,7 @@ the changelog of sm does, replacing the lists of a previous update:
 A patch is updated when its diff changed, not its message, nor what depends on the export, like the hashes of its
 index lines. A patch renamed, like by a commit inserted before it, which numbers it again, is paired with the one it
 was by its diff, and then not listed, or else by its subject, and listed as updated, under its new name: when one
-patch only of each side has it. The entry of a release, the latest one of the branch the checkout forks from, is left as it is: `--bump`
-bumps the release then, like `xcraft bump`, for a new entry listing them, with the summary `-m`, empty to fill in by
-default; a bump once, as the next updates list them in the new entry. Without the branch it forks from, nothing tells
+patch only of each side has it. The entry of a release, the latest one of the branch the checkout forks from, is left as it is: the
+release is bumped then, like `xcraft bump`, for a new entry listing them, with the summary `-m`, empty to fill in by
+default; a bump once, as the next updates list them in the new entry. `--no-bump` lists nothing then. Without the branch it forks from, nothing tells
 what is released: nothing is listed. `--no-changelog` lists nothing.
