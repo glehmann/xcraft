@@ -113,14 +113,16 @@ current branch forks from it, despite changes, with the reason in the commit:
   package that a given one requires now: `xcraft reuse` warns of each package it does not reuse, with why, and hints at
   naming them, to reuse their builds anyway.
 
-The build ID then has the number and the key of the reused build, and the key it accepts, an equivalence chosen by
-the maintainer, in its `accepts` line, with `reused = "manual"`, rather than `"identical"` for a build made again the
-same, see below. It holds while the key is the accepted one: another change
-gives another key, and the package a new number, as usual. The packages built against a reused one have its reused key
-in theirs, so they keep their builds too, unless they changed otherwise. A reused build is never made again: it is the
-one of the main branch, cached, or in the remote storage, on each architecture: `xcraft reuse` warns when it is
-neither for an architecture the spec does not exclude, where it would fail to build, like a newly added one. Change
-the release of the package instead. Reusing builds needs the main branch, in a git repository.
+The build ID then has the number and the key of the reused build, and the key it accepts, an equivalence chosen by the
+maintainer, in its `accepts` line, with `reused = "manual"`, rather than `"identical"` for a build made again the same,
+see below. It holds while the key is the accepted one: another change gives another key, and the package a new number,
+as usual. When its own directory did not change, like after another change of a package it is built against, the new
+number comes with a hint at `xcraft reuse`, which keeps the build when the change doesn't need a rebuild either. The
+packages built against a reused one have its reused key in theirs, so they keep their builds too, unless they changed
+otherwise. A reused build is never made again: it is the one of the main branch, cached, or in the remote storage, on
+each architecture: `xcraft reuse` warns when it is neither for an architecture the spec does not exclude, where it would
+fail to build, like a newly added one. Change the release of the package instead. Reusing builds needs the main branch,
+in a git repository.
 
 The builds reuse a build of the main branch by themselves when they make it again: a package given another build ID, but
 with the same directory as there, like after a change of a package it is built against, is built, then compared to the

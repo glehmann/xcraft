@@ -56,6 +56,7 @@ from xcraft.display import (
     diagnostics,
     duration,
     for_package,
+    hint,
     in_ci,
     log_step,
     messages,
@@ -73,6 +74,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator
     from pathlib import Path
 
+    from xcraft.buildenv.buildlock import BuildId
     from xcraft.buildenv.localrepo import LocalRepo
     from xcraft.project import Project
 
@@ -204,14 +206,41 @@ def _stored_build(project: Project, name: str, key: str) -> bool:
     return any(trees.tree_available(project, build_path(project, name, key, f), f) for f in build_signers(project))
 
 
+def _hint_ended_reuses(project: Project, before: dict[str, BuildId], ids: dict[str, BuildId]) -> None:
+    """Hint at keeping the builds of the main branch that it reused by a choice of the maintainer, which the build IDs
+    `before` still reused, and `ids` no longer do, though the package directories did not change: like after a change
+    of a package they are built against, or the merge conflicts of xcraft.builds.
+    """
+    if not (fork := buildid.base(project)) or not (point := branches.fork_point(project)):
+        return
+    if ended := sorted(
+        name
+        for name, f in fork.ids.items()
+        if f.reused == "manual"
+        and f.same(before.get(name))
+        and not f.same(ids.get(name))
+        and name in ids
+        and not buildid.directory_changed(project, name, point.commit)
+    ):
+        one = len(ended) == 1
+        hint(
+            f"{', '.join(ended)} no longer {'reuses its build' if one else 'reuse their builds'} of "
+            f"{branches.fork_branch(project)}: when the changes don't need a rebuild, ",
+            f"xcraft reuse {' '.join(ended)}",
+            f" keeps {'it' if one else 'them'}",
+        )
+
+
 def update_build_ids(project: Project) -> list[str]:
     """Update the build IDs of the packages, showing the changed ones, and return them, or fail with --locked, see
-    xcraft.builds.buildid.
+    xcraft.builds.buildid. Hint at keeping the builds of the main branch it reused, when they stop being reused.
     """
+    before = buildid.read(project)
     if changed := buildid.update(project):
         ids = buildid.read(project)
         shown = (f"{name} +b{ids[name].build}" if name in ids else f"{name} removed" for name in changed)
         console.print(f"updated the build IDs: {', '.join(shown)}")
+        _hint_ended_reuses(project, before, ids)
     return changed
 
 

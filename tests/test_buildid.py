@@ -896,9 +896,23 @@ def should_reuse_the_builds_built_against_a_changed_package_of_ours(root: Path) 
         "hint: when these changes don't need a rebuild either, xcraft reuse with-deps keeps their builds anyway"
     ) in " ".join(errors.split())
     assert update() == {"trivial": 2, "with-deps": 2}
+    # a reuse of the main branch which a change of trivial ends: the new build ID hints at keeping it
+    assert xcraft("reuse", "with-deps")[0] == 0
+    git(root, "commit", "-qam", "reused")
+    git(root, "checkout", "-q", "master")
+    git(root, "merge", "-q", "feature")
+    git(root, "checkout", "-q", "feature")
+    edit(root, "changed again")
+    code, output, errors = streams("build", "--ids")
+    assert code == 0, errors
+    assert "updated the build IDs: trivial +b3, with-deps +b2\n" in output
+    assert (
+        "hint: with-deps no longer reuses its build of master: when the changes don't need a rebuild, "
+        "xcraft reuse with-deps keeps it"
+    ) in " ".join(errors.split())
     # not a package changed otherwise
     edit(root, "changed too", name="with-deps")
-    assert update() == {"trivial": 2, "with-deps": 2}
+    assert update() == {"trivial": 3, "with-deps": 2}
     code, output = xcraft("reuse", "--built-against", "trivial")
     assert code == 0, output
     assert "reuses" not in output
