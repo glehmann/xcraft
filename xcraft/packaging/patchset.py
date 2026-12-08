@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -139,18 +140,20 @@ def _logged(spec: str, changes: dict[str, list[str]]) -> str:
     )
 
 
-def _patches(spec: str, read: Callable[[str], str | None]) -> dict[str, str]:
-    """Return the changes of the patches of `spec`, see _change(), by name, from their contents `read` gives."""
+def _patches(spec: str, read: Callable[[str], str | None]) -> dict[str, tuple[str, str]]:
+    """Return the changes of the patches of `spec`, see _change(), and their subjects, by name, from their contents
+    `read` gives.
+    """
     return {
-        name: _change(text)
+        name: (_change(text), _subject(text))
         for m in _PATCH_RE.finditer(spec)
         if (text := read(name := Path(m.group(2)).name)) is not None
     }
 
 
-def _forked(project: Project, spec: Path) -> tuple[str | None, dict[str, str]] | None:
+def _forked(project: Project, spec: Path) -> tuple[str | None, dict[str, tuple[str, str]]] | None:
     """Return the first line of the latest changelog entry of `spec` on the branch the checkout forks from, if any,
-    and the changes of its patches there, or None without that branch.
+    and the changes and subjects of its patches there, see _patches(), or None without that branch.
     """
     if not (fork := branches.fork_point(project)):
         return None
@@ -295,6 +298,24 @@ def update_patchset(
     return Update(added=added, removed=removed, updated=updated, replaced=replaced)
 
 
+def _changes(current: dict[str, tuple[str, str]], before: dict[str, tuple[str, str]]) -> dict[str, list[str]]:
+    """Return the patches added, removed and updated, by kind of _LISTS, from those `before` to those `current`, by
+    name, with their changes and subjects, see _patches(). A patch renamed, like by a commit inserted before it, which
+    numbers it again, is paired with the one it was by its change, and then not listed, or else by its subject, and
+    listed as updated: when one patch only of each side has it.
+    """
+    added, removed = sorted(current.keys() - before.keys()), sorted(before.keys() - current.keys())
+    updated = [n for n in current.keys() & before.keys() if current[n][0] != before[n][0]]
+    for field in (0, 1):
+        news, olds = Counter(current[n][field] for n in added), Counter(before[n][field] for n in removed)
+        paired = {n for n in added if current[n][field] and news[current[n][field]] == olds[current[n][field]] == 1}
+        values = {current[n][field] for n in paired}
+        added = [n for n in added if n not in paired]
+        removed = [n for n in removed if before[n][field] not in values]
+        updated += paired if field else []
+    return {"added": added, "removed": removed, "updated": sorted(updated)}
+
+
 def log_patches(project: Project, spec: Path) -> bool | None:
     """List the patches of `spec` added, removed and updated since the branch the checkout forks from in its latest
     changelog entry, in place of those it lists, see _logged(), and return True; False, listing nothing, when that
@@ -308,12 +329,7 @@ def log_patches(project: Project, spec: Path) -> bool | None:
     def read(name: str) -> str | None:
         return path.read_text(errors="replace") if (path := spec.parent / name).is_file() else None
 
-    current = _patches(text, read)
-    changes = {
-        "added": sorted(current.keys() - before.keys()),
-        "removed": sorted(before.keys() - current.keys()),
-        "updated": sorted(n for n in current.keys() & before.keys() if current[n] != before[n]),
-    }
+    changes = _changes(_patches(text, read), before)
     if entry[1] == released:
         return False if any(changes.values()) else None
     if (logged := _logged(text, changes)) != text:

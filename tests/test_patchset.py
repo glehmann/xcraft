@@ -255,6 +255,27 @@ def should_list_the_patches_changed_since_the_fork_in_the_changelog(root: Path, 
     code, output = xcraft(*args)
     assert code == 0, output
     assert "- Add new patches:\n  - 0002-third-change.patch\n  - 0003-fourth-change.patch\n" in spec.read_text()
+    # a commit inserted first numbers the others again: the first change as it was, only renamed, is not listed; the
+    # second one, revised, is updated, by its subject
+    git(repo, "reset", "-q", "--hard", "v1.0")
+    (repo / "zero").write_text("zero\n")
+    git(repo, "add", "zero")
+    git(repo, "commit", "-qm", "zeroth change")
+    commit(repo, "first change")
+    (repo / "file").write_text("upstream\nfirst change\nsecond change, revised\n")
+    git(repo, "commit", "-qam", "second change")
+    code, output = xcraft(*args)
+    assert code == 0, output
+    assert (
+        spec.read_text()
+        .split("%changelog\n")[1]
+        .endswith(
+            "- Update the patchset\n"
+            "- Add new patches:\n  - 0001-zeroth-change.patch\n"
+            "- Updated patches:\n  - 0003-second-change.patch\n"
+            f"\n{released}"
+        )
+    )
 
 
 def should_guess_the_base_and_package_of_a_repository(repo: Path) -> None:
