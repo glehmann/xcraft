@@ -74,6 +74,12 @@ def set_version(spec: str, version: str) -> str:
     return f"{spec[: found[0].start(1)]}{version}{spec[found[0].end(1) :]}"
 
 
+def author(project: Project) -> str:
+    """Return the git user of the project, the author of its changelog entries: ``name <email>``."""
+    name, email = (process.git("-C", str(project.root), "config", key) for key in ("user.name", "user.email"))
+    return f"{name} <{email}>"
+
+
 def add_changelog_entry(spec: str, *, evr: str, author: str, message: str, day: date) -> str:
     """Return `spec` with a changelog entry for `evr` before the others, with an empty item without `message`."""
     if "%autochangelog" in spec:

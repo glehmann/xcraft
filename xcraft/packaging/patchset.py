@@ -108,9 +108,6 @@ class Update:
     """Patches of the same names whose changes differ."""
     replaced: list[str]
     """Patches of the spec outside of a patchset block, replaced as previous exports of the same commits."""
-    unlogged: bool = False
-    """Whether the patches changed are not listed in the changelog: its latest entry is the one of the branch the
-    checkout forks from, already released."""
 
 
 def _change(patch: str) -> str:
@@ -240,15 +237,10 @@ def update_patchset(
     first: int,
     *,
     adopt: bool = False,
-    changelog: bool = True,
     project: Project | None = None,
 ) -> Update:
     """Replace the patchset of the package in `pkg_dir` with the commits of `base`..HEAD in `repo`, and the patches of
     the spec which are previous exports of them, see _place(), with `adopt`.
-
-    With `changelog`, its latest changelog entry lists the patches of the spec added, removed and updated since the
-    branch the checkout forks from, with `project`, or else since before, see _logged(): not when that entry is the
-    one of that branch, released, which the result tells.
 
     With `project`, the package directory as it would be is checked first, see check_applied(), and left as it is
     when its spec would not apply the patches.
@@ -286,26 +278,6 @@ def update_patchset(
             if p.name in old and (pkg_dir / p.name).is_file()
             and _change((pkg_dir / p.name).read_text(errors="replace")) != _change(p.read_text(errors="replace"))
         )  # fmt: skip
-        exported = {p.name: p for p in patches}
-
-        def read(name: str, *, now: bool) -> str | None:
-            path = exported.get(name, pkg_dir / name) if now else pkg_dir / name
-            return path.read_text(errors="replace") if path.is_file() else None
-
-        current = _patches(text, lambda name: read(name, now=True))
-        released, before = (_forked(project, spec) if project else None) or (
-            None,
-            _patches(spec.read_text(), lambda name: read(name, now=False)),
-        )
-        changes = {
-            "added": sorted(current.keys() - before.keys()),
-            "removed": sorted(before.keys() - current.keys()),
-            "updated": sorted(n for n in current.keys() & before.keys() if current[n] != before[n]),
-        }
-        entry = _ENTRY_RE.search(text)
-        unlogged = bool(changelog and entry and entry[1] == released and any(changes.values()))
-        if changelog and entry and entry[1] != released:
-            text = _logged(text, changes)
 
         def write(dest: Path) -> None:
             (dest / spec.relative_to(pkg_dir)).write_text(text)
@@ -320,4 +292,30 @@ def update_patchset(
                 write(staged / pkg_dir.name)
                 check_applied(project, staged / pkg_dir.name, names)
         write(pkg_dir)
-    return Update(added=added, removed=removed, updated=updated, replaced=replaced, unlogged=unlogged)
+    return Update(added=added, removed=removed, updated=updated, replaced=replaced)
+
+
+def log_patches(project: Project, spec: Path) -> bool | None:
+    """List the patches of `spec` added, removed and updated since the branch the checkout forks from in its latest
+    changelog entry, in place of those it lists, see _logged(), and return True; False, listing nothing, when that
+    entry is the one of that branch, released, and some patches changed; None without an entry, or that branch.
+    """
+    text = spec.read_text()
+    if not (entry := _ENTRY_RE.search(text)) or not (forked := _forked(project, spec)):
+        return None
+    released, before = forked
+
+    def read(name: str) -> str | None:
+        return path.read_text(errors="replace") if (path := spec.parent / name).is_file() else None
+
+    current = _patches(text, read)
+    changes = {
+        "added": sorted(current.keys() - before.keys()),
+        "removed": sorted(before.keys() - current.keys()),
+        "updated": sorted(n for n in current.keys() & before.keys() if current[n] != before[n]),
+    }
+    if entry[1] == released:
+        return False if any(changes.values()) else None
+    if (logged := _logged(text, changes)) != text:
+        spec.write_text(logged)
+    return True

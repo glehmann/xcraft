@@ -91,5 +91,7 @@ the changelog of sm does, replacing the lists of a previous update:
 ```
 
 A patch is updated when its diff changed, not its message, nor what depends on the export, like the hashes of its
-index lines. The entry of a release, the latest one of the branch the checkout forks from, is left as it is: `xcraft
-bump` makes a new one, which the next `xcraft patchset` lists them in. `--no-changelog` lists nothing.
+index lines. The entry of a release, the latest one of the branch the checkout forks from, is left as it is: `--bump`
+bumps the release then, like `xcraft bump`, for a new entry listing them, with the summary `-m`, empty to fill in by
+default; a bump once, as the next updates list them in the new entry. Without the branch it forks from, nothing tells
+what is released: nothing is listed. `--no-changelog` lists nothing.

@@ -10,7 +10,6 @@ import typer
 from xcraft.commands import package_argument, prepared_project
 from xcraft.display import console, hint
 from xcraft.packaging import release
-from xcraft.process import git
 
 
 def bump(
@@ -41,8 +40,6 @@ def bump(
         raise typer.BadParameter(msg)
     project = prepared_project(packages, excluded=True)
     before = project.parsed
-    name, email = (git("-C", str(project.root), "config", key) for key in ("user.name", "user.email"))
-    author = f"{name} <{email}>"
     with project.exclusive():
         if version:
             names = release.same_version(project.config.same_version, packages[0])
@@ -51,7 +48,13 @@ def bump(
             names = sorted(packages)
         message = message or (f"Update to {version}" if version else "")
         after = release.update_specs(
-            project, before, names, version=version, author=author, message=message, day=datetime.now(UTC).date()
+            project,
+            before,
+            names,
+            version=version,
+            author=release.author(project),
+            message=message,
+            day=datetime.now(UTC).date(),
         )
         for package in names:
             console.print(f"[bold]{package}[/]: {release.evr(before[package])} -> {release.evr(after[package])}")
