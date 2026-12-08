@@ -156,8 +156,8 @@ def update(
     """Write the build IDs of the packages, `ids`, or computed, and return those changed, those `reuse` takes reusing
     their builds, see compute(), with the `hashes` of the package directories, without their source trees, those of now
     by default. When the project is frozen, fail instead if they would change, or, on an official branch, if they reuse
-    the numbers of the previous commits for other builds, see _check_parents(). Fail when a package changed gets a lower epoch-version-release than the main
-    branch's, whose numbers may have been given before.
+    the numbers of the previous commits for other builds, see _check_parents(). Fail when a package changed gets a
+    lower epoch-version-release than the main branch's, whose numbers may have been given before.
     """
     fork, current = base(project), read(project)
     if ids is None:
