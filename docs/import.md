@@ -65,7 +65,8 @@ xcraft patchset --package xapi --base v26.4.0
 - the base of the branch is the tag of the version of the package, `v<version>` or `<version>`; `--base` gives it
   otherwise;
 - the commits from the base are exported with `git format-patch --zero-commit`, so that the patches only change when
-  the commits do, not when they are rebased;
+  the commits do, not when they are rebased, nor by who exports them: without the diffstat, with hashes of 12
+  characters and git's default diff algorithm, whatever the user's git configuration;
 - the spec lists them in a block managed by xcraft, numbered from 1000 (`--first`), and recording where they come
   from; an update replaces the block and removes the patches not used anymore. Other patches are kept. The first
   time, the patches of the spec with the same subject as exported commits are replaced, as previous exports of the

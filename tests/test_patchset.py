@@ -120,6 +120,34 @@ def should_replace_the_patches_changed_by_a_rebase(repo: Path, pkg: Path) -> Non
     ]
 
 
+def should_export_the_same_patches_whatever_the_git_configuration(
+    repo: Path, pkg: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a change whose hunks differ by diff algorithm
+    for lines, subject in (("zx{}xy", "third change"), ("xz}{}", "fourth change")):
+        (repo / "algo").write_text("".join(f"{line}\n" for line in lines))
+        git(repo, "add", "algo")
+        git(repo, "commit", "-qm", subject)
+    update_patchset(pkg, pkg / "foo.spec", repo, "v1.0", 1000)
+    exported = {p.name: p.read_bytes() for p in pkg.glob("*.patch")}
+    assert b"file | 1 +" not in exported["0001-first-change.patch"]  # without the diffstat
+    config = {
+        "core.abbrev": "20",
+        "diff.algorithm": "patience",
+        "diff.noprefix": "true",
+        "diff.mnemonicPrefix": "true",
+        "diff.renames": "copies",
+        "format.signature": "a signature",
+        "format.numbered": "true",
+    }
+    monkeypatch.setenv("GIT_CONFIG_COUNT", str(len(config)))
+    for i, (key, value) in enumerate(config.items()):
+        monkeypatch.setenv(f"GIT_CONFIG_KEY_{i}", key)
+        monkeypatch.setenv(f"GIT_CONFIG_VALUE_{i}", value)
+    update_patchset(pkg, pkg / "foo.spec", repo, "v1.0", 1000)
+    assert {p.name: p.read_bytes() for p in pkg.glob("*.patch")} == exported
+
+
 def should_refuse_to_overwrite_what_is_not_its_own(repo: Path, pkg: Path) -> None:
     (pkg / "foo.spec").write_text(SPEC.replace("Patch1001: 0002", "Patch1002: 0002").replace("0002-second", "other"))
     with pytest.raises(PatchsetError, match="patch numbers 1001-1002 are used by other patches"):

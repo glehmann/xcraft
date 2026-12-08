@@ -71,10 +71,11 @@ def guess_base(repo: Path, version: str) -> str:
 
 def export(repo: Path, base: str, dest: Path) -> list[Path]:
     """Export the commits of `base`..HEAD in `repo` as patches in `dest`, in order."""
-    # --zero-commit: the patches stay the same when the commits are only rebased
+    # the patches stay the same when the commits are only rebased, --zero-commit, and whoever exports them: the options
+    # given rather than those of the user's configuration
     output = git(
-        "-C", str(repo), "format-patch", "--no-numbered", "--no-signature", "--zero-commit",
-        "-o", str(dest), f"{base}..HEAD",
+        "-C", str(repo), "format-patch", "--no-numbered", "--no-signature", "--zero-commit", "--no-stat",
+        "--abbrev=12", "--diff-algorithm=myers", "-o", str(dest), f"{base}..HEAD",
     )  # fmt: skip
     return [Path(line) for line in output.splitlines()]
 
