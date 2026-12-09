@@ -462,6 +462,21 @@ def answer_response(directory: Path, text: str) -> Path:
     return response
 
 
+def root_password(directory: Path) -> str | None:
+    """Return the root password of the unattended installation of the session `directory`, as its answer file gives it
+    in clear, or None: installed otherwise, or with a hash of it.
+    """
+    if not (response := directory / "unattended.http").is_file():
+        return None
+    try:
+        root = ET.fromstring(response.read_bytes().partition(b"\r\n\r\n")[2])  # noqa: S314, written by answer_response()
+    except ET.ParseError:
+        return None
+    if (element := root.find("root-password")) is None or element.get("type", "plaintext") != "plaintext":
+        return None
+    return element.text or None
+
+
 _EVENTS = "unix:events.sock,server=on,wait=on"
 """The monitor of the events of QEMU, which waits for its connection before starting the guest, see launch()."""
 

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import codecs
 import json
+import os
 import shutil
+import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
@@ -168,16 +171,40 @@ def ssh_copy_id(
     arch: Arch = None,
     vm_dir: VmDir = None,
 ) -> None:
-    """Install your SSH public key for root in the running VM, asking for its password once: ssh, and xcraft repo --vm,
-    then need none, until the next installation. Its host key is not checked, as each installation changes it.
+    """Install your SSH public key for root in the running VM: ssh, and xcraft repo --vm, then need no password, until
+    the next installation, or the restoration of a snapshot taken before. Its host key is not checked, as each
+    installation changes it.
 
-    The keys are installed without logging in with each of them first, to skip those the VM has, like ssh-copy-id does
-    by default: sshd penalizes the address of failed logins, 127.0.0.1, and would then close the connection asking for
-    the password. Installing them again adds them again.
+    It logs in with the root password of the answer file of xcraft boot --unattended, with the changes of --answer,
+    when it gives it in clear, and asks for it otherwise, on a terminal only. The keys are installed without logging in
+    with each of them first, to skip those the VM has, like ssh-copy-id does by default: sshd penalizes the address of
+    failed logins, 127.0.0.1, and would then close the connection asking for the password. Installing them again adds
+    them again.
     """
-    port = vm.ssh_port(directory(arch, vm_dir))
+    session = directory(arch, vm_dir)
     keys = ["-i", str(identity)] if identity else []
-    process.run(["ssh-copy-id", "-f", *keys, *vm.ssh_options(port), vm.SSH_DESTINATION])
+    command = ["ssh-copy-id", "-f", *keys, *vm.ssh_options(vm.ssh_port(session)), vm.SSH_DESTINATION]
+    if (password := vm.root_password(session)) is None:
+        if not sys.stdin.isatty():
+            msg = "the VM was not installed with a root password in clear, and there is no terminal to ask for it"
+            display.hint("give it with ", "sshpass -p PASSWORD xcraft vm ssh-copy-id")
+            raise RuntimeError(msg)
+        process.run(command)
+        return
+    with tempfile.TemporaryDirectory(prefix="xcraft-askpass-") as tmp:
+        askpass = Path(tmp) / "askpass"
+        askpass.write_text('#!/bin/sh\nprintf "%s\\n" "$XCRAFT_VM_PASSWORD"\n')
+        askpass.chmod(0o700)
+        env = {
+            **os.environ,
+            "SSH_ASKPASS": str(askpass),
+            "SSH_ASKPASS_REQUIRE": "force",
+            "XCRAFT_VM_PASSWORD": password,
+        }
+        if process.run(command, check=False, env=env).returncode:
+            msg = "the VM refused the root password of its answer file, or could not be reached"
+            display.hint("if its password changed, give it with ", "sshpass -p PASSWORD xcraft vm ssh-copy-id")
+            raise RuntimeError(msg)
 
 
 def _show_status(root: Path, session: vm.Session, qemu: JsonValue) -> None:

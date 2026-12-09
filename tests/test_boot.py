@@ -261,6 +261,19 @@ def should_serve_the_answer_file_to_the_guest(tmp_path: Path) -> None:
     assert "virtio-serial-pci" not in cmd
 
 
+def should_read_the_root_password_of_the_answer_file(tmp_path: Path) -> None:
+    assert vm.root_password(tmp_path) is None  # not installed unattended
+    for text, password in {
+        "<installation><root-password>xcp-ng</root-password></installation>": "xcp-ng",
+        '<installation><root-password type="plaintext">secret</root-password></installation>': "secret",
+        '<installation><root-password type="hash">$6$salt$hash</root-password></installation>': None,
+        "<installation><root-password/></installation>": None,
+        "<installation/>": None,
+    }.items():
+        vm.answer_response(tmp_path, text)
+        assert vm.root_password(tmp_path) == password, text
+
+
 # GRUB's editor, as it shows the default entry of host-installer's grub.cfg
 EDITOR = """
                                                        GRUB version 2.12
