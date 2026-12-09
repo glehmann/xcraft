@@ -76,7 +76,9 @@ def file_name(name: str, pin: Pin) -> str:
 @functools.cache
 def volume(name: str) -> Path:
     """Return the directory of the podman volume `name`, made if needed, once by process."""
-    process.run(["podman", "volume", "create", "--ignore", name], capture=True)  # or made by another command
+    # Another thread or command may make it at the same time: --ignore then fails with "volume already exists", as
+    # podman checks that it exists before making it. The inspection fails when it is really missing.
+    process.run(["podman", "volume", "create", "--ignore", name], capture=True, check=False)
     inspect = ["podman", "volume", "inspect", "--format", "{{.Mountpoint}}", name]
     return Path(process.run(inspect, capture=True).stdout.strip())
 
