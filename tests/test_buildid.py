@@ -613,7 +613,7 @@ def should_make_development_builds_of_the_changed_packages(root: Path, monkeypat
     tools = root / "tools"
     tools.mkdir()
     for tool in ("ssh", "rsync"):
-        (tools / tool).write_text("#!/bin/sh\n")
+        (tools / tool).write_text(f'#!/bin/sh\necho "$@" >> {tools}/{tool}.log\n')
         (tools / tool).chmod(0o755)
     with monkeypatch.context() as patch:
         patch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
@@ -627,6 +627,12 @@ def should_make_development_builds_of_the_changed_packages(root: Path, monkeypat
         "with-deps-1.0-1+b2~3.qcow2.xcpng8.99.noarch.rpm",
     ]
     assert "repository on h, in /var/local/xcraft/qcow2" in output
+    # with the key of its .repo file imported, for dnf not to ask, even with --assumeno
+    assert (
+        "rpm --import $(sed -n 's|^gpgkey=file://||p' /etc/yum.repos.d/xcraft-qcow2.repo)"
+        in (tools / "ssh.log").read_text()
+    )
+    assert "dnf -y -q makecache --repo=xcraft-qcow2" in (tools / "ssh.log").read_text()
     # the development builds, as last built, are kept
     assert xcraft("clean")[0] == 0
     assert built() == []

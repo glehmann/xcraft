@@ -90,13 +90,19 @@ def connected(host: Host) -> Generator[Host]:
 
 def copy_repo(host: Host, output: Path, ident: str) -> str:
     """Copy the repository of development builds `ident` in `output` to `host`, with its .repo file, and return where
-    it is on the host.
+    it is on the host. The key of its .repo file is imported, for its metadata and its packages: dnf then uses it
+    without asking, even with --assumeno.
     """
-    remote = f"{REMOTE}/{ident}"
+    remote, repo = f"{REMOTE}/{ident}", f"/etc/yum.repos.d/xcraft-{ident}.repo"
     process.run(host.ssh(f"mkdir -p {remote}"), capture=True)
     rsh = ["-e", shlex.join(["ssh", *host.options])] if host.options else []
     process.run(["rsync", "-a", "--delete", *rsh, f"{output}/", f"{host.destination}:{remote}/"], capture=True)
-    process.run(host.ssh(f"install -m 644 {remote}/xcraft-{ident}.repo /etc/yum.repos.d/"), capture=True)
+    setup = (
+        f"install -m 644 {remote}/xcraft-{ident}.repo /etc/yum.repos.d/"
+        f" && rpm --import $(sed -n 's|^gpgkey=file://||p' {repo})"
+        f" && dnf -y -q makecache --repo=xcraft-{ident}"
+    )
+    process.run(host.ssh(setup), capture=True)
     return remote
 
 
