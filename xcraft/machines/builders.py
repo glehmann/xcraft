@@ -685,6 +685,14 @@ def reproduce(project: Project, name: str, args: list[str], dev: str) -> int:
     return code
 
 
+def clean(project: Project, name: str, args: list[str]) -> int:
+    """Clean with xcraft clean and its `args` the copy of the checkout on the builder `name`, see _copied(), and the
+    machine-wide images and repositories there, with --shared, and return its exit code.
+    """
+    with _copied(project, name) as copy:
+        return copy.run("clean", *args)
+
+
 def shell(project: Project, name: str, package: str) -> int:
     """Open xcraft shell for `package` on the builder `name` of the architecture of `project`, in a copy of the
     checkout, see _copied(), with the source archives here, see _send_sources(), and return its exit code: its build

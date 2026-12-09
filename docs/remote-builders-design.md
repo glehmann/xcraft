@@ -1,7 +1,7 @@
 # Design: remote builders
 
 Status: implemented for `xcraft build`, in `xcraft/machines/builders.py`: the builder of the architecture of the
-command. To do: `xcraft clean --builders`, the final builds, and the builds of several architectures at the same time.
+command. To do: the final builds, and the builds of several architectures at the same time.
 
 ## The problem
 
@@ -128,8 +128,9 @@ held exclusively during the whole build, keeps from changing meanwhile. With `--
   run there one at a time, those of other checkouts or developers at the same time.
   Locally, it holds the project exclusively, as the local builds do.
 - The images, the pinned packages and the dnf caches of the host are shared by its checkouts, as on any machine.
-- `xcraft clean --builders` removes the remote checkout and its caches on the hosts; `xcraft clean` on the host itself
-  works as usual.
+- `xcraft clean` cleans the copies of the checkout on the builders too, unless `--local`, with the same options, by
+  xcraft clean run there, like the builds: with `--shared`, the images and repositories of the builders too. `xcraft clean`
+  on the host itself works as usual.
 
 ## Security
 
@@ -159,7 +160,7 @@ held exclusively during the whole build, keeps from changing meanwhile. With `--
 | The SSH helpers of `xcraft repo --host` shared | `machines/hosts.py`, new | done |
 | The lock of the remote checkout | `machines/builders.py` | done |
 | `xcraft status` showing the builds running on the builder, from their markers there, read by `flock` over SSH, and those it made, not back yet, by their directories: neither a copy, which would change the checkout under the build, nor xcraft, which would wait for the lock the build holds | `machines/builders.py`, `commands/status.py` | done |
-| `xcraft clean --builders` | `commands/clean.py` | to do |
+| `xcraft clean`, on the builders too | `commands/clean.py` | done |
 | `xcraft doctor` checking the builders, and provisioning them with `--fix`, from an SSH account with sudo | `commands/doctor.py`, `machines/builders.py` | done |
 | The final builds, with `--final` or `--key`, refused on a builder for now | `commands/build.py` | to do |
 | `xcraft iso` and `xcraft boot` making the ISO on the builder, unless `--local` | `machines/builders.py`, `commands/iso.py` | done |

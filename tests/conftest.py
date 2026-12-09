@@ -390,6 +390,7 @@ def builder(root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path
         (tools / name).chmod(0o755)
     monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
     monkeypatch.setenv("BUILDER_HOME", str(home))
-    monkeypatch.setenv("XCRAFT_BUILDERS", f"{ARCH}=h")
+    # after those of the machine, of none, like xcraft clean, which cleans them all
+    monkeypatch.setenv("XCRAFT_BUILDERS", f"{os.environ['XCRAFT_BUILDERS']},{ARCH}=h")
     monkeypatch.delenv("XCRAFT_BUILDER_XCRAFT", raising=False)
     return home

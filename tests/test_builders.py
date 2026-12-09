@@ -94,6 +94,35 @@ def should_build_on_the_builder_of_the_architecture_with_this_xcraft(
     assert (root / "xcraft.builds").read_text() == builds
 
 
+def should_clean_the_builders_too(root: Path, builder: Path, build_environment: Path) -> None:
+    copy = builder / builders.ROOT / Project.find().id
+    copy_project(copy, build_environment)
+    (left := copy / ".xcraft/tmp/left").mkdir(parents=True)
+    (here := root / ".xcraft/tmp/here").mkdir(parents=True)
+    code, output = xcraft("clean", "--dry-run")
+    assert code == 0, output
+    assert f"on the builder h, of {ARCH}:" in output
+    assert left.exists()
+    assert here.exists()
+    code, output = xcraft("clean", "--local")
+    assert code == 0, output
+    assert "on the builder" not in output
+    assert left.exists()
+    assert not here.exists()
+    code, output = xcraft("clean")
+    assert code == 0, output
+    assert not left.exists()
+
+
+def should_clean_here_when_a_builder_is_out_of_reach(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XCRAFT_BUILDERS", f"{os.environ['XCRAFT_BUILDERS']},{ARCH}=unreachable.invalid")
+    (here := root / ".xcraft/tmp/here").mkdir(parents=True)
+    code, output = xcraft("clean")
+    assert code == 0, output
+    assert "the builder unreachable.invalid was not cleaned" in " ".join(output.split())
+    assert not here.exists()
+
+
 def should_refuse_on_the_builder_the_lock_changes_locked_forbids(
     root: Path, builder: Path, build_environment: Path
 ) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import os
+import subprocess
 import time
 from contextlib import nullcontext
 from typing import Annotated
@@ -15,9 +16,10 @@ from xcraft.buildenv.container import checkout_images, checkout_repositories
 from xcraft.builds import clean as cleaner
 from xcraft.builds.cache import cache_keys
 from xcraft.builds.devbuilds import built_dev_suffixes
-from xcraft.commands import Arch, Maintenance, package_argument, prepared_project
-from xcraft.display import activity, amount, console
+from xcraft.commands import Arch, Local, Maintenance, package_argument, prepared_project
+from xcraft.display import activity, amount, console, warn
 from xcraft.distribution.iso import checkout_iso_keys
+from xcraft.machines import builders
 from xcraft.project import Project
 
 _ALSO, _RETENTION = "Additional cleanup", "Retention"
@@ -86,6 +88,7 @@ def clean(
     ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", "-n", help="Only show what would be removed.")] = False,
     arch: Arch = None,
+    local: Local = False,
     _maintenance: Maintenance = None,
 ) -> None:
     """Remove build trees and outdated cached data, whatever its age without --keep-days.
@@ -96,6 +99,9 @@ def clean(
 
     Keep the current final and last-built development builds, the ISOs of the checkout, the source archives and the
     compiler caches, unless additional cleanup is requested.
+
+    Then clean the builders the same way, in their copies of the checkout, for their architectures, unless --local: a
+    builder out of reach is warned about.
     """
     project = prepared_project(packages, arch=arch, readonly=dry_run)
     names = packages or None
@@ -120,3 +126,21 @@ def clean(
     # the repositories xcraft repo made, which clean leaves alone, keep the files of builds
     if kept := cleaner.repos_disk_usage(project):
         console.print(f"{amount(kept)} more would be freed without the repositories of xcraft repo, in repo*/")
+    if local:
+        return
+    flags = [
+        f for f, wanted in (
+            ("--current-builds", current_builds), ("--ccache", ccache), ("--dune-cache", dune_cache),
+            ("--unused-sources", unused_sources), ("--shared", shared), ("--dry-run", dry_run),
+        ) if wanted
+    ]  # fmt: skip
+    flags += [] if keep_days is None else ["--keep-days", str(keep_days)]
+    failed = 0
+    for builder_arch, host in sorted(builders.builders().items()):
+        console.print(f"[bold]on the builder {host}, of {builder_arch}:[/]")
+        try:
+            failed |= builders.clean(project, host, [*(packages or []), *flags, "--arch", builder_arch, "--local"])
+        except (builders.BuilderError, subprocess.CalledProcessError) as e:
+            warn(f"the builder {host} was not cleaned: {e}")
+    if failed:
+        raise typer.Exit(1)
