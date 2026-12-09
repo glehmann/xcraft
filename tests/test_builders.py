@@ -123,6 +123,20 @@ def should_clean_here_when_a_builder_is_out_of_reach(root: Path, monkeypatch: py
     assert not here.exists()
 
 
+def should_warn_of_a_builder_short_of_space(
+    root: Path, builder: Path, build_environment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copy_project(builder / builders.ROOT / Project.find().id, build_environment)
+    monkeypatch.setattr(builders, "LOW_SPACE", 2**60)
+    code, output = xcraft("build", "trivial")
+    assert code == 0, output
+    output = " ".join(output.split())
+    assert re.search(r"the builder h has [0-9.]+ GiB free in its home: a large build may fill it", output), output
+    code, output = xcraft("clean")
+    assert code == 0, output
+    assert "free in its home" not in output
+
+
 def should_refuse_on_the_builder_the_lock_changes_locked_forbids(
     root: Path, builder: Path, build_environment: Path
 ) -> None:

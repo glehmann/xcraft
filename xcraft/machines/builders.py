@@ -29,7 +29,7 @@ from xcraft import branches, process
 from xcraft.builds import buildkey
 from xcraft.builds.cache import NOCHECK, cached_builds, is_dev_build
 from xcraft.builds.devbuilds import dev_counter
-from xcraft.display import activity
+from xcraft.display import activity, amount, warn
 from xcraft.distribution.iso import cached_iso
 from xcraft.machines.hosts import Host, connected, ssh_host
 from xcraft.packaging import links
@@ -153,6 +153,21 @@ def check(host: Host) -> None:
     if "failing" in found:
         msg = f"podman of the builder {host.name} does not work rootless: run xcraft doctor --fix"
         raise BuilderError(msg)
+
+
+LOW_SPACE = 10 * 2**30
+"""The free space of a builder, in the home of its user, where the copies, the caches and the images of podman are,
+below which a command there warns: a large build, like the kernel, may need more, a small one much less."""
+
+
+def check_space(host: Host) -> None:
+    """Warn when `host` has less than LOW_SPACE free in the home of its user, before a command fills its disk."""
+    free = int(process.run(host.ssh("df -Pk . | awk 'NR == 2 {print $4}'"), capture=True).stdout) * 1024
+    if free < LOW_SPACE:
+        warn(
+            f"the builder {host.name} has {amount(free)} free in its home: a large build may fill it. xcraft clean, "
+            "with --shared for its images, frees some"
+        )
 
 
 UV_INSTALLER = "https://astral.sh/uv/install.sh"
@@ -383,7 +398,7 @@ def _held(host: Host, remote: str) -> Generator[None]:
 
 
 @contextmanager
-def _copied(project: Project, name: str) -> Generator[_Copy]:
+def _copied(project: Project, name: str, *, space: bool = True) -> Generator[_Copy]:
     """Yield a copy of the checkout of `project` on its builder `name`, with the counters of its development builds
     and the developer's key, once checked that it runs the same xcraft, the one of the same recipe of the builds, see
     xcraft.builds.buildkey.recipe(): another one would make builds of other keys. It is held meanwhile, see _held().
@@ -392,7 +407,8 @@ def _copied(project: Project, name: str) -> Generator[_Copy]:
     repository for a worktree, see _copy_git(), but not .xcraft/, which the builder keeps, with its caches, and the
     source trees the packages are linked to, see _copy_source_trees(). Its builds are numbered against the branch of
     this checkout, when one is named, see xcraft.branches.named(), which the copy may not tell, like a bookmark of jj,
-    with the counter of the development builds, when one is given.
+    with the counter of the development builds, when one is given. A builder short of space is warned about, see
+    check_space(), unless not `space`, for what frees it.
     """
     remote = f"{ROOT}/{project.id}"
     env = {"XCRAFT_MAINTENANCE": branches.named(project), "XCRAFT_DEV_COUNTER": dev_counter()}
@@ -400,6 +416,8 @@ def _copied(project: Project, name: str) -> Generator[_Copy]:
     with tempfile.TemporaryDirectory(prefix="xcraft-builder-") as tmp, connected(ssh_host(name)) as host:
         with activity(f"checking {name}"):
             check(host)
+            if space:
+                check_space(host)
         with _held(host, remote):
             with activity(f"copying the checkout to {name}"):
                 # what the builds are copied back from, even before the first one
@@ -689,7 +707,7 @@ def clean(project: Project, name: str, args: list[str]) -> int:
     """Clean with xcraft clean and its `args` the copy of the checkout on the builder `name`, see _copied(), and the
     machine-wide images and repositories there, with --shared, and return its exit code.
     """
-    with _copied(project, name) as copy:
+    with _copied(project, name, space=False) as copy:
         return copy.run("clean", *args)
 
 

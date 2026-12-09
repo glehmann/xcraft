@@ -327,7 +327,8 @@ imported here, from git LFS, not pushed yet. The source trees the packages are l
 [Linking a package to its source tree](#linking-a-package-to-its-source-tree), are pushed there by git, as the commits
 their builds take, to repositories in the state of the copy there, whatever the trees are, like worktrees: the first
 time with their history, then what changed. The same commits make the same keys. The builder keeps its caches, and needs podman, rootless, gpg, git, uv, rsync and flock only, which
-xcraft checks first, and `xcraft doctor` too. `xcraft doctor --fix` provisions the builders that lack them, from an
+xcraft checks first, and `xcraft doctor` too. The commands warn when the home of its user, where the copies, the caches
+and the images are, has less than 10 GiB free: a large build, like the kernel, may need more. `xcraft doctor --fix` provisions the builders that lack them, from an
 SSH account with sudo only: it installs uv for the account, with the installer of uv, then runs the same xcraft there,
 `xcraft doctor --fix --builder`, which installs the rest with the package manager of the builder, asking for the
 password of sudo, and configures rootless podman. `--local` builds locally still. `xcraft shell` opens its shell on
