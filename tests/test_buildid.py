@@ -945,7 +945,10 @@ def should_take_the_records_of_the_builds_of_the_main_branch_lost_with_a_merge_c
     commit_base(root)
     git(root, "checkout", "-qb", "feature")
     path = builds_path(Project.find())
-    recorded = [line for line in path.read_text().splitlines() if line.startswith('trivial.requires."trivial"')]
+    # in the shared entries, or in those of the architecture of the host, when not the first one of the project
+    recorded = [
+        line for line in path.read_text().splitlines() if re.match(r'trivial\.(\w+\.)?requires\."trivial"', line)
+    ]
     assert recorded, path.read_text()
     # a merge conflict on all the lines of trivial, which drops them, what its build recorded included
     text = path.read_text()
