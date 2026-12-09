@@ -8,6 +8,7 @@ suffix, if any.
 from __future__ import annotations
 
 import glob
+import json
 import os
 import re
 import shutil
@@ -240,6 +241,28 @@ def latest_build(project: Project, name: str, evr: str) -> str | None:
         and any(p.name.startswith((f"{prefix}+", f"{prefix}.")) for p in build.glob("SRPMS/*.src.rpm"))
     ]
     return max(builds, key=lambda build: build.stat().st_mtime).name if builds else None
+
+
+BUILT_FROM = "built-from.json"
+"""The file of a build made here with the hash of its package directory and the cache keys of the builds it is built
+against, see triggers()."""
+
+
+def triggers(project: Project, name: str, keys: dict[str, str], hashes: dict[str, str]) -> list[str]:
+    """Return the packages whose change makes the cached builds of `name` made here outdated, by the cache `keys` and
+    the `hashes` of the package directories now: those the latest build of its directory as it is now is built against
+    with other keys. None when it has no such build.
+    """
+    builds = [
+        (b.stat().st_mtime, recorded)
+        for b in cached_builds(project, name)
+        if not b.name.startswith(".")
+        and (b / BUILT_FROM).exists()
+        and (recorded := json.loads((b / BUILT_FROM).read_text()))["directory"] == hashes.get(name)
+    ]
+    if not builds:
+        return []
+    return sorted(dep for dep, key in max(builds, key=lambda b: b[0])[1]["against"].items() if keys.get(dep) != key)
 
 
 def has_normal_build(project: Project, name: str) -> bool:

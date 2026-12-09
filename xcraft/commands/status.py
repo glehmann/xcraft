@@ -13,7 +13,15 @@ from rich.table import Table
 
 from xcraft.buildenv.container import image_tag
 from xcraft.builds import buildid, buildkey, progress, scheduler
-from xcraft.builds.cache import NOCHECK, cached_build, has_normal_build, is_dev_build, release_suffix, untested
+from xcraft.builds.cache import (
+    NOCHECK,
+    cached_build,
+    has_normal_build,
+    is_dev_build,
+    release_suffix,
+    triggers,
+    untested,
+)
 from xcraft.builds.devbuilds import dev_keys
 from xcraft.commands import Arch, Dev, Final, Maintenance, dev_ident, package_argument, prepared_project
 from xcraft.display import console, hint, print_wide, warn
@@ -157,7 +165,8 @@ def status(
     builder of the architecture), untested (built with --nocheck, in the cache, which
     a build without it makes again), ready (built or fetched, in the cache), built there (on the builder, not back yet),
     fetchable (in the remote storage, not asked with --local, for xcraft build to fetch), outdated (only older versions
-    are), and missing.
+    are, with the packages it is built against whose change triggered it, when its own directory did not change), and
+    missing.
 
     It changes nothing of the project: the locks, build IDs included, are updated in memory only, for the right build
     keys, and saved by the next command changing the project, which may run meanwhile, like xcraft build --ids, which a
@@ -173,7 +182,8 @@ def status(
         renumbered = buildid.update(project)
     except buildid.BuildIdError as e:
         warn(escape(str(e)))
-    keys = dev_keys(project, ident, buildkey.directories(project))[0]
+    hashes = buildkey.directories(project)
+    keys = dev_keys(project, ident, hashes)[0]
     shown = sorted(set(packages or project.packages))
     builds = {name: cached_build(project, name, keys[name]) for name in shown}
     there = _on_builder(project, {name: build for name, build in builds.items() if not build.exists()})
@@ -198,6 +208,8 @@ def status(
         if state == "ready" and not (full or packages):
             continue
         detail = f" {queue.index(name) + 1}/{len(queue)}" if state == "queued" else ""
+        if state == "outdated" and (by := triggers(project, name, keys, hashes)):
+            detail = f" (triggered by {', '.join(by)})"
         table.add_row(name, evr, f"[{_STYLES[state]}]{state}{detail}[/]")
     if table.row_count:
         print_wide(table)

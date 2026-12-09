@@ -29,6 +29,7 @@ from xcraft.buildenv.lock import lock_path
 from xcraft.buildenv.rpmsign import sign_rpms
 from xcraft.builds import buildid, buildkey, ccache, checks, lint, progress
 from xcraft.builds.cache import (
+    BUILT_FROM,
     NOCHECK,
     BuildError,
     build_path,
@@ -1098,6 +1099,8 @@ class _Run:
             (new / "autorev").write_text(json.dumps(self.autorev, sort_keys=True))
         if self._nocheck(name):
             (new / NOCHECK).touch()
+        against = {dep: self.keys[dep] for dep in sorted(project.deps.get(name, ()))}
+        (new / BUILT_FROM).write_text(json.dumps({"directory": self.hashes[name], "against": against}, sort_keys=True))
         shutil.copy2(project.log(name), new / "build.log")
         if (build_dir / NOCHECK).exists() and not (new / NOCHECK).exists():
             shutil.rmtree(build_dir)  # replaced by the build with the tests of its spec
