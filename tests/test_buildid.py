@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import ARCH, TOML, commit_base, config, edit, git, ours, streams, write_spec, xcraft
+from tests import ARCH, TOML, commit_base, config, edit, git, needs_toyrun, ours, streams, write_spec, xcraft
 from xcraft import branches
 from xcraft.buildenv import container
 from xcraft.buildenv.buildlock import BuildId, builds_path, drop_gone, load_builds, save_builds
@@ -937,6 +937,24 @@ def should_reuse_the_builds_built_against_a_changed_package_of_ours(root: Path) 
     code, output = xcraft("reuse", "--built-against", "trivial")
     assert code == 0, output
     assert "reuses" not in output
+
+
+def should_take_the_records_of_the_builds_of_the_main_branch_lost_with_a_merge_conflict(root: Path) -> None:
+    needs_toyrun(root)  # which trivial's build records
+    assert xcraft("build")[0] == 0  # the builds of the main branch
+    commit_base(root)
+    git(root, "checkout", "-qb", "feature")
+    path = builds_path(Project.find())
+    recorded = [line for line in path.read_text().splitlines() if line.startswith('trivial.requires."trivial"')]
+    assert recorded, path.read_text()
+    # a merge conflict on all the lines of trivial, which drops them, what its build recorded included
+    text = path.read_text()
+    block = "".join(f"{line}\n" for line in text.splitlines() if line.startswith("trivial."))
+    path.write_text(text.replace(block, f"<<<<<<< ours\n{block}=======\n{block}>>>>>>> theirs\n"))
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
+    # numbered as on the main branch, whose build it has, with what it recorded
+    assert path.read_text() == text
 
 
 def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path, caplog: pytest.LogCaptureFixture) -> None:

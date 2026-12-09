@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
+from xcraft import branches
 from xcraft.buildenv.lock import Recorded
 from xcraft.process import changes
 
@@ -247,16 +248,49 @@ def save_builds(project: Project, builds: Builds) -> None:
     project.write(path, text)
 
 
+def _recorded_names(project: Project, name: str) -> dict[str, set[str]]:
+    """Return the names the records of the package `name` have, by field: its own, and those of its binary packages."""
+    binaries = {b.name for parsed in _parsed(project).values() for b in getattr(parsed.get(name), "binaries", [])}
+    return {"buildrequires": {name}, "requires": binaries, "provides": binaries}
+
+
+def unrecorded(project: Project, builds: Builds, names: set[str]) -> set[str]:
+    """Return those of the packages `names` `builds` has nothing recorded of: never, or lost with a merge conflict,
+    which drops their lines.
+    """
+    return {
+        name
+        for name in names
+        if not any(getattr(builds, f).has(entries) for f, entries in _recorded_names(project, name).items())
+    }
+
+
+def take_records(project: Project, builds: Builds, forked: Builds, names: set[str]) -> None:
+    """Take in `builds` what the builds of the packages `names` recorded in `forked`, another lock of the builds."""
+    for name in names:
+        for field, entries in _recorded_names(project, name).items():
+            getattr(builds, field).take(getattr(forked, field), entries)
+
+
 def drop_gone(project: Project) -> None:
     """Drop from the lock of the builds what the builds of packages and binary packages gone recorded, and its merge
     conflicts, whose packages go in `conflicted` of the project, holding the project exclusively only then, for the
     commands only reading the project, like xcraft status during a build.
+
+    The packages of the conflicts left with nothing recorded get what the builds of the main branch recorded, where the
+    current branch forks from it: the builds of the main branch they keep, or reuse, have it; the others, numbered
+    again, record their own when built. Without it, the build roots would miss what they require, and the keys of the
+    packages built against them would change.
     """
     current = project.read(builds_path(project)) or ""
-    project.conflicted.update(_conflicts(current)[1])
-    if render(project, parse_builds(current)) != (current or _HEADER):
+    builds, conflicted = parse_builds(current), _conflicts(current)[1]
+    project.conflicted.update(conflicted)
+    if conflicted and (point := branches.fork_point(project)) and (lost := unrecorded(project, builds, conflicted)):
+        forked = branches.git(project, "show", f"{point.commit}:./{builds_path(project).name}") or ""
+        take_records(project, builds, parse_builds(forked), lost)
+    if render(project, builds) != (current or _HEADER):
         with project.exclusive():
-            save_builds(project, load_builds(project))
+            save_builds(project, builds)
 
 
 def _version(evr: str) -> str:

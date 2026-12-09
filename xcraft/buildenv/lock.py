@@ -134,6 +134,17 @@ class Recorded(BaseModel):
         self.arches[arch] = {name: [] for name in self.shared}
         self.arches = {a: entries for a, entries in self.arches.items() if entries}
 
+    def has(self, names: set[str]) -> bool:
+        """Return whether it has entries of any of `names`, on any architecture."""
+        return any(n in self.shared or any(n in e for e in self.arches.values()) for n in names)
+
+    def take(self, other: Recorded, names: set[str]) -> None:
+        """Take the entries of `names` of `other`, on all the architectures."""
+        self.shared |= {n: v for n, v in other.shared.items() if n in names}
+        for arch, entries in other.arches.items():
+            if taken := {n: v for n, v in entries.items() if n in names}:
+                self.arches.setdefault(arch, {}).update(taken)
+
     def keep(self, names: set[str]) -> None:
         """Keep the entries of `names` only."""
         self.shared = {name: values for name, values in self.shared.items() if name in names}
