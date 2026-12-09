@@ -49,6 +49,9 @@ BUILDENV = Path(__file__).parent / "scripts"
 """The Containerfile of the image, and the scripts run in the containers, which have them in /xcraft."""
 
 BUILD_IMAGE = "localhost/xcraft-build"
+IMAGE_LABEL = "xcraft"
+"""The label of the images xcraft builds, by which xcraft clean --shared finds those that lost their tag, with their
+layers, see xcraft.builds.clean.untagged_images()."""
 """The name of the build environment images, tagged by what they are made of, like the side images, see
 side_image()."""
 
@@ -372,6 +375,7 @@ def _podman_build(
         # overlay, in which the build changes nothing, without those of the pinned packages, see _own_metadata()
         cache = pinned.volume(_dnf_cache(project))
         cmd = ["podman", "build", "--platform", _tools_project(project).platform, "--security-opt", "label=disable"]
+        cmd += ["--label", IMAGE_LABEL]
         volumes = [f"{cache}:/var/cache/dnf:O", f"{repository}:/pinned:ro"]
         cmd += [a for v in volumes for a in ("--volume", v)]
         cmd += build_args

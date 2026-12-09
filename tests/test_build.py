@@ -1573,6 +1573,25 @@ def should_clean_the_images_of_no_checkout(root: Path) -> None:
     assert process.run(["podman", "image", "exists", image], check=False).returncode == 0
 
 
+def should_clean_the_images_xcraft_built_which_lost_their_tag(root: Path, tmp_path: Path) -> None:
+    image = container.built_image(Project.find())
+    (tmp_path / "Containerfile").write_text(f"FROM {image}\nRUN true\n")
+    build = ["podman", "build", "--quiet", "--security-opt", "label=disable"]
+    # without a tag, like one replaced by a new image of the same tag, and another, not of xcraft
+    untagged = process.run([*build, "--label", container.IMAGE_LABEL, str(tmp_path)], capture=True).stdout.strip()
+    (tmp_path / "Containerfile").write_text(f"FROM {image}\nRUN true\nRUN true\n")
+    foreign = process.run([*build, str(tmp_path)], capture=True).stdout.strip()
+    try:
+        found = clean.untagged_images()
+        assert untagged in found
+        assert foreign not in found
+        assert untagged not in clean.untagged_images(0)  # built after the time given
+        assert clean.remove_images([untagged]) == [untagged]
+        assert process.run(["podman", "image", "exists", image], check=False).returncode == 0
+    finally:
+        process.run(["podman", "rmi", untagged, foreign], check=False, capture=True)
+
+
 def should_refuse_builds_when_pinned_packages_have_other_contents(root: Path) -> None:
     assert xcraft("build", "trivial")[0] == 0
     project = Project.find()

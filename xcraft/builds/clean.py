@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field, TypeAdapter
 
 from xcraft import process
-from xcraft.buildenv.container import BUILD_IMAGE, SIDE_IMAGES, side_name
+from xcraft.buildenv.container import BUILD_IMAGE, IMAGE_LABEL, SIDE_IMAGES, side_name
 from xcraft.buildenv.localrepo import OUTPUT_MARKER
 from xcraft.buildenv.resolution import resolutions_read
 from xcraft.packaging.sources import read_manifest
@@ -200,3 +200,22 @@ def other_images(kept: set[str], built_since: float = math.inf) -> list[str]:
 def remove_images(tags: list[str]) -> list[str]:
     """Remove the images `tags`, and return those removed: not those of running containers."""
     return [tag for tag in tags if not process.run(["podman", "rmi", tag], check=False, capture=True).returncode]
+
+
+class _Untagged(BaseModel):
+    id: str = Field(alias="Id")
+    created: float = Field(alias="Created")
+
+
+def untagged_images(built_since: float = math.inf) -> list[str]:
+    """Return the images xcraft built which lost their tag, built before the time `built_since`: replaced by a new
+    image of the same tag, or left by a build interrupted. Removing one removes its layers, which podman build keeps
+    without the label, unless another image has them.
+    """
+    listed = process.run(
+        ["podman", "images", "--format", "json", "--filter", "dangling=true", "--filter", f"label={IMAGE_LABEL}"],
+        capture=True,
+    ).stdout
+    return sorted(
+        image.id for image in TypeAdapter(list[_Untagged]).validate_json(listed) if image.created < built_since
+    )

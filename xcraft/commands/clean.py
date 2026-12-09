@@ -26,11 +26,13 @@ _ALSO, _RETENTION = "Additional cleanup", "Retention"
 def _shared(project: Project, used_since: float, *, dry_run: bool) -> dict[str, list[str]]:
     """Return the images and the repositories of pinned packages of the machine to remove, removed unless `dry_run`."""
     images = cleaner.other_images(checkout_images(project), used_since)
+    untagged = cleaner.untagged_images(used_since)
     repos = pinned.other_repositories(checkout_repositories(project), used_since)
     if not dry_run:
-        images = cleaner.remove_images(images)
+        images, untagged = cleaner.remove_images(images), cleaner.remove_images(untagged)
         pinned.remove_repositories(repos)
-    return {what: names for what, names in {"image tags": images, "pinned repositories": repos}.items() if names}
+    removed = {"image tags": images, "untagged images": untagged, "pinned repositories": repos}
+    return {what: names for what, names in removed.items() if names}
 
 
 def clean(
@@ -64,7 +66,8 @@ def clean(
         typer.Option(
             "--shared",
             help="Also remove the machine-wide build environment images and pinned-package repositories this checkout "
-            "does not need. Other checkouts make theirs again when needed, and their running commands may fail.",
+            "does not need, and the images xcraft built which lost their tag. Other checkouts make theirs again when "
+            "needed, and their running commands may fail.",
             rich_help_panel=_ALSO,
         ),
     ] = False,
