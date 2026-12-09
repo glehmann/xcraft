@@ -87,10 +87,11 @@ def _check_build_root(project: Project, name: str, installed: dict[str, Locked])
     version and architecture, or than ours resolved for it: the pinned ones were checked when downloaded, see
     xcraft.buildenv.pinned.
     """
-    lock, arch, ours = load_lock(project), project.arch, resolution.resolve(project).ours[name]
+    lock, arch, resolved = load_lock(project), project.arch, resolution.resolve(project)
+    ours, obsoleted = resolved.ours[name], resolved.obsoleted.get(name, [])
     pins = lock.binaries.get(arch, {})
-    # but those of the root ours replace
-    upstream = [n for n in [*lock.root[arch], *lock.roots.of(arch).get(name, [])] if n not in ours]
+    # but those ours replace, of their names, or obsoleting them
+    upstream = [n for n in [*lock.root[arch], *lock.roots.of(arch).get(name, [])] if n not in {*ours, *obsoleted}]
     expected = {f"{n} ({pins[n].evr}.{pins[n].arch})" for n in upstream} | {f"{n} (ours)" for n in ours}
     if differences := changes(
         expected, {f"{n} ({'ours' if p.repo == 'xcraft' else f'{p.evr}.{p.arch}'})" for n, p in installed.items()}

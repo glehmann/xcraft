@@ -37,11 +37,12 @@ Requires: toyrepl
 %description -n toyuser
 %{summary}.
 
-# the providers of toycap: only toycapb can be installed with toyrec
+# the providers of toycap: only toycapb can be installed with toyrec, or with toyobs of ours, which replaces it
 %package -n toycapa
-Summary: A provider of toycap, conflicting with toyrec
+Summary: A provider of toycap, conflicting with toyrec and toyobs
 Provides: toycap
 Conflicts: toyrec
+Conflicts: toyobs
 
 %description -n toycapa
 %{summary}.

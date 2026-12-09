@@ -116,7 +116,8 @@ Each word has one meaning in the code, the docs and the CLI:
    container work.
 2. Preparation resolves upstream packages and records the lock. `buildenv/graph.py` computes dependencies among project
    packages, including runtime dependencies of the binaries installed into build roots, and our packages replacing
-   upstream ones of the image or of a build root, like `kernel-headers`, for the builds installing them.
+   upstream ones of the image or of a build root, of their names, like `kernel-headers`, or obsoleting them, like
+   `xcp-ng-release` `almalinux-release`, for the builds installing them.
 3. `builds/scheduler.py::build()` selects an order and runs `_Run`, which coordinates the cached builds, remote fetches,
    execution, and results. `builds/rpmbuild.py` stages inputs and invokes the build; `buildenv/container.py` owns image
    construction and runs. `builds/progress.py` marks the package being built and those still to build, which

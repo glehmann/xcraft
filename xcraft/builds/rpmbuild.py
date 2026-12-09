@@ -194,8 +194,10 @@ def run_build(
 
 
 def root_replacements(resolved: Resolved, name: str) -> list[str]:
-    """Return the upstream packages of the root to replace by ours in the `resolved` build root of `name`."""
-    return sorted(set(resolved.ours.get(name, [])) & set(resolved.root))
+    """Return the upstream packages of the root to replace by ours in the `resolved` build root of `name`: of their
+    names, or obsoleting them, which dnf distro-sync installs rather than them, like xcp-ng-release almalinux-release.
+    """
+    return sorted({*resolved.ours.get(name, []), *resolved.obsoleted.get(name, [])} & set(resolved.root))
 
 
 REFRESH = ".xcraft-refresh"

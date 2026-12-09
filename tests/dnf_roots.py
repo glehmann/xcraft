@@ -49,7 +49,7 @@ OURS = [
     ours("toyobs", "1-1", [], ["toyrec"]),
 ]
 """Ours: toyrepl and toyrv replace the packages of the root of their names in all the builds, which do not need them,
-and toyobs replaces toyrec in the build needing it."""
+and toyobs replaces toyrec, which it obsoletes, in the build needing it, and in the others where it can."""
 CASES = {"rec": ["toytool"], "repl": ["toyuser"], "cap": ["toycap"], "weak": ["toyrvtool"], "obs": ["toyobs"]}
 UPSTREAM = ["dnf", "-y", "-q", "--releasever=10", "--disablerepo=*", "--enablerepo=toys"]
 DNF = [
@@ -79,17 +79,17 @@ def installed(root: str, allowed: list[str], replace: list[str], srpm: str, unpi
     return nevras(root)
 
 
-def resolved(data: Request) -> dict[str, list[str] | str]:
-    """Return the build roots of `data` resolve.py resolves, by build, or their errors."""
+def resolved(data: Request) -> tuple[dict[str, list[str] | str], Answer]:
+    """Return the build roots of `data` resolve.py resolves, by build, or their errors, and its answer."""
     candidates = Candidates(data)
     pinning = Pinning(candidates, data["sources"])
     result: Answer = {
-        "image": [], "root": [], "buildroots": {}, "ours": {}, "errors": {}, "requires": {}, "provides": {},
-        "runtime_errors": {}, "why": {},
+        "image": [], "root": [], "buildroots": {}, "ours": {}, "obsoleted": {}, "errors": {}, "requires": {},
+        "provides": {}, "runtime_errors": {}, "why": {},
     }  # fmt: skip
     root = images.resolved(candidates, pinning, data, "root", result)
     roots = buildroots.resolved(candidates, pinning, data, root, result)
-    return {n: sorted(str(p) for p in roots[n]) if n in roots else result["errors"][n] for n in data["builds"]}
+    return {n: sorted(str(p) for p in roots[n]) if n in roots else result["errors"][n] for n in data["builds"]}, result
 
 
 def main() -> None:
@@ -113,13 +113,15 @@ def main() -> None:
         "rpms": [], "ours": OURS, "builds": builds, "record": {}, "wanted": [], "versions": [], "recorded": recorded,
         "rpmdb": "toys",
     }  # fmt: skip
-    planned, found = resolved(data), {}
+    (planned, answer), found = resolved(data), {}
     # and the build of toyrvtool, with toyrvweak, which it conflicts with, not pinned: not in the build's repository
     for case, unpinned in [*((c, []) for c in CASES), ("weakpin", ["toyrvweak"])]:
         name = f"toybuild-{case.removesuffix('pin')}"
-        replace = ["toyrepl", "toyrv"]  # like rpmbuild.root_replacements(), when resolved
+        # like rpmbuild.root_replacements(): of the names of ours, or obsoleted by them, like toyrec by toyobs
+        ours = answer["ours"].get(name, [])
+        replace = sorted({*ours, *answer["obsoleted"].get(name, [])} & set(ROOT))
         shutil.copytree("/root", f"/{case}", symlinks=True)
-        allowed = [*replace, *builds[name]["allowed"]]
+        allowed = [*ours, *builds[name]["allowed"]]
         found[case] = {
             "resolve.py": planned[name],
             "dnf": installed(f"/{case}", allowed, replace, f"/toys/builds/{name}-1-1.src.rpm", unpinned),

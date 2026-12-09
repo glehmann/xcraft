@@ -101,7 +101,7 @@ def should_resolve_the_build_roots_dnf_installs_on_the_root(root: Path) -> None:
         show="the build roots",
     )
     found = json.loads((work / "roots.json").read_text())
-    same = ("rec", "repl", "cap")
+    same = ("rec", "repl", "cap", "obs")
     assert {case: found[case]["resolve.py"] for case in same} == {case: found[case]["dnf"] for case in same}
     # without the weak dependency of the root's, the root's packages replaced by ours, and the provider installable
     assert found["rec"]["dnf"] == [
@@ -112,9 +112,12 @@ def should_resolve_the_build_roots_dnf_installs_on_the_root(root: Path) -> None:
     # resolve.py resolves a build root in one transaction, and build.sh in several: with toyrvweak in the build's
     # repository, the distro-sync of ours installs it, which conflicts with what the build needs after, and the build
     # fails; without it, as when the lock does not pin it, as here, dnf installs the build root of resolve.py
-    weak = ["toyrec-1-1.noarch", "toyrepl-0.5-1.noarch", "toyrv-0.5-1.noarch", "toyrvtool-1-1.noarch"]
+    weak = ["toyobs-1-1.noarch", "toyrepl-0.5-1.noarch", "toyrv-0.5-1.noarch", "toyrvtool-1-1.noarch"]
     assert found["weak"]["resolve.py"] == found["weakpin"]["resolve.py"] == found["weakpin"]["dnf"] == weak
     assert "toyrvweak" in found["weak"]["dnf"]
-    # dnf removes toyrec, obsoleted, which the lock cannot record: an error of resolve.py
-    assert "toyrec-1-1.noarch" not in found["obs"]["dnf"]
-    assert found["obs"]["resolve.py"].endswith("toyrec-1-1.noarch obsoleted by toyobs")
+    # toyobs replaces toyrec of the root, which it obsoletes, like dnf distro-sync toyrec, in the build needing it and
+    # in the others, but where something needs toyrec
+    for case in ("obs", "repl"):
+        assert "toyrec-1-1.noarch" not in found[case]["dnf"]
+        assert "toyobs-1-1.noarch" in found[case]["dnf"]
+    assert "toyrec-1-1.noarch" in found["rec"]["dnf"]

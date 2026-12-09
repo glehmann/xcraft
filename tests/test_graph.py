@@ -99,6 +99,17 @@ def should_include_ours_replacing_the_image_ones() -> None:
     assert build_deps(pkgs, ["kernel-headers", "gcc"]) == {"kernel": {"bc"}, "bc": set(), "app": {"kernel"}}
 
 
+def should_include_ours_obsoleting_the_image_ones() -> None:
+    release = package("release", release=[])
+    release.binaries[0].obsoletes = ["almalinux-release", "centos-release < 8"]
+    pkgs = packages(release, package("app", app=[]), package("tool", ["bc"], tool=[]), package("bc", bc=[]))
+    # all built against release, which replaces almalinux-release, like ours of its name
+    expected = {"release": set(), "app": {"release"}, "tool": {"bc", "release"}, "bc": {"release"}}
+    assert build_deps(pkgs, ["almalinux-release"]) == expected
+    # and in the build roots, for those having it
+    assert build_deps(pkgs, [], {"tool": ["almalinux-release"]})["tool"] == {"bc", "release"}
+
+
 def should_order_the_builds_after_their_dependencies() -> None:
     deps = {"a": set(), "b": {"a"}, "c": {"b"}, "d": set()}
     assert build_order(deps, ["c"]) == ["a", "b", "c"]

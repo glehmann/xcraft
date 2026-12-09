@@ -116,7 +116,8 @@ installs it in several, with the pinned packages only: the distro-sync of ours r
 static BuildRequires, the dynamic ones, then ccache. Their results differ rarely, like when the distro-sync installs a
 recommendation a build requirement conflicts with, but only the pins tell, which the resolutions decide: the build
 then fails, with the error of dnf. A build root from which dnf removes packages of the root, which `[roots]` cannot
-record, is an error. The results are cached by all they are resolved from, the epoch-version-releases of our
+record, is an error, but for those a package of ours obsoletes, like almalinux-release, which xcp-ng-release replaces:
+the specs tell them, and `build.sh` replaces them with the distro-sync of ours. The results are cached by all they are resolved from, the epoch-version-releases of our
 packages too: whether dnf resolves the same with another version depends on what it can install with it, which only
 dnf can tell. A new release resolves them again, and going back to a former one finds its resolution in the cache, or
 in the remote storage, by its key. The architectures not cached are resolved at the same time.

@@ -102,6 +102,9 @@ class Resolved(BaseModel):
     """The upstream packages of the build root of each of our packages, the root's included."""
     ours: dict[str, list[str]] = {}
     """The binary packages of ours of the build root of each of our packages, and the extra upstream ones."""
+    obsoleted: dict[str, list[str]] = {}
+    """The upstream packages of the root, or of the build root, of each of our packages, that ours obsolete, which
+    its build root does not have: like almalinux-release, which xcp-ng-release replaces."""
     errors: dict[str, str] = {}
     """Why packages of ours, the image, or its root, cannot be resolved."""
     unlocked: list[str] = []

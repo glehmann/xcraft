@@ -145,8 +145,8 @@ taking a layer of the cache of podman.
 
 The packages of ours a package is built against are those whose binary packages its build root installs: those of
 its BuildRequires, of its dynamic BuildRequires, and what they require, see `xcraft.buildenv.graph.build_deps()`, and
-those replacing upstream packages of the image, like `kernel-headers`, in all the builds but those of the packages they
-need. The build key of a package covers their build IDs, with theirs, so a change of a package changes the keys of all
+those replacing upstream packages of the image, of their names, like `kernel-headers`, or obsoleting them, like
+`xcp-ng-release` `almalinux-release`, in all the builds but those of the packages they need. The build key of a package covers their build IDs, with theirs, so a change of a package changes the keys of all
 the packages built against it, directly or not.
 
 The dependencies are those of all the architectures: a package built against another one on one architecture only,

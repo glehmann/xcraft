@@ -97,6 +97,7 @@ class Answer(TypedDict):
     root: list[str]
     buildroots: dict[str, list[str]]
     ours: dict[str, list[str]]
+    obsoleted: dict[str, list[str]]
     errors: dict[str, str]
     requires: dict[str, list[str]]
     provides: dict[str, list[str]]

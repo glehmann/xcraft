@@ -21,7 +21,7 @@ is named by the hash of its key and of the names of the builds of ours it is bui
 | The image | The upstream binary packages of the build environment image of all the architectures, by their pins in the lock: version, architecture and SHA-256 (see [The lock](dependencies.md#the-lock)) | An update of a package of the image, or other contents pinned for it |
 | The package | Its name, and all the files of `<repo>/<pkg>/`, but `origin`: their paths, contents, and whether they are executable. The `sources` manifest covers the archives by their SHA-256 | Any change to the spec, a patch, a source file, or an archive |
 | Its build root | The upstream binary packages of its build root besides the image's, on all the architectures, by their pins, and what it is resolved from besides its `BuildRequires`: its dynamic `BuildRequires`, and what rpm generated for the binary packages of ours it may have, as `xcraft.builds` records them | `xcraft lock --update` of one of them, a change of its `BuildRequires`, or what the builds found |
-| Its dependencies | The build IDs, numbers and keys, of the packages of ours its build installs (see [Dependencies](dependencies.md)), like `kernel-headers`, in all the build roots | Any change to one of them, recursively |
+| Its dependencies | The build IDs, numbers and keys, of the packages of ours its build installs (see [Dependencies](dependencies.md)), like `kernel-headers`, or `xcp-ng-release`, which obsoletes almalinux-release, in all the build roots | Any change to one of them, recursively |
 
 The first three are common to all the packages: changing one of them rebuilds everything. Packages depending on each
 other, a cycle, share the hash of them all, from which each one gets its own key.

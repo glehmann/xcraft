@@ -101,21 +101,36 @@ def waited_deps(
     return result
 
 
+def _replacing(packages: dict[str, Package]) -> dict[str, set[str]]:
+    """Return the `packages` replacing the upstream ones, by their names: those of their binaries, and those they
+    obsolete.
+    """
+    found: dict[str, set[str]] = {}
+    for package in packages.values():
+        for binary in package.binaries:
+            for name in (binary.name, *map(dep_name, binary.obsoletes)):
+                found.setdefault(name, set()).add(package.name)
+    return found
+
+
 def build_deps(
     packages: dict[str, Package], root: Iterable[str] = (), roots: Mapping[str, Iterable[str]] | None = None
 ) -> dict[str, set[str]]:
     """Return, for each package, the packages that must be built before it: those of the binaries its build installs.
 
     Those include our binaries replacing the upstream ones of the `root` of
-    the build environment, like kernel-headers, in all builds but those of the
+    the build environment, of their names, like kernel-headers, or obsoleting
+    them, like xcp-ng-release almalinux-release, in all builds but those of the
     packages they need, and those replacing the upstream ones of the build root
     of a package, of `roots`, by package, like kernel-headers with gcc, but for
     the packages they need. Those named by rich dependencies too, which dnf
     chooses from, but for the packages they need, which get another alternative.
     Dependencies on anything else are left to the build environment's
-    repositories.
+    repositories. The obsoletes are matched by name: dnf decides with the
+    versions, see buildroots.py.
     """
     owners = {binary.name: package.name for package in packages.values() for binary in package.binaries}
+    replacing = _replacing(packages)
     deps, possible = (
         {
             name: {owners[binary.name] for binary in binaries} - {name}
@@ -127,17 +142,17 @@ def build_deps(
         for owner in sorted(possible[name] - deps[name]):
             if name not in reachable(deps, [owner]):
                 deps[name].add(owner)
-    for owner in sorted({owners[name] for name in root if name in owners}):
+    for owner in sorted({o for name in root for o in replacing.get(name, ())}):
         for name in deps.keys() - reachable(deps, [owner]):
             deps[name].add(owner)
     # like resolve.py: those of ours needing it, with the dependencies of the specs and the root, keep upstream ones
     needed = {
         owner: reachable(deps, [owner])
-        for owner in {owners[n] for r in (roots or {}).values() for n in r if n in owners}
+        for owner in {o for r in (roots or {}).values() for n in r for o in replacing.get(n, ())}
     }
     for name, upstream in sorted((roots or {}).items()):
         if name in deps:
-            deps[name] |= {owners[n] for n in upstream if n in owners and name not in needed[owners[n]]}
+            deps[name] |= {o for n in upstream for o in replacing.get(n, ()) if name not in needed[o]}
     return deps
 
 

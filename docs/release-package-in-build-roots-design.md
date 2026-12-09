@@ -1,6 +1,6 @@
 # Design: the release package of the distribution in the build roots
 
-Status: proposed, not implemented.
+Status: implemented, but the hint, see [The hint](#the-hint).
 
 ## Context
 

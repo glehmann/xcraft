@@ -70,8 +70,8 @@ def main() -> None:
     pinning = Pinning(candidates, data["sources"])
     lap("loading the repositories")
     result: Answer = {
-        "image": [], "root": [], "buildroots": {}, "ours": {}, "errors": {}, "requires": {}, "provides": {},
-        "runtime_errors": {}, "why": {},
+        "image": [], "root": [], "buildroots": {}, "ours": {}, "obsoleted": {}, "errors": {}, "requires": {},
+        "provides": {}, "runtime_errors": {}, "why": {},
     }  # fmt: skip
     image = images.resolved(candidates, pinning, data, "image", result)
     if "image" not in result["errors"]:
