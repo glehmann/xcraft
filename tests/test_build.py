@@ -114,6 +114,13 @@ def should_build_against_local_builds_and_cache_them(root: Path) -> None:
     status = xcraft("status")[1]
     assert re.search(r"^with-deps +\S+ +outdated \(triggered by trivial\)$", status, re.MULTILINE), status
     assert re.search(r"^trivial +\S+ +outdated *$", status, re.MULTILINE), status
+    # and a package it is built against now, but was not, like a package of ours replacing one of the image
+    built_from = list((root / ".xcraft/cache/builds").glob("*/*/with-deps/*/built-from.json"))
+    assert built_from
+    for path in built_from:
+        path.write_text(json.dumps(json.loads(path.read_text()) | {"against": {}}))
+    status = xcraft("status")[1]
+    assert re.search(r"^with-deps +\S+ +outdated \(triggered by trivial\)$", status, re.MULTILINE), status
     code, output = xcraft("build", "with-deps")
     assert code == 0, output
     assert output.splitlines()[-1] == "2 built"

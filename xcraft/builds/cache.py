@@ -251,7 +251,8 @@ against, see triggers()."""
 def triggers(project: Project, name: str, keys: dict[str, str], hashes: dict[str, str]) -> list[str]:
     """Return the packages whose change makes the cached builds of `name` made here outdated, by the cache `keys` and
     the `hashes` of the package directories now: those the latest build of its directory as it is now is built against
-    with other keys. None when it has no such build.
+    with other keys, and those it is built against now, and was not, like a package of ours replacing one of the image.
+    None when it has no such build.
     """
     builds = [
         (b.stat().st_mtime, recorded)
@@ -262,7 +263,8 @@ def triggers(project: Project, name: str, keys: dict[str, str], hashes: dict[str
     ]
     if not builds:
         return []
-    return sorted(dep for dep, key in max(builds, key=lambda b: b[0])[1]["against"].items() if keys.get(dep) != key)
+    against = max(builds, key=lambda b: b[0])[1]["against"]
+    return sorted(dep for dep in {*against, *project.deps.get(name, ())} if keys.get(dep) != against.get(dep))
 
 
 def has_normal_build(project: Project, name: str) -> bool:
