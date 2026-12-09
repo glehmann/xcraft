@@ -120,7 +120,8 @@ def repo(
     available.
 
     When the given packages have development builds, see --dev, the repository only has them, to install on test hosts
-    over their packages, with a .repo file.
+    over their packages, with a .repo file. The packages built against them are not built, unless --dependents: a hint
+    names those to build before committing.
     """
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
     if (hosts or to_vm or upgrade) and not (packages and ident):
@@ -179,3 +180,4 @@ def repo(
                     (f"dnf upgrade --refresh {' '.join(binaries)}", COMMAND),
                 )
             )
+    scheduler.hint_unbuilt_dependents(project, names, ident)  # none without packages, or with --dependents

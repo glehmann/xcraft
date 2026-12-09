@@ -24,7 +24,7 @@ from xcraft import branches
 from xcraft.buildenv import container, pinned, resolution
 from xcraft.buildenv.buildlock import load_builds
 from xcraft.buildenv.container import ContainerError, built_image
-from xcraft.buildenv.graph import build_order, providers, reachable
+from xcraft.buildenv.graph import build_order, dependents, providers, reachable
 from xcraft.buildenv.lock import lock_path
 from xcraft.buildenv.rpmsign import sign_rpms
 from xcraft.builds import buildid, buildkey, ccache, checks, lint, progress
@@ -37,6 +37,7 @@ from xcraft.builds.cache import (
     cache_keys,
     cached_build,
     deps_repo,
+    is_dev_build,
     previous_duration,
     release_suffix,
     remove_unusable_builds,
@@ -339,6 +340,27 @@ def stored(project: Project, names: list[str], keys: dict[str, str]) -> dict[str
             return {f"{name}/{keys[name]}": stored for name, stored in zip(names, found, strict=True)}
     except remote.RemoteError:
         return {}
+
+
+def hint_unbuilt_dependents(project: Project, names: list[str], dev: str | None) -> None:
+    """Hint at building the packages built against `names`, which xcraft repo, iso and boot given packages do not
+    build: those whose builds of the development builds `dev` are neither cached nor in the remote storage. The full
+    build makes them, and reuses the builds of the main branch the same.
+    """
+    if not names or not (built_against := dependents(project.deps, names) - set(names)):  # deps prepare the project
+        return
+    keys = dev_keys(project, dev, buildkey.directories(project))[0]
+    unbuilt = [n for n in sorted(built_against) if not cached_build(project, n, keys[n]).exists()]
+    if (final := [n for n in unbuilt if not is_dev_build(keys[n])]) and project.config.remote:
+        found = stored(project, final, keys)
+        unbuilt = [n for n in unbuilt if not found.get(f"{n}/{keys[n]}")]
+    if unbuilt:
+        hint(
+            f"{', '.join(unbuilt)} {'is' if len(unbuilt) == 1 else 'are'} built against {', '.join(sorted(names))} "
+            "and not rebuilt: ",
+            "xcraft build",
+            " before committing",
+        )
 
 
 def missing_builds(project: Project, names: list[str]) -> dict[str, list[str]]:

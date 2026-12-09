@@ -7,6 +7,7 @@ from typing import Annotated
 
 import typer
 
+from xcraft.builds import scheduler
 from xcraft.commands import (
     Arch,
     Dev,
@@ -43,8 +44,28 @@ def made_iso(
     any, unless `local`, with the development builds `ident`: natively, as the programs of its packages run to make
     it, emulated here otherwise, and copied back, see builders.iso(), unless cached or in the remote storage, see
     existing_checkout_iso(); of the developer's key, like its builds. A partial one with `only`, of those packages
-    built only.
+    built only, with a hint at building the packages built against these, see scheduler.hint_unbuilt_dependents().
     """
+    path = _made_iso(
+        project, ident, key, output, local=local, netinstall=netinstall, volid=volid, nocheck=nocheck, only=only
+    )
+    scheduler.hint_unbuilt_dependents(project, only or [], ident)
+    return path
+
+
+def _made_iso(
+    project: Project,
+    ident: str | None,
+    key: str | None,
+    output: Path | None,
+    *,
+    local: bool,
+    netinstall: bool,
+    volid: str | None,
+    nocheck: bool,
+    only: list[str] | None,
+) -> Path:
+    """Return the ISO of made_iso()."""
     if unknown := sorted(set(only or []) - project.package_dirs.keys()):
         msg = f"unknown package(s): {', '.join(unknown)}"
         raise typer.BadParameter(msg)
@@ -129,7 +150,8 @@ def iso(
     not the main branch's, unless --final.
 
     With packages, a partial ISO, to iterate quickly: only these packages are built, and the others are their latest
-    builds, whatever they are built against, rather than built again; with a name of its own, ending in -partial.
+    builds, whatever they are built against, rather than built again; with a name of its own, ending in -partial. A
+    hint names the packages built against them to build before committing.
 
     It is made on the builder of the architecture, if any, unless --local, which --final and --key need then: natively,
     rather than with the programs of its packages emulated here, then copied back.

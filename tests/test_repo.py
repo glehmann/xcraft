@@ -117,3 +117,21 @@ def should_make_a_repository_with_its_dependencies_satisfied(root: Path) -> None
     assert code == 1
     assert "no-such-package" in output
     assert "the development builds have unsatisfied dependencies" in output
+
+
+def should_hint_at_building_the_packages_built_against_those_of_a_repository(root: Path) -> None:
+    hint = "hint: with-deps is built against trivial and not rebuilt: xcraft build before committing"
+    code, output = xcraft("repo", "trivial")
+    assert code == 0, output
+    assert hint in output
+    # nor with them, nor once built
+    code, output = xcraft("repo", "trivial", "--dependents")
+    assert code == 0, output
+    assert "not rebuilt" not in output
+    spec = root / "base/trivial/trivial.spec"
+    spec.write_text(spec.read_text().replace('echo "hello"', 'echo "hello again"'))
+    assert hint in xcraft("repo", "trivial")[1]
+    assert xcraft("build")[0] == 0
+    code, output = xcraft("repo", "trivial")
+    assert code == 0, output
+    assert "not rebuilt" not in output
