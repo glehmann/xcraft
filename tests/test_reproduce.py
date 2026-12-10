@@ -97,7 +97,7 @@ def should_find_what_controls_scriptlets_and_triggers_different(root: Path) -> N
 
 
 @pytest.mark.usefixtures("real_containers")
-def should_build_again_the_builds_reused_from_the_main_branch(root: Path) -> None:
+def should_build_again_the_builds_reused_from_the_main_branch(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert xcraft("build")[0] == 0  # the builds of the main branch
     commit_base(root)
     git(root, "checkout", "-qb", "feature")
@@ -105,9 +105,14 @@ def should_build_again_the_builds_reused_from_the_main_branch(root: Path) -> Non
     # with-deps, built against trivial, built again the same, reuses its build: never made again by xcraft build
     assert xcraft("build")[0] == 0
     assert buildid.read(Project.find())["with-deps"].accepts
-    code, output = xcraft("reproduce", "with-deps")
+    # with trivial, their lines aligned on the longest name, though each is built again alone; in CI, where each build
+    # shows when it starts
+    monkeypatch.setenv("CI", "true")
+    code, output = xcraft("reproduce", "with-deps", "trivial")
     assert code == 0, output
     assert "✓ with-deps: rebuild matched the original" in output
+    assert "with-deps | building\n" in output
+    assert "trivial   | building\n" in output
     # still the build of the main branch, which it reuses
     assert buildid.read(Project.find())["with-deps"].accepts
     assert built("with-deps").exists()

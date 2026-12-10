@@ -479,6 +479,8 @@ class _Run:
     """Whether the development builds have the cache of dune, see rpmbuild.DUNE_CACHE."""
     again: bool = False
     """Whether the reused builds are made again too, rather than failing, like those xcraft reproduce compares."""
+    width: int = 0
+    """The least width of the names of the packages, which their lines follow, see tag."""
     jobs: int = 1
     """How many packages build at once, see build()."""
     results: dict[str, Result] = field(default_factory=dict)
@@ -531,8 +533,8 @@ class _Run:
         self.counted = {name: self.keys[name] for name in plan if self._to_build(name)}
         self.steps = len(self.counted)
         # those surely built, before their builds; the others at their turn, unless fetched
+        self.tag = max([self.width, *map(len, plan)])  # before the lines of the linting of the specs
         self._lint_specs([n for n in plan if self._to_build(n) and (n in self.autorev or not self.use_remote)])
-        self.tag = max(map(len, plan), default=0)
         priorities = _priorities(project, plan)
         pending = self.pending = sorted(plan, key=lambda n: -priorities[n])
         running = self.running
@@ -1168,6 +1170,7 @@ def build(
     reuse: bool = True,
     dune_cache: bool = False,
     again: bool = False,
+    width: int = 0,
     jobs: int | None = None,
 ) -> tuple[list[Result], dict[str, str], dict[str, str]]:
     """Build `targets` and, unless `with_deps` is false, what they need, skipping what is cached, and return how
@@ -1195,6 +1198,9 @@ def build(
     reused builds, which the main branch has, are never made again, but `again`, to compare them, see
     xcraft.builds.reproduce.
 
+    The lines of the builds follow the names of their packages, padded to the longest one, or to `width`, like for
+    builds made one by one, aligned all the same.
+
     `jobs` packages build at once, _default_jobs() by default, those independent of each other, see _Run.build().
     """
     if dev is None:
@@ -1218,6 +1224,7 @@ def build(
             reuse=reuse,
             dune_cache=dune_cache,
             again=again,
+            width=width,
             jobs=jobs or _default_jobs(),
         )
         with progress.queue(project):

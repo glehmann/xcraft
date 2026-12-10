@@ -47,7 +47,14 @@ def reproduce(
     for name in build_order(project.deps, names, with_deps=False):
         for _ in range(times):
             found[name] = _again(
-                project, name, keys[name], dev=dev, nocheck=nocheck, verbose=verbose, with_caches=with_caches
+                project,
+                name,
+                keys[name],
+                dev=dev,
+                nocheck=nocheck,
+                verbose=verbose,
+                with_caches=with_caches,
+                width=max(map(len, names)),
             )
             if found[name]:
                 break
@@ -62,12 +69,20 @@ def _put_back(work: Path, aside: list[tuple[Path, Path]]) -> None:
 
 
 def _again(
-    project: Project, name: str, key: str, *, dev: str | None, nocheck: bool, verbose: bool, with_caches: bool
+    project: Project,
+    name: str,
+    key: str,
+    *,
+    dev: str | None,
+    nocheck: bool,
+    verbose: bool,
+    with_caches: bool,
+    width: int,
 ) -> list[str]:
     """Build `name` again with `key`, its builds of all the signers and its compiler caches, but `with_caches`, set
     aside, the compiler cache of the remote storage fetched then, when there is none, and return how
     it differs from the build of `key`: the rebuild, compared, is dropped, or kept when it differs, and all that was
-    set aside is put back.
+    set aside is put back. Its lines follow its name, padded to `width`.
     """
     if not (builds := cached_builds(project, name, key)):
         msg = f"no build of {name} to compare with: {release_suffix(key)}"
@@ -102,6 +117,7 @@ def _again(
             reuse=False,
             dune_cache=with_caches,
             again=True,
+            width=width,
         )
         if any(r.failed for r in results):
             return ["the rebuild failed"]
