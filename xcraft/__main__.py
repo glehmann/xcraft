@@ -207,10 +207,14 @@ def _pinned(root: Path) -> str | None:
 def _warn_of_another_xcraft() -> None:
     """Warn when this process runs another xcraft than the one the uv.lock of the project pins, whose builds have
     other keys: not one under development, installed from a directory, nor out of a project.
+
+    The metadata is that of the installed xcraft, which has a RECORD, not that of a setuptools build left in a checkout
+    that comes first in sys.path, like the current directory of python -m xcraft.
     """
-    with contextlib.suppress(RuntimeError, ValueError, OSError):  # out of a project, or of an invalid one
+    # out of a project, or of an invalid one; StopIteration: no installed xcraft
+    with contextlib.suppress(RuntimeError, ValueError, OSError, StopIteration):
         root = Project.find(use=False).root
-        dist = importlib.metadata.distribution("xcraft")
+        dist = next(d for d in importlib.metadata.distributions(name="xcraft") if d.read_text("RECORD") is not None)
         direct = json.loads(dist.read_text("direct_url.json") or "{}")
         running = direct.get("vcs_info", {}).get("commit_id", dist.version)
         if "dir_info" not in direct and (pinned := _pinned(root)) and running != pinned:

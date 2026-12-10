@@ -68,6 +68,8 @@ def should_warn_when_running_another_xcraft_than_the_project_pins(
     (unprepared_root / "uv.lock").write_text(
         f'[[package]]\nname = "xcraft"\nversion = "0.1.0"\nsource = {{ git = "x?rev={pinned}#{pinned}" }}\n'
     )
+    # the metadata of a setuptools build left in a checkout, first in sys.path, but not installed: no RECORD
+    stale = SimpleNamespace(version="0.1.0", read_text=lambda _: None)
     # not for one under development, installed from a directory
     for installed, warned in (
         ({"dir_info": {"editable": True}}, False),
@@ -75,8 +77,9 @@ def should_warn_when_running_another_xcraft_than_the_project_pins(
         ({"vcs_info": {"commit_id": pinned}}, False),
         ({"vcs_info": {"commit_id": "b" * 40}}, True),
     ):
-        dist = SimpleNamespace(version="0.1.0", read_text=lambda _, installed=installed: json.dumps(installed))
-        monkeypatch.setattr(importlib.metadata, "distribution", lambda _, dist=dist: dist)
+        texts = {"RECORD": "", "direct_url.json": json.dumps(installed)}
+        dist = SimpleNamespace(version="0.1.0", read_text=texts.get)
+        monkeypatch.setattr(importlib.metadata, "distributions", lambda dist=dist, **_: iter((stale, dist)))
         code, output = xcraft("log", "--help")
         assert code == 0, output
         assert ("xcraft bbbbbbbbbbbb runs, but the project pins aaaaaaaaaaaa" in " ".join(output.split())) == warned
