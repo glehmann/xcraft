@@ -758,6 +758,14 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
     # a publication interrupted, which left it without its manifest, loses none of its older versions: they are in
     # what it was made from; 1.2 is kept, the newest older one
     remote.delete(storage, [f"{latest}/{trees.MANIFEST}"])
+    # where the withdrawals cannot be checked, on a stage without them
+    unchecked = root / "xcraft.toml"
+    checking = unchecked.read_text()
+    unchecked.write_text(checking.replace("retention = ", "withdrawals = false\nretention = "))
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
+    unchecked.write_text(checking)
+    assert code == 1
+    assert f"{latest} has files but no trusted manifest, so the withdrawals" in " ".join(output.split())
     # but one it replaced by other contents of the same name, here the source package of 1.2, whose binary stays
     (replaced,) = [f for f in remote.listing(storage, f"{latest}/") if f.startswith("base/Source/trivial-1.2-")]
     (root / "other").write_bytes(b"other contents")
@@ -867,6 +875,13 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
     )
     remote.delete(storage, [f"{latest}/{primary}"])
     spec.write_text(spec.read_text().replace("Version: 1.3", "Version: 1.4"))
+    # nor, on a stage without withdrawals, checked for them
+    checking = config.read_text()
+    config.write_text(checking.replace("retention = ", "withdrawals = false\nretention = "))
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
+    config.write_text(checking)
+    assert code == 1
+    assert f"the metadata of base/{ARCH} in {latest} can't be read, so the withdrawals" in " ".join(output.split())
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
     assert code == 1
     assert "whose older versions would be lost" in " ".join(output.split())

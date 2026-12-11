@@ -334,19 +334,32 @@ class Uploader:
 
     def check_withdrawals(self, dest: Path) -> None:
         """Raise when the snapshot in `dest` withdraws packages of the latest one, on a stage without withdrawals, see
-        check_versions().
+        check_versions(), or when the latest one, or the metadata of one of its repositories, cannot be read to check
+        it.
         """
         if self.project.config.publish.current().withdrawals:
             return
-        previous = {
-            repo: list(entries.values())
-            for repo, entries in published_repos(self.project, self.storage, self.signer).items()
-        }
+        latest = snapshot_tree(self.project, "repos", "latest")
+        manifest = trees.read_manifest(self.storage, latest, trusted=self._trusted)
+        # not the first publication, without a trusted manifest, like after a publication interrupted
+        if not manifest and remote.listing(self.storage, f"{latest}/"):
+            msg = (
+                f"{latest} has files but no trusted manifest, so the withdrawals of its packages by the new snapshot "
+                "can't be checked. --withdraw publishes the new snapshot anyway"
+            )
+            raise BuildError(msg)
+        repos = published_repos(self.project, self.storage, self.signer, latest, manifest)
+        if unread := sorted(repo for repo, entries in repos.items() if entries is None):
+            msg = (
+                f"the metadata of {', '.join(unread)} in {latest} can't be read, so the withdrawals of their packages "
+                "by the new snapshot can't be checked. --withdraw publishes the new snapshot anyway"
+            )
+            raise BuildError(msg)
         current = {
             repo.parent.relative_to(dest).as_posix(): list((repodata.read(repo.parent) or {}).values())
             for repo in dest.glob("**/repodata")
         }
-        check_versions(previous, current, snapshot_tree(self.project, "repos", "latest"))
+        check_versions({repo: list((entries or {}).values()) for repo, entries in repos.items()}, current, latest)
 
     def expire(self) -> None:
         """Remove the dated snapshots of the stage, of its repositories and of its ISOs, published more than its

@@ -720,11 +720,12 @@ def _fetch_metadata(work: Path, repo: str, fetch: Callable[[str], bool]) -> bool
 
 def _published_repos(
     project: Project, storage: Remote, latest: str, manifest: dict[str, str], stored: set[str]
-) -> dict[str, dict[str, Entry]]:
+) -> dict[str, dict[str, Entry] | None]:
     """Return the metadata of the packages of each repository of the snapshot `latest`, by SHA-256, by repository
-    path in the snapshot, for those of its `manifest` that the storage has, `stored`, see published_repos().
+    path in the snapshot, for those of its `manifest` that the storage has, `stored`, see published_repos(): None for
+    a repository whose metadata cannot be read.
     """
-    repos: dict[str, dict[str, Entry]] = {}
+    repos: dict[str, dict[str, Entry] | None] = {}
     with project.tmp_dir("previous") as work, activity(f"reading the metadata of {latest}", log=True):
 
         def fetch(path: str) -> bool:
@@ -744,24 +745,31 @@ def _published_repos(
                         pool.map(fetch, [f"{repo}/{href}" for href in hrefs.values()])
                     )
                 if not found:
+                    repos[repo] = None
                     continue
-            repos[repo] = {
+            read = repodata.read(work / repo, hrefs)
+            repos[repo] = read and {
                 digest: entry
-                for digest, entry in (repodata.read(work / repo, hrefs) or {}).items()
+                for digest, entry in read.items()
                 if manifest.get(path := f"{repo}/{repodata.location(entry)}") == digest and path in stored
             }
     return repos
 
 
 def published_repos(
-    project: Project, storage: Remote, signer: Signer | None, tree: str | None = None
-) -> dict[str, dict[str, Entry]]:
+    project: Project,
+    storage: Remote,
+    signer: Signer | None,
+    tree: str | None = None,
+    manifest: dict[str, str] | None = None,
+) -> dict[str, dict[str, Entry] | None]:
     """Return the metadata of the packages of each repository of the latest snapshot, or of the snapshot `tree`, by
     SHA-256, by repository path in the snapshot: a package several repositories have, like a noarch one, is in each.
-    Read like published_packages().
+    Read like published_packages(), but None for a repository whose metadata cannot be read.
     """
     latest = tree or snapshot_tree(project, "repos", "latest")
-    manifest = trees.read_manifest(storage, latest, trusted=trusted_key(project, signer))
+    if manifest is None:
+        manifest = trees.read_manifest(storage, latest, trusted=trusted_key(project, signer))
     stored = set(remote.listing(storage, f"{latest}/")) if manifest else set()
     return _published_repos(project, storage, latest, manifest, stored)
 
@@ -788,7 +796,7 @@ def published_packages(
     known = {
         digest: (entry, f"{latest}/{repo}/{repodata.location(entry)}")
         for repo, entries in _published_repos(project, storage, latest, manifest, stored).items()
-        for digest, entry in entries.items()
+        for digest, entry in (entries or {}).items()
     }
     sources = {
         Path(f).name: digest
