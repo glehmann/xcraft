@@ -1577,10 +1577,12 @@ def should_clean_the_images_xcraft_built_which_lost_their_tag(root: Path, tmp_pa
     image = container.built_image(Project.find())
     (tmp_path / "Containerfile").write_text(f"FROM {image}\nRUN true\n")
     build = ["podman", "build", "--quiet", "--security-opt", "label=disable"]
-    # without a tag, like one replaced by a new image of the same tag, and another, not of xcraft
+    # without a tag, like one replaced by a new image of the same tag, and another, not of xcraft: without the label it
+    # would inherit from the image of xcraft it is built from
     untagged = process.run([*build, "--label", container.IMAGE_LABEL, str(tmp_path)], capture=True).stdout.strip()
     (tmp_path / "Containerfile").write_text(f"FROM {image}\nRUN true\nRUN true\n")
-    foreign = process.run([*build, str(tmp_path)], capture=True).stdout.strip()
+    unlabelled = [*build, "--unsetlabel", container.IMAGE_LABEL, str(tmp_path)]
+    foreign = process.run(unlabelled, capture=True).stdout.strip()
     try:
         found = clean.untagged_images()
         assert untagged in found
