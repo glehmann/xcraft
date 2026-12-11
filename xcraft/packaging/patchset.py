@@ -162,12 +162,12 @@ def _forked(project: Project, spec: Path) -> tuple[str | None, dict[str, tuple[s
     def read(name: str) -> str | None:
         try:
             return run_bytes(["git", "-C", str(project.root), "show", f"{fork.commit}:./{directory}/{name}"]).decode(
-                errors="replace"
+                errors="surrogateescape"
             )
         except subprocess.CalledProcessError:
             return None
 
-    text = read(spec.name) or ""
+    text = (read(spec.name) or "").replace("\r\n", "\n")  # parsed as read_text() reads the spec of the checkout
     return (str(m[1]) if (m := _ENTRY_RE.search(text)) else None), _patches(text, read)
 
 
@@ -188,7 +188,7 @@ def _place(
     found = {
         i: (m.group(2), identity) for i, line in enumerate(lines)
         if (m := _PATCH_RE.match(line)) and (pkg_dir / m.group(2)).is_file()
-        and (identity := _identity((pkg_dir / m.group(2)).read_text(errors="replace")))[0] in subjects
+        and (identity := _identity((pkg_dir / m.group(2)).read_bytes().decode(errors="surrogateescape")))[0] in subjects
     }  # fmt: skip
     if not adopt and (unsure := sorted(name for name, identity in found.values() if identity not in commits)):
         msg = (
@@ -254,7 +254,7 @@ def update_patchset(
             msg = f"no commit in {base}..HEAD"
             raise PatchsetError(msg)
         lines, start, end, old, replaced = _place(
-            spec, pkg_dir, {_identity(p.read_text(errors="replace")) for p in patches}, adopt=adopt
+            spec, pkg_dir, {_identity(p.read_bytes().decode(errors="surrogateescape")) for p in patches}, adopt=adopt
         )
         others = {int(m.group(1)) for m in _PATCH_RE.finditer("".join(lines[:start] + lines[end:]))}
         numbers = range(first, first + len(patches))
@@ -279,7 +279,8 @@ def update_patchset(
         updated = sorted(
             p.name for p in patches
             if p.name in old and (pkg_dir / p.name).is_file()
-            and _change((pkg_dir / p.name).read_text(errors="replace")) != _change(p.read_text(errors="replace"))
+            and _change((pkg_dir / p.name).read_bytes().decode(errors="surrogateescape"))
+            != _change(p.read_bytes().decode(errors="surrogateescape"))
         )  # fmt: skip
 
         def write(dest: Path) -> None:
@@ -327,7 +328,7 @@ def log_patches(project: Project, spec: Path) -> bool | None:
     released, before = forked
 
     def read(name: str) -> str | None:
-        return path.read_text(errors="replace") if (path := spec.parent / name).is_file() else None
+        return path.read_bytes().decode(errors="surrogateescape") if (path := spec.parent / name).is_file() else None
 
     changes = _changes(_patches(text, read), before)
     if entry[1] == released:

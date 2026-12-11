@@ -108,6 +108,14 @@ def should_replace_the_patches_changed_by_a_rebase(repo: Path, pkg: Path) -> Non
     result = update_patchset(pkg, pkg / "foo.spec", repo, "v1.0", 1000)
     assert (result.added, result.removed) == (["0002-third-change.patch"], ["0002-second-change.patch"])
     assert b"\n+caf\xe9\r\n" in (pkg / "0002-third-change.patch").read_bytes()
+    # a byte out of UTF-8 changed, which is a change of the patch
+    (repo / "dos").write_bytes(b"caf\xf1\r\n")
+    git(repo, "commit", "-qa", "--amend", "--no-edit")
+    assert update_patchset(pkg, pkg / "foo.spec", repo, "v1.0", 1000).updated == ["0002-third-change.patch"]
+    # and its line endings only
+    (repo / "dos").write_bytes(b"caf\xf1\n")
+    git(repo, "commit", "-qa", "--amend", "--no-edit")
+    assert update_patchset(pkg, pkg / "foo.spec", repo, "v1.0", 1000).updated == ["0002-third-change.patch"]
     assert sorted(p.name for p in pkg.iterdir()) == [
         "0001-first-change.patch",
         "0002-third-change.patch",
@@ -213,10 +221,17 @@ def should_list_the_patches_changed_since_the_fork_in_the_changelog(root: Path, 
     write_spec(root, "foo")
     spec = root / "base/foo/foo.spec"
     released = "* Mon Dec 07 2026 test <test@example.com> - 1.0-1\n- First release\n"
-    spec.write_text(
-        spec.read_text().replace("%install", "%prep\n%autosetup -p1\n%install") + f"\n%changelog\n{released}"
+    # with CRLF line endings, which rpm reads too
+    spec.write_bytes(
+        (spec.read_text().replace("%install", "%prep\n%autosetup -p1\n%install") + f"\n%changelog\n{released}")
+        .replace("\n", "\r\n")
+        .encode()
     )
     commit_base(root)
+    # a patch of a file with CRLF line endings
+    (repo / "dos").write_bytes(b"dos\r\n")
+    git(repo, "add", "dos")
+    git(repo, "commit", "-q", "--amend", "--no-edit")
     args = ("patchset", str(repo), "--package", "foo", "--base", "v1.0")
     # not in the entry of a release, without a bump
     code, output = xcraft(*args, "--no-bump")
@@ -228,8 +243,13 @@ def should_list_the_patches_changed_since_the_fork_in_the_changelog(root: Path, 
     assert spec.read_text().endswith(f"%changelog\n{released}")
     git(root, "add", "-A")
     git(root, "commit", "-qm", "patchset")
-    # on a branch: the first change revised, the second one replaced
+    # on a branch: exported again the same, nothing to list nor bump
     git(root, "checkout", "-qb", "feature")
+    exported = spec.read_text()
+    code, output = xcraft(*args)
+    assert code == 0, output
+    assert spec.read_text() == exported
+    # the first change revised, the second one replaced
     git(repo, "reset", "-q", "--hard", "v1.0")
     (repo / "file").write_text("upstream\nfirst change, revised\n")
     git(repo, "commit", "-qam", "first change")
