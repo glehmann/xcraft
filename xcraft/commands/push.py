@@ -7,6 +7,7 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
+from xcraft import branches
 from xcraft.buildenv import image_copy, upstream_copy
 from xcraft.buildenv.resolution import push_resolutions
 from xcraft.builds import ccache
@@ -118,13 +119,23 @@ def sources(
         ),
     ] = False,
     arch: Arch = None,
-    to: To = "dev",
+    to: Annotated[
+        StorageName,
+        typer.Option(
+            "--to",
+            help="Remote storage, by its name in xcraft.toml, \\[remote.<name>], or auto: the private one on an embargo"
+            " branch, dev otherwise.",
+        ),
+    ] = "dev",
     _maintenance: Maintenance = None,
 ) -> None:
     """Upload the source archives of the packages, all by default, that the remote storage misses, or only check it with
     --check.
     """
     project = unprepared_project(packages, arch=arch)
+    if to == "auto":
+        # dev when the history fetched cannot tell, which refuses to write then
+        to = "private" if branches.embargoed(project) else "dev"
     if check:
         stored = stored_sources(project, remote_storage(project, to, write=False), packages, unfetchable=unfetchable)
         missing = [filename for (filename, _), here in stored.items() if not here]

@@ -1160,13 +1160,22 @@ def should_keep_embargoed_builds_in_the_private_storage(
     config = unsigned(REMOTE)
     (root / "xcraft.toml").write_text(f'{branches}{config}{private}trusted_keys = ["{build_signer[0]}"]\n')
     (root / ".gitignore").write_text(".xcraft/\n")
+    archive = tmp_path / f"trivial-{secrets.token_hex(4)}.tar.gz"
+    archive.write_text(archive.name)
+    cache_source(Project.find().source_cache, archive)
+    write_manifest(root / "base/trivial/sources", {archive.name: sha256_of(archive)})
     commit_base(root)
     monkeypatch.setenv("GNUPGHOME", str(build_signer[1]))
     # not used off the embargo branches
     assert [s.bucket for s in remote.storages(Project.find())] == ["xcraft", "xcraft-dev"]
+    assert xcraft("push", "sources", "--to", "auto")[0] == 0
+    assert xcraft("push", "sources", "--check")[0] == 0
+    assert xcraft("push", "sources", "--check", "--to", "private")[0] == 1
     git(root, "checkout", "-qb", "embargo/xsa-123")
     trees.forget()  # for a new command
     assert [s.bucket for s in remote.storages(Project.find())] == ["xcraft", "xcraft-dev", bucket]
+    assert xcraft("push", "sources", "--to", "auto")[0] == 0
+    assert xcraft("push", "sources", "--check", "--to", "private")[0] == 0
     assert xcraft("build", "trivial")[0] == 0
     # nothing goes to the public buckets
     code, output = xcraft("push", "builds", "trivial", "--key", build_signer[0], "--to", "main")
@@ -1212,7 +1221,7 @@ def should_keep_embargoed_builds_in_the_private_storage(
     # but incomplete, without with-deps
     code, output = xcraft("push", "--from", "private", "--to", "main")
     assert code == 1, output
-    assert output.splitlines()[-2] == "0 source archives and 1 builds copied"
+    assert output.splitlines()[-2] == "1 source archives and 1 builds copied"
     assert output.splitlines()[-1] == "in neither the private nor the main remote storage: with-deps"
     assert trees.tree_exists(project.config.remote["main"], path)
     # nor to a storage trusting no key, which no build can be copied to

@@ -89,7 +89,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft login [<remote>]` / `xcraft logout [<remote>]` | Store, once checked, or remove the S3 credentials of a remote storage, `dev` by default, in the desktop keyring, under their name, `credentials` in `xcraft.toml`, or else the S3 endpoint: those of all the remotes of the same name, whose buckets `login` shows readable or not |
 | `xcraft push --from private --to main` | Copy from the private storage, server-side, the source archives and the final builds of the checkout main does not have, for a release under embargo |
 | `xcraft push` | Upload everything the remote storage misses: the source archives and the builds of all packages, with the `index.html` pages of their directories, and the resolutions |
-| `xcraft push sources [<pkg>...] [--check] [--to main\|dev]` | Upload cached sources, or check the selected bucket; defaults to dev |
+| `xcraft push sources [<pkg>...] [--check] [--unfetchable] [--to main\|dev\|private\|auto]` | Upload cached sources, or check the selected bucket; defaults to dev, auto picks private on an embargo branch |
 | `xcraft push builds [<pkg>...]` | Upload the current builds missing from the remote storage, for CI |
 | `xcraft push isos [--to main\|dev]` | Upload cached full and netinstall ISOs matching the checkout |
 | `xcraft push upstream [<rpm>...] [--to main\|dev]` | Copy the pinned upstream packages the upstream copy misses, or add the given RPMs, by URL or path, like a version a repository dropped |
