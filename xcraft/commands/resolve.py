@@ -40,25 +40,28 @@ def _merged(project: Project | None, base: str, ours: str, theirs: str) -> tuple
     return release.merged_spec(base, ours, theirs, theirs_official=official, day=datetime.now(UTC).date())
 
 
-def _sides(text: str) -> tuple[str, str, str] | None:
+def _sides(text: str, base: str | None = None) -> tuple[str, str, str] | None:
     """Return the base, ours and theirs of `text`, with conflicts marked as git's diff3, or jj's "git" style: None
-    without conflict. Raise for a conflict without its base.
+    without conflict. The lines out of the conflicts are on all sides, like the conflicts resolved by hand. A conflict
+    without its base takes `base` as the base of the whole file, like git's index has, raising without it.
     """
     sides: tuple[list[str], list[str], list[str]] = ([], [], [])
     state: str | None = None
-    found = False
+    found = baseless = False
     for line in text.splitlines(keepends=True):
         kind = m.group(1)[0] if (m := _MARKER_RE.fullmatch(line)) else ""
         if (state, kind) in _NEXT:
             state, found = _NEXT[state, kind], True
         elif (state, kind) == ("ours", "="):
-            msg = "a conflict without its base: set merge.conflictStyle = diff3 for git, or ui.conflict-marker-style = "
-            raise typer.BadParameter(msg + '"git" for jj')
+            state, baseless = "theirs", True
         else:
             for side in ("base", "ours", "theirs") if state is None else (state,):
                 sides[("base", "ours", "theirs").index(side)].append(line)
-    base, ours, theirs = ("".join(s) for s in sides)
-    return (base, ours, theirs) if found else None
+    if baseless and base is None:
+        msg = "a conflict without its base: set merge.conflictStyle = diff3 for git, or ui.conflict-marker-style = "
+        raise typer.BadParameter(msg + '"git" for jj')
+    ours, theirs = ("".join(s) for s in sides[1:])
+    return (base if baseless and base is not None else "".join(sides[0]), ours, theirs) if found else None
 
 
 def resolve(
@@ -66,10 +69,10 @@ def resolve(
 ) -> None:
     """Resolve the conflicts of the release and the changelog of the specs, left by a merge, a rebase or a cherry-pick.
 
-    The versions of git's index are merged, or else the sides of the conflicts marked in the specs, which must have
-    their base: git's diff3 style, or jj's "git" one. The spec of a branch bumped as its official line, like master,
-    takes the release after it, and its changelog entry the first place, of today, see xcraft merge-spec. The other
-    conflicts are left marked in the specs. Exits with 1 then.
+    The sides of the conflicts marked in the specs are merged, with the conflicts resolved by hand kept. They must have
+    their base, git's diff3 style, or jj's "git" one, but in a merge of git in progress, whose index has it. The spec of
+    a branch bumped as its official line, like master, takes the release after it, and its changelog entry the first
+    place, of today, see xcraft merge-spec. The other conflicts are left marked in the specs. Exits with 1 then.
     """
     project = Project.find()
     dirs = project.package_dirs
@@ -81,15 +84,12 @@ def resolve(
     for name in packages or sorted(dirs):
         spec = main_spec(dirs[name])
         path = spec.resolve().relative_to(project.root.resolve()).as_posix()  # the file of a link
+        base = None
         if path in unmerged:
-            # not stripped, as branches.git() does; none of the base without a common ancestor
-            shown = (
-                process.run(["git", "-C", str(project.root), "show", f":{n}:{path}"], check=False, capture=True)
-                for n in (1, 2, 3)
-            )
-            base, ours, theirs = (r.stdout if r.returncode == 0 else "" for r in shown)
-            sides = (base, ours, theirs)
-        elif not (sides := _sides(spec.read_text())):
+            # not stripped, as branches.git() does; none without a common ancestor
+            shown = process.run(["git", "-C", str(project.root), "show", f":1:{path}"], check=False, capture=True)
+            base = shown.stdout if shown.returncode == 0 else ""
+        if not (sides := _sides(spec.read_text(), base)):
             continue
         text, conflicted = _merged(project, *sides)
         (project.root / path).write_text(text)

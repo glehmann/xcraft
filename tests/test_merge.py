@@ -139,16 +139,21 @@ def should_resolve_master_merged_into_a_branch_bumping_the_same_package(root: Pa
     # entry of master
     entry = "* Tue Dec 01 2026 Dev <d@example.com> - 1.0-2\n- {}\n"
     git(root, "checkout", "-qb", "feature")
-    spec.write_text(bumped(spec.read_text(), entry.format("Initial package")))
+    spec.write_text(bumped(spec.read_text(), entry.format("Initial package")).replace('"hello"', '"feature"'))
     git(root, "commit", "-qam", "feature")
     git(root, "checkout", "-q", "master")
-    spec.write_text(bumped(spec.read_text(), entry.format("Fix on master")))
+    spec.write_text(bumped(spec.read_text(), entry.format("Fix on master")).replace('"hello"', '"master"'))
     git(root, "commit", "-qam", "fix")
     git(root, "checkout", "-q", "feature")
+    # without their base in the file, for a merge in progress, whose index has it
+    style = "diff3" if source == "markers" else "merge"
     with pytest.raises(subprocess.CalledProcessError):
-        git(root, "-c", "merge.conflictStyle=diff3", "merge", "-q", "master")
+        git(root, "-c", f"merge.conflictStyle={style}", "merge", "-q", "master")
     if source == "markers":  # in the file only, like those of jj
         git(root, "add", "base/trivial/trivial.spec")
+    # the conflict of %build resolved by hand, kept
+    hunk = re.compile(r'^<<<<<<< [^\n]*\necho "feature".*?^>>>>>>> [^\n]*\n', re.MULTILINE | re.DOTALL)
+    spec.write_text(hunk.sub('echo "by hand" > hello.txt\n', spec.read_text(), count=1))
     code, output = xcraft("resolve")
     assert code == 0, output
     assert "trivial: resolved" in output
@@ -160,6 +165,7 @@ def should_resolve_master_merged_into_a_branch_bumping_the_same_package(root: Pa
         spec.read_text(),
         re.MULTILINE,
     )
+    assert 'cd %{name}-%{version}\necho "by hand" > hello.txt\n\n%install' in spec.read_text()
     assert not git(root, "diff", "--name-only", "--diff-filter=U")
 
 
