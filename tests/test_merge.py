@@ -119,6 +119,18 @@ def should_leave_the_release_marked_when_both_change_it_without_entries() -> Non
     assert "<<<<<<< official\nRelease: 2%{?dist}\n||||||| base\nRelease: 1%{?dist}\n=======\nRelease: 3" in text
 
 
+@pytest.mark.parametrize("removed_by", ["official", "branch"])
+def should_leave_an_entry_marked_when_one_side_removes_it_and_the_other_changes_it(removed_by: str) -> None:
+    base, noted = bumped(BASE, MASTER), MASTER.replace("- Fix on master\n", "- Fix on master, with notes\n")
+    changed, removed = base.replace(MASTER, noted), base.replace(f"{MASTER}\n", "")
+    official, branch = (removed, changed) if removed_by == "official" else (changed, removed)
+    text, conflicted = merged_spec(base, official, branch, theirs_official=False, day=date(2026, 12, 11))
+    assert conflicted
+    # with the blank line after them
+    ours, theirs = ("", f"{noted}\n") if removed_by == "official" else (f"{noted}\n", "")
+    assert f"<<<<<<< official\n{ours}||||||| base\n{MASTER}\n=======\n{theirs}>>>>>>> branch\n" in text
+
+
 @pytest.mark.parametrize("source", ["index", "markers"])
 def should_resolve_master_merged_into_a_branch_bumping_the_same_package(root: Path, source: str) -> None:
     spec = root / "base/trivial/trivial.spec"

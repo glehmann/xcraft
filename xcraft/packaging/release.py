@@ -247,7 +247,8 @@ def _merged_entries(
     """Return the changelog entries of the merge of `official` and `branch` from `base`, and whether they conflict:
     those of `official`, with the changes `branch` made to them since `base` merged by `merge`, and the new ones of
     `branch` by date; its newest first, of `day`, and of the epoch-version-release after the newest of `official`,
-    when `above`.
+    when `above`. An entry one side removed and the other changed is left marked by `merge`, where the side changing
+    it has it.
     """
     before, theirs = ({_header(e): e for e in s.entries} for s in (base, branch))
     added = _added(base, official, branch)
@@ -256,18 +257,27 @@ def _merged_entries(
     for entry in official.entries:
         if (header := _header(entry)) not in before or before[header] == theirs.get(header):
             entries.append(entry)
-        elif header in theirs:  # changed by the branch, not removed
+        elif header in theirs or entry != before[header]:  # changed by the branch, or removed by it but changed here
             text, conflict = (
-                (theirs[header], False) if entry == before[header] else merge(before[header], entry, theirs[header])
+                (theirs[header], False)
+                if entry == before[header]
+                else merge(before[header], entry, theirs.get(header, ""))
             )
             entries.append(text)
             conflicted |= conflict
+    kept = {_header(e) for e in official.entries}
+    # removed by the official line but changed by the branch: marked, where the branch has them
+    removed = {
+        e: merge(before[h], "", e)[0] for h, e in theirs.items() if h in before and h not in kept and e != before[h]
+    }
+    conflicted |= bool(removed)
     if above and added:
         entries.insert(0, _renumbered(added.pop(0), evr=_next_evr(official.entries), day=day))
-    for entry in added:  # before the first one older, rpm requiring them by date, the newest first
+    for entry, text in [*((e, e) for e in added), *removed.items()]:
+        # before the first one older, rpm requiring them by date, the newest first
         new = _day(entry)
         at = next((i for i, e in enumerate(entries) if new and (old := _day(e)) and old < new), len(entries))
-        entries.insert(at, entry)
+        entries.insert(at, text)
     separator = "\n" if official.entries[1:] and not official.entries[0].endswith("\n\n") else "\n\n"
     ending = official.entries[-1][len(official.entries[-1].rstrip("\n")) :] if official.entries else "\n"
     return separator.join(e.rstrip("\n") for e in entries) + ending if entries else "", conflicted
