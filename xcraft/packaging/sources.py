@@ -196,16 +196,17 @@ def fetch_sources(project: Project, name: str, manifest: dict[str, str] | None =
 
 
 def _fetchable(project: Project, packages: Iterable[str]) -> set[tuple[str, str]]:
-    """Return the archives of `packages` that a URL of their spec serves, for the builds to download them, by file name
-    and SHA-256: not those of the packages the specs exclude for the architecture, which are not parsed.
+    """Return the archives of `packages` that a URL of the spec of each of them having it serves, for their builds to
+    download them, by file name and SHA-256: a build reads the URLs of its own spec only. Not those of the packages the
+    specs exclude for the architecture, which are not parsed.
     """
-    return {
-        archive
-        for name in packages
-        if name in project.parsed
-        for archive in package_archives(project, [name])
-        if _urls(project.parsed[name].sources, archive[0])
-    }
+    served: set[tuple[str, str]] = set()
+    unserved: set[tuple[str, str]] = set()
+    for name in packages:
+        for archive in package_archives(project, [name]):
+            fetchable = name in project.parsed and _urls(project.parsed[name].sources, archive[0])
+            (served if fetchable else unserved).add(archive)
+    return served - unserved
 
 
 def stored_sources(

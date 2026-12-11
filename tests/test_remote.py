@@ -231,6 +231,13 @@ def should_push_only_the_source_archives_no_url_serves_when_asked(root: Path, tm
     code, output = xcraft("push", "sources", "--check")
     assert code == 1
     assert f"✗ {fetched.name} is not in the remote storage" in output
+    # but for a package whose spec has no URL for it: its builds read the URLs of their own spec only
+    write_manifest(root / "base/with-deps/sources", {fetched.name: sha256_of(fetched)})
+    other = root / "base/with-deps/with-deps.spec"
+    other.write_text(other.read_text().replace("BuildArch: noarch", f"BuildArch: noarch\nSource0: {fetched.name}"))
+    code, output = xcraft("push", "sources", "--check", "--unfetchable")
+    assert code == 1
+    assert f"✗ {fetched.name} is not in the remote storage" in output
 
 
 def should_not_push_the_source_archives_the_main_storage_has(root: Path, tmp_path: Path) -> None:
