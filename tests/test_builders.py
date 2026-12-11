@@ -99,11 +99,18 @@ def should_clean_the_builders_too(root: Path, builder: Path, build_environment: 
     copy_project(copy, build_environment)
     (left := copy / ".xcraft/tmp/left").mkdir(parents=True)
     (here := root / ".xcraft/tmp/here").mkdir(parents=True)
+    (stale := copy / "stale").write_text("not in the checkout")
+    # a macro changed here only, which changes the recipe of the builds here, not there
+    toml = root / "xcraft.toml"
+    toml.write_text(toml.read_text().replace(".xcpng8.99", ".xcpng8.98"))
     code, output = xcraft("clean", "--dry-run")
     assert code == 0, output
     assert f"on the builder h, of {ARCH}:" in output
+    assert "was not cleaned" not in output, output
     assert left.exists()
     assert here.exists()
+    # the copy not synced by a dry run, which changes nothing
+    assert stale.exists()
     code, output = xcraft("clean", "--local")
     assert code == 0, output
     assert "on the builder" not in output
@@ -112,6 +119,7 @@ def should_clean_the_builders_too(root: Path, builder: Path, build_environment: 
     code, output = xcraft("clean")
     assert code == 0, output
     assert not left.exists()
+    assert not stale.exists()
 
 
 def should_clean_here_when_a_builder_is_out_of_reach(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:

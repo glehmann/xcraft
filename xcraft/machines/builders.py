@@ -397,8 +397,26 @@ def _held(host: Host, remote: str) -> Generator[None]:
         holder.stdout.close()
 
 
+def _copy_checkout(project: Project, host: Host, remote: str, work: Path) -> dict[str, tuple[Path, str]]:
+    """Copy the checkout of `project` to `remote` on `host`, see _copied(), using the directory `work`, and return the
+    source trees the packages are linked to, see _copy_source_trees().
+    """
+    # what the builds are copied back from, even before the first one
+    process.run(host.ssh(f"mkdir -p {remote}/.xcraft/cache/builds {remote}/.xcraft/logs"), capture=True)
+    destination = f"{host.destination}:{remote}"
+    # by their contents: an edit may keep the size of a file, and its time, to the second rsync compares
+    (ignored := work / "ignored").write_bytes(_ignored(project))
+    # the ignored files excluded on this side only: deleted there, like those ignored since the last copy
+    filters = ["--exclude=/.xcraft/", "--exclude=/.jj/", "--exclude=/.git", f"--filter=merge,-s {ignored}"]
+    _rsync(host, "--delete", "--checksum", "--from0", *filters, f"{project.root}/", f"{destination}/")
+    _copy_git(project, host, remote)
+    if state := [p for p in ("dev-builds.json", "key") if (project.state / p).exists()]:
+        _rsync(host, "--checksum", "--relative", *(f"{project.root}/./.xcraft/{p}" for p in state), f"{destination}/")
+    return _copy_source_trees(project, host, remote)
+
+
 @contextmanager
-def _copied(project: Project, name: str, *, space: bool = True) -> Generator[_Copy]:
+def _copied(project: Project, name: str, *, space: bool = True, sync: bool = True) -> Generator[_Copy]:
     """Yield a copy of the checkout of `project` on its builder `name`, with the counters of its development builds
     and the developer's key, once checked that it runs the same xcraft, the one of the same recipe of the builds, see
     xcraft.builds.buildkey.recipe(): another one would make builds of other keys. It is held meanwhile, see _held().
@@ -408,7 +426,8 @@ def _copied(project: Project, name: str, *, space: bool = True) -> Generator[_Co
     source trees the packages are linked to, see _copy_source_trees(). Its builds are numbered against the branch of
     this checkout, when one is named, see xcraft.branches.named(), which the copy may not tell, like a bookmark of jj,
     with the counter of the development builds, when one is given. A builder short of space is warned about, see
-    check_space(), unless not `space`, for what frees it.
+    check_space(), unless not `space`, for what frees it. Unless `sync`, the copy is yielded as it is, unchanged, for a
+    dry run, without checking its recipe, which may be of another configuration: BuilderError without a copy.
     """
     remote = f"{ROOT}/{project.id}"
     env = {"XCRAFT_MAINTENANCE": branches.named(project), "XCRAFT_DEV_COUNTER": dev_counter()}
@@ -419,31 +438,23 @@ def _copied(project: Project, name: str, *, space: bool = True) -> Generator[_Co
             if space:
                 check_space(host)
         with _held(host, remote):
-            with activity(f"copying the checkout to {name}"):
-                # what the builds are copied back from, even before the first one
-                process.run(host.ssh(f"mkdir -p {remote}/.xcraft/cache/builds {remote}/.xcraft/logs"), capture=True)
-                destination = f"{host.destination}:{remote}"
-                # by their contents: an edit may keep the size of a file, and its time, to the second rsync compares
-                (ignored := Path(tmp, "ignored")).write_bytes(_ignored(project))
-                # the ignored files excluded on this side only: deleted there, like those ignored since the last copy
-                filters = ["--exclude=/.xcraft/", "--exclude=/.jj/", "--exclude=/.git", f"--filter=merge,-s {ignored}"]
-                _rsync(host, "--delete", "--checksum", "--from0", *filters, f"{project.root}/", f"{destination}/")
-                _copy_git(project, host, remote)
-                if state := [p for p in ("dev-builds.json", "key") if (project.state / p).exists()]:
-                    _rsync(
-                        host,
-                        "--checksum",
-                        "--relative",
-                        *(f"{project.root}/./.xcraft/{p}" for p in state),
-                        f"{destination}/",
-                    )
-                source_trees = _copy_source_trees(project, host, remote)
-                xcraft_command = _xcraft(host, Path(tmp))
+            if sync:
+                with activity(f"copying the checkout to {name}"):
+                    source_trees = _copy_checkout(project, host, remote, Path(tmp))
+            elif process.run(host.ssh(f"test -d {remote}"), check=False).returncode:
+                msg = f"{name} has no copy of the checkout yet"
+                raise BuilderError(msg)
+            else:
+                source_trees = {}
+            xcraft_command = _xcraft(host, Path(tmp))
             copy = _Copy(host, remote, xcraft_command, env, source_trees)
-            with activity(f"checking the xcraft of {name}"):
-                if (there := copy.keys("--recipe").recipe) != (here := buildkey.recipe(project)):
-                    msg = f"{name} has the recipe hash {there[:12]}, not {here[:12]}. Install the same xcraft there."
-                    raise BuilderError(msg)
+            if sync:
+                with activity(f"checking the xcraft of {name}"):
+                    if (there := copy.keys("--recipe").recipe) != (here := buildkey.recipe(project)):
+                        msg = (
+                            f"{name} has the recipe hash {there[:12]}, not {here[:12]}. Install the same xcraft there."
+                        )
+                        raise BuilderError(msg)
             yield copy
 
 
@@ -705,9 +716,10 @@ def reproduce(project: Project, name: str, args: list[str], dev: str) -> int:
 
 def clean(project: Project, name: str, args: list[str]) -> int:
     """Clean with xcraft clean and its `args` the copy of the checkout on the builder `name`, see _copied(), and the
-    machine-wide images and repositories there, with --shared, and return its exit code.
+    machine-wide images and repositories there, with --shared, and return its exit code. A dry run, with --dry-run,
+    uses the copy as it is, which it does not change.
     """
-    with _copied(project, name, space=False) as copy:
+    with _copied(project, name, space=False, sync="--dry-run" not in args) as copy:
         return copy.run("clean", *args)
 
 
