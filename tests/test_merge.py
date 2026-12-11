@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import commit_base, git, xcraft
+from xcraft.packaging import release
 from xcraft.packaging.release import merged_spec
 
 if TYPE_CHECKING:
@@ -179,9 +180,15 @@ def should_merge_the_specs_with_the_driver_xcraft_configures(root: Path) -> None
     git(root, "commit", "-qam", "feature")
     git(root, "checkout", "-q", "master")
     spec.write_text(bumped(spec.read_text(), MASTER))
+    # the entry of the feature in another spec of master, which does not make the feature official
+    other = root / "base/with-deps/with-deps.spec"
+    other.write_text(
+        other.read_text() + f"\n{release.latest_entry(git(root, 'show', f'feature:{spec.relative_to(root)}'))}\n"
+    )
     git(root, "commit", "-qam", "fix")
     # merged without conflict, the branch above master
-    git(root, "merge", "-q", "feature", "-m", "merge")
+    git(root, "checkout", "-q", "feature")
+    git(root, "merge", "-q", "master", "-m", "merge")
     assert "Release: 3%{?dist}\n" in spec.read_text()
     assert re.search(
         r"^%changelog\n\* .* Me <me@example\.com> - 1\.0-3\n- Add the feature\n\n\* Tue Dec 01",

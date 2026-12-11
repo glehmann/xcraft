@@ -26,17 +26,20 @@ _NEXT: dict[tuple[str | None, str], str | None] = {
 """The side of a conflict after a marker, by side before it and marker."""
 
 
-def _official(project: Project | None, spec: str) -> bool:
-    """Return whether the latest changelog entry of `spec` is one of an official branch, see branches.in_official()."""
-    return bool(project and branches.in_official(project, release.latest_entry(spec)))
-
-
-def _merged(project: Project | None, base: str, ours: str, theirs: str) -> tuple[str, bool]:
-    """Return the merge of the specs `ours` and `theirs` from `base`, and whether it has conflicts left, see
-    release.merged_spec(): theirs is the official side when its latest changelog entry is official and ours' is not,
-    like when master is merged into a branch; ours otherwise, like for a branch merged into master, or rebased on it.
+def _official(project: Project | None, spec: str, path: str | None) -> bool:
+    """Return whether the latest changelog entry of `spec` is one of an official branch, in its spec `path` if given,
+    see branches.in_official().
     """
-    official = _official(project, theirs) and not _official(project, ours)
+    return bool(project and branches.in_official(project, release.latest_entry(spec), path))
+
+
+def _merged(project: Project | None, base: str, ours: str, theirs: str, path: str | None) -> tuple[str, bool]:
+    """Return the merge of the specs `ours` and `theirs` from `base`, of the pathspec `path` if known, and whether it
+    has conflicts left, see release.merged_spec(): theirs is the official side when its latest changelog entry is
+    official and ours' is not, like when master is merged into a branch; ours otherwise, like for a branch merged into
+    master, or rebased on it.
+    """
+    official = _official(project, theirs, path) and not _official(project, ours, path)
     return release.merged_spec(base, ours, theirs, theirs_official=official, day=datetime.now(UTC).date())
 
 
@@ -91,7 +94,7 @@ def resolve(
             base = shown.stdout if shown.returncode == 0 else ""
         if not (sides := _sides(spec.read_text(), base)):
             continue
-        text, conflicted = _merged(project, *sides)
+        text, conflicted = _merged(project, *sides, path)
         (project.root / path).write_text(text)
         if conflicted:
             left.append(f"{name}: conflicts left in {path}")
@@ -116,6 +119,14 @@ def merge_spec(
     output: Annotated[
         Path | None, typer.Option("--output", "-o", help="The file of the merge, rather than OURS.", show_default=False)
     ] = None,
+    path: Annotated[
+        str | None,
+        typer.Option(
+            help="The path of the spec in the repository, git's %P, jj's $path: its official side is told by that "
+            "spec only, rather than by all of them.",
+            show_default=False,
+        ),
+    ] = None,
 ) -> None:
     """Merge the specs OURS and THEIRS from BASE, resolving the conflicts of their release and their changelog.
 
@@ -128,7 +139,7 @@ def merge_spec(
         project: Project | None = Project.find()
     except ProjectNotFoundError:
         project = None
-    text, conflicted = _merged(project, *(p.read_text() for p in (base, ours, theirs)))
+    text, conflicted = _merged(project, *(p.read_text() for p in (base, ours, theirs)), path and f":(top){path}")
     (output or ours).write_text(text)
     if conflicted:
         raise typer.Exit(1)

@@ -122,14 +122,14 @@ def owner(project: Project, commit: str) -> str | None:
     return next((name for name, c in maintenance(project).items() if commit in _chain(project, c)), None)
 
 
-def in_official(project: Project, entry: str) -> bool:
+def in_official(project: Project, entry: str, path: str | None = None) -> bool:
     """Return whether a spec of an official branch has the changelog `entry`, whole, as another entry of the same
     author and day may have another message: one of the main branch, of a maintenance branch, or of a release tag,
-    see owner().
+    see owner(). Only the spec `path`, a pathspec of git, when given: the same entry in another package tells nothing.
     """
     tips = [c for c in [_main(project), *maintenance(project).values()] if c]
     header = entry.split("\n", 1)[0]
-    found = git(project, "grep", "-l", "-F", "-e", header, *tips, "--", "*.spec") if tips and entry else None
+    found = git(project, "grep", "-l", "-F", "-e", header, *tips, "--", path or "*.spec") if tips and entry else None
     whole = re.compile(rf"^{re.escape(entry)}\s*(?:^\*|\Z)", re.MULTILINE)  # up to the next entry
     return any(whole.search(git(project, "show", spec) or "") for spec in (found or "").splitlines())
 
@@ -147,7 +147,9 @@ def configure_merge_driver(project: Project) -> None:
     attributes = project.root / ".gitattributes"
     if not attributes.is_file() or f"merge={MERGE_DRIVER}" not in attributes.read_text():
         return
-    command = f"{shlex.quote(str(Path(shutil.which('xcraft') or sys.argv[0]).absolute()))} merge-spec %O %A %B"
+    command = (
+        f"{shlex.quote(str(Path(shutil.which('xcraft') or sys.argv[0]).absolute()))} merge-spec --path %P %O %A %B"
+    )
     if git(project, "config", "--get", f"merge.{MERGE_DRIVER}.driver") != command:
         git(project, "config", f"merge.{MERGE_DRIVER}.name", "the release and changelog of the specs, by xcraft")
         git(project, "config", f"merge.{MERGE_DRIVER}.driver", command)

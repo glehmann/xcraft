@@ -110,19 +110,19 @@ those of `%prep` or the patches, marked, ours first. A branch that changed the v
 it, as its newest entry tells when it names a version, keeps its release, reset by the update. Entries of the same author and day are told
 apart by their text, there and in finding the official side. A `Release:` that both sides changed without both adding an entry is left marked.
 
-The official side is the one whose latest changelog entry is in a spec of the main branch, of a maintenance branch or
-of a release tag: theirs when master is merged into a branch, ours when a branch is merged into master or rebased on
-it.
+The official side is the one whose latest changelog entry is in the same spec of the main branch, of a maintenance
+branch or of a release tag: theirs when master is merged into a branch, ours when a branch is merged into master or
+rebased on it.
 
-- `xcraft merge-spec BASE OURS THEIRS [-o OUTPUT]` merges a spec. It is the merge driver of git for the files of
-  `merge=xcraft` in `.gitattributes`, like `*.spec merge=xcraft`, for the merges, rebases and cherry-picks: xcraft
-  configures it in the clone, which git requires, at its first command preparing the project, like a build. For jj,
-  it is a merge tool, in its configuration:
+- `xcraft merge-spec BASE OURS THEIRS [-o OUTPUT] [--path PATH]` merges a spec, at `PATH` in the repository. It is
+  the merge driver of git for the files of `merge=xcraft` in `.gitattributes`, like `*.spec merge=xcraft`, for the
+  merges, rebases and cherry-picks: xcraft configures it in the clone, which git requires, at its first command
+  preparing the project, like a build. For jj, it is a merge tool, in its configuration:
 
   ```toml
   [merge-tools.xcraft]
   program = "/path/to/xcp-ng-dist/.venv/bin/xcraft"
-  merge-args = ["merge-spec", "$base", "$left", "$right", "-o", "$output"]
+  merge-args = ["merge-spec", "--path", "$path", "$base", "$left", "$right", "-o", "$output"]
   merge-tool-edits-conflict-markers = true
   merge-conflict-exit-codes = [1]  # the conflicts left, marked
   ```
