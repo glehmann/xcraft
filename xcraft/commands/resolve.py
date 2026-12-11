@@ -61,7 +61,10 @@ def _sides(text: str, base: str | None = None) -> tuple[str, str, str] | None:
             for side in ("base", "ours", "theirs") if state is None else (state,):
                 sides[("base", "ours", "theirs").index(side)].append(line)
     if baseless and base is None:
-        msg = "a conflict without its base: set merge.conflictStyle = diff3 for git, or ui.conflict-marker-style = "
+        msg = (
+            "a conflict has no base, so it can't be resolved: set merge.conflictStyle = diff3 for git, or "
+            "ui.conflict-marker-style = "
+        )
         raise typer.BadParameter(msg + '"git" for jj')
     ours, theirs = ("".join(s) for s in sides[1:])
     return (base if baseless and base is not None else "".join(sides[0]), ours, theirs) if found else None

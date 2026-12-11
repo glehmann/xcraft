@@ -146,8 +146,8 @@ def check_made(project: Project, name: str, tree: Path, *, suffix: str) -> None:
         ]
     if problems:
         msg = (
-            f"its build did not make the packages parsed from its spec for {project.arch}: {'; '.join(problems)}: "
-            "xcraft parses the spec otherwise than rpmbuild builds it"
+            f"the packages rpmbuild built for {project.arch} don't match those of the spec as parsed: "
+            f"{'; '.join(problems)}, so the build fails"
         )
         raise BuildError(msg)
 
@@ -223,7 +223,7 @@ def _record_new_rpm_deps(
             if missing and all(by_capability.get(m, set()) - supplied.keys() for m in missing):
                 waiting[names[name][binary]] = sorted(set(missing))
             elif not quiet:
-                warn(f"cannot record what rpm generated for {binary}: {escape(result.errors[binary])}")
+                warn(f"what rpm generated for {binary} can't be recorded: {escape(result.errors[binary])}")
         resolved = [b for b in binaries[name] if b not in failed]
         requires = {
             names[name][b]: [in_specs.get(r, r) for r in result.requires[b]] for b in resolved if b in result.requires
@@ -396,7 +396,7 @@ def record_build(project: Project, name: str, tree: Path, *, suffix: str) -> boo
         _check_build_root(project, name, installed)
     except BuildError as e:
         if changed:
-            msg = f"{e}. Its new dynamic BuildRequires are now in the lock; rebuilding it once they are built."
+            msg = f"{e}. Its new dynamic BuildRequires are now in the lock, so it is rebuilt once they are built."
             raise BuildRootChangedError(msg) from None
         raise
     check_made(project, name, tree, suffix=suffix)

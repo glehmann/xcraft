@@ -102,7 +102,7 @@ def should_build_against_local_builds_and_cache_them(root: Path) -> None:
     code, output = xcraft("build", "with-deps")
     assert code == 0, output
     assert "trivial are not those of its manifest" in output
-    assert "removed, to fetch or build it again" in " ".join(output.split())
+    assert "so the build is removed, to be fetched or built again" in " ".join(output.split())
     assert [line.split(" in ")[0] for line in results(output)] == ["✓ trivial built", "✓ with-deps built", "2 built"]
     deps.write_text(deps.read_text().replace('echo "with-deps again"', 'echo "with-deps"'))
 
@@ -220,7 +220,7 @@ def should_not_cache_a_build_when_its_spec_changed_meanwhile(root: Path, monkeyp
     monkeypatch.setattr(scheduler, "run_build", changing(scheduler.run_build))
     code, output = xcraft("build", "trivial")
     assert code == 1
-    assert "base/trivial changed during the build, build it again" in output
+    assert "base/trivial changed during the build, so it must be built again" in output
     assert states() == {"trivial": "missing", "with-deps": "missing"}
 
 
@@ -258,7 +258,7 @@ def should_not_cache_a_build_when_its_spec_changed_since_the_builds_started(
     monkeypatch.setattr(scheduler, "resolved_root", changed)
     code, output = xcraft("build", "trivial")
     assert code == 1
-    assert "base/trivial changed since the builds started, build it again" in output
+    assert "base/trivial changed since the builds started, so it must be built again" in output
     assert not list(root.glob(".xcraft/cache/builds/*/*/trivial"))
 
 
@@ -282,7 +282,7 @@ def should_refuse_a_binary_package_made_by_two_packages(root: Path) -> None:
     code, output = xcraft("build", "--dry-run")
     assert code == 1
     # on the architecture parsed first, maybe not the host's
-    assert re.search(r"binary packages of several packages for \S+: trivial \(trivial, twin\)", output)
+    assert re.search(r"several packages make the same binary packages for \S+: trivial \(trivial, twin\)", output)
 
 
 @pytest.mark.usefixtures("real_containers")  # of the runtime of the host, each time
@@ -588,7 +588,8 @@ def should_bump_the_release_with_a_changelog_entry(root: Path) -> None:
     code, output, errors = streams("build", "--ids")
     assert code == 0, errors
     assert (
-        "warning: trivial: its changelog changed since master, but not its release, 1.0-3, which the builds" in errors
+        "warning: trivial: its changelog changed since master, but not its release, 1.0-3, so its builds would have "
+        "the release of those of master" in " ".join(errors.split())
     )
     assert "hint: bump it, once in the branch: xcraft bump trivial" in " ".join(errors.split())
     # not a change of the spec alone
@@ -663,7 +664,7 @@ def should_stop_a_build_when_its_log_grows_too_large(root: Path, monkeypatch: py
     )  # in a single line
     code, output = xcraft("build", "trivial")
     assert code == 1
-    assert "✗ trivial: stopped, its log got larger than 1 MiB" in output
+    assert "✗ trivial: its log got larger than 1 MiB, so it was stopped" in output
     name = f"xcraft-{Project.find().id}-trivial"
     assert subprocess.run(["podman", "container", "exists", name], check=False).returncode != 0
 
@@ -680,7 +681,7 @@ def should_lock_upstream_sources_when_builds_need_them(root: Path) -> None:
     spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: lzo-devel"))
     code, output = xcraft("build", "trivial", "--locked")
     assert code == 1
-    assert re.search(r"upstream packages not locked, which --locked forbids: .*\blzo\b", output), output
+    assert re.search(r"upstream packages aren't locked, but --locked forbids locking them: .*\blzo\b", output), output
     assert "lzo" not in load_lock(Project.find()).sources
     assert xcraft("build", "trivial")[0] == 0
     assert "lzo" in load_lock(Project.find()).sources
@@ -836,7 +837,7 @@ def should_lock_versions_that_all_the_architectures_have(root: Path) -> None:
         "hint: pin new contents of the same versions with xcraft lock --update\n",
     )
     # by binary name, of the locked versions only
-    assert xcraft("lock", "--outdated", "toyarch-new")[1].endswith("not locked: toyarch-new")
+    assert xcraft("lock", "--outdated", "toyarch-new")[1].endswith("these packages aren't locked: toyarch-new")
     table = [LOCK_HEADER, "toyrun 1-1 2-1 toyrun"]
     assert lock_lines("--outdated", "toyarch", "toyrun") == (1, [*table, *TO_UPDATE])
     assert load_lock(Project.find()).sources["toyrun"] == "1-1"
@@ -1070,7 +1071,7 @@ def should_not_plan_again_with_the_packages_edited_since_the_start(root: Path, m
     code, output = xcraft("build", "with-deps")
     assert code == 1, output
     assert "with-deps: it now needs toyrun-bin, not planned: replanning" in output
-    assert "with-deps changed since the builds started: build again" in output
+    assert "with-deps changed since the builds started, so they must be built again" in output
 
 
 def should_build_first_what_a_build_waits_for_of_ours(root: Path) -> None:
@@ -1491,7 +1492,7 @@ def should_rebuild_dependents_when_a_lock_update_changes_implicit_deps(
     (root / "xcraft.toml").write_text(config.replace('"bash", "bzip2"', '"bc", "bash", "bzip2"'))
     code, output = xcraft("lock", "--update", "no-such-package")
     assert code == 1
-    assert "not locked: no-such-package" in output
+    assert "these packages aren't locked: no-such-package" in output
     assert {path: path.read_text() for path in files} == files
     (root / "xcraft.toml").write_text(config)
     # through trivial, with-deps was built against toyrun: its key changes
@@ -1809,7 +1810,7 @@ def should_lock_the_image_and_the_build_roots(root: Path) -> None:
     spec.write_text(original)
     code, output = xcraft("build", "--dry-run", "--locked")
     assert code == 1
-    assert "--locked forbids: " in output
+    assert "--locked forbids it: " in output
     assert "-roots.trivial lzo" in output
     assert xcraft("build", "--ids")[0] == 0
     assert "lzo" not in load_lock(Project.find()).roots.shared.get("trivial", [])

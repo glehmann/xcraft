@@ -153,7 +153,7 @@ def should_refuse_a_vm_directory_of_other_content(unprepared_root: Path, tmp_pat
     (tmp_path / "mine").write_text("kept")
     code, output = xcraft("boot", "--vm-dir", str(tmp_path))
     assert code == 2, output
-    assert "has content xcraft did not make" in " ".join(output.replace("│", "").split())
+    assert "has no saved VM session, and other files than the disk" in " ".join(output.replace("│", "").split())
     assert (tmp_path / "mine").read_text() == "kept"
 
 

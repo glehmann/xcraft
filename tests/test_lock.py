@@ -94,21 +94,23 @@ def should_reject_invalid_locks(tmp_path: Path) -> None:
     # the packages of the images, of the build roots, of the published repositories and of the tools making the ISO,
     # all pinned, of locked sources
     for invalid, problem in (
-        ({"image": {"aarch64": ["glibc"]}}, "architectures without pinned binary packages: aarch64"),
-        ({"binaries": {"aarch64": {"glibc": pin}}, "roots": Recorded(shared={"qemu": ["bash"]})}, "not pinned"),
-        ({"binaries": {"aarch64": {"glibc": pin}}, "sources": {}}, "of source packages not locked: glibc"),
+        ({"image": {"aarch64": ["glibc"]}}, "these architectures have no pinned binary packages: aarch64"),
+        ({"binaries": {"aarch64": {"glibc": pin}}, "roots": Recorded(shared={"qemu": ["bash"]})}, "aren't pinned"),
+        ({"binaries": {"aarch64": {"glibc": pin}}, "sources": {}}, "of source packages that aren't locked: glibc"),
     ):
         with pytest.raises(ValueError, match=problem):
             Lock.model_validate({"sources": {"glibc": "1-1"}, **invalid})
     # none written
     invalid = Lock(sources={"glibc": "1-1"}, binaries={"aarch64": {"glibc": pin}})
     invalid.image["aarch64"] = ["bash"]
-    with pytest.raises(ValueError, match="binary packages of aarch64 not pinned in the lock: bash"):
+    with pytest.raises(ValueError, match="these binary packages of aarch64 aren't pinned in the lock: bash"):
         save_lock(project, invalid)
     assert not lock_path(project).exists()
     # a lock of another xcraft
     lock_path(project).write_text('version = 5\n\n[sources]\n"glibc" = "1-1"\n')
-    with pytest.raises(LockFormatError, match="the lock has the format 5, not 4: of another xcraft"):
+    with pytest.raises(
+        LockFormatError, match="the lock has the unsupported format 5, so it can't be read: the current format is 4"
+    ):
         load_lock(project)
 
 
@@ -159,7 +161,7 @@ def should_refuse_lock_changes_when_locked(tmp_path: Path) -> None:
     project.frozen = True
     save_lock(project, lock)  # unchanged
     lock.sources["zlib-ng"] = "2.2-1"
-    with pytest.raises(RuntimeError, match=r"--locked forbids: \+sources zlib-ng-2\.2-1$"):
+    with pytest.raises(RuntimeError, match=r"--locked forbids it: \+sources zlib-ng-2\.2-1$"):
         save_lock(project, lock)
     assert "zlib-ng" not in load_lock(project).sources
 
@@ -205,7 +207,9 @@ def should_hold_back_versions_whose_source_packages_are_not_published(
         {"foo": "1-1", "toy": "4-1"},
         {"foo": "2-1", "bar": "3-1"},
     )
-    with pytest.raises(ResolutionError, match=r"published in no version: bar 3-1$"):
+    with pytest.raises(
+        ResolutionError, match=r"no version of the source RPM of these upstream packages is published: bar 3-1$"
+    ):
         lock_sources(project, ["foo", "bar"])
 
 
@@ -264,7 +268,9 @@ def should_keep_pins_until_pinned_again_on_purpose(project: Project, monkeypatch
     monkeypatch.setattr(
         "xcraft.buildenv.resolution._roots", lambda p: image(p).model_copy(update={"packages": {"glibc": other}})
     )
-    with pytest.raises(ResolutionError, match=r"glibc resolved for .* as 2\.39-1\.1 .*, and as 2\.39-2"):
+    with pytest.raises(
+        ResolutionError, match=r"glibc is resolved for .* as 2\.39-1\.1 .* by one resolution, and as 2\.39-2"
+    ):
         resolution._record(project)
 
 

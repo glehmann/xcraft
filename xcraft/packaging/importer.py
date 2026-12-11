@@ -56,7 +56,7 @@ _DELETED = "File deleted from the original sources for trademark-related or copy
 def _is_file_to_import(path: Path, top: Path) -> bool:
     """Return whether `path` is a file to import, or a directory, refusing anything else, like symbolic links."""
     if path.is_symlink() or not (path.is_file() or path.is_dir()):
-        msg = f"{path.relative_to(top)}: not a regular file, not imported"
+        msg = f"{path.relative_to(top)} isn't a regular file, so it isn't imported"
         raise RuntimeError(msg)
     return path.is_file()
 
@@ -180,7 +180,7 @@ def _layout(
         elif top not in (b"SPECS", b"SOURCES") or not rel:
             continue
         if mode not in (b"100644", b"100755"):  # like a link to a file of the host
-            msg = f"{path.decode(errors='replace')} of {commit.oid.decode()}: not a regular file, not imported"
+            msg = f"{path.decode(errors='replace')} of {commit.oid.decode()} isn't a regular file, so it isn't imported"
             raise PackageImportError(msg)
         if blob in pointers:
             manifest[rel.rsplit(b"/", 1)[-1].decode()] = pointers[blob]
@@ -224,7 +224,10 @@ def _fast_forward(repo: str, commits: dict[str, str]) -> None:
                 ["git", "-C", repo, "merge-base", "--is-ancestor", old, commits[ref]], check=False
             ).returncode
         ):
-            msg = f"{ref.removeprefix('refs/heads/')} has commits that are not imported, like those of import-srpm"
+            msg = (
+                f"{ref.removeprefix('refs/heads/')} has commits that aren't imported, like those of import-srpm, so "
+                "the import would drop them, and no branch is moved"
+            )
             raise PackageImportError(msg)
     # a new branch from the null object ID, of the length of those of the repository
     updates = "".join(f"update {ref} {new} {olds[ref] or '0' * len(new)}\n" for ref, new in commits.items())

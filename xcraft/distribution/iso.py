@@ -215,7 +215,7 @@ def _check_signature(tree: Path, signer: Signer, public_key: str | None = None) 
     """
     public_key = public_key or signer.public_key()
     if not ((tree / SIGNATURE).exists() and signed_by(public_key, signer.key, tree / "image.iso", tree / SIGNATURE)):
-        msg = f"cached ISO without a valid signature by {signer.key}: {tree}, to make again"
+        msg = f"the cached ISO {tree} has no valid signature by {signer.key}, so it must be made again"
         raise RuntimeError(msg)
 
 
@@ -273,7 +273,7 @@ def _existing_iso(
             if trees.fetch_tree(project, iso_path(project, key), tree, on_line):
                 return _copy_iso(project, tree, output, name, signer, public_key)
     except remote.RemoteError as e:
-        warn(f"remote storage unavailable, making the ISO locally: {escape(str(e))}")
+        warn(f"the remote storage is unavailable, so the ISO is made locally: {escape(str(e))}")
     return None
 
 
@@ -543,7 +543,7 @@ def _snapshot_iso(
         made = _assemble_iso(project, snapshot, netinstall=netinstall, volid=volid, signer=signer, keep=keep)
         if key != iso_key(project, **modes, keep=keep, partial=partial):
             made.unlink()
-            msg = "ISO inputs changed while making the image: run again"
+            msg = "the inputs of the ISO changed while its image was made: run again"
             raise RuntimeError(msg)
         tree = cached_iso(project, key)
         with project.tmp_dir("cache-iso") as work:

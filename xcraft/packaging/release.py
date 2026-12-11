@@ -69,7 +69,7 @@ def set_version(spec: str, version: str) -> str:
         raise ValueError(msg)
     if not (macro := re.fullmatch(r"%\{?(\w+)\}?", m.group(1))):
         if "%" in m.group(1):
-            msg = f"cannot set a Version made of macros: {m.group(1)}"
+            msg = f"the Version is made of macros, {m.group(1)}, so it can't be set"
             raise ValueError(msg)
         return f"{spec[: m.start(1)]}{version}{spec[m.end(1) :]}"
     definition = re.compile(rf"^%(?:global|define)[ \t]+{macro.group(1)}[ \t]+(\S+)[ \t]*$", re.MULTILINE)
@@ -118,7 +118,7 @@ def author(project: Project) -> str:
 def add_changelog_entry(spec: str, *, evr: str, author: str, message: str, day: date) -> str:
     """Return `spec` with a changelog entry for `evr` before the others, with an empty item without `message`."""
     if "%autochangelog" in spec:
-        msg = "cannot add a changelog entry: the spec uses %autochangelog"
+        msg = "the spec uses %autochangelog, so a changelog entry can't be added"
         raise ValueError(msg)
     spec = spec if spec.endswith("\n") else f"{spec}\n"  # for a %changelog at its end
     entry = f"* {day:%a %b %d %Y} {author} - {evr}\n-{f' {message}' if message else ''}\n"

@@ -101,8 +101,8 @@ def should_copy_pushed_isos_to_snapshots_rather_than_upload_them(
     (cached / SIGNATURE).write_text("damaged")
     code, output = xcraft("push", "isos")
     assert code == 1
-    assert "without a valid signature" in " ".join(output.split())
-    with pytest.raises(RuntimeError, match="without a valid signature"):
+    assert "has no valid signature by" in " ".join(output.split())
+    with pytest.raises(RuntimeError, match="has no valid signature by"):
         checkout_iso(project, signer=signer)
 
     (cached / SIGNATURE).write_bytes(signature)
@@ -275,7 +275,7 @@ def should_lock_what_is_published_when_preparing(root: Path) -> None:
                  ["publish", "--locked", "repos", "--local"], ["build", "--locked", "--dry-run"]):  # fmt: skip
         code, output = xcraft(*args)
         assert code == 1
-        assert re.search(rf"--locked forbids: .*-runtime\.{ARCH} bc\b", output)
+        assert re.search(rf"--locked forbids it: .*-runtime\.{ARCH} bc\b", output)
 
 
 def should_refuse_upstream_packages_not_signed_by_their_repositories(root: Path) -> None:
@@ -398,7 +398,9 @@ def should_start_maintenance_branches_at_the_latest_published_commit(root: Path)
         trees.upload_tree(storage, upload.inputs_tree(latest), work, [upload.INPUTS], signer=signer)
     code, output = xcraft("maint", "start", "--stage", STAGE, "--name", "embargo/xsa-456")
     assert code == 1
-    assert "its publication interrupted: give its commit with --at" in " ".join(output.split())
+    assert "was interrupted, so what it was made from isn't recorded: give its commit with --at" in " ".join(
+        output.split()
+    )
     assert "no published snapshot in repos/9.0/nothing/latest" in xcraft("maint", "start", "--stage", "nothing")[1]
     # of the stage of another remote storage, like the release one
     code, output = xcraft("maint", "start", "--stage", STAGE, "--from", "dev")
@@ -647,7 +649,7 @@ def should_publish_again_what_the_storage_lost_of_the_latest_snapshot(
     remote.delete(storage, [f"{latest}/{f}" for f in lost])
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
     assert code == 0, output
-    assert "lost by the storage" in output
+    assert "the storage lost" in output
     assert lost[0] in output
     assert trees.read_manifest(storage, latest).keys() <= set(remote.listing(storage, f"{latest}/"))
     assert lost[0] in trees.read_manifest(storage, latest)
@@ -788,13 +790,14 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
     assert code != 0, output
     # with-deps too, built against it: out of git, the numbers are not given again
     assert (
-        "lower versions than trivial-1.3-1+b1.xcpng8.99.noarch; other builds of with-deps-1.0-1+b1.xcpng8.99.noarch, "
-        "one number given to two builds. --withdraw publishes it anyway" in output
+        "it has lower versions than trivial-1.3-1+b1.xcpng8.99.noarch; it has other builds of "
+        "with-deps-1.0-1+b1.xcpng8.99.noarch, so one number is given to two builds. --withdraw publishes the new "
+        "snapshot anyway" in " ".join(output.split())
     )
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--withdraw")
     toml.write_text(withdrawing)
     assert code == 0, output
-    assert "withdrawn from" in output
+    assert "so they are withdrawn from" in " ".join(output.split())
     assert _versions(storage, latest) == ["1.2", "1.2.9"]
     spec.write_text(noarch)
     # signed by another key since, like after a rotation: the latest snapshot keeps the key of its older versions, for
@@ -866,7 +869,7 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
         spec.write_text(spec.read_text().replace("Version: 1.3", "Version: 1.3.1"))
         code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
     assert code == 1
-    assert "whose repositories would miss them" in " ".join(output.split())
+    assert "so these packages can't be listed in the metadata of the repositories" in " ".join(output.split())
     assert _versions(storage, latest) == ["1.2", "1.2.9", "1.3"]
     spec.write_text(spec.read_text().replace("Version: 1.3.1", "Version: 1.3"))
     # nor when the metadata of an older version cannot be read: the publication fails
@@ -884,7 +887,7 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
     assert f"the metadata of base/{ARCH} in {latest} can't be read, so the withdrawals" in " ".join(output.split())
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
     assert code == 1
-    assert "whose older versions would be lost" in " ".join(output.split())
+    assert "so these older versions can't be kept" in " ".join(output.split())
     # nor when, without its manifest, what it was made from is signed by a key no longer trusted
     assert trees.download_tree(storage, upload.inputs_tree(latest), root / "failed")
     inputs = upload.SnapshotInputs.model_validate_json((root / "failed" / upload.INPUTS).read_bytes())
@@ -896,7 +899,7 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
     trees.forget()
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
     assert code == 1
-    assert "has a manifest no trusted key signs" in " ".join(output.split())
+    assert "has a manifest that no trusted key signs, so the older versions" in " ".join(output.split())
 
 
 @needs_gpg
@@ -998,9 +1001,9 @@ def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> No
     remote.upload(storage, unreadable, tmp_path / "unreadable")
     code, output = xcraft("prune", "--to", "main", "--keep-days", "0")
     assert code == 1
-    assert f"{unreadable} cannot be read" in " ".join(output.split())
+    assert f"{unreadable} can't be read, so nothing is removed" in " ".join(output.split())
     remote.delete(storage, [unreadable])
-    with pytest.raises(BuildError, match=r"manifest.asc cannot be read"):  # listed, but not read, by another URL
+    with pytest.raises(BuildError, match=r"manifest.asc can't be read"):  # listed, but not read, by another URL
         prune.pruned(storage.model_copy(update={"url": f"{web}/elsewhere"}), 0, datetime.now(UTC))
     inputs = upload.inputs_tree(latest)
     files = remote.listing(storage, f"{inputs}/")
@@ -1009,13 +1012,13 @@ def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> No
     remote.delete(storage, [f"{inputs}/{moved}"])
     code, output = xcraft("prune", "--to", "main", "--keep-days", "0")
     assert code == 1
-    assert f"{upload.INPUTS} cannot be read" in " ".join(output.split())
+    assert f"{upload.INPUTS} can't be read" in " ".join(output.split())
     # nor with those of other contents than its manifest says
     (tmp_path / "other.json").write_text(upload.SnapshotInputs(keys={}, files={}).model_dump_json())
     remote.upload(storage, f"{inputs}/{moved}", tmp_path / "other.json")
     code, output = xcraft("prune", "--to", "main", "--keep-days", "0")
     assert code == 1
-    assert f"{upload.INPUTS} cannot be read" in " ".join(output.split())
+    assert f"{upload.INPUTS} can't be read" in " ".join(output.split())
     remote.upload(storage, f"{inputs}/{moved}", tmp_path / upload.INPUTS)
     assert remote.listing(storage, f"{unpublished}/")
     # a snapshot which lost its manifest keeps what is like its files: the build of a.rpm, of the same size
@@ -1222,13 +1225,13 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     remote.upload(storage, manifests[0], untrusted)
     code, output = xcraft("mirror", str(tmp_path / "repos-only"), "--stage", stage)
     assert code == 1
-    assert f"{manifests[0]} is not signed by a trusted key" in " ".join(output.split())
+    assert f"{manifests[0]} isn't signed by a trusted key" in " ".join(output.split())
     assert _stats((tmp_path / "repos-only" / latest).resolve()) == _stats(link.resolve())
     remote.upload(storage, manifests[1], untrusted)
     current = link.resolve()
     code, output = xcraft("mirror", str(copy), "--stage", stage)
     assert code == 1
-    assert f"{manifests[1]} is not signed by a trusted key" in " ".join(output.split())
+    assert f"{manifests[1]} isn't signed by a trusted key" in " ".join(output.split())
     assert link.resolve() == current
     remote.delete(storage, manifests[:1])
     remote.upload(storage, manifests[1], link / trees.MANIFEST)
@@ -1641,9 +1644,11 @@ def should_refuse_the_withdrawals_of_published_packages() -> None:
     check(["a-1-1.x86_64", "b-1-1.noarch", "c-1-1.x86_64", "d-1-1.src"], [entry("a-1-2.x86_64"), entry("b-1-1.noarch")])
     check(["a-1-1.x86_64", "a-1-2.x86_64"], [entry("a-1-2.x86_64")])
     # withdrawn: by a lower version, noarch or not, or by another build of a version
-    with pytest.raises(BuildError, match=r"of latest: lower versions than a-1-2\.x86_64, b-1-2\.noarch\. --withdraw "):
+    with pytest.raises(
+        BuildError, match=r"of latest: it has lower versions than a-1-2\.x86_64, b-1-2\.noarch\. --withdraw "
+    ):
         check(["a-1-2.x86_64", "b-1-2.noarch"], [entry("a-1-1.x86_64"), entry("b-1-1.x86_64")])
-    with pytest.raises(BuildError, match=r"other builds of a-1-1\.x86_64, one number given to two builds"):
+    with pytest.raises(BuildError, match=r"it has other builds of a-1-1\.x86_64, so one number is given to two builds"):
         check(["a-1-1.x86_64"], [entry("a-1-1.x86_64", built=2)])
 
 

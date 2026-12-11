@@ -31,10 +31,16 @@ def _released(project: Project, release: str, stage: str, source: StorageName) -
         inputs = SnapshotInputs.model_validate_json((work / "inputs" / INPUTS).read_bytes())
         # written after the manifest: those of the previous snapshot, the publication interrupted between them
         if inputs.files != trees.read_manifest(storage, latest):
-            msg = f"what {latest} was made from is not recorded, its publication interrupted: give its commit with --at"
+            msg = (
+                f"the publication of {latest} was interrupted, so what it was made from isn't recorded: give its "
+                "commit with --at"
+            )
             raise RuntimeError(msg)
         if not (commit := inputs.commit):
-            msg = f"the commit of {latest} is unknown, published before it was recorded: give it with --at"
+            msg = (
+                f"{latest} was published before the commits of snapshots were recorded, so its commit is unknown: give "
+                "it with --at"
+            )
             raise RuntimeError(msg)
         if commit.endswith("-dirty"):
             msg = f"{latest} was published from a checkout with changes, {commit}: give its commit with --at"

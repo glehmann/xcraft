@@ -26,7 +26,7 @@ def should_build_the_packages_again_and_find_them_the_same(root: Path, monkeypat
     # not built yet: nothing to reproduce, and nothing built only to be compared with
     code, output = xcraft("reproduce", "trivial")
     assert code == 1, output
-    assert "not ready, neither cached nor in the remote storage: trivial" in output
+    assert "the builds of trivial are neither cached nor in the remote storage, so they can't be reproduced" in output
     assert not any((root / ".xcraft/cache/builds").glob("*/*/trivial/*"))
     assert xcraft("build", "trivial")[0] == 0
     # its compiler cache, set aside while it is built again, then back

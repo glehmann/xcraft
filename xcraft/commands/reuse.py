@@ -80,8 +80,8 @@ def reuse(
                 warn(f"{name}: new package, no build to reuse from {branch}")
             elif name in packages:
                 warn(
-                    f"{name}: cannot reuse the build from {branch} because the package files "
-                    f"changed. The build number stays +b{i.build}; the build key reflects the current dependencies."
+                    f"{name}: the package files changed, so the build of {branch} can't be reused. The build number "
+                    f"stays +b{i.build}; the build key reflects the current dependencies."
                 )
             elif name not in refused:
                 console.print(f"{name}: build +b{i.build}")

@@ -197,7 +197,7 @@ class Lock(BaseModel):
             *self.unsigned,
         }  # fmt: skip
         if unpinned := sorted(arches - self.binaries.keys()):
-            msg = f"architectures without pinned binary packages: {', '.join(unpinned)}"
+            msg = f"these architectures have no pinned binary packages: {', '.join(unpinned)}"
             raise ValueError(msg)
         for arch, pins in self.binaries.items():
             names = {
@@ -207,10 +207,12 @@ class Lock(BaseModel):
                 *self.lint.get(arch, []), *self.unsigned.get(arch, []),
             }  # fmt: skip
             if missing := sorted(names - pins.keys()):
-                msg = f"binary packages of {arch} not pinned in the lock: {', '.join(missing)}"
+                msg = f"these binary packages of {arch} aren't pinned in the lock: {', '.join(missing)}"
                 raise ValueError(msg)
             if unlocked := sorted({p.source for p in pins.values()} - self.sources.keys()):
-                msg = f"pinned binary packages of {arch} of source packages not locked: {', '.join(unlocked)}"
+                msg = (
+                    f"pinned binary packages of {arch} are of source packages that aren't locked: {', '.join(unlocked)}"
+                )
                 raise ValueError(msg)
         return self
 
@@ -257,7 +259,10 @@ def parse_lock(text: str) -> Lock:
     """Return the lock of the content of a lock file, of the format of this xcraft."""
     data = tomllib.loads(text)
     if text and data.get("version") not in _READ:
-        msg = f"the lock has the format {data.get('version')}, not {FORMAT}: of another xcraft"
+        msg = (
+            f"the lock has the unsupported format {data.get('version')}, so it can't be read: the current format is "
+            f"{FORMAT}"
+        )
         raise LockFormatError(msg)
     return _validate(data)
 
@@ -313,7 +318,7 @@ def save_lock(project: Project, lock: Lock) -> None:
     """
     if project.frozen:
         if differences := changes(_entries(load_lock(project)), _entries(lock)):
-            msg = f"the lock would change, which --locked forbids: {', '.join(differences)}"
+            msg = f"the lock would change, but --locked forbids it: {', '.join(differences)}"
             raise RuntimeError(msg)
         return
     lines = [

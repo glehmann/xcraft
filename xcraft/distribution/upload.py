@@ -178,7 +178,9 @@ def _not_newer(older: dict[str, Entry], entries: dict[str, Entry], latest: str) 
         )
 
     if withdrawn := sorted(f for f, e in older.items() if not _source(f) and newer(f, e)):
-        warn(f"newer than the versions published, withdrawn from {latest}: {escape(', '.join(withdrawn))}")
+        warn(
+            f"{escape(', '.join(withdrawn))} are newer than the versions published, so they are withdrawn from {latest}"
+        )
     return {f: e for f, e in older.items() if f not in withdrawn}
 
 
@@ -205,10 +207,17 @@ def check_versions(previous: dict[str, list[Entry]], current: dict[str, list[Ent
                 rebuilt.add(f"{name}-{evr}.{arch}")
             elif all(evr_compare(evr, version) > 0 for version, _, _ in found):
                 lowered.add(f"{name}-{evr}.{arch}")
-    problems = [f"lower versions than {', '.join(sorted(lowered))}"] if lowered else []
-    problems += [f"other builds of {', '.join(sorted(rebuilt))}, one number given to two builds"] if rebuilt else []
+    problems = [f"it has lower versions than {', '.join(sorted(lowered))}"] if lowered else []
+    problems += (
+        [f"it has other builds of {', '.join(sorted(rebuilt))}, so one number is given to two builds"]
+        if rebuilt
+        else []
+    )
     if problems:
-        msg = f"the snapshot withdraws packages of {latest}: {'; '.join(problems)}. --withdraw publishes it anyway"
+        msg = (
+            f"the new snapshot withdraws packages of {latest}: {'; '.join(problems)}. --withdraw publishes the new "
+            "snapshot anyway"
+        )
         raise BuildError(msg)
 
 
@@ -223,9 +232,11 @@ def _metadata(manifest: dict[str, str]) -> set[str]:
 
 
 def _check_read(files: dict[str, str], known: dict[str, tuple[Entry, str]], tree: str, loss: str) -> None:
-    """Raise when the metadata of some packages of `files` cannot be read in `tree`, `known`: telling their `loss`."""
+    """Raise when the metadata of some packages of `files` cannot be read in `tree`, `known`: telling the `loss`, what
+    follows from it.
+    """
     if unread := sorted(f for f, d in files.items() if f.endswith(".rpm") and d not in known):
-        msg = f"the metadata of {', '.join(unread)} cannot be read in {tree}, {loss}"
+        msg = f"the metadata of {', '.join(unread)} can't be read in {tree}, so {loss}"
         raise BuildError(msg)
 
 
@@ -259,8 +270,8 @@ def check_architectures(project: Project, platforms: list[Project]) -> None:
     others = sorted({p.arch for p in project.all_platforms()} - {p.arch for p in platforms})
     if others and project.config.publish.current().retention is not None:
         msg = (
-            f"the stage keeps older versions, those of {', '.join(others)} too, which would lose their metadata: "
-            "publish all the architectures, without --arch"
+            "the stage keeps older versions, so publishing only some architectures would drop the metadata of "
+            f"{', '.join(others)} from the latest snapshot: publish all the architectures, without --arch"
         )
         raise BuildError(msg)
 
@@ -517,7 +528,7 @@ class Uploader:
         stored = set(remote.listing(self.storage, f"{tree}/")) if manifest else set()
         if lost := sorted(manifest.keys() - stored - self._told):
             self._told.update(lost)
-            warn(f"lost by the storage in {tree}: {escape(', '.join(lost))}")
+            warn(f"the storage lost {escape(', '.join(lost))} in {tree}")
         return {f: digest for f, digest in manifest.items() if f in stored}
 
     def _update_latest(
@@ -569,17 +580,17 @@ class Uploader:
         previous = self._stored(latest, listed_before)
         known = published_packages(self.project, self.storage, self.signer, latest, previous)[0] if previous else {}
         new = published_packages(self.project, self.storage, self.signer, tree)[0]
-        _check_read(manifest, new, tree, "whose repositories would miss them")
+        _check_read(manifest, new, tree, "these packages can't be listed in the metadata of the repositories")
         entries = {f: new[d][0] for f, d in manifest.items() if f.endswith(".rpm")}
         if replaced := sorted(f for f, d in previous.items() if f in manifest and d != manifest[f] and f in entries):
-            warn(f"changed contents under the same name: {escape(', '.join(replaced))}")
+            warn(f"{escape(', '.join(replaced))} have other contents than in the latest snapshot, under the same names")
         repos = _repos(manifest)
         olds = {
             f: d
             for f, d in previous.items()
             if f.endswith(".rpm") and f not in manifest and f.rsplit("/", 1)[0] in repos
         }
-        _check_read(olds, known, latest, "whose older versions would be lost")
+        _check_read(olds, known, latest, "these older versions can't be kept")
         older = _not_newer({f: known[d][0] for f, d in olds.items()}, entries, latest)
         left = {f: datetime.fromisoformat(inputs.left[f]) if f in inputs.left else now for f in older}
         current = {(f.rsplit("/", 1)[0], *_name_arch(e)) for f, e in entries.items() if not _source(f)}
@@ -668,7 +679,9 @@ class Uploader:
 
             found = {f for f, other in zip(files, pool.map(replaced, files), strict=True) if other}
         if found:
-            warn(f"replaced in {tree} by a publication interrupted, dropped: {escape(', '.join(sorted(found)))}")
+            warn(
+                f"an interrupted publication replaced {escape(', '.join(sorted(found)))} in {tree}, so they are dropped"
+            )
         return found
 
     def _latest_repo_files(self, manifest: dict[str, str], older_keys: list[str] | None = None) -> dict[str, str]:
@@ -713,7 +726,10 @@ class Uploader:
                 remote.download(self.storage, f"{tree}/{f}", work / f) and sha256_of(work / f) == previous[f]
                 for tree in [latest, *dated]
             ):
-                msg = f"{latest}/{f}, a key of its older versions, is lost{', nor in its dated snapshot' * bool(dated)}"
+                msg = (
+                    "no matching copy of the signing key of the older packages was found at "
+                    f"{latest}/{f}{' or in the dated snapshot' * bool(dated)}, so the latest snapshot can't be updated"
+                )
                 raise BuildError(msg)
             name = signer_key_file(min(key_fingerprints(work / f, work))) if f == KEY_FILE else f
             written[name] = (work / f).rename(work / name)
@@ -736,7 +752,9 @@ class Uploader:
             return inputs.files, inputs, False
         for tree in (latest, inputs_tree(latest)):
             if remote.exists(self.storage, f"{tree}/{trees.MANIFEST}"):
-                msg = f"{tree} has a manifest no trusted key signs: the older versions of {latest} would be lost"
+                msg = (
+                    f"{tree} has a manifest that no trusted key signs, so the older versions of {latest} would be lost"
+                )
                 raise BuildError(msg)
         return {}, SnapshotInputs(keys={}, files={}), True
 

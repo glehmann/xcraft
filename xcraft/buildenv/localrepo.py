@@ -73,7 +73,7 @@ def fresh_dir(project: Project, path: Path) -> None:
     """
     ours = path.resolve().is_relative_to(project.state.resolve()) or (path / OUTPUT_MARKER).exists()
     if path.exists() and any(path.iterdir()) and not ours:
-        msg = f"{path} has content xcraft did not make: not emptying it"
+        msg = f"{path} isn't empty, and has no {OUTPUT_MARKER} marker, so it isn't emptied"
         raise RepoError(msg)
     shutil.rmtree(path, ignore_errors=True)
     path.mkdir(parents=True)

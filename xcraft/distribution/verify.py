@@ -200,7 +200,7 @@ def plan(
     }
     since = (now or dt.datetime.now(dt.UTC)) - dt.timedelta(days=prune.UNFINISHED)
     problems = [
-        Problem(tree, "no manifest: lost, or of an upload not finished")
+        Problem(tree, "it has no manifest: it was lost, or its upload didn't finish")
         for tree in _without_manifest(files, prefixes, since)
     ]
     missing = {}
@@ -219,7 +219,7 @@ def plan(
         on_line(directory)
         if f"{directory}/repodata/repomd.xml" not in files:
             if max(e[1] for f, e in files.items() if f.startswith(f"{directory}/")) < since:
-                problems.append(Problem(directory, "no repodata/repomd.xml: lost, its packages cannot be checked"))
+                problems.append(Problem(directory, "repodata/repomd.xml is lost, so its packages can't be checked"))
             continue
         try:
             copied = {f"{directory}/{name}": digest for digest, name in _entries(project, storage, directory).items()}
@@ -323,7 +323,7 @@ def _lost(storage: Remote, path: str, digest: str, *, unreadable: bool) -> bool:
     try:
         return remote.lost(storage, path, digest, unreadable=unreadable)
     except remote.RemoteError as e:
-        warn(f"{escape(path)} is not known to be lost: {escape(str(e))}")
+        warn(f"the storage can't tell whether {escape(path)} is lost, so it isn't reported as lost: {escape(str(e))}")
         return False
 
 

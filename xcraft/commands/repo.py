@@ -131,7 +131,7 @@ def repo(
         msg = "--upgrade needs --host or --vm"
         raise typer.BadParameter(msg)
     if (hosts or to_vm) and baseurl:
-        msg = f"with --host or --vm, the hosts find the repository in {REMOTE}/<NAME>: no --baseurl"
+        msg = f"with --host or --vm, the hosts find the repository in {REMOTE}/<NAME>, so --baseurl can't be used"
         raise typer.BadParameter(msg)
     project = prepared_project(packages, arch=arch)
     targets = [*map(ssh_host, hosts or []), *([_vm_host(project)] if to_vm else [])]  # before building

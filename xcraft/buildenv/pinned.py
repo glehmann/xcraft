@@ -214,8 +214,8 @@ def repository(
             shutil.rmtree(repo)
         else:
             msg = (
-                f"{', '.join(sorted(damaged))} of {project.arch} still not of the SHA-256 of their pins once downloaded"
-                f" again, in the store {store}: only xcraft writes there"
+                f"{', '.join(sorted(damaged))} of {project.arch} are still missing, or don't have the SHA-256 of their "
+                f"pins, once downloaded again in the store {store}, so their repository can't be used"
             )
             raise PinnedError(msg)
     check_signed(project, pinned, checked[1])

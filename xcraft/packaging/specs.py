@@ -67,7 +67,7 @@ def hash_dir(path: Path, root: Path | None = None, stage: Callable[[str, bytes, 
     for file in sorted(p for p in path.rglob("*") if p.is_symlink() or (p.is_file() and p != path / "origin")):
         target = file.resolve()
         if file.is_symlink() and not (target.is_file() and target.is_relative_to((root or path).resolve())):
-            msg = f"{file} is a link to {target}: only files of {root or path} are"
+            msg = f"{file} is a link to {target}, but links may only point to files of {root or path}"
             raise ValueError(msg)
         data, executable = target.read_bytes(), bool(target.stat().st_mode & stat.S_IXUSR)
         h.update(f"{file.relative_to(path)}\0{executable}\0".encode())
@@ -151,7 +151,7 @@ def load_packages(project: Project) -> dict[str, Package]:
         for b in package.binaries:
             owners.setdefault(b.name, []).append(name)
     if shared := sorted(f"{b} ({', '.join(names)})" for b, names in owners.items() if len(names) > 1):
-        msg = f"binary packages of several packages for {project.arch}: {'; '.join(shared)}"
+        msg = f"several packages make the same binary packages for {project.arch}: {'; '.join(shared)}"
         raise RuntimeError(msg)
     return packages
 

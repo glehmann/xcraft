@@ -168,10 +168,16 @@ def emulation_problem(arch: str) -> str:
     """Return why the host cannot emulate the RPM architecture `arch` for xcraft, or nothing when it can."""
     if not (entry := binfmt(arch)):
         if not emulator(arch):
-            return f"no emulation of {arch}, to build for it: install its qemu-user emulator, statically linked"
+            return (
+                f"{arch} isn't emulated, so its packages can't be built: install its qemu-user emulator, statically "
+                "linked"
+            )
         return f"the emulator of {arch} is not registered in binfmt_misc"
     if "F" not in entry[1]:
-        return f"the emulation of {arch} cannot run the binaries of a build root, {entry[0]} having no F flag"
+        return (
+            f"{entry[0]} has no F flag in binfmt_misc, so the emulation of {arch} can't run the binaries of a build "
+            "root"
+        )
     return ""
 
 

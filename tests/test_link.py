@@ -79,7 +79,7 @@ def should_unpack_the_tree_instead_of_the_sources_and_patches() -> None:
     # the old syntax of %patch too
     assert "%patch" not in spec_text(SPEC.replace("%autosetup -p1", "%setup -q\n%patch0 -p1"))
     # without %setup: nothing to replace with the tree
-    with pytest.raises(LinkError, match="no %setup nor %autosetup in its %prep"):
+    with pytest.raises(LinkError, match="its %prep has no %setup nor %autosetup"):
         spec_text(SPEC.replace("%autosetup -p1\n", ""))
 
 
@@ -368,7 +368,10 @@ def should_refuse_final_builds_until_unlinked(root: Path, tree: Path) -> None:
     assert xcraft("link", str(tree))[0] == 0
     code, output = xcraft("build", "--final", "trivial")
     assert code == 1, output
-    assert "final builds with packages linked to their source trees, trivial: xcraft unlink first" in output
+    assert (
+        "packages are linked to their source trees, trivial, so they can't be used for final builds: run xcraft unlink "
+        "first" in " ".join(output.split())
+    )
     code, output = xcraft("unlink")
     assert code == 0, output
     assert "unlinked trivial" in output

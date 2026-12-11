@@ -41,7 +41,10 @@ def reproduce(
     """
     results, keys, _ = scheduler.build(project, names, dev=dev, nocheck=nocheck, verbose=verbose, build_missing=False)
     if failed := sorted(r.name for r in results if r.failed):
-        msg = f"not ready, neither cached nor in the remote storage: {', '.join(failed)}; run xcraft build"
+        msg = (
+            f"the builds of {', '.join(failed)} are neither cached nor in the remote storage, so they can't be "
+            "reproduced: run xcraft build"
+        )
         raise BuildError(msg)
     found: dict[str, list[str]] = {}
     for name in build_order(project.deps, names, with_deps=False):
@@ -85,7 +88,7 @@ def _again(
     set aside is put back. Its lines follow its name, padded to `width`.
     """
     if not (builds := cached_builds(project, name, key)):
-        msg = f"no build of {name} to compare with: {release_suffix(key)}"
+        msg = f"{name} has no build {release_suffix(key)} to compare the rebuild with"
         raise BuildError(msg)
     work = project.state / DIR / name
     shutil.rmtree(work, ignore_errors=True)

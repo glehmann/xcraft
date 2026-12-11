@@ -174,7 +174,7 @@ def should_not_cache_the_iso_when_the_lock_changed_meanwhile(
         return made
 
     monkeypatch.setattr(iso, "_assemble_iso", assembled)
-    with pytest.raises(RuntimeError, match="ISO inputs changed while making the image"):
+    with pytest.raises(RuntimeError, match="the inputs of the ISO changed while its image was made"):
         snapshot_isos(project, project.root, publish.checkout_state(project), tmp_path / "isos", signer=None)
     assert not cached_iso(project, key).exists()
     assert not cached_iso(project, iso_key(project, netinstall=False, volid=None, signer=None)).exists()
@@ -189,7 +189,7 @@ def should_refuse_a_snapshot_of_another_checkout(
     lock.sources["kernel"] = "1-1"
     save_lock(project, lock)
     monkeypatch.setattr(iso, "_assemble_iso", lambda *_, **__: pytest.fail("assembled"))
-    with pytest.raises(BuildError, match="the checkout changed while making the snapshot"):
+    with pytest.raises(BuildError, match="the checkout changed while the snapshot was made"):
         snapshot_isos(project, project.root, checkout, tmp_path / "isos", signer=None)
 
 

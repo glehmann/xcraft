@@ -191,7 +191,7 @@ def should_import_a_source_rpm_on_top_of_the_imported_history(
     master = git(root, "rev-parse", "import/foo/master")
     commit_files(upstream, {"SPECS/foo.spec": "Name: foo\nVersion: 1.1\n"})
     assert (
-        "import/foo/XS-9.0 has commits that are not imported"
+        "import/foo/XS-9.0 has commits that aren't imported"
         in xcraft("import", "foo", "--url", f"file://{upstream}")[1]
     )
     assert git(root, "rev-parse", "import/foo/XS-9.0") == commit
@@ -276,7 +276,7 @@ def should_refuse_links_to_files_out_of_the_package(root: Path, upstream: Path, 
     code, output = xcraft("import", "foo", "--url", f"file://{upstream}")
     assert code != 0
     assert "SOURCES/key of " in output
-    assert "not a regular file, not imported" in output
+    assert "isn't a regular file, so it isn't imported" in output
     assert git(root, "for-each-ref", "refs/heads/import") == ""
 
 
@@ -295,5 +295,5 @@ def should_warn_about_archives_that_cannot_be_found(root: Path, upstream: Path) 
     next(upstream.glob(f".git/lfs/objects/*/*/{digest}")).unlink()
     code, output = xcraft("import", "foo", "--url", f"file://{upstream}", "--branch", "master")
     assert code == 0, output
-    assert "foo: foo-3.0.tar.gz is not in the source cache, the remote storage, or git LFS" in output
+    assert "foo: foo-3.0.tar.gz is neither in the source cache, nor in the remote storage, nor in git LFS" in output
     assert (Project.find().source_cache / hashlib.sha256(b"2.0\n").hexdigest() / "foo-1.0.tar.gz").exists()

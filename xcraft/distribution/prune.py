@@ -72,7 +72,7 @@ def _ancestors(path: str) -> list[str]:
 
 
 def _unreadable(path: str) -> NoReturn:
-    msg = f"{path} cannot be read: nothing is removed, as it may need any build or ISO"
+    msg = f"{path} can't be read, so nothing is removed: it may need any build or ISO"
     raise BuildError(msg)
 
 
@@ -119,7 +119,7 @@ def _published(storage: Remote, published: str, suffix: str) -> tuple[set[str], 
     known = set(tree_paths)
     others = {f: e for f, e in files.items() if f.endswith(suffix) and known.isdisjoint(_ancestors(f))}
     for tree in sorted({"/".join(f.split("/")[:4]) for f in others}):  # <kind>/<release>/<stage>/<snapshot>
-        warn(f"{escape(tree)} has no manifest; keeping the builds and ISOs named like its files")
+        warn(f"{escape(tree)} has no manifest, so the builds and ISOs named like its files are kept")
     inputs = trees_of(listing(storage, f"{upload.inputs_tree(published)}/"))
     with thread_pool(remote.REQUESTS) as pool:
         manifests = list(pool.map(lambda tree: _snapshot(storage, tree), tree_paths))

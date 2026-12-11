@@ -81,7 +81,7 @@ def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> boo
     root, files = trees.read_tree(storage, tree, trusted=trusted)
     if not files:
         if dated:
-            msg = f"{tree}/{trees.MANIFEST} is not signed by a trusted key: its copy is left as it is"
+            msg = f"{tree}/{trees.MANIFEST} isn't signed by a trusted key, so its copy is left as it is"
             raise BuildError(msg)
         return False
     previous = _local(storage, tree, link, trusted)

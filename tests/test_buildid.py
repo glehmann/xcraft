@@ -155,10 +155,10 @@ def should_number_the_builds_until_locked(root: Path) -> None:
     edit(root, "changed again")
     code, output = xcraft("build", "--locked")
     assert code == 1
-    assert "--locked forbids: trivial, with-deps" in output
+    assert "--locked forbids it: trivial, with-deps" in output
     project = Project.find("x86_64_v2")
     project.frozen = True
-    with pytest.raises(buildid.BuildIdError, match="--locked forbids: trivial, with-deps"):
+    with pytest.raises(buildid.BuildIdError, match="--locked forbids it: trivial, with-deps"):
         checkout_iso(project)
 
 
@@ -180,7 +180,7 @@ def should_change_nothing_with_xcraft_status_nor_dry_runs(root: Path) -> None:
         assert {path: path.read_text() for path in files} == files
     code, output = xcraft("build", "--dry-run", "--locked")
     assert code == 1, output
-    assert "upstream packages not locked, which --locked forbids: bc" in " ".join(output.split())
+    assert "upstream packages aren't locked, but --locked forbids locking them: bc" in " ".join(output.split())
     # nor with build IDs to change only
     changed = spec.read_text()
     spec.write_text(changed.replace("BuildRequires: bc\n", "").replace("Version: 1.0", "Version: 1.1"))
@@ -188,7 +188,7 @@ def should_change_nothing_with_xcraft_status_nor_dry_runs(root: Path) -> None:
     assert {path: path.read_text() for path in files} == files
     code, output = xcraft("build", "--dry-run", "--locked")
     assert code == 1, output
-    assert "the build IDs would change, which --locked forbids" in " ".join(output.split())
+    assert "the build IDs would change, but --locked forbids it" in " ".join(output.split())
     spec.write_text(changed)
     # but tells how to save them, the build IDs too, with the keys it gets then
     hinted = (
@@ -425,7 +425,7 @@ def should_number_a_fix_after_its_target_when_master_did_not_move(root: Path, mo
     # master still at the release: the branch is told a maintenance one by its target only, like in CI
     assert update() == {"trivial": 2, "with-deps": 2}
     monkeypatch.setenv("XCRAFT_MAINTENANCE", "nothing")
-    with pytest.raises(branches.BranchError, match="no maintenance branch nothing, of maint/"):
+    with pytest.raises(branches.BranchError, match="nothing isn't a maintenance branch fetched, of maint/"):
         update()
     monkeypatch.setenv("XCRAFT_MAINTENANCE", "maint/9.0")
     assert update() == {"trivial": "1.1", "with-deps": "1.1"}
@@ -445,7 +445,9 @@ def should_ask_which_of_the_maintenance_branches_merged_to_number_against(root: 
     git(root, "checkout", "-qb", "topic")
     git(root, "merge", "-q", "--no-edit", "maint/a")
     edit(root, "topic")
-    with pytest.raises(branches.BranchError, match=r"several maintenance branches, maint/a, maint/b: .* --maintenance"):
+    with pytest.raises(
+        branches.BranchError, match=r"several maintenance branches, maint/a, maint/b, so .*: give it with --maintenance"
+    ):
         update()
     assert xcraft("build", "--ids", "--maintenance", "maint/a")[0] == 0
     assert buildid.read(Project.find())["trivial"].build == "1.1"
@@ -464,7 +466,8 @@ def should_refuse_maintenance_numbers_merged_by_fast_forward(root: Path) -> None
     git(root, "checkout", "-q", "master")
     git(root, "merge", "-q", "--ff-only", "maint/9.0")
     with pytest.raises(
-        buildid.BuildIdError, match=r"not from the maintenance branches it merges: trivial, with-deps; "
+        buildid.BuildIdError,
+        match=r"maintenance build numbers of trivial, with-deps on master don't come from the maintenance branches",
     ):
         locked()
 
@@ -489,7 +492,8 @@ def should_number_after_the_release_of_a_concurrent_maintenance_branch(root: Pat
     git(root, "checkout", "-q", "--ours", "--", builds_path(Project.find()).name)
     git(root, "commit", "-qam", "merged")
     with pytest.raises(
-        buildid.BuildIdError, match=r"given again to other builds, since the previous commits: trivial, with-deps; "
+        buildid.BuildIdError,
+        match=r"the build numbers of trivial, with-deps are given again to other builds since the previous commits: ",
     ):
         locked()
     assert update() == {"trivial": "1.2", "with-deps": "1.2"}
@@ -792,7 +796,8 @@ def should_refuse_numbers_given_again_on_the_main_branch(root: Path) -> None:
     git(root, "checkout", "-q", "--theirs", "--", ".")
     git(root, "commit", "-qam", "merged")
     with pytest.raises(
-        buildid.BuildIdError, match=r"given again to other builds, since the previous commits: trivial, with-deps; "
+        buildid.BuildIdError,
+        match=r"the build numbers of trivial, with-deps are given again to other builds since the previous commits: ",
     ):
         locked()
     # which xcraft status names, and the next update numbers after those of the previous commit, to commit
@@ -817,7 +822,8 @@ def should_number_a_revert_after_the_reverted_builds(root: Path) -> None:
     # its old numbers back, below those of the reverted builds: the hosts would not upgrade to them
     git(root, "revert", "--no-edit", "HEAD")
     with pytest.raises(
-        buildid.BuildIdError, match=r"given again to other builds, since the previous commits: trivial, "
+        buildid.BuildIdError,
+        match=r"the build numbers of trivial, .* are given again to other builds since the previous",
     ):
         locked()
     assert update() == {"trivial": 3, "with-deps": 3}
@@ -831,7 +837,10 @@ def should_number_a_revert_after_the_reverted_builds(root: Path) -> None:
     git(root, "commit", "-qam", "release bump")
     assert evrs() == {"trivial": "1.0-2+b1", "with-deps": "1.0-1+b4"}
     git(root, "revert", "--no-edit", "HEAD")
-    with pytest.raises(buildid.BuildIdError, match=r"since the previous commits: with-deps; "):
+    with pytest.raises(
+        buildid.BuildIdError,
+        match=r"the build numbers of with-deps are given again to other builds since the previous commits: ",
+    ):
         locked()
     update()
     assert evrs() == {"trivial": "1.0-1+b3", "with-deps": "1.0-1+b5"}
@@ -866,7 +875,7 @@ def should_number_from_1_again_for_a_new_release(root: Path) -> None:
     buildid.update(project)  # on the main branch, checked against the previous commit
     # back to a lower one, whose numbers were given before, like 1.0-1+b2: refused
     release(1)
-    with pytest.raises(buildid.BuildIdError, match=r"goes down, from that of master: trivial 1\.0-2 to 1\.0-1; "):
+    with pytest.raises(buildid.BuildIdError, match=r"goes down from that of master: trivial 1\.0-2 to 1\.0-1, so "):
         buildid.update(Project.find())
     release(3)
     assert update()["trivial"] == 1
@@ -923,7 +932,7 @@ def should_reuse_the_main_branch_build_until_its_inputs_change(root: Path) -> No
     code, output, errors = streams("reuse", "trivial")
     assert code == 0, errors
     assert (
-        "warning: trivial: cannot reuse the build from master because the package files changed. The build number "
+        "warning: trivial: the package files changed, so the build of master can't be reused. The build number "
         "stays +b2; the build key reflects the current dependencies."
     ) in " ".join(errors.split())
     assert "warning" not in output
@@ -1203,7 +1212,7 @@ def should_not_reuse_builds_of_packages_with_ignored_files(root: Path) -> None:
     (root / "base/with-deps/with-deps.spec.orig").write_text("left by patch")
     code, output = xcraft("reuse", "with-deps")
     assert code == 0, output
-    assert "warning: with-deps: cannot reuse the build from master because the package files changed" in output
+    assert "warning: with-deps: the package files changed, so the build of master can't be reused" in output
 
 
 def should_not_reuse_builds_of_files_changed_through_links(root: Path) -> None:
@@ -1215,7 +1224,7 @@ def should_not_reuse_builds_of_files_changed_through_links(root: Path) -> None:
     (root / "base/trivial/notes").write_text("changed")
     code, output = xcraft("reuse", "with-deps")
     assert code == 0, output
-    assert "warning: with-deps: cannot reuse the build from master because the package files changed" in output
+    assert "warning: with-deps: the package files changed, so the build of master can't be reused" in output
 
 
 def should_reuse_builds_across_upstream_updates(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1244,7 +1253,7 @@ def should_reuse_builds_across_upstream_updates(root: Path, monkeypatch: pytest.
     # not for other updates
     code, output = xcraft("reuse", "--built-against", "trivial-upstream")
     assert code == 1
-    assert "not locked: trivial-upstream" in output
+    assert "these packages aren't locked: trivial-upstream" in output
     code, output = xcraft("reuse", "--built-against", "glibc")
     assert code == 0, output
     assert update() == {"trivial": 1, "with-deps": 2}
@@ -1288,7 +1297,7 @@ def should_update_the_build_ids_without_building(root: Path) -> None:
     spec.write_text(spec.read_text().replace('echo "hello"', 'echo "hello again"'))
     code, output = xcraft("build", "--ids", "--locked")
     assert code == 1
-    assert "the build IDs would change, which --locked forbids: trivial, with-deps" in output
+    assert "the build IDs would change, but --locked forbids it: trivial, with-deps" in output
     code, output = xcraft("build", "--ids")
     assert code == 0, output
     assert "updated the build IDs: trivial +b1, with-deps +b1" in output

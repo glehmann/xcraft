@@ -351,7 +351,7 @@ def _fetched(project: Project, cache: Path) -> bool:
             (tree / cache.name).rename(cache)
     except (remote.RemoteError, OSError) as e:
         _unreachable.add(project.root)
-        warn(f"no resolutions from the remote storage: {escape(str(e))}")
+        warn(f"the resolutions of the remote storage can't be loaded, so they aren't used: {escape(str(e))}")
         return False
     finally:
         shutil.rmtree(tree, ignore_errors=True)
@@ -536,14 +536,14 @@ def lock_sources(project: Project, sources: list[str]) -> None:
     status, may need to do.
     """
     if project.frozen:
-        msg = f"upstream packages not locked, which --locked forbids: {', '.join(sorted(sources))}"
+        msg = f"upstream packages aren't locked, but --locked forbids locking them: {', '.join(sorted(sources))}"
         raise ResolutionError(msg)
     chosen, held = latest_versions(project, sources)
     if unpublished := sorted(set(held) - chosen.keys()):
-        msg = "upstream packages whose source RPM is published in no version: "
+        msg = "no version of the source RPM of these upstream packages is published: "
         raise ResolutionError(msg + ", ".join(f"{s} {held[s]}" for s in unpublished))
     if missing := sorted(set(sources) - chosen.keys()):
-        msg = f"upstream source packages found on no architecture: {', '.join(missing)}"
+        msg = f"these upstream source packages aren't found on any architecture: {', '.join(missing)}"
         raise ResolutionError(msg)
     with project.exclusive():
         lock = load_lock(project)
@@ -555,7 +555,7 @@ def lock_sources(project: Project, sources: list[str]) -> None:
 
 def _locked(resolved: Resolved) -> Resolved:
     if resolved.unlocked:
-        msg = f"upstream source packages not locked yet: {', '.join(resolved.unlocked)}"
+        msg = f"these upstream source packages aren't locked yet: {', '.join(resolved.unlocked)}"
         raise ResolutionError(msg)
     return resolved
 
@@ -659,7 +659,7 @@ def _locking(project: Project, resolve: Callable[[Project], Resolved]) -> None:
         if not (resolved := resolve(project)).unlocked:
             return
         lock_sources(project, resolved.unlocked)
-    msg = f"upstream source packages needed, but locked in a version {project.arch} does not have: "
+    msg = f"upstream source packages are needed, but they are locked in versions that {project.arch} doesn't have: "
     raise ResolutionError(msg + ", ".join(resolved.unlocked))
 
 
@@ -722,7 +722,10 @@ def _pins(
     for resolution in resolutions:
         for name in resolution.chosen() & resolution.packages.keys():
             if resolved.setdefault(name, pin := resolution.packages[name].pin()) != pin:
-                msg = f"{name} resolved for {arch} as {resolved[name].text()}, and as {pin.text()}"
+                msg = (
+                    f"{name} is resolved for {arch} as {resolved[name].text()} by one resolution, and as {pin.text()} "
+                    "by another, so it can't be pinned"
+                )
                 raise ResolutionError(msg)
     for resolution in resolutions:  # for those the lock keeps from before, which nothing resolved chose
         resolved = {name: p.pin() for name, p in resolution.packages.items()} | resolved
@@ -961,6 +964,6 @@ def upstream_sources(project: Project, names: list[str]) -> list[str]:
     found = {n: {p.source} for platform in platforms for n, p in resolve_image(platform).packages.items()}
     found |= _pin_sources(lock) | {source: {source} for source in lock.sources}
     if unknown := sorted(n for n in names if n not in found):
-        msg = f"not locked: {', '.join(unknown)}"
+        msg = f"these packages aren't locked: {', '.join(unknown)}"
         raise ResolutionError(msg)
     return sorted({source for n in names for source in found[n]})

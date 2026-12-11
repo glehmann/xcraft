@@ -105,7 +105,7 @@ def _tools(kind: str) -> dict[str, Tool]:
     machine = os.uname().machine
     tools = SIDE_TOOLS.get(kind, {})
     if missing := [name for name, arches in tools.items() if machine not in arches]:
-        msg = f"no {', '.join(missing)} binary for {machine}, which the {kind} image needs"
+        msg = f"there is no {', '.join(missing)} binary for {machine}, so the {kind} image can't be built"
         raise ContainerError(msg)
     return {name: arches[machine] for name, arches in tools.items()}
 
@@ -344,7 +344,7 @@ def _run_logged(cmd: list[str], log: Path, on_line: Callable[[str], None] | None
             if f.tell() > MAX_LOG_SIZE:
                 # before leaving the block, which waits for podman
                 kill(container) if container else proc.kill()
-                msg = f"stopped, its log got larger than {MAX_LOG_SIZE // 2**20} MiB, see {log}"
+                msg = f"its log got larger than {MAX_LOG_SIZE // 2**20} MiB, so it was stopped: see {log}"
                 raise ContainerError(msg)
             if on_line:
                 on_line(line)
@@ -518,7 +518,7 @@ def _build_image(
         resolved = {f"{n}-{p.evr}.{p.arch}" for n, p in pins.items()}
         installed = image_packages(project, unchecked, ROOT if root else "/")
         if differences := changes(resolved, {f"{n}-{p.evr}.{p.arch}" for n, p in installed.items()}):
-            msg = f"the build environment {what} does not have the packages resolved for it: "
+            msg = f"the build environment {what} doesn't have the packages resolved for it: "
             msg += ", ".join(differences)
             raise ContainerError(msg)
         process.run(["podman", "tag", unchecked, tag], capture=True)
@@ -546,8 +546,11 @@ def built_image(project: Project) -> str:
             if not _exists(tag):
                 _build_image(project, tag, args, files, root=True)
             return tag
-    except ProjectLockedError as e:
-        msg = f"{e}, and the build environment image must be built first: try again when it is done"
+    except ProjectLockedError:
+        msg = (
+            "another xcraft command is building or changing this project, so the build environment image can't be "
+            "built yet: run again once that command is done"
+        )
         raise ProjectLockedError(msg) from None
 
 

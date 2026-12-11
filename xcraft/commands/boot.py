@@ -41,7 +41,7 @@ def _check_edits(
     *, bios: bool, kernel_args: str | None, unattended: bool, answer: list[str] | None, fast: bool
 ) -> None:
     if bios and (kernel_args or unattended):
-        msg = "--kernel-args and --unattended edit the GRUB menu of the ISO: not with --bios"
+        msg = "--kernel-args and --unattended edit the GRUB menu of the ISO, so they can't be used with --bios"
         raise typer.BadParameter(msg)
     if answer and not unattended:
         msg = "--answer needs --unattended"
@@ -239,7 +239,10 @@ def boot(
     # but its disk: xcraft vm destroy deletes the directory
     ours = vm_dir.is_relative_to(project.state.resolve()) or (vm_dir / "session.json").exists()
     if not ours and vm_dir.is_dir() and any(path != disk for path in vm_dir.iterdir()):
-        msg = f"{vm_dir} has content xcraft did not make, which xcraft vm destroy would delete"
+        msg = (
+            f"{vm_dir} has no saved VM session, and other files than the disk {disk}, so it can't be the directory of "
+            "the VM: xcraft vm destroy deletes it whole. Give an empty --vm-dir"
+        )
         raise typer.BadParameter(msg, param_hint="--vm-dir")
     accel = accel or vm.default_accel(project.arch)
     _check_host(project.arch, accel, new_disk=not disk.exists(), bios=bios, disk_bus=disk_bus)

@@ -30,7 +30,7 @@ def should_accept_test_hosts_with_their_ports() -> None:
     assert ssh_host("ssh://root@127.0.0.1:2222") == Host("ssh://root@127.0.0.1:2222", "root@127.0.0.1", ["-p", "2222"])
     assert ssh_host("ssh://h") == Host("ssh://h", "h")
     for bad in ("-oProxyCommand=x", "ssh://-oProxyCommand=x", "ssh://-u@h", "ssh://h:port", "ssh://h/path", "ssh://"):
-        with pytest.raises(ValueError, match="not a host"):
+        with pytest.raises(ValueError, match="isn't a host"):
             ssh_host(bad)
 
 
@@ -79,7 +79,7 @@ def should_reject_inconsistent_host_options() -> None:
         (["--host", "h", "--final"], "--host, --vm and --upgrade are for the development builds of the given packages"),
         (["--upgrade"], "--upgrade needs --host or --vm"),
         (["--host", "h", "--baseurl", "http://x/"], "with --host or --vm, the hosts find the repository in"),
-        (["--host", "ssh://root@h:port"], "not a host: ssh://root@h:port, as ssh://[user@]host[:port]"),
+        (["--host", "ssh://root@h:port"], "ssh://root@h:port isn't a host: give it as ssh://[user@]host[:port]"),
     ]:
         code, output = xcraft("repo", "trivial", *args)
         assert code == 2, (args, output)

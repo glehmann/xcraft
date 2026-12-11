@@ -101,7 +101,7 @@ def should_refuse_to_change_the_builds_when_locked(project: Project) -> None:
     save_builds(project, BUILDS)
     project.frozen = True
     save_builds(project, load_builds(project))  # unchanged
-    with pytest.raises(RuntimeError, match=r"--locked forbids: .*-xen\.build = 2"):
+    with pytest.raises(RuntimeError, match=r"--locked forbids it: .*-xen\.build = 2"):
         save_builds(project, Builds(ids={"lib.c++": BUILDS.ids["lib.c++"]}))
     # but a reuse recorded before how it was, chosen, which means the same
     project.frozen = False

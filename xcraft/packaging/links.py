@@ -87,7 +87,10 @@ def show(project: Project) -> None:
 def check_none(project: Project, what: str) -> None:
     """Raise unless no package is linked to its source tree: `what` takes the packages as they are in git only."""
     if linked := links(project):
-        msg = f"{what} with packages linked to their source trees, {', '.join(linked)}: xcraft unlink first"
+        msg = (
+            f"packages are linked to their source trees, {', '.join(linked)}, so they can't be used for {what}: run "
+            "xcraft unlink first"
+        )
         raise LinkError(msg)
 
 
@@ -236,7 +239,7 @@ def spec_text(text: str) -> str:
         else:
             lines.append(line)
     if not replaced:
-        msg = "no %setup nor %autosetup in its %prep, to replace with the tree"
+        msg = "its %prep has no %setup nor %autosetup, so it can't be made to use the source tree"
         raise LinkError(msg)
     if not source:
         lines.insert(0, f"Source0: {ARCHIVE}")

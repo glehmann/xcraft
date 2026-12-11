@@ -109,7 +109,10 @@ def _token(challenge: str) -> str:
     """Return an anonymous token of the registry for the Bearer `challenge` of its answer to a request without one."""
     fields = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
     if not challenge.startswith("Bearer ") or "realm" not in fields:
-        msg = f"the registry asks for an authentication xcraft does not do: {challenge}"
+        msg = (
+            "the registry asks for an authentication that isn't supported, so the base image can't be downloaded "
+            f"from it: {challenge}"
+        )
         raise ImageError(msg)
     query = urllib.parse.urlencode({k: v for k, v in fields.items() if k in ("service", "scope")})
     with urllib.request.urlopen(f"{fields['realm']}?{query}", timeout=process.TIMEOUT) as response:  # noqa: S310, of the registry
@@ -145,7 +148,7 @@ def _checked(get: Get, digest: str, dest: Path) -> bool:
     if not get(digest, dest):
         return False
     if f"sha256:{sha256_of(dest)}" != digest:
-        msg = f"the blob {digest} of the base image has other contents"
+        msg = f"the blob {digest} of the base image has contents of another digest, so it can't be used"
         raise ImageError(msg)
     return True
 
@@ -206,7 +209,7 @@ def push_image(project: Project, storage: Remote) -> bool:
         registry = _from_registry(ref)
         with activity(f"getting the base image of {project.arch} from its registry"):
             if not (found := _manifests(ref, project.platform, registry, blobs)):
-                msg = f"the registry of {ref} does not have it"
+                msg = f"the registry of {ref} doesn't have this image for {project.platform}"
                 raise ImageError(msg)
             layers = _layers(blobs / f"{found[1].digest[7:]}.manifest")
             have = remote.existing(storage, [f"{PREFIX}/{d[7:]}" for d in layers])

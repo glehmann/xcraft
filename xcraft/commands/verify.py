@@ -106,7 +106,7 @@ def verify(
     if storage is None:
         console.print(
             f"[bold green]✓[/] removed {len(verifier.repair_caches(problems))} broken from the caches. "
-            "xcraft rebuilds or downloads them when needed."
+            "They are rebuilt or downloaded again when needed."
         )
         return
     with activity("repairing"):

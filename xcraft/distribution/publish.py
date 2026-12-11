@@ -373,7 +373,10 @@ def _built_all(
         ]
         if load_builds(platforms[0]) == recorded:
             return keys
-    msg = "the lock of the builds keeps changing, with the builds of each architecture"
+    msg = (
+        "the lock of the builds still changes after 3 rounds of the builds of all the architectures, so the keys of "
+        "the packages don't settle"
+    )
     raise RuntimeError(msg)
 
 
@@ -416,7 +419,10 @@ def check_checkout(project: Project, checkout: CheckoutState) -> None:
     what was made of it would get the keys of the new one.
     """
     if checkout != checkout_state(project):
-        msg = "the checkout changed while making the snapshot, which is of the one before: run again"
+        msg = (
+            "the checkout changed while the snapshot was made, so the snapshot is of the checkout before the change: "
+            "run again"
+        )
         raise BuildError(msg)
 
 

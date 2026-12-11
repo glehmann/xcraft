@@ -207,7 +207,10 @@ def fork_point(project: Project) -> Fork | None:
     name = named(project, branches)
     if name and name != project.config.main_branch:
         if name not in branches or name.startswith(_RELEASE_TAGS):
-            msg = f"no maintenance branch {name}, of {', '.join(project.config.maintenance_branches)}, fetched"
+            msg = (
+                f"{name} isn't a maintenance branch fetched, of {', '.join(project.config.maintenance_branches)}, so "
+                "the builds can't be numbered against it"
+            )
             raise BranchError(msg)
         forked = git(project, "merge-base", branches[name], *heads) or fork
         return Fork(forked, maintenance=True, branch=name)
@@ -222,7 +225,10 @@ def fork_point(project: Project) -> Fork | None:
         latest = [f for f in after if not any(f != g and _ancestor(project, f, g) for g in after)]
         if len(latest) > 1:
             names = ", ".join(sorted(min(maintained[f]) for f in latest))
-            msg = f"forking from several maintenance branches, {names}: number against one, with --maintenance"
+            msg = (
+                f"the checkout forks from several maintenance branches, {names}, so the one to number the builds "
+                "against is unknown: give it with --maintenance"
+            )
             raise BranchError(msg)
         forked = latest[0]
         refs = sorted(maintained[forked], key=lambda ref: (ref.startswith(_RELEASE_TAGS), ref))  # branches first

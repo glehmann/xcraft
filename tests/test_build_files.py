@@ -369,11 +369,11 @@ def should_only_empty_directories_xcraft_made(project: Project, tmp_path: Path) 
     mine = tmp_path / "mine"
     mine.mkdir()
     (mine / "notes.txt").write_text("precious")
-    with pytest.raises(RepoError, match="has content xcraft did not make: not emptying it"):
+    with pytest.raises(RepoError, match=r"isn't empty, and has no \.xcraft-output marker, so it isn't emptied"):
         fresh_dir(project, mine)
     assert (mine / "notes.txt").exists()
     project.state.mkdir()
-    with pytest.raises(RepoError, match="has content xcraft did not make"):
+    with pytest.raises(RepoError, match=r"has no \.xcraft-output marker"):
         fresh_dir(project, project.state / "../mine")  # in .xcraft/ by its name only
     for path in (tmp_path / "new", project.state / "repo"):  # new, or xcraft's
         fresh_dir(project, path)
@@ -383,7 +383,7 @@ def should_only_empty_directories_xcraft_made(project: Project, tmp_path: Path) 
     other = tmp_path / "mirror"  # a repository, like a mirror: not xcraft's without its marker
     (other / "repodata").mkdir(parents=True)
     (other / "foo.rpm").write_text("")
-    with pytest.raises(RepoError, match="has content xcraft did not make"):
+    with pytest.raises(RepoError, match=r"has no \.xcraft-output marker"):
         fresh_dir(project, other)
 
 
@@ -415,7 +415,7 @@ def should_reject_builds_unlike_what_the_spec_declares(project: Project, tmp_pat
     problems = (
         r"\+foo-extra; foo-1\.0-1\.0\.fix\.1\.x86_64 rather than 1\.0-1\.x86_64; foo without the requires bar >= 2"
     )
-    with pytest.raises(BuildError, match=f": {problems}: xcraft parses"):
+    with pytest.raises(BuildError, match=f"as parsed: {problems}, so the build fails"):
         check_made(project, "foo", tmp_path, suffix="")
     # the release suffix, %autorev, at the start of %dist, wherever the spec has it
     numbered = binary.model_copy(update={"evr": "1.0-1.xcpng", "provides": ["foo = 1.0-1.xcpng"]})

@@ -249,8 +249,8 @@ def _warn_unbumped(project: Project, names: list[str], ids: dict[str, BuildId]) 
             and release.changelog_changed(project, main_spec(project.package_dirs[name]))
         ):
             warn(
-                f"{name}: its changelog changed since {branches.fork_branch(project)}, but not its release, {evr}, "
-                "which the builds there have"
+                f"{name}: its changelog changed since {branches.fork_branch(project)}, but not its release, {evr}, so "
+                f"its builds would have the release of those of {branches.fork_branch(project)}, for other changes"
             )
             hint("bump it, once in the branch: ", f"xcraft bump {name}")
 
@@ -324,7 +324,10 @@ def planned(
                 found = pool.map(lambda name: _stored_build(project, name, keys[name]), names)
                 stored = {name for name, has in zip(names, found, strict=True) if has}
         except remote.RemoteError as e:
-            warn(f"remote storage unavailable: {escape(str(e))}")
+            warn(
+                "the builds of the remote storage can't be checked, so the missing builds are planned as local "
+                f"builds: {escape(str(e))}"
+            )
         to_build = [name for name in to_build if name not in stored]
     needed = reachable(project.planned_deps, {d for n in to_build for d in project.planned_deps[n]})
     return Plan(order, to_build, stored, stored if fetch == "all" else stored & needed)
@@ -815,7 +818,9 @@ class _Run:
         if edited := [
             n for n in sorted(reachable(project.deps, [name])) if buildkey.directory(project, n) != self.hashes[n]
         ]:
-            return self._failed(name, BuildError(f"{', '.join(edited)} changed since the builds started: build again"))
+            return self._failed(
+                name, BuildError(f"{', '.join(edited)} changed since the builds started, so they must be built again")
+            )
         if f"{name}/{self.keys[name]}" in self.prefetched:
             return self._fetched(name)
         return Result(name, "cached") if self._cached(name) else None  # nothing to show: only the counts
@@ -847,7 +852,7 @@ class _Run:
                 self.stored[build] = _stored_build(self.project, name, self.keys[name])
             return Result(name, "stored") if self.stored[build] else None
         except remote.RemoteError as e:
-            warn(f"remote storage unavailable, building locally: {escape(str(e))}")
+            warn(f"the remote storage is unavailable, so no more builds are fetched from it: {escape(str(e))}")
             self.use_remote = False
             return None
 
@@ -873,7 +878,7 @@ class _Run:
         arch, main = self.project.arch, self.project.config.main_branch
         found = f"no build for {arch} in the remote storage" if self.use_remote else f"not built for {arch}"
         why = (
-            f"It reuses a build of {main}, which xcraft never rebuilds."
+            f"It reuses a build of {main}, and a reused build is never rebuilt."
             if self.build_missing
             else "This command does not build."
         )
@@ -893,7 +898,10 @@ class _Run:
                 if not cached_build(project, dep, key).exists() and fetch_build(project, dep, key):
                     self.results[dep] = self._fetched(dep)
         except remote.RemoteError as e:
-            warn(f"remote storage unavailable: {escape(str(e))}")
+            warn(
+                "the remote storage is unavailable, so the builds of the remaining dependencies aren't fetched: "
+                f"{escape(str(e))}"
+            )
 
     def _unfetched(self, name: str) -> Result | None:
         """Return the failure of `name` when builds it needs, noted in the remote storage, were not fetched, see
@@ -962,7 +970,9 @@ class _Run:
             except ContainerError as e:
                 # those it asked for before failing, maybe for one of ours not among its dependencies
                 if (tree / "buildrequires.txt").exists() and record_dynamic(project, name, tree):
-                    msg = f"{e}. Its new dynamic BuildRequires are now in the lock; rebuilding it once they are built."
+                    msg = (
+                        f"{e}. Its new dynamic BuildRequires are now in the lock, so it is rebuilt once they are built."
+                    )
                     raise BuildRootChangedError(msg) from None
                 raise
             with for_package(name, self.tag):
@@ -1019,7 +1029,10 @@ class _Run:
             if usable_build(project, name, key) or (self.use_remote and fetch_build(project, name, key)):
                 return key
         except remote.RemoteError as e:
-            warn(f"remote storage unavailable: {escape(str(e))}")
+            warn(
+                "the remote storage is unavailable, so the build of the main branch isn't fetched to be reused: "
+                f"{escape(str(e))}"
+            )
         return None
 
     def _accepted(self, name: str, key: str, forked: str) -> bool:
@@ -1071,7 +1084,10 @@ class _Run:
         try:
             found = checks.differences(project, name, key, forked)
         except (OSError, RuntimeError, ValueError) as e:  # built all the same, only not reused
-            warn(f"{name}: not compared to its build {release_suffix(forked)}: {escape(str(e))}")
+            warn(
+                f"{name}: its build {release_suffix(forked)} can't be compared to the new one, so it isn't reused: "
+                f"{escape(str(e))}"
+            )
             return None
         if found:
             log.debug("%s: not the same as its build %s: %s", name, release_suffix(forked), found[0])
@@ -1090,15 +1106,21 @@ class _Run:
         """
         project, keys, suffix = self.project, self.keys, release_suffix(key)
         if keys[name] != key:
-            msg = "its dependencies changed during its build, like a reused build; rebuilding it with its new key"
+            msg = (
+                "its dependencies changed during its build, like one reusing an earlier build, so it is rebuilt with "
+                "its new key"
+            )
             raise BuildRootChangedError(msg)
         if record_build(project, name, tree, suffix=suffix):
             keys = cache_keys(project, self.autorev, self.hashes)  # covering what the build recorded
             if release_suffix(keys[name]) != suffix:
-                msg = "its dynamic BuildRequires, now in the lock, change its build number; rebuilding it"
+                msg = "its dynamic BuildRequires, now in the lock, change its build number, so it is rebuilt"
                 raise BuildRootChangedError(msg)
         if buildkey.directory(project, name) != self.hashes[name]:  # those of its key, staged
-            msg = f"{project.package_dirs[name].relative_to(project.root)} changed during the build, build it again"
+            msg = (
+                f"{project.package_dirs[name].relative_to(project.root)} changed during the build, so it must be built "
+                "again"
+            )
             raise BuildError(msg)
         return keys
 

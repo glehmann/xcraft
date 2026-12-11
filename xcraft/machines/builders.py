@@ -148,7 +148,7 @@ def check(host: Host) -> None:
         msg = f"the builder {host.name} lacks {', '.join(missing)}: install them there, or run xcraft doctor --fix"
         raise BuilderError(msg)
     if "false" in found:
-        msg = f"podman of the builder {host.name} runs as root, while xcraft runs it rootless: build as another user"
+        msg = f"podman of the builder {host.name} runs as root, but it must run rootless: build as another user"
         raise BuilderError(msg)
     if "failing" in found:
         msg = f"podman of the builder {host.name} does not work rootless: run xcraft doctor --fix"

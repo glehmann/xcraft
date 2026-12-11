@@ -113,6 +113,10 @@ def import_(
             for head, commit in heads.items():
                 console.print(f"[bold]{name}[/]: import/{name}/{head} at {commit[:12]}")
             for filename in missing:
-                where = "or git LFS" if shutil.which("git-lfs") else "and git-lfs is missing"
-                warn(f"{name}: {filename} is not in the source cache, the remote storage, {where}")
+                lfs = shutil.which("git-lfs")
+                warn(
+                    f"{name}: {filename} is neither in the source cache, nor in the remote storage"
+                    f"{', nor in git LFS' if lfs else ''}, so the builds of the import can't get it"
+                    f"{'' if lfs else ': install git-lfs, to fetch it from git LFS'}"
+                )
     console.print(f"merge them into the project with [{COMMAND}]git merge import/<pkg>/<branch>[/]")

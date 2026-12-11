@@ -58,10 +58,10 @@ class BuildId(BaseModel):
     @model_validator(mode="after")
     def _numbered(self) -> BuildId:
         if not self.number and not self.sub:
-            msg = "number 0 (+b0) is only for a maintenance build, as 0.<sub>"
+            msg = "the build number 0 (+b0) is only for a maintenance build, numbered 0.<sub>"
             raise ValueError(msg)
         if self.reused and not self.accepts:
-            msg = "reused requires accepts, the current build key accepted for reuse"
+            msg = "a reused build needs accepts, the current build key accepted for the reuse"
             raise ValueError(msg)
         if self.accepts and not self.reused:
             self.reused = "manual"  # the safe side, for those of before it was recorded
@@ -243,7 +243,7 @@ def save_builds(project: Project, builds: Builds) -> None:
         return
     if project.frozen:
         differences = changes(*({line for line in t.splitlines() if line and line[0] != "#"} for t in (current, text)))
-        msg = f"the lock of the builds would change, which --locked forbids: {', '.join(differences)}"
+        msg = f"the lock of the builds would change, but --locked forbids it: {', '.join(differences)}"
         raise RuntimeError(msg)
     project.write(path, text)
 

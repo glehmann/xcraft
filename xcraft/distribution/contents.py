@@ -204,7 +204,7 @@ def published(project: Project, storage: remote.Remote, stage: str, snapshot: st
         msg = f"no {FILE} in {storage.url}/{tree}: not published, untrusted, or published before xcraft contents"
         raise RuntimeError(msg)
     if not remote.download(storage, f"{tree}/{FILE}", work / FILE) or sha256_of(work / FILE) != manifest[FILE]:
-        msg = f"{storage.url}/{tree}/{FILE} is not the one of its manifest"
+        msg = f"{storage.url}/{tree}/{FILE} doesn't match its manifest"
         raise RuntimeError(msg)
     arches = Published.model_validate_json((work / FILE).read_text()).arches
     if project.arch not in arches:

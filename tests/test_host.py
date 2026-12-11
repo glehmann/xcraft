@@ -41,7 +41,7 @@ def should_fix_the_emulation_flags_needed_to_run_the_build_roots(binfmt: Path) -
     assert host.emulation_problem("aarch64") == "the emulator of aarch64 is not registered in binfmt_misc"
     (proc / "qemu-aarch64").write_text("enabled\ninterpreter /usr/bin/qemu-aarch64-static\nflags: C\noffset 0\n")
     assert host.emulation_problem("aarch64") == (
-        "the emulation of aarch64 cannot run the binaries of a build root, qemu-aarch64 having no F flag"
+        "qemu-aarch64 has no F flag in binfmt_misc, so the emulation of aarch64 can't run the binaries of a build root"
     )
 
     # over the file of the distribution, registered by systemd-binfmt
@@ -78,7 +78,9 @@ def should_register_the_emulator_when_the_distribution_does_not(binfmt: Path) ->
     ]
     # and nothing to register without the emulator
     (binfmt / "bin/qemu-aarch64-static").unlink()
-    assert host.emulation_problem("aarch64").startswith("no emulation of aarch64, to build for it: install")
+    assert host.emulation_problem("aarch64").startswith(
+        "aarch64 isn't emulated, so its packages can't be built: install"
+    )
     assert host.emulation_fix("aarch64") == []
 
 

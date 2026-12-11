@@ -302,12 +302,12 @@ def credentials(name: str) -> Credentials | None:
 def _client(storage: Remote, action: str, given: Credentials | None = None) -> S3Client:
     """Return the S3 client of `storage`, to `action`, with the `given` credentials, or else its own."""
     if not (storage.s3_endpoint and storage.bucket):
-        msg = f"cannot {action}: the storage needs its s3_endpoint and bucket, in xcraft.toml"
+        msg = f"the storage has no s3_endpoint or bucket in xcraft.toml, so it's impossible to {action}"
         raise RemoteError(msg)
     if not (found := given or credentials(storage.credentials_name)):
         msg = (
-            f"cannot {action} in {storage.bucket}: no S3 credentials '{storage.credentials_name}': run xcraft login, "
-            "or set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY"
+            f"the S3 credentials '{storage.credentials_name}' are missing, so it's impossible to {action} in "
+            f"{storage.bucket}: run xcraft login, or set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY"
         )
         raise RemoteError(msg)
     return _s3(storage.s3_endpoint, storage.region, found.key, found.secret, found.token)
@@ -426,9 +426,9 @@ def transfer(
                     if e.response.get("Error", {}).get("Code") != "PreconditionFailed":
                         raise
                     msg = (
-                        f"cannot copy {source.path} from {source.storage.bucket} to {storage.bucket}: the S3 service "
-                        f"of {storage.s3_endpoint} has other contents for it than {source.storage.s3_endpoint}, not "
-                        "the same service"
+                        f"the ETag of {source.path} read from {source.storage.s3_endpoint} doesn't match at "
+                        f"{storage.s3_endpoint}, so it can't be copied from {source.storage.bucket} to "
+                        f"{storage.bucket}"
                     )
                     raise RemoteError(msg) from e
             return dest
@@ -589,7 +589,7 @@ def named_storage(project: Project, name: StorageName, *, write: bool = True, re
             raise RemoteError(msg)
         if embargoed is None and not remove:
             msg = (
-                f"nothing goes to the {name} remote storage without knowing whether the checkout is under embargo: "
+                f"whether the checkout is under embargo is unknown, so nothing can go to the {name} remote storage: "
                 f"fetch {project.config.main_branch}, and the history since the checkout forked from it"
             )
             raise RemoteError(msg)

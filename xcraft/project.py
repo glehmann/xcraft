@@ -609,7 +609,7 @@ class Project:
             try:
                 fcntl.flock(_users[self.root], fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                msg = "other xcraft commands use this project"
+                msg = "other xcraft commands use this project, so it can't be held alone: run again once they are done"
                 raise ProjectLockedError(msg) from None
             try:
                 yield
@@ -644,7 +644,10 @@ class Project:
             try:
                 fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                msg = "another xcraft command is building or changing this project"
+                msg = (
+                    "another xcraft command is building or changing this project, so this command can't change it: run "
+                    "again once the other is done"
+                )
                 raise ProjectLockedError(msg) from None
             _held.add(self.root)
             try:

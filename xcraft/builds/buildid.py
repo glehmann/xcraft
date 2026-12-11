@@ -120,7 +120,7 @@ def _check_parents(project: Project, ids: dict[str, BuildId]) -> None:
     if not head or not (owner := branches.owner(project, head)):
         return
     if not (parents := (branches.git(project, "rev-parse", "HEAD^@") or "").split()):
-        warn("the build IDs are not checked against the previous commit, which is not fetched")
+        warn("the previous commit isn't fetched, so the build IDs can't be checked against it")
         return
     main = project.config.main_branch
     previous = _at(project, parents[0])
@@ -129,7 +129,7 @@ def _check_parents(project: Project, ids: dict[str, BuildId]) -> None:
         name for name, i in ids.items() if any(_given_again(i, p.get(name)) for p in (previous, *merged))
     ):
         msg = (
-            f"build numbers given again to other builds, since the previous commits: {', '.join(reused)}; "
+            f"the build numbers of {', '.join(reused)} are given again to other builds since the previous commits: "
             "xcraft build --ids numbers them again, to commit"
         )
         raise BuildIdError(msg)
@@ -141,8 +141,8 @@ def _check_parents(project: Project, ids: dict[str, BuildId]) -> None:
         )
     ):
         msg = (
-            f"maintenance build numbers on {owner} not from the maintenance branches it merges: {', '.join(unmerged)}; "
-            "merge them with a merge commit, rather than a fast-forward or a squash, and fetch them"
+            f"the maintenance build numbers of {', '.join(unmerged)} on {owner} don't come from the maintenance "
+            "branches it merges: merge them with a merge commit, rather than a fast-forward or a squash, and fetch them"
         )
         raise BuildIdError(msg)
 
@@ -167,14 +167,15 @@ def update(
     if lowered := sorted(n for n in changed if n in ids and (f := forked.get(n)) and _newer(f.evr, ids[n].evr)):
         evrs = ", ".join(f"{n} {forked[n].evr} to {ids[n].evr}" for n in lowered)
         msg = (
-            f"the epoch-version-release goes down, from that of {project.config.main_branch}: {evrs}; its builds could "
-            "get the numbers of earlier ones, and the hosts would not upgrade to them: raise the epoch, or the release"
+            f"the epoch-version-release of packages goes down from that of {project.config.main_branch}: {evrs}, so "
+            "their builds could get the numbers of earlier ones, and the hosts wouldn't upgrade to them: raise the "
+            "epoch, or the release"
         )
         raise BuildIdError(msg)
     if project.frozen:
         _check_parents(project, current)  # first: compute() numbers those it refuses again
         if changed:
-            msg = f"the build IDs would change, which --locked forbids: {', '.join(changed)}"
+            msg = f"the build IDs would change, but --locked forbids it: {', '.join(changed)}"
             raise BuildIdError(msg)
     if changed:
         with project.exclusive():

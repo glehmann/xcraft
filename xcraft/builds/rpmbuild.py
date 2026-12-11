@@ -84,7 +84,7 @@ def prepare_tree(project: Project, name: str, expected: str | None = None) -> Pa
 
     staged = links.directory_hash(hash_dir(pkg_dir, project.root, stage), source_tree)
     if expected is not None and staged != expected:
-        msg = f"{pkg_dir.relative_to(project.root)} changed since the builds started, build it again"
+        msg = f"{pkg_dir.relative_to(project.root)} changed since the builds started, so it must be built again"
         raise BuildError(msg)
     if source_tree:
         manifest.pop(_replaced_archive(project, name), None)

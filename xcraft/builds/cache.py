@@ -185,7 +185,7 @@ def remove_unusable_builds(project: Project, name: str, key: str) -> None:
         try:
             build_packages(build)
         except BuildError as e:
-            warn(f"{escape(str(e))}: removed, to fetch or build it again")
+            warn(f"{escape(str(e))}, so the build is removed, to be fetched or built again")
             shutil.rmtree(build)
 
 
@@ -210,7 +210,7 @@ def check_signed_build(project: Project, name: str, key: str, signer: Signer) ->
     try:
         packages = build_packages(build := signed_build_dir(project, signer.key, name, key))
     except BuildError as e:
-        msg = f"{e}: xcraft build replaces it"
+        msg = f"{e}, so it can't be used: xcraft build replaces it"
         raise BuildError(msg) from None
     rpms = [p for p in packages if p.endswith(".rpm")]
     check_signatures(project, build, rpms, what="packages of ours", public_key=signer.public_key())

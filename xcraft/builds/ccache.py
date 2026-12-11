@@ -55,7 +55,10 @@ def remote_path(project: Project, name: str) -> str:
     without a release.
     """
     if not (release := project.config.publish.release):
-        msg = "no release, which the compiler caches of the remote storage are by: see [publish] in xcraft.toml"
+        msg = (
+            "the project has no release, so the compiler caches of the remote storage, stored by release, can't be "
+            "found: see [publish] in xcraft.toml"
+        )
         raise RuntimeError(msg)
     return f"{remote.CCACHE}/{release}/{project.arch}/{name}"
 
@@ -175,4 +178,7 @@ def fetch_missing(project: Project, name: str) -> None:
     try:
         fetch(project, name)
     except (remote.RemoteError, OSError) as e:
-        warn(f"no compiler cache from the remote storage: {escape(str(e))}")
+        warn(
+            "the compiler cache can't be fetched from the remote storage, so the build starts without it: "
+            f"{escape(str(e))}"
+        )

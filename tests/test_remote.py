@@ -111,7 +111,7 @@ def should_fetch_pushed_isos_without_preparing_the_checkout(root: Path, tmp_path
     config.write_text(text)
     # its signature checked with the public key of the storage trusting it: not when damaged
     (tree / SIGNATURE).write_text("damaged")
-    with pytest.raises(RuntimeError, match="without a valid signature"):
+    with pytest.raises(RuntimeError, match="has no valid signature by"):
         checkout_iso(project, signer=Signer("0" * 40), published=True)
     assert not (project.state / "publish").exists()
     assert not (project.state / "cache/builds").exists()
@@ -594,13 +594,13 @@ def should_tell_the_trees_without_a_manifest(root: Path, tmp_path: Path, build_s
         return [f"{p.path}: {p.why.split(':')[0]}" for p in verify.remote_problems(storage, planned)]
 
     assert told() == [
-        f"{build}: no manifest",
-        f"{iso}: no manifest",
-        f"{signed}: no repodata/repomd.xml",
-        f"{copy}: no repodata/repomd.xml",
+        f"{build}: it has no manifest",
+        f"{iso}: it has no manifest",
+        f"{signed}: repodata/repomd.xml is lost, so its packages can't be checked",
+        f"{copy}: repodata/repomd.xml is lost, so its packages can't be checked",
     ]
-    assert f"{snapshot}: no manifest" in told(published=True)
-    assert told([build]) == [f"{build}: no manifest"]
+    assert f"{snapshot}: it has no manifest" in told(published=True)
+    assert told([build]) == [f"{build}: it has no manifest"]
     # a part of one is not one
     with pytest.raises(RuntimeError, match="nothing to check under"):
         told([inside])
@@ -793,7 +793,7 @@ def should_pull_the_base_image_from_the_storage_once_its_registry_dropped_it(roo
         subprocess.run(["podman", "rmi", "-f", image], check=True, capture_output=True)
         shutil.rmtree(project.state / "cache/base")
         remote.upload(storage, layer, tmp_path / "other")
-        with pytest.raises(image_copy.ImageError, match="has other contents"):
+        with pytest.raises(image_copy.ImageError, match="has contents of another digest"):
             container.base_image(Project.find())
     finally:
         subprocess.run(["podman", "rmi", "-f", manifest["config"]["digest"][7:]], check=False, capture_output=True)
@@ -1333,7 +1333,7 @@ def should_keep_from_the_public_storages_what_has_commits_under_embargo(
 
     under = "on an embargo branch, nothing goes to the main remote storage. Use --to private."
     unknown = (
-        "nothing goes to the main remote storage without knowing whether the checkout is under embargo: fetch master"
+        "whether the checkout is under embargo is unknown, so nothing can go to the main remote storage: fetch master"
     )
     git(root, "checkout", "-qb", "embargo/xsa-123")
     # whatever the builds are numbered against
@@ -1576,7 +1576,7 @@ def should_fetch_resolutions_rather_than_resolving_again(root: Path, monkeypatch
     (tampered := root / "tampered.json").write_text("{}")
     storage, tree = remote.storages(project)[0], resolution.remote_tree(added)
     remote.upload(storage, f"{trees.read_tree(storage, tree)[0]}/{added.name}", tampered)
-    assert "no resolutions from the remote storage" in new_checkout()
+    assert "the resolutions of the remote storage can't be loaded" in new_checkout()
     assert log.exists()
     assert sorted(resolved.rglob("*.json")) == caches
 
@@ -1995,7 +1995,10 @@ def should_build_locally_when_the_storage_is_unavailable(root: Path) -> None:
     (root / "xcraft.toml").write_text(REMOTE.replace(str(WEB_PORT), str(port)))
     code, output = xcraft("build", "trivial")
     assert code == 0, output
-    assert f"remote storage unavailable, building locally: http://xcraft-dev.web.garage.localhost:{port}/" in output
+    assert (
+        f"the remote storage is unavailable, so no more builds are fetched from it: http://xcraft-dev.web.garage.localhost:{port}/"
+        in output
+    )
     assert output.splitlines()[-1] == "1 built"
 
 
@@ -2009,7 +2012,10 @@ def should_refuse_to_push_without_credentials(root: Path, monkeypatch: pytest.Mo
     assert code == 1
     # the operation, and where credentials come from, in the box of the error, wrapped
     message = " ".join(re.sub("[│╭╮╰╯─]", " ", output).split())
-    assert re.search(r"cannot write \d+ files in xcraft: no S3 credentials 'http://localhost:\d+'", message), message
+    assert re.search(
+        r"the S3 credentials 'http://localhost:\d+' are missing, so it's impossible to write \d+ files in xcraft",
+        message,
+    ), message
     assert "run xcraft login" in message
 
 
@@ -2565,7 +2571,7 @@ def should_copy_server_side_only_from_the_storages_of_the_same_s3_service(
         threading.Thread(target=server.serve_forever, daemon=True).start()
         other = dev.model_copy(update={"s3_endpoint": f"http://localhost:{server.server_port}"})
         try:
-            with pytest.raises(remote.RemoteError, match="has other contents for it"):
+            with pytest.raises(remote.RemoteError, match="doesn't match at"):
                 remote.transfer(other, {f"{path}-{n}": remote.Located(main, path) for n in range(2)})
         finally:
             server.shutdown()
