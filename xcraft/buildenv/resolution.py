@@ -806,7 +806,6 @@ def _record(project: Project, repin: frozenset[str] = frozenset()) -> None:
     found for the packages of the project only.
     """
     platforms = project.all_platforms()
-    drop_gone(project)
 
     def record(recorded: Lock, lock: Lock) -> None:
         lock.image, lock.root, lock.binaries, lock.runtime, lock.iso, lock.sign, lock.lint, lock.unsigned = (
@@ -852,6 +851,10 @@ def _prepare(project: Project, repinned: frozenset[str], *, roots: bool) -> None
     # pinned, for the images to be built: the one of the host parses the specs, which the build roots need
     _saved(project, lambda recorded, lock: _record_images(images, recorded, lock, repinned))
     if roots:
+        # once the image of the host is pinned, which parses the specs, and before resolving the build roots, which
+        # need what the builds of the conflicts recorded, which it restores
+        drop_gone(project)
+        project.refresh()
         for platform in project.all_platforms():
             _locking(platform, _image)
         _roots_together(project.all_platforms())

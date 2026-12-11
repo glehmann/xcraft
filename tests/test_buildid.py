@@ -16,7 +16,7 @@ import pytest
 
 from tests import ARCH, TOML, commit_base, config, edit, git, needs_toyrun, ours, streams, write_spec, xcraft
 from xcraft import branches
-from xcraft.buildenv import container
+from xcraft.buildenv import container, resolution
 from xcraft.buildenv.buildlock import BuildId, builds_path, drop_gone, load_builds, save_builds
 from xcraft.buildenv.lock import Lock, load_lock, save_lock
 from xcraft.builds import buildid, buildkey, checks, devbuilds, scheduler
@@ -25,7 +25,10 @@ from xcraft.distribution.iso import checkout_iso, dev_suffixes, iso_key, iso_nam
 from xcraft.project import Project
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
+
+    from xcraft.buildenv.resolution import Resolved
 
 
 def should_give_the_same_build_ids_on_all_architectures(root: Path) -> None:
@@ -939,7 +942,9 @@ def should_reuse_the_builds_built_against_a_changed_package_of_ours(root: Path) 
     assert "reuses" not in output
 
 
-def should_take_the_records_of_the_builds_of_the_main_branch_lost_with_a_merge_conflict(root: Path) -> None:
+def should_take_the_records_of_the_builds_of_the_main_branch_lost_with_a_merge_conflict(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     needs_toyrun(root)  # which trivial's build records
     assert xcraft("build")[0] == 0  # the builds of the main branch
     commit_base(root)
@@ -954,10 +959,26 @@ def should_take_the_records_of_the_builds_of_the_main_branch_lost_with_a_merge_c
     text = path.read_text()
     block = "".join(f"{line}\n" for line in text.splitlines() if line.startswith("trivial."))
     path.write_text(text.replace(block, f"<<<<<<< ours\n{block}=======\n{block}>>>>>>> theirs\n"))
+    roots, run = [], resolution._run
+
+    def counted(
+        project: Project, data: dict[str, object], *, show: str, rpms: Sequence[Path] = (), quiet: bool = False
+    ) -> Resolved:
+        if "runtime" in data:
+            roots.append(project.arch)
+        return run(project, data, show=show, rpms=rpms, quiet=quiet)
+
+    monkeypatch.setattr(resolution, "_run", counted)
     code, output = xcraft("build", "--ids")
     assert code == 0, output
     # numbered as on the main branch, whose build it has, with what it recorded
     assert path.read_text() == text
+    # with what it recorded from the start: the build roots are those of the main branch, not resolved again
+    assert roots == []
+    # and from no lock: the records are rendered with the specs, which the image of the host pinned first parses
+    (root / "xcraft.lock").unlink()
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
 
 
 def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path, caplog: pytest.LogCaptureFixture) -> None:
