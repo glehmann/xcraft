@@ -195,23 +195,46 @@ def fetch_sources(project: Project, name: str, manifest: dict[str, str] | None =
     ]
 
 
-def stored_sources(project: Project, storage: Remote, packages: list[str] | None) -> dict[tuple[str, str], bool]:
+def _fetchable(project: Project, packages: Iterable[str]) -> set[tuple[str, str]]:
+    """Return the archives of `packages` that a URL of their spec serves, for the builds to download them, by file name
+    and SHA-256: not those of the packages the specs exclude for the architecture, which are not parsed.
+    """
+    return {
+        archive
+        for name in packages
+        if name in project.parsed
+        for archive in package_archives(project, [name])
+        if _urls(project.parsed[name].sources, archive[0])
+    }
+
+
+def stored_sources(
+    project: Project, storage: Remote, packages: list[str] | None, *, unfetchable: bool = False
+) -> dict[tuple[str, str], bool]:
     """Return whether `storage` has each archive of `packages`, all by default, by file name and SHA-256, sorted by
     path.
+
+    With `unfetchable`, only the archives no URL of their spec serves, which the builds could not download: the others
+    are downloaded, which checks their URLs. The private storage gets them all, as an embargo may use URLs not public
+    yet.
     """
+    names = packages or list(project.package_dirs)
+    skipped = _fetchable(project, names) if unfetchable and not storage.private else set()
     archives = {
-        source_path(*archive): archive for archive in package_archives(project, packages or project.package_dirs)
+        source_path(*archive): archive for archive in package_archives(project, names) if archive not in skipped
     }
     with activity("checking the remote storage"):
         present = remote.existing(storage, list(archives))
     return {archive: path in present for path, archive in sorted(archives.items())}
 
 
-def push_sources(project: Project, storage: Remote, packages: list[str] | None) -> list[str]:
+def push_sources(
+    project: Project, storage: Remote, packages: list[str] | None, *, unfetchable: bool = False
+) -> list[str]:
     """Upload the cached archives of `packages`, all by default, which `storage` misses, and return those missing from
-    the source cache.
+    the source cache. With `unfetchable`, only those the builds could not download, see stored_sources().
     """
-    stored = stored_sources(project, storage, packages)
+    stored = stored_sources(project, storage, packages, unfetchable=unfetchable)
     absent = [archive for archive, here in stored.items() if not here and not has_cached_source(project, *archive)]
     missing = [archive for archive, here in stored.items() if not here and archive not in absent]
     for filename, digest in missing:

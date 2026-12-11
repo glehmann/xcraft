@@ -210,6 +210,29 @@ def should_check_the_downloaded_source_archives(root: Path, tmp_path: Path) -> N
         prepare_tree(Project.find(), "trivial")
 
 
+def should_push_only_the_source_archives_no_url_serves_when_asked(root: Path, tmp_path: Path) -> None:
+    fetched, made = (tmp_path / f"{name}-{secrets.token_hex(4)}.tar.gz" for name in ("fetched", "made"))
+    for path in (fetched, made):
+        path.write_text(path.name)
+        cache_source(Project.find().source_cache, path)
+    write_manifest(root / "base/trivial/sources", {path.name: sha256_of(path) for path in (fetched, made)})
+    spec = root / "base/trivial/trivial.spec"
+    sources = f"Source0: file://{fetched}\nSource1: {made.name}"
+    spec.write_text(spec.read_text().replace("BuildArch: noarch", f"BuildArch: noarch\n{sources}"))
+    assert xcraft("push", "sources", "--check", "--unfetchable") == (
+        1,
+        f"✗ {made.name} is not in the remote storage\n0 archives in the remote storage, 1 missing\n",
+    )
+    code, output = xcraft("push", "sources", "--unfetchable")
+    assert code == 0, output
+    assert output.endswith("1 pushed, 0 already in the remote storage\n"), output
+    assert xcraft("push", "sources", "--check", "--unfetchable") == (0, "1 archives in the remote storage, 0 missing\n")
+    # the builds download the other one from its URL
+    code, output = xcraft("push", "sources", "--check")
+    assert code == 1
+    assert f"✗ {fetched.name} is not in the remote storage" in output
+
+
 def should_download_source_archives_from_the_urls_of_the_spec_and_report_those_failing(
     root: Path, tmp_path: Path
 ) -> None:

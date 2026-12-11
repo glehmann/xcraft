@@ -108,6 +108,15 @@ def sources(
         bool,
         typer.Option("--check", help="Only check that the remote storage has them all, failing otherwise, for CI."),
     ] = False,
+    unfetchable: Annotated[
+        bool,
+        typer.Option(
+            "--unfetchable",
+            help="Only the archives no URL of their spec serves, which the builds could not download: the others are "
+            "downloaded, which checks their URLs. All of them to the private remote storage, as an embargo may use "
+            "URLs not public yet.",
+        ),
+    ] = False,
     arch: Arch = None,
     to: To = "dev",
     _maintenance: Maintenance = None,
@@ -117,7 +126,7 @@ def sources(
     """
     project = unprepared_project(packages, arch=arch)
     if check:
-        stored = stored_sources(project, remote_storage(project, to, write=False), packages)
+        stored = stored_sources(project, remote_storage(project, to, write=False), packages, unfetchable=unfetchable)
         missing = [filename for (filename, _), here in stored.items() if not here]
         for filename in missing:
             console.print(f"[red]✗[/] {filename} is not in the remote storage")
@@ -126,7 +135,7 @@ def sources(
             raise typer.Exit(1)
         return
     copy_to_private(project, storage := remote_storage(project, to), packages, builds=False)
-    if missing := push_sources(project, storage, packages):
+    if missing := push_sources(project, storage, packages, unfetchable=unfetchable):
         msg = f"not in the source cache: {', '.join(missing)}"
         raise RuntimeError(msg)
 
