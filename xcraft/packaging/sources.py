@@ -211,8 +211,8 @@ def _fetchable(project: Project, packages: Iterable[str]) -> set[tuple[str, str]
 def stored_sources(
     project: Project, storage: Remote, packages: list[str] | None, *, unfetchable: bool = False
 ) -> dict[tuple[str, str], bool]:
-    """Return whether `storage` has each archive of `packages`, all by default, by file name and SHA-256, sorted by
-    path.
+    """Return whether `storage`, or the main one, has each archive of `packages`, all by default, by file name and
+    SHA-256, sorted by path. All the builds read the main storage, so the others need not have what it has.
 
     With `unfetchable`, only the archives no URL of their spec serves, which the builds could not download: the others
     are downloaded, which checks their URLs. The private storage gets them all, as an embargo may use URLs not public
@@ -223,8 +223,10 @@ def stored_sources(
     archives = {
         source_path(*archive): archive for archive in package_archives(project, names) if archive not in skipped
     }
+    main = project.config.remote.get("main")
     with activity("checking the remote storage"):
-        present = remote.existing(storage, list(archives))
+        present = remote.existing(main, list(archives)) if main and main.bucket != storage.bucket else set()
+        present |= remote.existing(storage, [path for path in archives if path not in present])
     return {archive: path in present for path, archive in sorted(archives.items())}
 
 

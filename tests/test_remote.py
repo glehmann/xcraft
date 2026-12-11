@@ -233,6 +233,19 @@ def should_push_only_the_source_archives_no_url_serves_when_asked(root: Path, tm
     assert f"✗ {fetched.name} is not in the remote storage" in output
 
 
+def should_not_push_the_source_archives_the_main_storage_has(root: Path, tmp_path: Path) -> None:
+    archive = tmp_path / f"trivial-{secrets.token_hex(4)}.tar.gz"
+    archive.write_text(archive.name)
+    cache_source(Project.find().source_cache, archive)
+    write_manifest(root / "base/trivial/sources", {archive.name: sha256_of(archive)})
+    code, output = xcraft("push", "sources", "--to", "main")
+    assert code == 0, output
+    assert xcraft("push", "sources", "--check") == (0, "1 archives in the remote storage, 0 missing\n")
+    code, output = xcraft("push", "sources")
+    assert code == 0, output
+    assert output.endswith("0 pushed, 1 already in the remote storage\n"), output
+
+
 def should_download_source_archives_from_the_urls_of_the_spec_and_report_those_failing(
     root: Path, tmp_path: Path
 ) -> None:

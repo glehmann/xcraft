@@ -39,7 +39,9 @@ of `trusted_keys`, or the command's own.
   the storage, or else from the source of the spec whose URL has the name of the archive, and checks it against the
   manifest. So anyone can push sources: a bad archive cannot match the sha256 of the manifest, which is in git.
   `xcraft import` does not push, but caches the archives of git LFS the storage does not have: with
-  `xcraft push sources`, the developer shares the archives with their change, and
+  `xcraft push sources`, the developer shares the archives with their change, but not those the main bucket has,
+  which all the builds read. With `--unfetchable`, it also leaves out the archives a URL of the spec serves, for CI
+  to download them, which checks the URL. Then
   CI runs `xcraft fetch sources` to fetch and verify sources, then `xcraft push --to main` to upload the cached files to the main
   bucket. Push never fetches missing sources: it fails if an archive to upload is absent from the local cache.
   `xcraft push sources --to main --check` checks the main bucket and needs no credentials.
