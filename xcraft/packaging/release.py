@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
+import tempfile
+from datetime import datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 from rpm_version import evr_compare
 
@@ -14,8 +17,8 @@ from xcraft.packaging.specs import load_packages, main_spec
 from xcraft.project import write_atomically
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from datetime import date
-    from pathlib import Path
 
     from xcraft.packages import Package
     from xcraft.project import Project
@@ -101,6 +104,11 @@ def changelog_changed(project: Project, spec: Path) -> bool:
     return not now or forked[was.end() :].rstrip() != text[now.end() :].rstrip()  # git() strips its output
 
 
+def latest_entry(spec: str) -> str:
+    """Return the latest changelog entry of `spec`, stripped, empty without one."""
+    return cut.entries[0].strip() if (cut := _cut(spec)) and cut.entries else ""
+
+
 def author(project: Project) -> str:
     """Return the git user of the project, the author of its changelog entries: ``name <email>``."""
     name, email = (process.git("-C", str(project.root), "config", key) for key in ("user.name", "user.email"))
@@ -117,6 +125,194 @@ def add_changelog_entry(spec: str, *, evr: str, author: str, message: str, day: 
     if not (m := _CHANGELOG_RE.search(spec)):
         return f"{spec.rstrip()}\n\n%changelog\n{entry}"
     return f"{spec[: m.end()]}{entry}\n{spec[m.end() :]}"
+
+
+class _Spec(NamedTuple):
+    """A spec cut at its %changelog: what is before, the text before the first entry, and the entries."""
+
+    head: str
+    preamble: str
+    entries: list[str]
+
+    @property
+    def release(self) -> str | None:
+        return str(m.group(1)) if (m := _RELEASE_RE.search(self.head)) else None
+
+    @property
+    def version(self) -> str | None:
+        return str(m.group(1)) if (m := _VERSION_RE.search(self.head)) else None
+
+
+_ENTRY_START_RE = re.compile(r"^\*", re.MULTILINE)
+_HEADER_RE = re.compile(
+    r"\*[ \t]+(?P<date>\S+[ \t]+\S+[ \t]+\d+[ \t]+\d+)(?P<who>.*?)(?:(?P<sep>[ \t]+-[ \t]*)(?P<evr>\w\S*))?[ \t]*"
+)
+"""The first line of a changelog entry: its date, its author, and its epoch-version-release, if any."""
+_MOST_CONFLICTS = 127
+"""The most conflicts git merge-file counts in its exit status."""
+type _Merge = Callable[[str, str, str], tuple[str, bool]]
+"""A merge of the texts of the official side and of the branch from a base, see merged_spec()."""
+
+
+def _cut(spec: str) -> _Spec | None:
+    """Return `spec` cut at its %changelog, None without one, or without a Release."""
+    if not (m := _CHANGELOG_RE.search(spec)) or not _RELEASE_RE.search(spec[: m.start()]):
+        return None
+    changelog = spec[m.end() :]
+    starts = [e.start() for e in _ENTRY_START_RE.finditer(changelog)] or [len(changelog)]
+    entries = [changelog[a:b] for a, b in zip(starts, [*starts[1:], len(changelog)], strict=True) if a < b]
+    return _Spec(spec[: m.start()], changelog[: starts[0]], entries)
+
+
+def _header(entry: str) -> str:
+    return entry.split("\n", 1)[0].rstrip()
+
+
+def _day(entry: str) -> date | None:
+    """Return the date of the changelog `entry`, None when it has none rpm reads, whatever its day of the week."""
+    if not (m := _HEADER_RE.fullmatch(_header(entry))):
+        return None
+    try:
+        return datetime.strptime(" ".join(m["date"].split()[1:]), "%b %d %Y").date()  # noqa: DTZ007, a day
+    except ValueError:
+        return None
+
+
+def _three_way(base: str, ours: str, theirs: str, *, labels: tuple[str, str]) -> tuple[str, bool]:
+    """Return the merge of `ours` and `theirs` from `base`, by git merge-file, with its conflicts marked by `labels`,
+    and whether it has some.
+    """
+    with tempfile.TemporaryDirectory(prefix="xcraft-merge-") as tmp:
+        names = (labels[0], "base", labels[1])
+        paths = [Path(tmp, f"{i}-{name}") for i, name in enumerate(names)]
+        for path, text in zip(paths, (ours, base, theirs), strict=True):
+            path.write_text(text)
+        labels_args = [arg for name in names for arg in ("-L", name)]
+        merged = process.run(
+            ["git", "merge-file", "-p", "--diff3", *labels_args, *map(str, paths)], check=False, capture=True
+        )
+    if not 0 <= merged.returncode <= _MOST_CONFLICTS:  # the number of conflicts, or 255 for an error
+        msg = f"git merge-file failed: {merged.stderr.strip()}"
+        raise RuntimeError(msg)
+    return merged.stdout, merged.returncode > 0
+
+
+def _renumbered(entry: str, *, evr: str | None, day: date) -> str:
+    """Return the changelog `entry` of `day`, and of `evr` when it names one."""
+    if not (m := _HEADER_RE.fullmatch(header := _header(entry))):
+        return entry
+    named = f"{m['sep']}{evr}" if evr and m["evr"] else f"{m['sep'] or ''}{m['evr'] or ''}"
+    return f"* {day:%a %b %d %Y}{m['who']}{named}{entry[len(header) :]}"
+
+
+def _first_evr(entries: list[str]) -> tuple[str, str] | None:
+    """Return the epoch-version and the release the first of `entries` names, None when it names none."""
+    if not entries or not (m := _HEADER_RE.fullmatch(_header(entries[0]))) or not m["evr"] or "-" not in m["evr"]:
+        return None
+    version, release = str(m["evr"]).rsplit("-", 1)
+    return version, release
+
+
+def _next_evr(entries: list[str]) -> str | None:
+    """Return the epoch-version-release of the first of `entries`, its release bumped, see bump_release()."""
+    if not (named := _first_evr(entries)):
+        return None
+    version, release = named
+    try:
+        return f"{version}-{_release(bump_release(f'Release: {release}')).group(1)}"
+    except ValueError:  # no number to bump
+        return None
+
+
+def _added(base: _Spec, official: _Spec, branch: _Spec) -> list[str]:
+    """Return the changelog entries `branch` added since `base`, which `official` does not have: an entry of the
+    same header, like of the same author on the same day, is another one when its text differs.
+    """
+    before, listed = {_header(e) for e in base.entries}, {e.rstrip() for e in official.entries}
+    return [e for e in branch.entries if _header(e) not in before and e.rstrip() not in listed]
+
+
+def _versioned(old: _Spec, new: _Spec) -> bool:
+    """Return whether `new` changed the version of `old`: its Version, or the epoch-version of its newest changelog
+    entry, which tells the versions of macros, like that of %{upstream} in Version: %{upstream}. An entry naming none,
+    like an old one, tells nothing.
+    """
+    was, now = (named[0] if (named := _first_evr(s.entries)) else None for s in (old, new))
+    return new.version != old.version or (None not in (was, now) and was != now)
+
+
+def _merged_entries(
+    base: _Spec, official: _Spec, branch: _Spec, *, merge: _Merge, above: bool, day: date
+) -> tuple[str, bool]:
+    """Return the changelog entries of the merge of `official` and `branch` from `base`, and whether they conflict:
+    those of `official`, with the changes `branch` made to them since `base` merged by `merge`, and the new ones of
+    `branch` by date; its newest first, of `day`, and of the epoch-version-release after the newest of `official`,
+    when `above`.
+    """
+    before, theirs = ({_header(e): e for e in s.entries} for s in (base, branch))
+    added = _added(base, official, branch)
+    entries: list[str] = []
+    conflicted = False
+    for entry in official.entries:
+        if (header := _header(entry)) not in before or before[header] == theirs.get(header):
+            entries.append(entry)
+        elif header in theirs:  # changed by the branch, not removed
+            text, conflict = (
+                (theirs[header], False) if entry == before[header] else merge(before[header], entry, theirs[header])
+            )
+            entries.append(text)
+            conflicted |= conflict
+    if above and added:
+        entries.insert(0, _renumbered(added.pop(0), evr=_next_evr(official.entries), day=day))
+    for entry in added:  # before the first one older, rpm requiring them by date, the newest first
+        new = _day(entry)
+        at = next((i for i, e in enumerate(entries) if new and (old := _day(e)) and old < new), len(entries))
+        entries.insert(at, entry)
+    separator = "\n" if official.entries[1:] and not official.entries[0].endswith("\n\n") else "\n\n"
+    ending = official.entries[-1][len(official.entries[-1].rstrip("\n")) :] if official.entries else "\n"
+    return separator.join(e.rstrip("\n") for e in entries) + ending if entries else "", conflicted
+
+
+def merged_spec(base: str, ours: str, theirs: str, *, theirs_official: bool, day: date) -> tuple[str, bool]:
+    """Return the merge of the specs `ours` and `theirs` from `base`, and whether it has conflicts left, marked: one is
+    of the official line, like master, `theirs` when `theirs_official`, the other of a branch of it. The conflicts are
+    marked with ours first, as the merge tools expect.
+
+    When both bumped the release, each adding a changelog entry, the branch moves above the official line, as it lands
+    after it: its release is the official one bumped, see bump_release(), and its newest entry is of that release, of
+    `day`, first. Unless the branch changed the version, in its Version or in the epoch-version-release of its newest
+    entry, which keeps its release. The other entries of the branch are merged by date, and the changes it made to the
+    official ones kept. The rest of the spec is merged by git merge-file, its conflicts left to people, like those of
+    the Release changed on both sides without a new entry on both.
+    """
+    official, branch = (theirs, ours) if theirs_official else (ours, theirs)
+
+    def merge(base: str, official: str, branch: str) -> tuple[str, bool]:
+        if theirs_official:
+            return _three_way(base, branch, official, labels=("branch", "official"))
+        return _three_way(base, official, branch, labels=("official", "branch"))
+
+    if branch in (official, base):
+        return official, False
+    if official == base:
+        return branch, False
+    if None in (specs := [_cut(spec) for spec in (base, official, branch)]):
+        return merge(base, official, branch)
+    old, line, new = cast("list[_Spec]", specs)
+    # both bumped: each has new entries; not told by their Release, the same on both sides, which a conflict marked
+    # in a file only, like jj's, has as its base too
+    versioned = _versioned(old, new)
+    above = bool(_added(old, line, new)) and bool(_added(old, new, line)) and not versioned
+    release = _release(bump_release(line.head)).group(1) if above else new.release if versioned else None
+
+    def released(head: str) -> str:
+        m = _release(head)
+        return f"{head[: m.start(1)]}{release}{head[m.end(1) :]}" if release else head
+
+    head, conflicted = merge(*(released(s.head) for s in (old, line, new)))
+    preamble = line.preamble if new.preamble == old.preamble else new.preamble
+    entries, conflict = _merged_entries(old, line, new, merge=merge, above=above, day=day)
+    return f"{head}%changelog\n{preamble}{entries}", conflicted or conflict
 
 
 def _check_parsed(packages: dict[str, Package], names: list[str]) -> None:

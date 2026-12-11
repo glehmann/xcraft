@@ -124,6 +124,7 @@ def prepared_project(
     Project.readonly.
     """
     project = unprepared_project(names, arch=arch)  # before preparing, which may run containers
+    branches.configure_merge_driver(project)
     project.frozen, project.readonly = locked, readonly
     resolution.prepare(project)
     if not excluded and (others := sorted(set(names or []) - project.packages.keys())):

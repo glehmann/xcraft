@@ -49,6 +49,7 @@ from xcraft.commands import (
     push,
     repo,
     reproduce,
+    resolve,
     reuse,
     shell,
     status,
@@ -149,7 +150,16 @@ app = typer.Typer(
 # the panels along the pipeline, like the packages of the code, see docs/code-overview.md, but for iso, built like
 # the packages; in each, the commands in the order of their use
 for panel, commands in {
-    "Packaging": [import_.import_, bump.bump, patchset.patchset, link.link, link.unlink, history.history],
+    "Packaging": [
+        import_.import_,
+        bump.bump,
+        patchset.patchset,
+        link.link,
+        link.unlink,
+        resolve.resolve,
+        resolve.merge_spec,
+        history.history,
+    ],
     "Build environment": [lock.lock, graph.graph, reuse.reuse],
     "Builds": [
         status.status,
@@ -180,7 +190,7 @@ for panel, commands in {
             app.add_typer(command, cls=_Subcommands, rich_help_panel=panel)
             _ORDER[str(command.info.name)] = len(_ORDER)
         else:
-            app.command(name := command.__name__.removesuffix("_"), rich_help_panel=panel)(command)
+            app.command(name := command.__name__.removesuffix("_").replace("_", "-"), rich_help_panel=panel)(command)
             _ORDER[name] = len(_ORDER)
 app.command("st", hidden=True)(status.status)
 app.command("keys", hidden=True)(build.keys)

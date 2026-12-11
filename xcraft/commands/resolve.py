@@ -1,0 +1,134 @@
+"""xcraft resolve and xcraft merge-spec: the conflicts of the release and the changelog of the specs."""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from xcraft import branches, process
+from xcraft.commands import package_argument
+from xcraft.display import console, hint
+from xcraft.packaging import release
+from xcraft.packaging.specs import main_spec
+from xcraft.project import Project, ProjectNotFoundError
+
+_MARKER_RE = re.compile(r"(<{7,}|\|{7,}|={7,}|>{7,})(?: .*)?\n?")
+_NEXT: dict[tuple[str | None, str], str | None] = {
+    (None, "<"): "ours",
+    ("ours", "|"): "base",
+    ("base", "="): "theirs",
+    ("theirs", ">"): None,
+}
+"""The side of a conflict after a marker, by side before it and marker."""
+
+
+def _official(project: Project | None, spec: str) -> bool:
+    """Return whether the latest changelog entry of `spec` is one of an official branch, see branches.in_official()."""
+    return bool(project and branches.in_official(project, release.latest_entry(spec)))
+
+
+def _merged(project: Project | None, base: str, ours: str, theirs: str) -> tuple[str, bool]:
+    """Return the merge of the specs `ours` and `theirs` from `base`, and whether it has conflicts left, see
+    release.merged_spec(): theirs is the official side when its latest changelog entry is official and ours' is not,
+    like when master is merged into a branch; ours otherwise, like for a branch merged into master, or rebased on it.
+    """
+    official = _official(project, theirs) and not _official(project, ours)
+    return release.merged_spec(base, ours, theirs, theirs_official=official, day=datetime.now(UTC).date())
+
+
+def _sides(text: str) -> tuple[str, str, str] | None:
+    """Return the base, ours and theirs of `text`, with conflicts marked as git's diff3, or jj's "git" style: None
+    without conflict. Raise for a conflict without its base.
+    """
+    sides: tuple[list[str], list[str], list[str]] = ([], [], [])
+    state: str | None = None
+    found = False
+    for line in text.splitlines(keepends=True):
+        kind = m.group(1)[0] if (m := _MARKER_RE.fullmatch(line)) else ""
+        if (state, kind) in _NEXT:
+            state, found = _NEXT[state, kind], True
+        elif (state, kind) == ("ours", "="):
+            msg = "a conflict without its base: set merge.conflictStyle = diff3 for git, or ui.conflict-marker-style = "
+            raise typer.BadParameter(msg + '"git" for jj')
+        else:
+            for side in ("base", "ours", "theirs") if state is None else (state,):
+                sides[("base", "ours", "theirs").index(side)].append(line)
+    base, ours, theirs = ("".join(s) for s in sides)
+    return (base, ours, theirs) if found else None
+
+
+def resolve(
+    packages: Annotated[list[str] | None, package_argument("Packages whose specs to resolve, all by default.")] = None,
+) -> None:
+    """Resolve the conflicts of the release and the changelog of the specs, left by a merge, a rebase or a cherry-pick.
+
+    The versions of git's index are merged, or else the sides of the conflicts marked in the specs, which must have
+    their base: git's diff3 style, or jj's "git" one. The spec of a branch bumped as its official line, like master,
+    takes the release after it, and its changelog entry the first place, of today, see xcraft merge-spec. The other
+    conflicts are left marked in the specs. Exits with 1 then.
+    """
+    project = Project.find()
+    dirs = project.package_dirs
+    if unknown := sorted(set(packages or []) - dirs.keys()):
+        msg = f"unknown packages: {', '.join(unknown)}"
+        raise typer.BadParameter(msg)
+    unmerged = set((branches.git(project, "diff", "--name-only", "--relative", "--diff-filter=U") or "").splitlines())
+    left, resolved = [], []
+    for name in packages or sorted(dirs):
+        spec = main_spec(dirs[name])
+        path = spec.resolve().relative_to(project.root.resolve()).as_posix()  # the file of a link
+        if path in unmerged:
+            # not stripped, as branches.git() does; none of the base without a common ancestor
+            shown = (
+                process.run(["git", "-C", str(project.root), "show", f":{n}:{path}"], check=False, capture=True)
+                for n in (1, 2, 3)
+            )
+            base, ours, theirs = (r.stdout if r.returncode == 0 else "" for r in shown)
+            sides = (base, ours, theirs)
+        elif not (sides := _sides(spec.read_text())):
+            continue
+        text, conflicted = _merged(project, *sides)
+        (project.root / path).write_text(text)
+        if conflicted:
+            left.append(f"{name}: conflicts left in {path}")
+            continue
+        resolved.append(name)
+        if path in unmerged:
+            branches.git(project, "add", "--", path)
+            unmerged.discard(path)
+    for line in [*(f"{n}: resolved" for n in resolved), *left]:
+        console.print(line, markup=False)
+    if not resolved and not left:
+        console.print("no conflict in the specs")
+    if left:
+        hint("resolve the conflicts left in the specs, then build with ", "xcraft build --ids")
+        raise typer.Exit(1)
+
+
+def merge_spec(
+    base: Annotated[Path, typer.Argument(help="The spec of the common ancestor.")],
+    ours: Annotated[Path, typer.Argument(help="Our spec, written with the merge without --output.")],
+    theirs: Annotated[Path, typer.Argument(help="Their spec.")],
+    output: Annotated[
+        Path | None, typer.Option("--output", "-o", help="The file of the merge, rather than OURS.", show_default=False)
+    ] = None,
+) -> None:
+    """Merge the specs OURS and THEIRS from BASE, resolving the conflicts of their release and their changelog.
+
+    The merge driver of git, which xcraft configures for the files of merge=xcraft in .gitattributes, or a merge tool
+    of jj. When both bumped the release, the spec of the branch takes the release after the one of its official line,
+    like master, and its changelog entry the first place, of today: the side whose latest entry is in no official
+    branch. Exits with 1 when conflicts are left, marked.
+    """
+    try:
+        project: Project | None = Project.find()
+    except ProjectNotFoundError:
+        project = None
+    text, conflicted = _merged(project, *(p.read_text() for p in (base, ours, theirs)))
+    (output or ours).write_text(text)
+    if conflicted:
+        raise typer.Exit(1)

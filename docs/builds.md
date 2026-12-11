@@ -99,6 +99,39 @@ numbers are not kept by the next commits: they are numbered after the highest of
 numbered after the official commits it merges already. Official builds are
 only made by CI on the main branch, so the history of its build IDs is the record of the official numbers.
 
+## Merging the specs
+
+A branch bumping a package that its official line, like master, bumped too conflicts with it on the `Release:` of the
+spec and on the top of its changelog, where both added an entry. xcraft resolves these conflicts the same way each
+time: the official line keeps its release, and the branch takes the one after it, its release bumped, with its newest
+entry of that release, of the day of the merge, first, as it lands after the official line. The other entries are
+merged by date, as rpm requires, and the rest of the spec by `git merge-file`, which leaves the real conflicts, like
+those of `%prep` or the patches, marked, ours first. A branch that changed the version, in `Version:` or in a macro of
+it, as its newest entry tells when it names a version, keeps its release, reset by the update. Entries of the same author and day are told
+apart by their text, there and in finding the official side. A `Release:` that both sides changed without both adding an entry is left marked.
+
+The official side is the one whose latest changelog entry is in a spec of the main branch, of a maintenance branch or
+of a release tag: theirs when master is merged into a branch, ours when a branch is merged into master or rebased on
+it.
+
+- `xcraft merge-spec BASE OURS THEIRS [-o OUTPUT]` merges a spec. It is the merge driver of git for the files of
+  `merge=xcraft` in `.gitattributes`, like `*.spec merge=xcraft`, for the merges, rebases and cherry-picks: xcraft
+  configures it in the clone, which git requires, at its first command preparing the project, like a build. For jj,
+  it is a merge tool, in its configuration:
+
+  ```toml
+  [merge-tools.xcraft]
+  program = "/path/to/xcp-ng-dist/.venv/bin/xcraft"
+  merge-args = ["merge-spec", "$base", "$left", "$right", "-o", "$output"]
+  merge-tool-edits-conflict-markers = true
+  merge-conflict-exit-codes = [1]  # the conflicts left, marked
+  ```
+
+  for `jj resolve --tool xcraft <spec>`, which resolves the conflicts of any revision, without its checkout.
+- `xcraft resolve [<pkg>...]` resolves the conflicts already in the checkout: from the versions of git's index, which it
+  then marks resolved, or else from the conflicts marked in the specs, with their base, git's diff3 style, or jj's
+  `ui.conflict-marker-style = "git"`.
+
 ## Reusing builds
 
 Rebuilding with a new number is the default. A maintainer can instead reuse the build of the main branch, where the
