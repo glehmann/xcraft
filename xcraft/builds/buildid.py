@@ -333,14 +333,16 @@ def compute(
     package, if given.
 
     A package with the key of the fork keeps its build ID, and so does one reusing a build for the key, there or in the
-    working tree, while it is the fork's, or one with the key of a maintenance branch merged, and a greater number
-    than the fork's. Otherwise, a package `reuse` takes, with the build IDs of those before it, reuses the build of the
-    fork, accepting the key; and the others get the next number of the fork's, see _next(), or 1, or 0.1, for a greater
-    epoch-version-release than the fork's, which tells its builds apart already: a lower one, whose numbers may have
-    been given before, fails update(). The numbers the main branch gave since the fork do not count: giving
-    one again conflicts on merge, in the lines of the package. A build ID of the fork giving the number of one of its
-    parents, or of an official commit the checkout merges, to another build, which --locked refuses there, see
-    _check_parents(), is the highest of theirs instead: the next commit numbers it again.
+    working tree, while it is the fork's, or one with the key of a maintenance branch merged, or of a parent of the fork
+    or an official commit merged, which none of the others gave to another build, and a greater number than the fork's.
+    Otherwise, a package `reuse` takes, with the build IDs of those before it, reuses the build of the fork, accepting
+    the key; and the others get the next number of the fork's, see _next(), or of the highest of its parents and of the
+    official commits merged without one of the fork, of its epoch-version-release if they have one, or 1, or 0.1, for a
+    greater epoch-version-release than theirs, which tells its builds apart already: a lower one, whose numbers may have
+    been given before, fails update(). The numbers the main branch gave since the fork do not count: giving one again
+    conflicts on merge, in the lines of the package. A build ID of the fork giving the number of one of its parents, or
+    of an official commit the checkout merges, to another build, which --locked refuses there, see _check_parents(), is
+    the highest of theirs instead: the next commit numbers it again.
     Without the main branch, the numbers are those of the working tree, 1 for new packages: there is nothing to number
     them against.
     """
@@ -361,8 +363,13 @@ def compute(
             reused = [
                 i for i in (current.get(name),) if i and i.accepts and (fork is None or i.same(fork.ids.get(name)))
             ]
+            # not one another official parent gave to another build, which --locked refuses
             merged = [
-                i for o in (fork.others if fork else ()) if (i := o.get(name)) and (not known or i.order > known.order)
+                i
+                for o in ((*fork.others, *fork.parents) if fork else ())
+                if (i := o.get(name))
+                and (not known or i.order > known.order)
+                and not any(_given_again(i, p.get(name)) for p in (fork.parents if fork else ()))
             ]
             if found := next((i for i in [*filter(None, [known]), *reused, *merged] if i.matches(key)), None):
                 # with its epoch-version-release, if given before it was recorded: that of its spec, of the same key
@@ -374,7 +381,12 @@ def compute(
                 ids[name] = BuildId(number=number, sub=sub, key=key, evr=_evr(project, name))
             else:
                 evr = _evr(project, name)
-                number, sub = _next(known, evr, maintenance=fork.maintenance)
+                # without a build ID of the fork, after those of the official commits merged, like one adding it: of
+                # its epoch-version-release, whose numbers they may have given, if they have one
+                parents = [i for p in fork.parents if (i := p.get(name))]
+                same = [i for i in parents if not _newer(evr, i.evr) and not _newer(i.evr, evr)]
+                last = known or max(same or parents, key=lambda i: i.order, default=None)
+                number, sub = _next(last, evr, maintenance=fork.maintenance)
                 ids[name] = BuildId(number=number, sub=sub, key=key, evr=evr)
     return ids
 

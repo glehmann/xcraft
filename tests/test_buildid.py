@@ -497,6 +497,40 @@ def should_number_after_the_release_of_a_concurrent_maintenance_branch(root: Pat
     locked()
 
 
+def should_number_a_package_a_merged_maintenance_branch_added_after_its_build(root: Path) -> None:
+    commit_base(root)
+    release = git(root, "rev-parse", "HEAD")
+    edit(root, "master", name="with-deps")
+    git(root, "commit", "-qam", "master")
+    # maint/a adds a package, which maint/b, without it, merges with a change of the same epoch-version-release
+    git(root, "checkout", "-qb", "maint/a", release)
+    write_spec(root, "added")
+    assert update()["added"] == "0.1"
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "added")
+    git(root, "checkout", "-qb", "maint/b", release)
+    git(root, "merge", "-q", "--no-ff", "--no-commit", "maint/a")
+    # unchanged, it keeps its build
+    assert update()["added"] == "0.1"
+    edit(root, "changed in the merge", name="added")
+    assert update()["added"] == "0.2"
+    git(root, "commit", "-qam", "merged")
+    locked()
+    # numbered after the parents of its epoch-version-release, rather than after a higher number of a lower one
+    fork = buildid.Base({}, maintenance=True, others=(), parents=(
+        {"added": BuildId(number=0, sub=9, key="ab" * 32, evr="0.9-1")},
+        {"added": BuildId(number=0, sub=1, key="cd" * 32, evr="1.0-1")},
+    ))  # fmt: skip
+    assert buildid.compute(Project.find(), fork)["added"].build == "0.2"
+    # nor kept from a parent when another one gave its number to another build of its epoch-version-release
+    key = buildid.read(Project.find())["added"].key
+    fork = buildid.Base({}, maintenance=True, others=(), parents=(
+        {"added": BuildId(number=0, sub=1, key=key, evr="1.0-1")},
+        {"added": BuildId(number=0, sub=1, key="cd" * 32, evr="1.0-1")},
+    ))  # fmt: skip
+    assert buildid.compute(Project.find(), fork)["added"].build == "0.2"
+
+
 def should_skip_spec_tests_only_for_development_builds(root: Path) -> None:
     trivial, with_deps = (root / f"base/{n}/{n}.spec" for n in ("trivial", "with-deps"))
     trivial.write_text(trivial.read_text().replace("%files\n", "%check\necho trivial-checked\n\n%files\n"))
