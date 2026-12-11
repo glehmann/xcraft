@@ -272,6 +272,18 @@ def take_records(project: Project, builds: Builds, forked: Builds, names: set[st
             getattr(builds, field).take(getattr(forked, field), entries)
 
 
+def _without_gone(project: Project) -> tuple[Builds | None, set[str]]:
+    """Return the lock of the builds without what drop_gone() drops, None when it has nothing to drop, and the packages
+    of its merge conflicts.
+    """
+    current = project.read(builds_path(project)) or ""
+    builds, conflicted = parse_builds(current), _conflicts(current)[1]
+    if conflicted and (point := branches.fork_point(project)) and (lost := unrecorded(project, builds, conflicted)):
+        forked = branches.git(project, "show", f"{point.commit}:./{builds_path(project).name}") or ""
+        take_records(project, builds, parse_builds(forked), lost)
+    return builds if render(project, builds) != (current or _HEADER) else None, conflicted
+
+
 def drop_gone(project: Project) -> None:
     """Drop from the lock of the builds what the builds of packages and binary packages gone recorded, and its merge
     conflicts, whose packages go in `conflicted` of the project, holding the project exclusively only then, for the
@@ -282,15 +294,13 @@ def drop_gone(project: Project) -> None:
     again, record their own when built. Without it, the build roots would miss what they require, and the keys of the
     packages built against them would change.
     """
-    current = project.read(builds_path(project)) or ""
-    builds, conflicted = parse_builds(current), _conflicts(current)[1]
+    builds, conflicted = _without_gone(project)
+    if builds:
+        with project.exclusive():  # read again: another command may have changed it meanwhile
+            builds, conflicted = _without_gone(project)
+            if builds:
+                save_builds(project, builds)
     project.conflicted.update(conflicted)
-    if conflicted and (point := branches.fork_point(project)) and (lost := unrecorded(project, builds, conflicted)):
-        forked = branches.git(project, "show", f"{point.commit}:./{builds_path(project).name}") or ""
-        take_records(project, builds, parse_builds(forked), lost)
-    if render(project, builds) != (current or _HEADER):
-        with project.exclusive():
-            save_builds(project, builds)
 
 
 def _version(evr: str) -> str:

@@ -26,6 +26,7 @@ from xcraft.project import Project
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from contextlib import AbstractContextManager
     from pathlib import Path
 
     from xcraft.buildenv.resolution import Resolved
@@ -104,6 +105,17 @@ def should_forget_the_build_ids_in_merge_conflicts(tmp_path: Path, monkeypatch: 
         assert buildid.read(Project.find()) == {"bar": ids["bar"]}
         drop_gone(project := Project.find())
         assert project.conflicted == {"foo"}
+    # another command resolving it while this one is about to hold the project: its resolution kept
+    path.write_text(text.replace("foo.build = 2\n", git_conflict))
+    exclusive = Project.exclusive
+
+    def resolved_first(self: Project) -> AbstractContextManager[None]:
+        path.write_text(text.replace("foo.build = 2\n", "foo.build = 3\n"))
+        return exclusive(self)
+
+    monkeypatch.setattr(Project, "exclusive", resolved_first)
+    drop_gone(project := Project.find())
+    assert (buildid.read(project)["foo"].build, project.conflicted) == (3, set())
 
 
 def should_number_the_builds_until_locked(root: Path) -> None:
