@@ -29,6 +29,7 @@ from xcraft.distribution.publish import (
     REPO,
     StoredFile,
     published_packages,
+    published_repos,
     snapshot_key,
     snapshot_tree,
     trusted_key,
@@ -337,15 +338,15 @@ class Uploader:
         """
         if self.project.config.publish.current().withdrawals:
             return
-        latest, previous = snapshot_tree(self.project, "repos", "latest"), {}
-        for entry, path in published_packages(self.project, self.storage, self.signer)[0].values():
-            repo = path.removeprefix(f"{latest}/").removesuffix(f"/{repodata.location(entry)}")
-            previous.setdefault(repo, []).append(entry)
+        previous = {
+            repo: list(entries.values())
+            for repo, entries in published_repos(self.project, self.storage, self.signer).items()
+        }
         current = {
             repo.parent.relative_to(dest).as_posix(): list((repodata.read(repo.parent) or {}).values())
             for repo in dest.glob("**/repodata")
         }
-        check_versions(previous, current, latest)
+        check_versions(previous, current, snapshot_tree(self.project, "repos", "latest"))
 
     def expire(self) -> None:
         """Remove the dated snapshots of the stage, of its repositories and of its ISOs, published more than its

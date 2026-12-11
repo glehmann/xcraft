@@ -718,26 +718,13 @@ def _fetch_metadata(work: Path, repo: str, fetch: Callable[[str], bool]) -> bool
         return all(pool.map(fetch, [f"{repo}/{href}" for href in hrefs]))
 
 
-def published_packages(
-    project: Project,
-    storage: Remote,
-    signer: Signer | None,
-    tree: str | None = None,
-    manifest: dict[str, str] | None = None,
-) -> tuple[dict[str, tuple[Entry, str]], dict[str, str]]:
-    """Return the metadata of the packages of the latest snapshot, or of the snapshot `tree`, by SHA-256, with their
-    paths in the storage, and the SHA-256 of its source packages, by file name.
-
-    Only the metadata matching its trusted manifest, or the `manifest` given, is read, for the packages with the
-    SHA-256 of the manifest: none of a repository whose metadata Python cannot decompress, like zstd before Python
-    3.14. A repository whose repomd.xml is not the manifest's anymore is read from the metadata files it lists. Not
-    the packages the storage lost.
+def _published_repos(
+    project: Project, storage: Remote, latest: str, manifest: dict[str, str], stored: set[str]
+) -> dict[str, dict[str, Entry]]:
+    """Return the metadata of the packages of each repository of the snapshot `latest`, by SHA-256, by repository
+    path in the snapshot, for those of its `manifest` that the storage has, `stored`, see published_repos().
     """
-    latest = tree or snapshot_tree(project, "repos", "latest")
-    if manifest is None:
-        manifest = trees.read_manifest(storage, latest, trusted=trusted_key(project, signer))
-    known: dict[str, tuple[Entry, str]] = {}
-    stored = set(remote.listing(storage, f"{latest}/")) if manifest else set()
+    repos: dict[str, dict[str, Entry]] = {}
     with project.tmp_dir("previous") as work, activity(f"reading the metadata of {latest}", log=True):
 
         def fetch(path: str) -> bool:
@@ -758,11 +745,51 @@ def published_packages(
                     )
                 if not found:
                     continue
-            known |= {
-                digest: (entry, f"{latest}/{path}")
+            repos[repo] = {
+                digest: entry
                 for digest, entry in (repodata.read(work / repo, hrefs) or {}).items()
                 if manifest.get(path := f"{repo}/{repodata.location(entry)}") == digest and path in stored
             }
+    return repos
+
+
+def published_repos(
+    project: Project, storage: Remote, signer: Signer | None, tree: str | None = None
+) -> dict[str, dict[str, Entry]]:
+    """Return the metadata of the packages of each repository of the latest snapshot, or of the snapshot `tree`, by
+    SHA-256, by repository path in the snapshot: a package several repositories have, like a noarch one, is in each.
+    Read like published_packages().
+    """
+    latest = tree or snapshot_tree(project, "repos", "latest")
+    manifest = trees.read_manifest(storage, latest, trusted=trusted_key(project, signer))
+    stored = set(remote.listing(storage, f"{latest}/")) if manifest else set()
+    return _published_repos(project, storage, latest, manifest, stored)
+
+
+def published_packages(
+    project: Project,
+    storage: Remote,
+    signer: Signer | None,
+    tree: str | None = None,
+    manifest: dict[str, str] | None = None,
+) -> tuple[dict[str, tuple[Entry, str]], dict[str, str]]:
+    """Return the metadata of the packages of the latest snapshot, or of the snapshot `tree`, by SHA-256, with their
+    paths in the storage, and the SHA-256 of its source packages, by file name.
+
+    Only the metadata matching its trusted manifest, or the `manifest` given, is read, for the packages with the
+    SHA-256 of the manifest: none of a repository whose metadata Python cannot decompress, like zstd before Python
+    3.14. A repository whose repomd.xml is not the manifest's anymore is read from the metadata files it lists. Not
+    the packages the storage lost.
+    """
+    latest = tree or snapshot_tree(project, "repos", "latest")
+    if manifest is None:
+        manifest = trees.read_manifest(storage, latest, trusted=trusted_key(project, signer))
+    stored = set(remote.listing(storage, f"{latest}/")) if manifest else set()
+    known = {
+        digest: (entry, f"{latest}/{repo}/{repodata.location(entry)}")
+        for repo, entries in _published_repos(project, storage, latest, manifest, stored).items()
+        for digest, entry in entries.items()
+    }
     sources = {
         Path(f).name: digest
         for f, digest in manifest.items()

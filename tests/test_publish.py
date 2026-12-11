@@ -835,6 +835,9 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
         f: listed[f"{latest}/{f.replace('build/', 'base/', 1)}"][0] for f in copied
     }
     trees.write_manifest(storage, latest, manifest | copied, signer=other, sizes=sizes)
+    # read in each of its repositories, for the check of the withdrawals, which compares them one by one
+    repos = upload.published_repos(Project.find(), storage, None, latest)
+    assert repos[f"build/{ARCH}"] == repos[f"base/{ARCH}"] != {}
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--dev-key")
     assert code == 0, output
     assert [f for f in trees.read_manifest(storage, latest, trusted=other) if f.startswith("build/")] == []
