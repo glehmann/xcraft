@@ -169,6 +169,9 @@ xcraft vm destroy                      # stopped, and its session deleted, with 
 
 `ssh` and `ssh-copy-id` reach root on the SSH port of the VM, on localhost, without checking its host key, which each
 installation changes; like ssh, `ssh` gives the remote shell its command as one line, and exits with its code.
+`ssh-copy-id` gives the root password of the answer file, when it has it in clear. `--ask-password` lets ssh ask for it
+instead, like after it changed, on the terminal or to sshpass: `sshpass -p PASSWORD xcraft vm ssh-copy-id
+--ask-password`.
 
 `console` renders the current 80-by-24 serial screen and waits for output stability. A wait timeout prints the screen,
 saves a diagnostics bundle in the session directory, and fails. Physical typing uses the US keyboard layout, which
