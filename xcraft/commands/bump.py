@@ -35,7 +35,9 @@ def bump(
         ),
     ] = "",
 ) -> None:
-    """Increase the release of packages, or update them to a new --version, with a changelog entry by the git user."""
+    """Increase the release of packages, or update them to a new --version, with a changelog entry by the git user. On a
+    preview, the first bump of a package adds a sub-number to master's release, like 1.1.12.1.
+    """
     if version and len(packages) != 1:
         msg = "--version needs one package"
         raise typer.BadParameter(msg)

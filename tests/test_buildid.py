@@ -323,6 +323,63 @@ def should_number_maintenance_fixes_between_releases(root: Path) -> None:
     assert version("trivial") == "1.0-1+b1.2.xcpng8.99"
 
 
+@pytest.mark.usefixtures("me")
+def should_number_a_preview_after_the_builds_of_master_until_master_has_its_changes(root: Path) -> None:
+    commit_base(root)
+    # a preview bumps its releases under master's: its build numbers tell its builds apart, after master's of the
+    # same release, +b0 for a release master never built
+    git(root, "checkout", "-qb", "preview/qcow2")
+    assert xcraft("bump", "trivial", "-m", "Add the feature")[1] == "trivial: 1.0-1 -> 1.0-1.1\n"
+    assert update() == {"trivial": "0.0.qcow2.1", "with-deps": "1.0.qcow2.1"}
+    assert version("trivial") == "1.0-1.1+b0.0.qcow2.1~1.dev.xcpng8.99"
+    git(root, "commit", "-qam", "qcow2")
+    locked()
+    assert version("trivial") == "1.0-1.1+b0.0.qcow2.1.xcpng8.99"
+    # a branch of the preview: the next release under master's, its counter starting again, and the next counter of
+    # the release of with-deps
+    git(root, "checkout", "-qb", "feature")
+    edit(root, "feature")
+    assert xcraft("bump", "trivial", "-m", "Fix the feature")[1] == "trivial: 1.0-1.1 -> 1.0-1.2\n"
+    assert update() == {"trivial": "0.0.qcow2.1", "with-deps": "1.0.qcow2.2"}
+    assert version("trivial") == "1.0-1.2+b0.0.qcow2.1~1.dev.xcpng8.99"
+    git(root, "commit", "-qam", "feature")
+    git(root, "checkout", "-q", "preview/qcow2")
+    git(root, "merge", "-q", "--no-ff", "feature")
+    locked()
+    # master builds with-deps again: merged into the preview, its build is anchored on master's, and trivial, which
+    # master did not change, keeps its build
+    git(root, "checkout", "-q", "master")
+    edit(root, "master", name="with-deps")
+    assert update() == {"trivial": 1, "with-deps": 2}
+    git(root, "commit", "-qam", "master")
+    git(root, "checkout", "-q", "preview/qcow2")
+    with pytest.raises(subprocess.CalledProcessError):
+        git(root, "merge", "-q", "master")
+    assert update() == {"trivial": "0.0.qcow2.1", "with-deps": "2.0.qcow2.1"}
+    git(root, "commit", "-qam", "merge master")
+    locked()
+    # never merged into master, whose builds would take the numbers of the preview
+    git(root, "checkout", "-q", "master")
+    git(root, "merge", "-q", "--no-ff", "preview/qcow2")
+    with pytest.raises(buildid.BuildIdError, match=r"build IDs of trivial, with-deps on master are of a preview"):
+        locked()
+    git(root, "reset", "-q", "--hard", "HEAD^")
+    # its changes land on master by a branch of their own: merged into the preview, they leave it master's builds
+    git(root, "checkout", "-qb", "land")
+    git(root, "checkout", "preview/qcow2", "--", "base/trivial")
+    assert update() == {"trivial": 1, "with-deps": 3}
+    git(root, "commit", "-qam", "land the feature")
+    git(root, "checkout", "-q", "master")
+    git(root, "merge", "-q", "--no-ff", "land")
+    locked()
+    git(root, "checkout", "-q", "preview/qcow2")
+    with pytest.raises(subprocess.CalledProcessError):
+        git(root, "merge", "-q", "master")
+    assert update() == {"trivial": 1, "with-deps": 3}
+    git(root, "commit", "-qam", "merge master")
+    locked()
+
+
 def should_number_the_branches_of_an_older_version_against_its_own_branch(root: Path) -> None:
     commit_base(root)
     # 9.0 forked from master, numbered against itself: its xcraft.toml names it, like the dist tags tell the versions
@@ -425,7 +482,9 @@ def should_number_a_fix_after_its_target_when_master_did_not_move(root: Path, mo
     # master still at the release: the branch is told a maintenance one by its target only, like in CI
     assert update() == {"trivial": 2, "with-deps": 2}
     monkeypatch.setenv("XCRAFT_MAINTENANCE", "nothing")
-    with pytest.raises(branches.BranchError, match="nothing isn't a maintenance branch fetched, of maint/"):
+    with pytest.raises(
+        branches.BranchError, match="nothing isn't a maintenance branch nor a preview fetched, of maint/"
+    ):
         update()
     monkeypatch.setenv("XCRAFT_MAINTENANCE", "maint/9.0")
     assert update() == {"trivial": "1.1", "with-deps": "1.1"}

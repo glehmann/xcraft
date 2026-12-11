@@ -323,12 +323,18 @@ class Config(BaseModel):
     builds are final ones too, numbered +b<n>.<m> after the release's +b<n>, below the main branch's next one, see
     docs/embargo-design.md. A single pattern can be given as a string."""
 
+    preview_branches: list[str] = ["preview/*"]
+    """The git branches of the previews, as patterns of git for-each-ref: their builds are final ones too, of the
+    packages they change, numbered +b<n>.0.<name>.<c> after the release's +b<n>, <name> being the last part of the name
+    of the branch, like qcow2 for preview/qcow2, see docs/preview-design.md. A single pattern can be given as a
+    string."""
+
     embargo_branches: list[str] = []
     """The maintenance branches of fixes under embargo, as patterns of maintenance_branches, like embargo/*: on them,
     and with their commits, the builds go to the private remote storage only, see remote.private and
     branches.embargoed()."""
 
-    @field_validator("maintenance_branches", "embargo_branches", mode="before")
+    @field_validator("maintenance_branches", "preview_branches", "embargo_branches", mode="before")
     @classmethod
     def _patterns(cls, patterns: str | list[str]) -> list[str]:
         return [patterns] if isinstance(patterns, str) else patterns

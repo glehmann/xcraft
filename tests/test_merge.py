@@ -62,6 +62,16 @@ def should_move_the_bump_of_a_branch_above_its_official_line() -> None:
     assert "%files\n%doc README\n" in text
 
 
+def should_take_the_spec_of_the_official_line_once_it_landed_the_changes_of_the_branch() -> None:
+    # the feature of a preview, landed on master by commits of its own, after a fix of master: another day and release
+    landed = "* Wed Dec 09 2026 Dev <d@example.com> - 1.0-3\n- Add the feature\n"
+    official = bumped(bumped(BASE, MASTER), landed, release="3")
+    # master merged into the preview
+    text, conflicted = merged_spec(BASE, bumped(BASE, FEATURE), official, theirs_official=True, day=date(2026, 12, 11))
+    assert not conflicted
+    assert text == official
+
+
 def should_keep_both_entries_of_the_same_author_and_day() -> None:
     entry = "* Tue Dec 01 2026 Master <m@example.com> - 1.0-2\n- {}\n"
     official, branch = (bumped(BASE, entry.format(message)) for message in ("Fix on master", "Add the feature"))
@@ -195,3 +205,31 @@ def should_merge_the_specs_with_the_driver_xcraft_configures(root: Path) -> None
         spec.read_text(),
         re.MULTILINE,
     )
+
+
+@pytest.mark.usefixtures("me")
+def should_merge_master_into_a_preview_under_its_releases(root: Path) -> None:
+    (root / ".gitattributes").write_text("*.spec merge=xcraft\n")
+    spec = root / "base/trivial/trivial.spec"
+    commit_base(root)
+    git(root, "checkout", "-qb", "preview/qcow2")
+    assert xcraft("bump", "trivial", "-m", "Add it")[0] == 0  # configuring the driver, as any build
+    git(root, "commit", "-qam", "qcow2")
+    git(root, "checkout", "-qb", "feature")
+    assert xcraft("bump", "trivial", "-m", "Fix it")[0] == 0
+    git(root, "commit", "-qam", "fix")
+    git(root, "checkout", "-q", "master")
+    spec.write_text(bumped(spec.read_text(), MASTER))
+    git(root, "commit", "-qam", "master")
+    # master merged into the preview: the entry of the preview above master's, under its release
+    git(root, "checkout", "-q", "preview/qcow2")
+    git(root, "merge", "-q", "master", "-m", "merge")
+    assert "Release: 2.1%{?dist}\n" in spec.read_text()
+    added = r"\* .* Me <me@example\.com> - 1\.0-2\.1\n- Add it\n"
+    assert re.search(rf"^%changelog\n{added}\n\* Tue Dec 01 2026 Master", spec.read_text(), re.MULTILINE)
+    # the preview merged into a branch of it, the official side: the entry of the branch above the preview's
+    git(root, "checkout", "-q", "feature")
+    git(root, "merge", "-q", "preview/qcow2", "-m", "merge")
+    assert "Release: 2.2%{?dist}\n" in spec.read_text()
+    fixed = r"\* .* Me <me@example\.com> - 1\.0-2\.2\n- Fix it\n"
+    assert re.search(rf"^%changelog\n{fixed}\n{added}\n\* Tue Dec 01 2026 Master", spec.read_text(), re.MULTILINE)

@@ -215,7 +215,7 @@ branch, or with jj, when it is the nearest bookmark of `@` and its ancestors, li
 `maint/xsa-123`, or after `jj new maint/9.0`; and on its branches, whose fork point with it is more recent than with
 master, or is its tip, while master went on since the release. Otherwise, like while master is still at the release,
 `--maintenance maint/9.0`, or `$XCRAFT_MAINTENANCE`, numbers the builds against the branch it names, the main
-one or a maintenance one: CI gives it the target of a pull request, or the branch pushed.
+one, a maintenance one or a preview: CI gives it the target of a pull request, or the branch pushed.
 A commit is a maintenance branch's when it is on its
 first-parent chain, but not on master's: so the maintenance branches must be merged into master with merge commits,
 not fast-forwarded nor squashed, which `--locked` checks on master. Master then keeps their build IDs when the key is
@@ -226,6 +226,30 @@ maintenance branch removed since.
 The maintenance branches of `embargo_branches`, like `embargo/*`, and the branches with their commits, are those
 of fixes under embargo: their builds go to the private remote storage only, see [Remote storage](remote-storage.md), and
 [the design](embargo-design.md), for their release.
+
+## Previews
+
+A preview gives users a feature before its release, on a branch of the patterns of `preview_branches` of
+`xcraft.toml`, `["preview/*"]` by default, like `preview/qcow2`: from master, merging it. It is developed as master is,
+with `xcraft bump`, changelog entries and pull requests. Its first bump of a package adds a sub-number to master's
+Release, `1.1.12` to `1.1.12.1`, which its next bumps increment, so that its releases are never master's. Its builds are final ones, of the packages it changes and of
+those built against them, numbered after master's build of the same epoch-version-release: `+b<n>.0.<name>.<c>`,
+master's build, `+b42`, or `+b42.1`, the name of the preview, the last part of the name of its branch, and a counter of
+its builds on that build of master, from 1. `1+b42.0.qcow2.3.xcpng8.99` upgrades master's `1+b42`, and master's next
+build, `1+b42.1` or `1+b43`, upgrades it. A release master never built, like one the preview bumped, gets
+`+b0.0.<name>.<c>`. The other packages keep the builds of master. The names of the previews
+are lowercase letters and digits, starting with a letter: rpm compares `foo_1` and `foo1` as equal, and sorts the digits
+of `.0` above the letters of the dist tag, which must start with one.
+
+The builds of a branch of a preview are development builds of its numbers, `+b42.0.qcow2.4~1.dev`. The previews are
+told like the maintenance branches, with `--maintenance preview/qcow2` too. A merge of master into a preview conflicts
+like one into a branch of master: `xcraft build --ids` numbers `xcraft.builds` again, and the merge driver of the specs
+moves the entries of the preview above master's, under master's new release. The entries master has too, with the same items, like a change of the
+preview landed on master by a copy, are master's: once master has all the changes of a package, the preview takes
+master's build of it. `--locked` refuses the build IDs of a preview on master or a maintenance branch, which a merge of
+the preview would bring: its changes land by branches of their own. The compiler caches of a preview are its own,
+`ccache/<release>/<name>/`, which its builds complete with master's. The hosts join and leave a preview with
+`dnf distro-sync`. See [the design](preview-design.md).
 
 ## Version branches
 

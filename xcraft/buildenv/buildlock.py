@@ -33,6 +33,8 @@ _HEADER = "# written by xcraft: the builds of our packages, and what they found 
 
 Reused = Literal["identical", "manual"]
 """How a reused build is accepted, see BuildId.reused."""
+_BUILD = re.compile(r"(\d+)(?:\.(\d+))?(?:\.0\.([a-z][a-z0-9]*)\.(\d+))?")
+"""A build number of xcraft.builds, see BuildId.build."""
 
 
 class BuildId(BaseModel):
@@ -54,11 +56,19 @@ class BuildId(BaseModel):
     evr: str | None = None
     """The epoch-version-release of the package, without %dist: the numbers start again at 1 when it goes up. None for
     the build IDs given before it was recorded."""
+    preview: str | None = Field(default=None, pattern=branches.PREVIEW_NAME)
+    """The name of the preview line of a build of a preview, numbered +b<n>.0.<preview>.<counter> after the main
+    branch's build +b<n>, or +b<n>.<sub>, see docs/preview-design.md. None for the other builds."""
+    counter: int = Field(default=0, ge=0)
+    """The counter of the build of a preview, from 1 on each build of the main branch; 0 for the other builds."""
 
     @model_validator(mode="after")
     def _numbered(self) -> BuildId:
-        if not self.number and not self.sub:
-            msg = "the build number 0 (+b0) is only for a maintenance build, numbered 0.<sub>"
+        if not self.number and not self.sub and not self.preview:
+            msg = "the build number 0 (+b0) is only for a maintenance build, numbered 0.<sub>, or a preview's"
+            raise ValueError(msg)
+        if bool(self.preview) != bool(self.counter):
+            msg = "a build of a preview needs both its name and its counter, and the others neither"
             raise ValueError(msg)
         if self.reused and not self.accepts:
             msg = "a reused build needs accepts, the current build key accepted for the reuse"
@@ -69,13 +79,16 @@ class BuildId(BaseModel):
 
     @property
     def build(self) -> int | str:
-        """Return its number, as in the release suffix, +b<build>, and in xcraft.builds: ``42``, or ``"42.1"``."""
-        return f"{self.number}.{self.sub}" if self.sub else self.number
+        """Return its number, as in the release suffix, +b<build>, and in xcraft.builds: ``42``, ``"42.1"``, or
+        ``"42.0.qcow2.3"`` for a preview's.
+        """
+        number = f"{self.number}.{self.sub}" if self.sub else self.number
+        return f"{number}.0.{self.preview}.{self.counter}" if self.preview else number
 
     @property
-    def order(self) -> tuple[int, int]:
+    def order(self) -> tuple[int, int, int]:
         """Return what its number sorts by."""
-        return self.number, self.sub
+        return self.number, self.sub, self.counter
 
     def text(self) -> str:
         """Return it on one line: ``<number> <key>``, and ``accepts <key> (<reused>)`` for a reused build."""
@@ -87,7 +100,7 @@ class BuildId(BaseModel):
 
     def same(self, other: BuildId | None) -> bool:
         """Return whether `other` is the same build: of the same number and key."""
-        return other is not None and (self.order, self.key) == (other.order, other.key)
+        return other is not None and (self.order, self.preview, self.key) == (other.order, other.preview, other.key)
 
 
 class Builds(BaseModel):
@@ -151,10 +164,14 @@ def parse_builds(text: str) -> Builds:
     builds = Builds()
     for package, entries in tomllib.loads(_unconflicted(text)).items():
         if "build" in entries:
-            number, _, sub = str(entries["build"]).partition(".")
+            if not (m := _BUILD.fullmatch(str(entries["build"]))):
+                msg = f"the build number of {package} is malformed: {entries['build']}"
+                raise ValueError(msg)
             builds.ids[package] = BuildId(
-                number=int(number),
-                sub=int(sub or 0),
+                number=int(m[1]),
+                sub=int(m[2] or 0),
+                preview=m[3],
+                counter=int(m[4] or 0),
                 key=entries["key"],
                 accepts=entries.get("accepts"),
                 reused=entries.get("reused"),

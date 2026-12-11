@@ -6,8 +6,9 @@ directory, the recipe and the locks, and the build IDs of the packages of ours i
 number, which it decides.
 A package keeps the build ID of the main branch, where the current branch forks from it, as long as its key is the
 same, and gets the next number otherwise. On a maintenance branch, or a branch of one, the next number is a
-maintenance one, +b<n>.<m>, after the release's +b<n>, see docs/embargo-design.md. Which branches these are, and
-where the current one forks from them, is xcraft.branches'.
+maintenance one, +b<n>.<m>, after the release's +b<n>, see docs/embargo-design.md. On a preview, or a branch of one,
+it is the next of the line, +b<n>.0.<name>.<c>, after the main branch's build, see docs/preview-design.md. Which
+branches these are, and where the current one forks from them, is xcraft.branches'.
 """
 
 from __future__ import annotations
@@ -46,6 +47,9 @@ class Base(NamedTuple):
     parents: tuple[dict[str, BuildId], ...]
     """Those of the parents of the fork point, the first one and those of official branches, and of the official
     commits the checkout merges, see compute()."""
+    preview: str | None = None
+    """The name of the preview line of the fork point, whose builds are numbered after the main branch's, see
+    _next_preview(); None out of a preview."""
 
 
 def read(project: Project) -> dict[str, BuildId]:
@@ -92,6 +96,23 @@ def _next(known: BuildId | None, evr: str | None, *, maintenance: bool) -> tuple
     return (known.number, known.sub + 1) if maintenance else (known.number + 1, 0)
 
 
+def _alike(i: BuildId, evr: str | None) -> bool:
+    """Return whether the build ID `i` is of the epoch-version-release `evr`, or tells none."""
+    return not _newer(evr, i.evr) and not _newer(i.evr, evr)
+
+
+def _next_preview(numbered: list[BuildId], evr: str | None, line: str) -> tuple[int, int, int]:
+    """Return the number of a new build of the preview `line`, of the epoch-version-release `evr`, after the build IDs
+    `numbered`, of the fork and of the official commits before: the latest build of the main branch, of the same
+    epoch-version-release, +b<n>, or +b<n>.<m>, or +b0 for one it never built, like a release bumped on the preview,
+    and the next counter of the line on it, from 1.
+    """
+    alike = [i for i in numbered if i.preview in (None, line) and _alike(i, evr)]
+    number, sub = max(((i.number, i.sub) for i in alike), default=(0, 0))
+    counter = max((i.counter for i in alike if i.preview and (i.number, i.sub) == (number, sub)), default=0)
+    return number, sub, counter + 1
+
+
 def base(project: Project) -> Base | None:
     """Return the build IDs of the official branch where the current one forks from it, see branches.fork_point(), or
     None out of a git repository, or without the main branch.
@@ -105,6 +126,7 @@ def base(project: Project) -> Base | None:
         fork.maintenance,
         tuple(_at(project, c) for c in fork.others),
         tuple(_at(project, c) for c in parents),
+        fork.preview,
     )
 
 
@@ -114,7 +136,8 @@ def _check_parents(project: Project, ids: dict[str, BuildId]) -> None:
     numbers, or greater epoch-version-releases: one number is never given to two different builds of an EVR, even by a
     merge conflict resolved by keeping one side. On the main branch, check that the maintenance
     numbers come from the maintenance branches it merges, the other parents, with the same keys, rather than from a
-    fast-forward or a squash of one: the maintenance branches, or their release tags, must be fetched.
+    fast-forward or a squash of one: the maintenance branches, or their release tags, must be fetched. Out of a preview,
+    check that no build ID is of a preview, which a merge of one would bring.
     """
     head = branches.git(project, "rev-parse", "-q", "--verify", "HEAD")
     if not head or not (owner := branches.owner(project, head)):
@@ -131,6 +154,12 @@ def _check_parents(project: Project, ids: dict[str, BuildId]) -> None:
         msg = (
             f"the build numbers of {', '.join(reused)} are given again to other builds since the previous commits: "
             "xcraft build --ids numbers them again, to commit"
+        )
+        raise BuildIdError(msg)
+    if owner not in branches.previews(project) and (previewed := sorted(n for n, i in ids.items() if i.preview)):
+        msg = (
+            f"the build IDs of {', '.join(previewed)} on {owner} are of a preview, whose builds are above "
+            f"{owner}'s: its changes land on {owner} by branches of their own, rather than by a merge of the preview"
         )
         raise BuildIdError(msg)
     if owner == main and (
@@ -364,15 +393,18 @@ def compute(
             reused = [
                 i for i in (current.get(name),) if i and i.accepts and (fork is None or i.same(fork.ids.get(name)))
             ]
-            # not one another official parent gave to another build, which --locked refuses
+            # not one another official parent gave to another build, which --locked refuses, nor of another preview
             merged = [
                 i
                 for o in ((*fork.others, *fork.parents) if fork else ())
                 if (i := o.get(name))
+                and i.preview in (None, fork and fork.preview)
                 and (not known or i.order > known.order)
                 and not any(_given_again(i, p.get(name)) for p in (fork.parents if fork else ()))
             ]
-            if found := next((i for i in [*filter(None, [known]), *reused, *merged] if i.matches(key)), None):
+            # on a preview, the official build of the same key first, like once master has the changes of the preview
+            candidates = sorted([*filter(None, [known]), *reused, *merged], key=lambda i: i.preview is not None)
+            if found := next((i for i in candidates if i.matches(key)), None):
                 # with its epoch-version-release, if given before it was recorded: that of its spec, of the same key
                 ids[name] = found if found.evr else found.model_copy(update={"evr": _evr(project, name)})
             elif known and reuse and (reused := reuse(name, ids)):
@@ -385,10 +417,13 @@ def compute(
                 # without a build ID of the fork, after those of the official commits merged, like one adding it: of
                 # its epoch-version-release, whose numbers they may have given, if they have one
                 parents = [i for p in fork.parents if (i := p.get(name))]
-                same = [i for i in parents if not _newer(evr, i.evr) and not _newer(i.evr, evr)]
-                last = known or max(same or parents, key=lambda i: i.order, default=None)
-                number, sub = _next(last, evr, maintenance=fork.maintenance)
-                ids[name] = BuildId(number=number, sub=sub, key=key, evr=evr)
+                if fork.preview:
+                    number, sub, counter = _next_preview([*filter(None, [known]), *parents], evr, fork.preview)
+                else:
+                    same = [i for i in parents if _alike(i, evr)]
+                    last = known or max(same or parents, key=lambda i: i.order, default=None)
+                    (number, sub), counter = _next(last, evr, maintenance=fork.maintenance), 0
+                ids[name] = BuildId(number=number, sub=sub, preview=fork.preview, counter=counter, key=key, evr=evr)
     return ids
 
 

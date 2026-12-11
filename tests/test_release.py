@@ -15,6 +15,7 @@ from xcraft.packaging.release import (
     reset_release,
     same_version,
     set_version,
+    sub_release,
     update_specs,
 )
 from xcraft.packaging.sources import archive_name, read_manifest, write_manifest
@@ -42,6 +43,12 @@ def should_bump_the_last_number_of_the_release(release: str, bumped: str) -> Non
 def should_refuse_to_bump_a_release_without_number() -> None:
     with pytest.raises(ValueError, match=re.escape("no number to bump in Release: %{_release}%{dist}")):
         bump_release("Release: %{_release}%{dist}\n")
+
+
+def should_put_the_release_of_a_preview_under_master_s_by_a_number_at_its_end() -> None:
+    # at the end, past a hash too, for rpm to order it between master's and master's next
+    assert sub_release("Release: 2.219ab5b%{?autorev}%{?dist}\n") == "Release: 2.219ab5b.1%{?autorev}%{?dist}\n"
+    assert bump_release("Release: 2.219ab5b.1%{?dist}\n") == "Release: 2.219ab5b.2%{?dist}\n"
 
 
 def should_add_the_changelog_entry_first() -> None:

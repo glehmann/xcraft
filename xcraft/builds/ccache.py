@@ -2,10 +2,11 @@
 
 Each package built with a compiler ccache wraps has its own ccache directory, which the builds of CI fill: their build
 roots have ccache, see buildenv/scripts/resolve.py. It is shared as a signed tree,
-``.xcraft/ccache/<release>/<arch>/<package>/``, by release, the builds of the branches of each release differing, with
-an object by entry, at its path in the directory, rather than read from the storage by ccache itself, as the builds run
-without the network: a build without a local compiler cache gets it first. Only what one side has and the other has not
-is transferred, see push() and fetch(). The entries are compressed again with a higher level before being shared. See
+``.xcraft/ccache/<release>/<arch>/<package>/``, by release, the builds of the branches of each release differing, and
+``.xcraft/ccache/<release>/<preview>/<arch>/<package>/`` for those of a preview, with an object by entry, at its path in
+the directory, rather than read from the storage by ccache itself, as the builds run without the network: a build
+without a local compiler cache gets it first. Only what one side has and the other has not is transferred, see push()
+and fetch(). The entries are compressed again with a higher level before being shared. See
 docs/ccache-sync-design.md.
 """
 
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING
 
 from rich.markup import escape
 
+from xcraft import branches
 from xcraft.buildenv import container, pinned
 from xcraft.buildenv.container import DNF_LOCK
 from xcraft.buildenv.lock import cached_lock
@@ -50,9 +52,10 @@ def local_path(project: Project, name: str) -> Path:
     return project.state / "ccache" / name
 
 
-def remote_path(project: Project, name: str) -> str:
-    """Return the tree of the compiler cache of `name` in the remote storage, of the release of the checkout. Raise
-    without a release.
+def remote_path(project: Project, name: str, *, released: bool = False) -> str:
+    """Return the tree of the compiler cache of `name` in the remote storage, of the release of the checkout, and of its
+    preview, if any, unless `released`: a push of a preview would replace the entries of master's, which its next
+    build would miss, and the other way round. Raise without a release.
     """
     if not (release := project.config.publish.release):
         msg = (
@@ -60,7 +63,8 @@ def remote_path(project: Project, name: str) -> str:
             "found: see [publish] in xcraft.toml"
         )
         raise RuntimeError(msg)
-    return f"{remote.CCACHE}/{release}/{project.arch}/{name}"
+    preview = None if released else branches.preview(project)
+    return f"{remote.CCACHE}/{release}/{f'{preview}/' if preview else ''}{project.arch}/{name}"
 
 
 def used(project: Project, name: str) -> bool:
@@ -140,7 +144,8 @@ def push(project: Project, storage: Remote, name: str, *, signer: Signer | None)
 
 def fetch(project: Project, name: str) -> bool:
     """Add to the local compiler cache of `name` the entries of the storage it does not have, telling how many could not
-    be downloaded, and return whether the storage has one.
+    be downloaded, and return whether the storage has one. On a preview, those of master's cache it does not have are
+    added after the preview's: the code master changed since the last build of the preview.
     """
     cache = local_path(project, name)
 
@@ -151,8 +156,10 @@ def fetch(project: Project, name: str) -> bool:
         )
 
     start = time.time()
+    paths = dict.fromkeys([remote_path(project, name), remote_path(project, name, released=True)])
     with activity(f"downloading the ccache of {name}") as on_line:
-        skipped = trees.update_tree(project, remote_path(project, name), cache, wanted, on_line)
+        found = [trees.update_tree(project, tree, cache, wanted, on_line) for tree in paths]
+    skipped = None if all(s is None for s in found) else sum(s or 0 for s in found)
     if skipped:
         warn(f"{skipped} entries of the ccache of {name} could not be downloaded")
     # dated before the last build, which did not use them, to push those it used only

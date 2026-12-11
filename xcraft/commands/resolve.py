@@ -26,21 +26,34 @@ _NEXT: dict[tuple[str | None, str], str | None] = {
 """The side of a conflict after a marker, by side before it and marker."""
 
 
-def _official(project: Project | None, spec: str, path: str | None) -> bool:
+def _official(project: Project | None, spec: str, path: str | None, *, preview: bool = False) -> bool:
     """Return whether the latest changelog entry of `spec` is one of an official branch, in its spec `path` if given,
-    see branches.in_official().
+    or of a preview with `preview`, see branches.in_official().
     """
-    return bool(project and branches.in_official(project, release.latest_entry(spec), path))
+    return bool(project and branches.in_official(project, release.latest_entry(spec), path, preview=preview))
+
+
+def _preview(project: Project | None) -> bool:
+    """Return whether the checkout is on a preview, or forks from one, see branches.preview(); False when unknown."""
+    try:
+        return bool(project and branches.preview(project))
+    except branches.BranchError:
+        return False
 
 
 def _merged(project: Project | None, base: str, ours: str, theirs: str, path: str | None) -> tuple[str, bool]:
     """Return the merge of the specs `ours` and `theirs` from `base`, of the pathspec `path` if known, and whether it
     has conflicts left, see release.merged_spec(): theirs is the official side when its latest changelog entry is
     official and ours' is not, like when master is merged into a branch; ours otherwise, like for a branch merged into
-    master, or rebased on it.
+    master, or rebased on it. On a preview, the side of the preview is the official one when neither side's is of the
+    other official branches, like when the preview is merged into a branch of it. The branch takes a release under the
+    official one when the latest entry of the official side is master's, see release.sub_release().
     """
     official = _official(project, theirs, path) and not _official(project, ours, path)
-    return release.merged_spec(base, ours, theirs, theirs_official=official, day=datetime.now(UTC).date())
+    if (preview := _preview(project)) and not official and not _official(project, ours, path):
+        official = _official(project, theirs, path, preview=True) and not _official(project, ours, path, preview=True)
+    sub = preview and _official(project, theirs if official else ours, path)
+    return release.merged_spec(base, ours, theirs, theirs_official=official, day=datetime.now(UTC).date(), sub=sub)
 
 
 def _sides(text: str, base: str | None = None) -> tuple[str, str, str] | None:

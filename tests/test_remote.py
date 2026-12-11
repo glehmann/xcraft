@@ -1123,6 +1123,28 @@ def should_push_again_the_compiler_cache_entries_the_storage_lost(root: Path) ->
     assert (cache / "0/lost").read_text() == "lost"
 
 
+def should_keep_the_compiler_caches_of_a_preview_beside_the_release_ones(root: Path) -> None:
+    storage, name = Project.find().config.remote["main"], f"p{secrets.token_hex(4)}"  # not shared with other tests
+    write_spec(root, name)
+    cache = root / f".xcraft/ccache/{name}"
+    (cache / "0").mkdir(parents=True)
+    (cache / "0/released").write_text("released")
+    commit_base(root)
+    assert xcraft("push", "ccache", name, "--to", "main")[0] == 0
+    # the preview's, which leaves the release's as it is
+    git(root, "checkout", "-qb", "preview/qcow2")
+    (cache / "0/released").unlink()
+    (cache / "0/previewed").write_text("previewed")
+    assert xcraft("push", "ccache", name, "--to", "main")[0] == 0
+    released, previewed = (f".xcraft/ccache/9.0/{line}{ARCH}/{name}/" for line in ("", "qcow2/"))
+    assert sorted(remote.listing(storage, released)) == ["0/released", trees.MANIFEST]
+    assert sorted(remote.listing(storage, previewed)) == ["0/previewed", trees.MANIFEST]
+    # fetched with the entries of the release's it does not have, of the code the release changed since
+    shutil.rmtree(cache)
+    assert xcraft("fetch", "ccache", name)[0] == 0
+    assert sorted(p.name for p in (cache / "0").iterdir()) == ["previewed", "released"]
+
+
 def should_refuse_to_push_without_the_dev_bucket(root: Path) -> None:
     (root / "xcraft.toml").write_text(
         re.sub(r"\[remote.dev\]\n.*?(?=\[publish\])", "", _dev_only(root)[0], flags=re.DOTALL)
