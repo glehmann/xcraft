@@ -1,6 +1,4 @@
-"""The hosts reached over SSH: the test hosts of xcraft repo --host, with the repositories of development builds
-copied to them, and the builders, see xcraft.machines.builders.
-"""
+"""The hosts reached over SSH: the test hosts of xcraft repo --host, and the builders, see xcraft.machines.builders."""
 
 from __future__ import annotations
 
@@ -32,9 +30,8 @@ class Host:
 
 
 def ssh_host(name: str) -> Host:
-    """Return the host `name`, as ssh takes it, or as ssh://[user@]host[:port], whose port rsync cannot take.
-
-    Raise ValueError when it is not a host, like an option of ssh.
+    """Return the host `name` as ssh takes it, or as ssh://[user@]host[:port], whose port rsync cannot take. Raise
+    ValueError when it is not a host, like an option of ssh.
     """
     if name.startswith("-"):  # which ssh and rsync would take for options
         msg = f"{name} isn't a host"
@@ -59,8 +56,8 @@ REMOTE = "/var/local/xcraft"
 
 
 def kept_packages(installed: list[str], rpms: list[str]) -> list[tuple[str, str]]:
-    """Return the `installed` packages, as rpm -q gives them, which are not the builds of the repository `rpms`, but
-    of the same names, with them: after an upgrade, those installed are newer, or held.
+    """Return the `installed` packages, as rpm -q gives them, of the names of the builds `rpms` but not those builds:
+    after an upgrade, those installed are newer, or held.
     """
     built = {rpm.removesuffix(".rpm").rsplit("-", 2)[0]: rpm.removesuffix(".rpm") for rpm in rpms}
     return sorted(
@@ -74,8 +71,8 @@ def kept_packages(installed: list[str], rpms: list[str]) -> list[tuple[str, str]
 
 @contextmanager
 def connected(host: Host) -> Generator[Host]:
-    """Connect to `host` once, asking for its password, if any, before the activity of the copy, and yield it with
-    the options of ssh sharing that connection, which its commands and rsync reuse, closed then.
+    """Connect to `host` once, asking for its password, if any, before the activity of the copy, and yield it with the
+    options of ssh sharing that connection.
     """
     # a short path: the socket of the connection is longer still, and Unix sockets are limited to about 100 bytes
     with tempfile.TemporaryDirectory(prefix="xcraft-ssh-") as tmp:
@@ -89,9 +86,8 @@ def connected(host: Host) -> Generator[Host]:
 
 
 def copy_repo(host: Host, output: Path, ident: str) -> str:
-    """Copy the repository of development builds `ident` in `output` to `host`, with its .repo file, and return where
-    it is on the host. The key of its .repo file is imported, for its metadata and its packages: dnf then uses it
-    without asking, even with --assumeno.
+    """Copy the repository of development builds `ident` to `host` with its .repo file, and return where it is there.
+    Its key is imported: dnf then uses it without asking, even with --assumeno.
     """
     remote, repo = f"{REMOTE}/{ident}", f"/etc/yum.repos.d/xcraft-{ident}.repo"
     process.run(host.ssh(f"mkdir -p {remote}"), capture=True)
@@ -107,8 +103,8 @@ def copy_repo(host: Host, output: Path, ident: str) -> str:
 
 
 def upgrade_packages(host: Host, output: Path, ident: str, binaries: list[str]) -> list[tuple[str, str]]:
-    """Upgrade the `binaries` installed on `host` from the repository `ident` of copy_repo(), removing its .repo file
-    then, and return those it keeps, see kept_packages().
+    """Upgrade the `binaries` installed on `host` from the repository `ident`, removing its .repo file then, and return
+    those it keeps, see kept_packages().
     """
     remote = f"{REMOTE}/{ident}"
     # those installed, upgraded, dnf upgrade failing on the others, and those obsoleting installed packages,

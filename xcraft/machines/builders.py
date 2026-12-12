@@ -1,4 +1,4 @@
-"""The builders: the builds of an architecture made on a remote host of it, natively, over SSH, by xcraft running there
+"""The builders: the builds of an architecture made natively on a remote host of it, over SSH, by xcraft running there
 on a copy of the checkout, see docs/remote-builders-design.md.
 """
 
@@ -46,9 +46,7 @@ ROOT = ".cache/xcraft/builders"
 
 
 class UserConfig(BaseModel):
-    """The configuration of the user, out of the checkouts, for what is the developer's rather than the project's:
-    $XDG_CONFIG_HOME/xcraft/config.toml.
-    """
+    """The configuration of the developer, out of the checkouts: $XDG_CONFIG_HOME/xcraft/config.toml."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -57,13 +55,12 @@ class UserConfig(BaseModel):
 
 
 def _user_config_path() -> Path:
-    """Return the configuration of the user, see UserConfig."""
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "xcraft/config.toml"
 
 
 def builders() -> dict[str, str]:
-    """Return the builders, by architecture: those of the configuration of the user, overridden by $XCRAFT_BUILDERS,
-    like aarch64=ssh://arm64.example,x86_64_v2=, an empty host for none.
+    """Return the builders by architecture: those of the configuration of the user, overridden by $XCRAFT_BUILDERS, like
+    aarch64=ssh://arm64.example,x86_64_v2=, an empty host for none.
     """
     path = _user_config_path()
     found = UserConfig.model_validate(tomllib.loads(path.read_text())).builders if path.exists() else {}
@@ -77,9 +74,8 @@ def builders() -> dict[str, str]:
 
 
 def _source(work: Path) -> Path | str:
-    """Return what uv tool run installs the xcraft of this process from: the commit of its git repository, a wheel of
-    it, built in `work`, for a version under development, of the directory it was installed from, editable or not, or
-    of a commit of a local repository, which the builder cannot reach, or else its version.
+    """Return what uv tool run installs the xcraft of this process from: its commit, or a wheel of it built in `work`
+    for a version under development, which the builder cannot reach, or else its version.
     """
     dist = importlib.metadata.distribution("xcraft")
     direct = json.loads(dist.read_text("direct_url.json") or "{}")
@@ -104,9 +100,8 @@ def _rsync(host: Host, *args: str) -> None:
 
 
 def _xcraft(host: Host, work: Path) -> list[str]:
-    """Return the command running on `host` the same xcraft as this process, by uv tool run, copying a wheel of it to
-    the host first, for a version under development; or the command of $XCRAFT_BUILDER_XCRAFT, of an xcraft installed
-    there otherwise.
+    """Return the command running the same xcraft as this process on `host`, by uv tool run, copying a wheel first for a
+    version under development, or else the command of $XCRAFT_BUILDER_XCRAFT.
     """
     if command := os.environ.get("XCRAFT_BUILDER_XCRAFT"):
         return shlex.split(command)
@@ -126,18 +121,16 @@ class _Keys(BaseModel):
 
 
 class BuilderError(RuntimeError):
-    """Raised when a builder lacks what the builds need, or runs another xcraft than this one, of another recipe of the
-    builds.
-    """
+    """Raised when a builder lacks what the builds need, or runs an xcraft of another recipe of the builds."""
 
 
 TOOLS = ["podman", "gpg", "git", "rsync", "flock"]
-"""What a builder needs, with uv, unless $XCRAFT_BUILDER_XCRAFT: git above all, without which the builds would be final
-ones, silently, with nothing to number them against."""
+"""What a builder needs, with uv: git above all, without which the builds would silently be final ones, with nothing to
+number them against."""
 
 
 def check(host: Host) -> None:
-    """Check that `host` has the tools of the builds, and podman rootless, as xcraft runs it, before copying."""
+    """Check that `host` has the tools of the builds, and podman rootless, before copying."""
     tools = [*TOOLS, *([] if os.environ.get("XCRAFT_BUILDER_XCRAFT") else ["uv"])]
     script = f"PATH=$HOME/.local/bin:$PATH; for tool in {' '.join(tools)}; do command -v $tool >/dev/null || echo $tool"
     script += "; done"
@@ -156,12 +149,12 @@ def check(host: Host) -> None:
 
 
 LOW_SPACE = 10 * 2**30
-"""The free space of a builder, in the home of its user, where the copies, the caches and the images of podman are,
-below which a command there warns: a large build, like the kernel, may need more, a small one much less."""
+"""The free space of a builder, in the home of its user, below which a command there warns: a large build, like the
+kernel, may need more."""
 
 
 def check_space(host: Host) -> None:
-    """Warn when `host` has less than LOW_SPACE free in the home of its user, before a command fills its disk."""
+    """Warn when `host` has less than LOW_SPACE free, before a command fills its disk."""
     free = int(process.run(host.ssh("df -Pk . | awk 'NR == 2 {print $4}'"), capture=True).stdout) * 1024
     if free < LOW_SPACE:
         warn(
@@ -171,13 +164,12 @@ def check_space(host: Host) -> None:
 
 
 UV_INSTALLER = "https://astral.sh/uv/install.sh"
-"""The installer of uv, in ~/.local/bin, for the user, which a builder without uv gets, see provision()."""
 
 
 def provision(name: str) -> None:
-    """Make the builder `name` able to build, from an SSH account with sudo only: install uv for the user, which runs
-    xcraft there, if missing, then run the same xcraft as this process there, xcraft doctor --fix --builder, which
-    installs the rest with the package manager of the builder, asking for the password of sudo, and configures podman.
+    """Make the builder `name` able to build from an SSH account with sudo: install uv for the user, if missing, then
+    run xcraft doctor --fix --builder there, which installs the rest, asking for the password of sudo, and configures
+    podman.
     """
     with tempfile.TemporaryDirectory(prefix="xcraft-builder-") as tmp, connected(ssh_host(name)) as host:
         install = f"curl -LsSf {UV_INSTALLER} | sh || wget -qO- {UV_INSTALLER} | sh"
@@ -192,8 +184,8 @@ def provision(name: str) -> None:
 
 
 def _push_source_tree(project: Project, host: Host, name: str, tree: Path, path: str) -> None:
-    """Push the source tree `name` is linked to, as it is now, to its repository `path` on `host`: `tree`, the one its
-    build tree there is of, see _REPOSITORIES. Raise a LinkError when it is another one now, or none.
+    """Push the source tree `tree` that `name` is linked to, as it is now, to its repository `path` on `host`, or raise
+    a LinkError when it is another one now, or none.
     """
     if not (source_tree := links.source_tree(project, name)) or source_tree.path != tree:
         now = f"is now linked to {source_tree.path} rather than" if source_tree else "is no longer linked to"
@@ -216,16 +208,13 @@ for name in {names}; do
 done
 pwd
 """
-"""Make the repositories of the source trees, in the state of a copy, and tell where they are, without the copies of the
-files of the trees, of an xcraft of before. The trees are given on its input, for the build tree of a package not linked
-to the same one before to be removed, as xcraft link does here, with what a build left of other files."""
+"""Make the repositories of the source trees in a copy, and tell where they are. The trees come on its input, for the
+build tree of a package linked to another one before to be removed, as xcraft link does."""
 
 
 def _copy_source_trees(project: Project, host: Host, remote: str) -> dict[str, tuple[Path, str]]:
-    """Push the source trees the packages of `project` are linked to, see xcraft.packaging.links, to `host`, to
-    repositories in the state of its copy of the checkout, `remote`, which it keeps, and point its links.json to them,
-    or remove it without any, and return them, with where they are there, by package: the same commits there, whose
-    builds have the same keys.
+    """Push the source trees the packages are linked to into repositories of the copy `remote` on `host`, and point its
+    links.json to them, and return them, with where they are there: the same commits there, for builds of the same keys.
     """
     if not (linked := links.links(project)):
         process.run(host.ssh(f"cd {remote}/.xcraft && rm -f links.json source-trees/*.git/xcraft-tree"), capture=True)
@@ -250,14 +239,12 @@ while echo; do
     sleep 0.2
 done
 """
-"""Tell the packages whose source trees the builder asks for, see links.REQUEST, and nothing otherwise, to stop once
-nobody reads it."""
+"""Tell the packages whose source trees the builder asks for, see links.REQUEST, until nobody reads it."""
 
 
 @contextmanager
 def _pushing(project: Project, host: Host, source_trees: dict[str, tuple[Path, str]]) -> Generator[None]:
-    """Push the source tree of a linked package to its repository on `host`, those of `source_trees`, see
-    _push_source_tree(), whenever its shell there asks for it meanwhile, see links.pushed_again(), telling it once done,
+    """Push the source tree of a linked package to `host` whenever its shell there asks meanwhile, telling it once done,
     or the error.
     """
     if not source_trees:
@@ -290,10 +277,9 @@ def _pushing(project: Project, host: Host, source_trees: dict[str, tuple[Path, s
 
 
 def _copy_git(project: Project, host: Host, remote: str) -> None:
-    """Copy the .git of the checkout of `project` to its copy `remote` on `host`, or the repository of git, when it is a
-    worktree, like a workspace of jj: its .git is then a file naming the directory of the worktree, in the repository,
-    which the copy would not have, nor the history the build IDs are numbered against. The copy gets the repository, but
-    its worktrees, as its .git, with the HEAD and the index of the worktree.
+    """Copy the .git of the checkout to its copy `remote` on `host`, or the repository of a worktree, like a workspace
+    of jj, whose .git is a file naming a directory the copy would not have, nor the history the build IDs are numbered
+    against. The copy gets the HEAD and the index of the worktree.
     """
     found = process.run(
         ["git", "-C", str(project.root), "rev-parse", "--absolute-git-dir", "--git-common-dir"],
@@ -311,10 +297,9 @@ def _copy_git(project: Project, host: Host, remote: str) -> None:
 
 
 def _ignored(project: Project) -> bytes:
-    """Return the rsync patterns, each ended by NUL, of the files git ignores in the checkout of `project`, none out of
-    git: rsync reading the .gitignore files would take their exceptions for other rules, and skip the files git tracks.
-    Their wildcards are escaped, and then their backslashes, which rsync takes literally in a pattern without any. In
-    bytes, as git gives the names, which may not be text.
+    """Return the rsync patterns, each ended by NUL, of the files git ignores in the checkout: rsync reading the
+    .gitignore files would take their exceptions for other rules. Their wildcards and backslashes are escaped. In bytes,
+    as git gives the names.
     """
     found = subprocess.run(
         ["git", "-C", str(project.root), "ls-files", "-oiz", "--exclude-standard", "--directory"],
@@ -336,11 +321,10 @@ class _Copy(NamedTuple):
     prefix: list[str]
     """The command of the xcraft of the builder."""
     env: dict[str, str]
-    """The environment of the xcraft of the builder, which ssh does not give it: $XCRAFT_MAINTENANCE, the branch the
-    builds are numbered against, when one is named, see xcraft.branches.named(), and $XCRAFT_DEV_COUNTER, if any."""
+    """The environment of the xcraft of the builder, which ssh does not give: $XCRAFT_MAINTENANCE, the branch the builds
+    are numbered against, when one is named, and $XCRAFT_DEV_COUNTER, if any."""
     source_trees: dict[str, tuple[Path, str]]
-    """The source trees the packages are linked to, and where they are pushed there, by package, see
-    _copy_source_trees()."""
+    """The source trees the packages are linked to, and where they are there, by package."""
 
     @property
     def destination(self) -> str:
@@ -348,9 +332,7 @@ class _Copy(NamedTuple):
         return f"{self.host.destination}:{self.remote}"
 
     def script(self, *command: str, marker: str | None = None) -> str:
-        """Return the shell script running the xcraft `command` in the copy, touching `marker` first, if given, see
-        _copy_back().
-        """
+        """Return the shell script running the xcraft `command` in the copy, touching `marker` first, if given."""
         env = "".join(f"{name}={shlex.quote(value)} " for name, value in self.env.items())
         touch = f"touch {marker} && " if marker else ""
         return f"cd {self.remote} && {touch}PATH=$HOME/.local/bin:$PATH XCRAFT_PROJECT=$PWD {env}" + shlex.join(
@@ -362,9 +344,7 @@ class _Copy(NamedTuple):
         return _Keys.model_validate_json(process.run(self.host.ssh(self.script("keys", *options)), capture=True).stdout)
 
     def run(self, *command: str, marker: str | None = None) -> int:
-        """Run the xcraft `command` in the copy, with a terminal when this process has one, touching `marker` first,
-        if given, see script(), and return its exit code.
-        """
+        """Run the xcraft `command` in the copy, with a terminal when this process has one, and return its exit code."""
         tty = ["-t", "-q"] if sys.stdout.isatty() else []
         return process.run(
             ["ssh", *tty, *self.host.options, self.host.destination, self.script(*command, marker=marker)], check=False
@@ -373,9 +353,8 @@ class _Copy(NamedTuple):
 
 @contextmanager
 def _held(host: Host, remote: str) -> Generator[None]:
-    """Hold the copy `remote` of the checkout on `host`, from its copy to the one of what was made there back, for the
-    other commands not to change it meanwhile, like under a shell: with flock, which builders have, with util-linux,
-    until its input ends, with this process.
+    """Hold the copy `remote` on `host` from its copy to the one of what was made there back, for other commands not to
+    change it meanwhile: with flock, until its input ends, with this process.
     """
     script = f"mkdir -p {ROOT} && exec flock {remote}.lock sh -c 'echo held && exec cat >/dev/null'"
     holder = process.popen(host.ssh(script), stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -398,9 +377,7 @@ def _held(host: Host, remote: str) -> Generator[None]:
 
 
 def _copy_checkout(project: Project, host: Host, remote: str, work: Path) -> dict[str, tuple[Path, str]]:
-    """Copy the checkout of `project` to `remote` on `host`, see _copied(), using the directory `work`, and return the
-    source trees the packages are linked to, see _copy_source_trees().
-    """
+    """Copy the checkout to `remote` on `host`, and return the source trees the packages are linked to."""
     # what the builds are copied back from, even before the first one
     process.run(host.ssh(f"mkdir -p {remote}/.xcraft/cache/builds {remote}/.xcraft/logs"), capture=True)
     destination = f"{host.destination}:{remote}"
@@ -417,17 +394,14 @@ def _copy_checkout(project: Project, host: Host, remote: str, work: Path) -> dic
 
 @contextmanager
 def _copied(project: Project, name: str, *, space: bool = True, sync: bool = True) -> Generator[_Copy]:
-    """Yield a copy of the checkout of `project` on its builder `name`, with the counters of its development builds
-    and the developer's key, once checked that it runs the same xcraft, the one of the same recipe of the builds, see
-    xcraft.builds.buildkey.recipe(): another one would make builds of other keys. It is held meanwhile, see _held().
+    """Yield a copy of the checkout on the builder `name`, with the counters of its development builds and the
+    developer's key, once checked that it runs an xcraft of the same recipe of the builds: another one would make builds
+    of other keys. It is held meanwhile.
 
-    The copy is the working tree, the files git tracks and those it does not ignore, with .git, for the build IDs, its
-    repository for a worktree, see _copy_git(), but not .xcraft/, which the builder keeps, with its caches, and the
-    source trees the packages are linked to, see _copy_source_trees(). Its builds are numbered against the branch of
-    this checkout, when one is named, see xcraft.branches.named(), which the copy may not tell, like a bookmark of jj,
-    with the counter of the development builds, when one is given. A builder short of space is warned about, see
-    check_space(), unless not `space`, for what frees it. Unless `sync`, the copy is yielded as it is, unchanged, for a
-    dry run, without checking its recipe, which may be of another configuration: BuilderError without a copy.
+    The copy has the files git does not ignore, and .git for the build IDs, but not .xcraft/, which the builder keeps,
+    with its caches. Its builds are numbered against the branch of this checkout, when one is named, which the copy may
+    not tell, like a bookmark of jj. A builder short of space is warned about, unless not `space`. Unless `sync`, the
+    copy is yielded unchanged, for a dry run, without checking its recipe.
     """
     remote = f"{ROOT}/{project.id}"
     env = {"XCRAFT_MAINTENANCE": branches.named(project), "XCRAFT_DEV_COUNTER": dev_counter()}
@@ -468,13 +442,12 @@ while IFS= read -r build; do
 done
 exit 0
 """
-"""What a copy has of the builds: the markers of those running, see xcraft.builds.progress.building() and queued(),
-those locked, read by flock, which builders have, with util-linux, and the builds given on its input, one path by line,
-which it has, named built."""
+"""What a copy has of the builds: the markers of those running, read by flock, and those of the builds given on its
+input, one path by line, which it has."""
 
 
 class OnBuilder(NamedTuple):
-    """The builds of a copy of the checkout on a builder, see on_builder()."""
+    """The builds of a copy of the checkout on a builder."""
 
     building: set[str]
     """The packages being built."""
@@ -485,10 +458,9 @@ class OnBuilder(NamedTuple):
 
 
 def on_builder(project: Project, name: str, builds: dict[str, Path]) -> OnBuilder:
-    """Return the builds of the copy of the checkout of `project` on its builder `name`: those running, and those of
-    `builds`, the cached builds of packages, which it has, like those of its running build, which come back once all
-    are done. From their markers and directories there, without copying the checkout, which would change it under the
-    build, nor running xcraft, which would wait for the build to hold the copy.
+    """Return the builds of the copy of the checkout on the builder `name`: those running, and those of the cached
+    `builds` it has. From their markers and directories there, without copying the checkout, which would change it under
+    the build, nor running xcraft, which would wait for the build to hold the copy.
     """
     copy = f"{ROOT}/{project.id}"
     paths = {str(path.relative_to(project.root)): package for package, path in builds.items()}
@@ -510,13 +482,12 @@ for build in */{arch}/*/*; do
     if [ -e "$build/{nocheck}" ]; then echo "untested $build"; else echo "tested $build"; fi
 done
 """
-"""The cached builds of an architecture a copy has, by path, whether they were made with the tests of their specs or
-not, see xcraft.builds.cache.untested()."""
+"""The cached builds of an architecture a copy has, by path, and whether they ran the tests of their specs."""
 
 
 def _copy_builds_back(project: Project, copy: _Copy) -> None:
-    """Copy back from `copy` its builds of the architecture of `project` missing here, or made here without the tests of
-    their specs, but with them there, moved into the cache once all came: a directory there is a finished build.
+    """Copy back the builds of the architecture of `copy` missing here, or made here without the tests of their specs,
+    moved into the cache once all came: a directory there is a finished build.
     """
     script = _BUILT.format(copy=copy.remote, arch=project.arch, nocheck=NOCHECK)
     found = [line.split(" ", 1) for line in process.run(copy.host.ssh(script), capture=True).stdout.splitlines()]
@@ -541,12 +512,9 @@ def _copy_builds_back(project: Project, copy: _Copy) -> None:
 
 
 def _copy_back(project: Project, name: str, copy: _Copy, marker: str) -> None:
-    """Copy back from the copy of the checkout on the builder `name` its builds of the architecture, see
-    _copy_builds_back(), the logs of the builds it made, the counters, the lock and xcraft.builds, as they are then.
-
-    The logs are those written since the start of the command, by their times there, newer than its `marker`, see
-    _marker(): not those of earlier builds there, which would replace newer ones here, like those of another
-    architecture, or of another command running there meanwhile.
+    """Copy back from the copy on the builder `name` its builds, the logs of the builds it made, the counters, the lock
+    and xcraft.builds. The logs are those newer than `marker`: not those of earlier builds there, which would replace
+    newer ones here.
     """
     with activity(f"copying the builds back from {name}"):
         host, destination = copy.host, copy.destination
@@ -567,8 +535,7 @@ while IFS= read -r path; do
     [ -e "$path" ] || printf '%s\\n' "$path"
 done
 """
-"""Which of the paths given on its input, one by line, relative to a cache of a copy, it lacks, with the incoming
-directory of the cache made."""
+"""The paths given on its input that a cache of a copy lacks, with its incoming directory made."""
 
 _PLACE = """incoming=$PWD/{incoming}
 cd {cache} || exit 1
@@ -577,22 +544,19 @@ while IFS= read -r path; do
 done
 rm -rf "$incoming"
 """
-"""Move the paths given on its input, sent to the incoming directory of a cache of a copy, into the cache, whole, once
-all came: a directory in the cache is a finished build, or an archive, by its SHA-256."""
+"""Move the paths given on its input from the incoming directory of a cache of a copy into the cache, once all came: a
+directory in the cache is a finished build, or an archive."""
 
 
 def _lacking(copy: _Copy, cache: str, paths: list[str]) -> list[str]:
-    """Return those of the `paths` of the cache `cache` the copy `copy` lacks, with its incoming directory made, for
-    _send().
-    """
     there = f"{copy.remote}/.xcraft/cache"
     script = _MISSING.format(cache=shlex.quote(f"{there}/{cache}"), incoming=shlex.quote(f"{there}/incoming/{cache}"))
     return process.run(copy.host.ssh(script), capture=True, input="".join(f"{p}\n" for p in paths)).stdout.splitlines()
 
 
 def _send(project: Project, name: str, copy: _Copy, cache: str, paths: list[str], what: str) -> None:
-    """Send to the copy of the checkout on the builder `name` the `paths` of its cache `cache` here, which it lacks,
-    `what` they are, like builds: to an incoming directory, then moved into the cache once all came.
+    """Send to the copy on the builder `name` the `paths` of the cache `cache` it lacks, `what` they are: to an incoming
+    directory, then moved into the cache once all came.
     """
     with activity(f"sending {len(paths)} {what} to {name}"):
         here = project.state / "cache" / cache
@@ -608,9 +572,8 @@ def _send(project: Project, name: str, copy: _Copy, cache: str, paths: list[str]
 
 
 def _send_builds(project: Project, name: str, copy: _Copy, dev: str) -> None:
-    """Send to the copy of the checkout on the builder `name` the development builds of `dev` here, of the keys of the
-    packages there, which it lacks, like those of the dependencies made here, or brought back from another copy,
-    rather than make them again there: the remote storage never has them.
+    """Send to the copy on the builder `name` the development builds of `dev` it lacks, rather than make them again
+    there: the remote storage never has them.
     """
     keys = copy.keys("--dev", dev, "--arch", project.arch).keys
     cache = project.state / "cache/builds"
@@ -625,9 +588,8 @@ def _send_builds(project: Project, name: str, copy: _Copy, dev: str) -> None:
 
 
 def _send_sources(project: Project, name: str, copy: _Copy) -> None:
-    """Send to the copy of the checkout on the builder `name` the source archives of the packages here which it lacks
-    and the remote storage does not have, like those of the packages imported here, from git LFS, not pushed yet: it
-    downloads the others.
+    """Send to the copy on the builder `name` the source archives it lacks and the remote storage does not have, like
+    those imported here, from git LFS, not pushed yet.
     """
     # by their paths in the cache, and in the remote storage
     archives = {
@@ -646,17 +608,14 @@ def _send_sources(project: Project, name: str, copy: _Copy) -> None:
 
 
 def _marker() -> str:
-    """Return the path of a marker of the start of a command in a copy, relative to it, of this command only, which
-    Copy.run() touches and _copy_back() removes.
-    """
+    """Return the path of the marker of the start of this command in a copy, relative to it."""
     return f".xcraft/logs/.run-{uuid.uuid4().hex}"
 
 
 def build(project: Project, name: str, args: list[str], keys: list[str], dev: str) -> tuple[int, dict[str, str]]:
-    """Build with xcraft build and its `args` on the builder `name` of the architecture of `project`, from a copy of
-    the checkout, see _copied(), with the development builds of `dev` here, see _send_builds(), and copy back what it
-    made, see _copy_back(): return its exit code, and once built, the cache keys of the builds of the packages `keys`
-    there, the `args` of xcraft keys. Without `keys`, for a dry run, nothing comes back.
+    """Run xcraft build with `args` on the builder `name` from a copy of the checkout, with the development builds of
+    `dev` here, and copy back what it made: return its exit code and, once built, the cache keys of the packages `keys`
+    there. Nothing comes back without `keys`, for a dry run.
     """
     with _copied(project, name) as copy:
         _send_sources(project, name, copy)
@@ -670,12 +629,9 @@ def build(project: Project, name: str, args: list[str], keys: list[str], dev: st
 
 
 def iso(project: Project, name: str, args: list[str], keys: Callable[[], list[str]], dev: str) -> int:
-    """Make the ISO with xcraft iso and its `args` on the builder `name` of the architecture of `project`, from a copy
-    of the checkout, see _copied(), with the development builds of `dev` here, see _send_builds(), natively, rather
-    than with the programs of its packages emulated here, and return
-    its exit code: copy back the builds it made, see _copy_back(), with its lock, which it may pin the ISO's packages
-    in, then the cached ISO it gave, the first there of the `keys` of the ISO of the checkout here, computed with
-    them: the one it made, or else one CI published, which it took rather than make it.
+    """Run xcraft iso with `args` on the builder `name` from a copy of the checkout, natively rather than emulated here,
+    and return its exit code: copy back the builds it made, with its lock, then the cached ISO it gave, the first there
+    of the `keys` computed with them.
     """
     with _copied(project, name) as copy:
         _send_sources(project, name, copy)
@@ -701,10 +657,8 @@ def iso(project: Project, name: str, args: list[str], keys: Callable[[], list[st
 
 
 def reproduce(project: Project, name: str, args: list[str], dev: str) -> int:
-    """Build packages again with xcraft reproduce and its `args` on the builder `name` of the architecture of
-    `project`, from a copy of the checkout, see _copied(), with the development builds of `dev` here, see
-    _send_builds(), and return its exit code: copy back the builds it made first, see _copy_back(), not the rebuilds,
-    which stay there.
+    """Run xcraft reproduce with `args` on the builder `name` from a copy of the checkout, and return its exit code:
+    copy back the builds it made first, not the rebuilds, which stay there.
     """
     with _copied(project, name) as copy:
         _send_sources(project, name, copy)
@@ -715,19 +669,17 @@ def reproduce(project: Project, name: str, args: list[str], dev: str) -> int:
 
 
 def clean(project: Project, name: str, args: list[str]) -> int:
-    """Clean with xcraft clean and its `args` the copy of the checkout on the builder `name`, see _copied(), and the
-    machine-wide images and repositories there, with --shared, and return its exit code. A dry run, with --dry-run,
-    uses the copy as it is, which it does not change.
+    """Run xcraft clean with `args` in the copy on the builder `name`, and on the shared images and repositories there
+    with --shared, and return its exit code. A dry run uses the copy as it is.
     """
     with _copied(project, name, space=False, sync="--dry-run" not in args) as copy:
         return copy.run("clean", *args)
 
 
 def shell(project: Project, name: str, package: str) -> int:
-    """Open xcraft shell for `package` on the builder `name` of the architecture of `project`, in a copy of the
-    checkout, see _copied(), with the source archives here, see _send_sources(), and return its exit code: its build
-    tree is the one of the builder, which keeps it. The source trees the packages are linked to are pushed there again
-    for each rpmbuild of the shell, see _pushing().
+    """Open xcraft shell for `package` on the builder `name` in a copy of the checkout, with the source archives here,
+    and return its exit code: the builder keeps its build tree. The source trees are pushed there again for each
+    rpmbuild of the shell.
     """
     with _copied(project, name) as copy, _pushing(project, copy.host, copy.source_trees):
         _send_sources(project, name, copy)

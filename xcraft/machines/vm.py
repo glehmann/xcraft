@@ -35,8 +35,8 @@ DISK_BUSES: dict[DiskBus, str] = {
     "scsi": "scsi-hd,drive=disk,bus=scsi.0",
     "nvme": "nvme,drive=disk,serial=xcraft",
 }
-"""The QEMU devices of the disk by controller: the SATA of q35 by default on x86, which has no SCSI controller,
-virtio-scsi by default on aarch64, whose virt machine has no SATA, and NVMe on both, its disk nvme0n1, not sda."""
+"""The QEMU devices of the disk by controller: SATA by default on x86, whose q35 has no SCSI controller, virtio-scsi by
+default on aarch64, whose virt machine has no SATA, and NVMe on both."""
 
 
 class Launch(BaseModel):
@@ -50,9 +50,8 @@ class Launch(BaseModel):
     """The UEFI firmware, its code and the template of its variables, or None for the BIOS, on x86 only."""
     qemu_args: list[str]
     arch: str = "x86_64_v2"
-    """The RPM architecture of the VM, x86_64_v2 for the sessions of the versions of xcraft before aarch64."""
+    """The RPM architecture of the VM: x86_64_v2 for the sessions of the versions before aarch64."""
     disk_bus: DiskBus | None = None
-    """The controller of the disk, or None for the default of the architecture, see DISK_BUSES."""
 
 
 def disk_bus(launch: Launch) -> DiskBus:
@@ -98,8 +97,8 @@ def connect(path: Path) -> socket.socket:
 
 
 class Monitor:
-    """A short-lived QMP connection, independent of the launching process: to the monitor of the commands, `qmp.sock`,
-    or to the one of the events, `events.sock`, see launch() and _stop_reason().
+    """A short-lived QMP connection, independent of the launching process: to the monitor of the commands, qmp.sock, or
+    of the events, events.sock.
     """
 
     def __init__(self, directory: Path, name: str = "qmp.sock") -> None:
@@ -141,7 +140,7 @@ class Monitor:
 
 def running(directory: Path) -> bool:
     """Return whether QEMU runs in `directory`: its monitor answers, rather than a PID maybe of another process now, or
-    does not answer in time, serving another command, as it serves one at a time.
+    does not answer in time, serving another command.
     """
     try:
         with Monitor(directory) as monitor:
@@ -160,7 +159,6 @@ def _failure(directory: Path) -> str:
 
 
 def _launched(directory: Path, session: Session) -> tuple[subprocess.Popen[bytes], Monitor | None]:
-    """Launch QEMU in `directory`, see launch()."""
     for name in ("qmp.sock", "events.sock"):
         (directory / name).unlink(missing_ok=True)
     fifo = directory / "serial.in"
@@ -195,9 +193,7 @@ def _launched(directory: Path, session: Session) -> tuple[subprocess.Popen[bytes
 
 
 def _started(proc: subprocess.Popen[bytes], directory: Path, *, events: bool) -> Monitor | None:
-    """Wait for the monitor of QEMU running `proc` in `directory`, and return the connection to its monitor of the
-    events with `events`, which it waits for first.
-    """
+    """Wait for the monitor of QEMU, and return the connection to its monitor of the events with `events`."""
     monitor = None
     with contextlib.ExitStack() as opened:  # the monitor closed, unless returned
         for _ in range(200):
@@ -235,7 +231,7 @@ SSH_DESTINATION = "root@127.0.0.1"
 
 
 def ssh_options(port: int) -> list[str]:
-    """Return the options of ssh reaching the VM on `port` of localhost: without checking its host key, which each
+    """Return the options of ssh reaching the VM on `port` of localhost, without checking its host key, which each
     installation changes on the same port.
     """
     return [
@@ -274,8 +270,7 @@ _FIRMWARES = {
         ("/usr/share/AAVMF", "AAVMF_CODE.fd", "AAVMF_VARS.fd"),
     ],
 }
-"""The UEFI firmwares of QEMU the distributions install, by QEMU architecture: the code, and the template of its
-variables, in their directory."""
+"""The UEFI firmwares of QEMU the distributions install, by architecture: the code, and the variables template."""
 
 
 def qemu_arch(arch: str) -> str:
@@ -305,23 +300,23 @@ def _qemu_version(arch: str) -> tuple[int, int]:
 
 
 def _kvm_el2() -> bool:
-    """Return whether KVM gives the aarch64 VMs EL2, the level Xen runs at: with the nested virtualization of the
-    kernel, and QEMU 10.1 or later, which rejects it before.
+    """Return whether KVM gives the aarch64 VMs EL2, where Xen runs: with the nested virtualization of the kernel, and
+    QEMU 10.1 or later.
     """
     return _kernel_el2() and _qemu_version("aarch64") >= (10, 1)
 
 
 def default_accel(arch: str) -> str:
-    """Return the accelerator of the VMs of `arch` by default: KVM for the architecture of the host, which it only
-    runs, when it gives EL2 on aarch64, software emulation otherwise.
+    """Return the accelerator of the VMs of `arch` by default: KVM when it can run them, software emulation
+    otherwise.
     """
     native = qemu_arch(arch) == os.uname().machine
     return "kvm" if native and (qemu_arch(arch) != "aarch64" or _kvm_el2()) else "tcg"
 
 
 def firmware(code: Path | None, template: Path | None, arch: str = "x86_64_v2") -> tuple[Path, Path]:
-    """Return the UEFI firmware of the VMs of `arch`, its code and the template of its variables: those given, or else
-    those installed, OVMF on x86, AAVMF on aarch64.
+    """Return the UEFI firmware of the VMs of `arch`, its code and variables template: those given, or those
+    installed.
     """
     if bool(code) != bool(template):
         msg = "--firmware-code and --firmware-vars must be supplied together"
@@ -341,8 +336,8 @@ def firmware(code: Path | None, template: Path | None, arch: str = "x86_64_v2") 
 
 
 def check_tools(accel: str, *, new_disk: bool, arch: str = "x86_64_v2") -> None:
-    """Raise when KVM cannot run the VM, for the `accel` kvm: of another architecture than the host's, not accessible,
-    or not giving EL2 on aarch64; or when the QEMU of `arch`, or qemu-img for a `new_disk`, is not installed.
+    """Raise when KVM cannot run the VM with `accel` kvm, or when the QEMU of `arch`, or qemu-img for a `new_disk`, is
+    not installed.
     """
     if accel == "kvm" and qemu_arch(arch) != (host := os.uname().machine):
         msg = f"KVM only runs the VMs of the architecture of the host, {host}: use --accel tcg"
@@ -371,9 +366,7 @@ def check_stopped(directory: Path) -> None:
 
 @contextlib.contextmanager
 def held(directory: Path) -> Generator[None]:
-    """Hold the session `directory` for one command at a time to launch its VM, or destroy it, raising when another one
-    does.
-    """
+    """Hold the session `directory` for one command at a time to launch or destroy its VM, raising when another does."""
     with (directory / "launch.lock").open("w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -384,12 +377,9 @@ def held(directory: Path) -> Generator[None]:
 
 
 def launch(directory: Path, session: Session) -> tuple[subprocess.Popen[bytes], Monitor | None]:
-    """Launch QEMU, preserving previous transcripts and waiting for its monitor, and return it with the connection to
-    its monitor of the events, when its command has one, see qemu_command(): QEMU waits for it before starting the
-    guest, so that no event is missed.
-
-    One command at a time launches a VM in `directory`, which must not run one: another would replace the sockets of
-    the first, leaving it out of reach.
+    """Launch QEMU, keeping the previous transcripts, and return it with the connection to its monitor of the events, if
+    any: QEMU waits for it before starting the guest, so that no event is missed. Another launch in `directory` would
+    replace the sockets of the first, leaving it out of reach.
     """
     with held(directory):
         check_stopped(directory)
@@ -397,11 +387,9 @@ def launch(directory: Path, session: Session) -> tuple[subprocess.Popen[bytes], 
 
 
 def answered(text: str, answers: list[str]) -> str:
-    """Return the answer file `text` with the `answers`: NAME=VALUE sets the text of the element NAME of the
-    installation, NAME.ATTR=VALUE an attribute of it, each added when missing, and .ATTR=VALUE an attribute of the
-    installation itself.
-
-    Raise ValueError on an answer of none of these forms.
+    """Return the answer file `text` with the `answers`: NAME=VALUE sets the text of the element NAME, NAME.ATTR=VALUE
+    an attribute of it, each added when missing, and .ATTR=VALUE an attribute of the installation. Raise ValueError
+    otherwise.
     """
     root = ET.fromstring(text, ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))  # noqa: S314, the project's
     for answer in answers:
@@ -426,9 +414,8 @@ def answered(text: str, answers: list[str]) -> str:
 
 
 def answer_file(project: Project, answers: list[str]) -> str:
-    """Return the answer file of [iso] unattended of xcraft.toml with the `answers`, see answered().
-
-    Raise RuntimeError when the project has none, or not one that parses, and ValueError on a wrong answer.
+    """Return the answer file of [iso] unattended with the `answers`, or raise RuntimeError when the project has none
+    that parses, and ValueError on a wrong answer.
     """
     if not project.config.iso.unattended:
         msg = "no unattended answer file in [iso] of xcraft.toml"
@@ -444,14 +431,14 @@ def answer_file(project: Project, answers: list[str]) -> str:
 
 
 INSTALL_LOG = "install.log"
-"""The log of the installer of xcraft boot --unattended, in the session, see qemu_command()."""
+"""The log of the installer of xcraft boot --unattended, in the session."""
 LOG_CONSOLE = "hvc1"
-"""The virtio console of the installer's log in dom0, after hvc0, Xen's: a terminal, which the installer writes to as a
-stream, where it rotates the files it logs to, which a port of virtio-serial would be."""
+"""The virtio console of the installer's log in dom0, after Xen's hvc0: a terminal, written as a stream where the
+installer rotates its files, which a port of virtio-serial would not be."""
 
 ANSWER_URL = "http://10.0.2.100/unattended.xml"
 """Where the installer gets the answer file of xcraft boot --unattended: an address of the user network of QEMU, which
-answers with it, see qemu_command()."""
+answers with it."""
 
 
 def answer_response(directory: Path, text: str) -> Path:
@@ -463,8 +450,8 @@ def answer_response(directory: Path, text: str) -> Path:
 
 
 def root_password(directory: Path) -> str | None:
-    """Return the root password of the unattended installation of the session `directory`, as its answer file gives it
-    in clear, or None: installed otherwise, or with a hash of it.
+    """Return the root password of the unattended installation of `directory`, when its answer file gives it in
+    clear.
     """
     if not (response := directory / "unattended.http").is_file():
         return None
@@ -478,7 +465,7 @@ def root_password(directory: Path) -> str | None:
 
 
 _EVENTS = "unix:events.sock,server=on,wait=on"
-"""The monitor of the events of QEMU, which waits for its connection before starting the guest, see launch()."""
+"""The monitor of the events of QEMU, which waits for its connection before starting the guest."""
 
 
 def qemu_command(
@@ -492,10 +479,9 @@ def qemu_command(
     events: bool = False,
     answer: Path | None = None,
 ) -> list[str]:
-    """Return the QEMU command of the VM, copying the template of the firmware variables it writes, once, with a
-    monitor of the events with `events`, which launch() connects to, and the HTTP response `answer` given at
-    ANSWER_URL, by QEMU itself: for as long as the VM runs, even after xcraft boot --background returned. With
-    `answer`, the installer's log goes to INSTALL_LOG, by the virtio console LOG_CONSOLE.
+    """Return the QEMU command of the VM, copying the template of the firmware variables once, with a monitor of the
+    events with `events`, and the HTTP response `answer` served at ANSWER_URL by QEMU itself, for as long as the VM
+    runs. With `answer`, the installer's log goes to INSTALL_LOG.
     """
     accel, ovmf, arm = launch.accel, launch.ovmf, qemu_arch(launch.arch) == "aarch64"
     network = f"user,model={'virtio-net-pci' if arm else 'e1000'}"
@@ -589,8 +575,8 @@ def free_port(start: int = 2222) -> int:
 
 
 def wait(proc: subprocess.Popen[bytes], directory: Path, events: Monitor | None = None) -> str | None:
-    """Wait for a foreground VM, stopping it on Ctrl-C, and return why it stopped, from the `events` of QEMU, if given:
-    see _stop_reason(); guest-panic too when its serial console shows a panic, see _stop_on_panic().
+    """Wait for a foreground VM, stopping it on Ctrl-C, and return why it stopped, from the `events` of QEMU, if given,
+    or guest-panic when its serial console shows one.
     """
     reason = None
     panicked, done = threading.Event(), threading.Event()
@@ -618,8 +604,8 @@ PANIC = re.compile(rb"Kernel panic - not syncing|Panic on CPU \d+")
 
 
 def _stop_on_panic(directory: Path, panicked: threading.Event, done: threading.Event) -> None:
-    """Stop the VM of `directory` once its serial console shows a panic, setting `panicked`, until `done`: pvpanic
-    does not tell QEMU those of dom0, which hangs on aarch64, or of Xen, which reboots like the installer.
+    """Stop the VM once its serial console shows a panic, setting `panicked`, until `done`: pvpanic does not tell QEMU
+    those of dom0, which hangs on aarch64, or of Xen, which reboots.
     """
     seen = 0
     while not done.wait(1):
@@ -637,8 +623,8 @@ def _stop_on_panic(directory: Path, panicked: threading.Event, done: threading.E
 
 
 def _stop_reason(events: Monitor) -> str | None:
-    """Return why the guest stopped, from the events of QEMU until it exits: the reason of its SHUTDOWN event, like
-    guest-reset, which -no-reboot turns into a stop, guest-shutdown, guest-panic or host-qmp-quit; None without one.
+    """Return the reason of the SHUTDOWN event of the guest, like guest-reset, which -no-reboot turns into a stop,
+    guest-shutdown, guest-panic or host-qmp-quit, or None.
     """
     events.client.settimeout(None)  # as long as the guest runs
     reason = None
@@ -650,13 +636,10 @@ def _stop_reason(events: Monitor) -> str | None:
 
 INSTALLED = "The installation completed successfully"
 FAILED = "INSTALL FAILED"
-"""What the log of the installer says at its end, see installation_failure()."""
 
 
 def installation_failure(log: str) -> str | None:
-    """Return why the unattended installation of the installer's `log`, with the escape sequences of a console, if
-    any, failed, as it says, or None when it says it succeeded.
-    """
+    """Return why the unattended installation of `log` failed, as it says, or None when it succeeded."""
     log = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]|\r", "", log)
     if FAILED in log:
         lines = log[log.rfind("\n", 0, log.index(FAILED)) + 1 :].splitlines()  # from the start of its line
@@ -710,7 +693,7 @@ def type_text(monitor: Monitor, text: str) -> None:
 
 
 def kernel_line(screen: Sequence[str]) -> int:
-    """Return how many lines below the first one of the entry in GRUB's editor, on its `screen`, the kernel's is."""
+    """Return how many lines below the first one of the entry in GRUB's editor the kernel's is."""
     first = next((i for i, line in enumerate(screen) if "setparams" in line), None)
     kernel = next((i for i, line in enumerate(screen) if "/vmlinuz" in line), None)
     if first is None or kernel is None:
@@ -743,8 +726,8 @@ def _wait_serial(directory: Path, found: Callable[[bytes], bool], what: str, tim
 
 
 def edit_default_entry(directory: Path, args: str, timeout: float = 120) -> None:
-    """Add `args` to the kernel command line of the default entry of the GRUB menu, in GRUB's editor, and wait for the
-    kernel booted with them.
+    """Add `args` to the kernel command line of the default entry of the GRUB menu, and wait for the kernel booted with
+    them.
     """
     _wait_serial(directory, lambda data: b"Press enter to boot" in data, "GRUB's menu", timeout)
     start = (directory / "serial.log").stat().st_size
@@ -765,8 +748,8 @@ def edit_default_entry(directory: Path, args: str, timeout: float = 120) -> None
 
 
 def boot_with(proc: subprocess.Popen[bytes], directory: Path, args: str) -> None:
-    """Boot the default entry of the GRUB menu of the VM of `proc` with `args`, see edit_default_entry(), or stop it
-    when that fails, not to leave it running, with its disk and its ssh port, in a state nobody asked for.
+    """Boot the default entry of the GRUB menu with `args`, or stop the VM when that fails, not to leave it running in a
+    state nobody asked for.
     """
     try:
         edit_default_entry(directory, args)
@@ -777,9 +760,7 @@ def boot_with(proc: subprocess.Popen[bytes], directory: Path, args: str) -> None
 
 
 def collect(directory: Path, destination: Path) -> None:
-    """Copy the session and logs of the VM to `destination`, with its serial console as text, and its status when
-    QEMU answers.
-    """
+    """Copy the session and logs of the VM to `destination`, with its serial console as text, and its status."""
     destination.mkdir(parents=True, exist_ok=False)
     for name in ("session.json", "serial.log", "qemu.log", INSTALL_LOG):
         if (directory / name).is_file():
