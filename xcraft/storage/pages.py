@@ -1,5 +1,5 @@
-"""The pages of the directories of the remote storage, which S3 storages do not make: their files and
-subdirectories, with their sizes and dates.
+"""The pages of the directories of the remote storage, which S3 storages do not make: their files and subdirectories,
+with their sizes and dates.
 """
 
 from __future__ import annotations
@@ -62,13 +62,12 @@ document.querySelectorAll("th").forEach((th, i) => th.onclick = () => {
 
 
 def _total(dirs: _Dirs, files: dict[str, Entry]) -> tuple[int, dt.datetime | None]:
-    """Return the size of all that is in a directory, and the date of its newest file."""
     entries = [*dirs.values(), *files.values()]
     return sum(size for size, _ in entries), max((date for _, date in entries if date), default=None)
 
 
 def _stored_total(s3: S3Client, bucket: str, prefix: str) -> tuple[int, dt.datetime | None]:
-    """Return the size of all that is below `prefix`, and the date of its newest file, which its page keeps."""
+    """Return the size of all that is below `prefix`, and the date of its newest file, from its page."""
     log.debug("checking s3://%s/%s%s", bucket, prefix, INDEX)
     try:
         metadata = {
@@ -95,7 +94,6 @@ def _human_size(size: int) -> str:
 
 
 def _row(name: str, href: str, size: int, date: dt.datetime | None) -> str:
-    """Return the row of a file or a directory, with the sort keys of its cells."""
     key, shown = (f"{date:%Y-%m-%dT%H:%M:%S}", f"{date:%Y-%m-%d %H:%M}") if date else ("", "")
     return (
         f'<tr><td data-k="{escape(name)}"><a href="{quote(href)}">{escape(href)}</a></td>'
@@ -117,7 +115,7 @@ def _page(prefix: str, dirs: _Dirs, files: dict[str, Entry], logo: str | None) -
 
 
 def _paged(directory: str) -> bool:
-    """Return whether `directory` has a page: not those in the trees of the compiler caches, too many for their use."""
+    """Return whether `directory` has a page: not those in the compiler caches, too many for their use."""
     return not directory.startswith(f"{CCACHE}/") or directory.count("/") <= CCACHE.count("/") + 4
 
 
@@ -126,7 +124,6 @@ _Pages = dict[str, tuple[_Dirs, dict[str, Entry]]]
 
 
 def _add_listing(pages: _Pages, prefix: str, files: dict[str, Entry]) -> None:
-    """Add to `pages` the directories under `prefix` with the `files` below it, by path, and their own files."""
     pages.setdefault(prefix, ({}, {}))
     for path, (size, date) in files.items():
         *parts, name = path.split("/")
@@ -141,17 +138,15 @@ def _add_listing(pages: _Pages, prefix: str, files: dict[str, Entry]) -> None:
 
 
 def _subtotal(s3: S3Client, bucket: str, pages: _Pages, directory: str) -> tuple[int, dt.datetime | None]:
-    """Return the size of all that is below `directory`, and the date of its newest file: from its page in `pages`, or
-    the one in the storage.
+    """Return the size of all that is below `directory`, and the date of its newest file, from its page in `pages`, or
+    the stored one.
     """
     return _total(*pages[directory]) if directory in pages else _stored_total(s3, bucket, directory)
 
 
 def update_pages(project: Project, storage: Remote, prefixes: list[str]) -> int:
-    """Write the pages of the directories under the directories `prefixes`, and of their parents; return how many.
-
-    The directories are the prefixes ending with ``/``, and ``""`` is the root. Those without page, see _paged(), count
-    in the size of the directory above.
+    """Write the pages of the directories under `prefixes`, ending with /, "" for the root, and of their parents, and
+    return how many.
     """
     pages: _Pages = {}
     parents: set[str] = set()

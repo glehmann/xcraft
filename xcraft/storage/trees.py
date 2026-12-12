@@ -1,4 +1,4 @@
-"""The signed trees of the remote storage: a directory with its manifest, signed by a trusted key, see
+"""The signed trees of the remote storage: a directory with its manifest signed by a trusted key, see
 docs/remote-storage-security-design.md.
 """
 
@@ -26,8 +26,8 @@ if TYPE_CHECKING:
 
 
 def _in_tree(name: str) -> bool:
-    """Return whether `name` is a path in a tree, written as it is, and not changed by the signature in clear, which
-    ignores the spaces ending the lines.
+    """Return whether `name` is a path in a tree written as it is: not changed by the signature in clear, which ignores
+    the spaces ending the lines.
     """
     path = PurePosixPath(name)
     inside = path.parts and not path.is_absolute() and ".." not in path.parts
@@ -58,20 +58,18 @@ KEYS = f"{INTERNAL}/keys"
 
 
 MANIFEST = "manifest.asc"
-"""The files of a tree in the storage, with their SHA-256, signed in clear, uploaded last: a tree without it is
-incomplete. Its text is the path of its files, then a line by file, sorted: ``<sha256> <size> <file>``, or without
-its size, ``<sha256>  <file>``, like sha256sum's, for the trees written without, which their downloads show the
-progress of without a total.
+"""The files of a tree with their SHA-256, signed in clear, uploaded last: a tree without it is incomplete. Its text is
+the path of its files, then a sorted line by file, <sha256> <size> <file>, or <sha256> <file>, like sha256sum's, for the
+trees written without sizes.
 
-The files of the trees made once, like the builds, are in a directory of the tree of their own, its generation, named
-by the SHA-256 of what they are, see upload_tree(): uploads of other files, like those of the same build made on two
-machines at once, never write over them, and whichever manifest is written last, its files are as it says. Those of
-the trees updated in place, like the snapshots and the compiler caches, and those of older xcraft versions, are in
-the tree itself."""
+The files of the trees made once, like the builds, are in a generation of their own, named by the SHA-256 of what they
+are: uploads of other files, like those of the same build made on two machines at once, never write over them, and
+whichever manifest is written last, its files are as it says. Those of the trees updated in place, like the snapshots
+and the compiler caches, are in the tree itself."""
 
 
 def manifest_text(root: str, files: dict[str, str], sizes: dict[str, int] | None = None) -> str:
-    """Return the text of a MANIFEST of `files`, in `root`, with the `sizes` of those it has, which it signs."""
+    """Return the text of the MANIFEST of `files` in `root`, with the `sizes` of those it has."""
     sizes = sizes or {}
     lines = (f"{files[n]} {sizes[n]} {n}\n" if n in sizes else f"{files[n]}  {n}\n" for n in sorted(files))
     return "".join([f"{root}\n", *lines])
@@ -83,8 +81,8 @@ def generation(prefix: str, files: dict[str, str]) -> str:
 
 
 def _parse(prefix: str, text: str) -> tuple[str, dict[str, str], dict[str, int]]:
-    """Return the directory of the files of the text of the MANIFEST of `prefix`, those files, and the sizes of those
-    it has, or raise ValueError.
+    """Return the directory of the files of the text of the MANIFEST of `prefix`, the files, and their sizes, or raise
+    ValueError.
     """
     root, *lines = text.removesuffix("\n").split("\n")
     entries = [re.fullmatch(r"([0-9a-f]{64})(?:  | ([0-9]+) )(.+)", line) for line in lines]
@@ -101,23 +99,21 @@ def _parse(prefix: str, text: str) -> tuple[str, dict[str, str], dict[str, int]]
 
 
 _checked: dict[tuple[str, str, frozenset[str]], tuple[str, dict[str, str], frozenset[str]] | None] = {}
-"""The manifests checked, by storage, tree and trusted fingerprints, with the directory of their files, and the trusted
-keys signing them, or None for the trees missing or not trusted, until written, or the next command."""
+"""The manifests checked, by storage, tree and trusted fingerprints, with the directory of their files and the keys
+signing them, or None, until written, or the next command."""
 
 
 _sizes: dict[tuple[str, str], dict[str, int]] = {}
-"""The sizes of the files of the manifests checked, by storage and tree, those their manifests have."""
+"""The sizes of the files of the manifests checked, by storage and tree."""
 _manifests: dict[tuple[str, str], bytes | None] = {}
-"""The manifests downloaded, by storage and tree, or None for those missing, checked with other keys too: until
-written, or the next command."""
+"""The manifests downloaded, by storage and tree, or None for those missing, until written or the next command."""
 
 
 _keys: dict[tuple[str, str], str | None] = {}
-"""The public keys of the storages, by storage and fingerprint, or None for those they miss or are not."""
+"""The public keys of the storages, by storage and fingerprint, or None for those missing."""
 
 
 def _forget(storage: Remote, paths: list[str]) -> None:
-    """Forget what was read of the manifests and keys of `paths`, which are written."""
     for path in paths:
         if path.startswith(f"{KEYS}/"):
             _keys.pop((storage.url, path.removeprefix(f"{KEYS}/").removesuffix(".asc")), None)
@@ -141,10 +137,8 @@ def forget() -> None:
 
 
 def public_key(storage: Remote, fingerprint: str) -> str | None:
-    """Return the public key `fingerprint` of the storage, downloaded once, or None when it has not that key.
-
-    The file must hold that key only, and what is returned is gpg's export of it: the storage's writers could
-    otherwise add their own keys, which the hosts importing it would trust too.
+    """Return the public key `fingerprint` of the storage, downloaded once, or None: gpg's export of it, when the file
+    holds that key only, or the storage's writers could add their own keys for the hosts to trust.
     """
     if (storage.url, fingerprint) not in _keys:
         with tempfile.TemporaryDirectory(prefix="xcraft-key-") as tmp:
@@ -164,8 +158,8 @@ def public_key(storage: Remote, fingerprint: str) -> str | None:
 def _checked_manifest(
     storage: Remote, prefix: str, trusted: Signer | None, fingerprints: frozenset[str], text: bytes | None = None
 ) -> tuple[str, dict[str, str], frozenset[str]] | None:
-    """Return the directory of the files of the MANIFEST of `prefix`, of the storage or the `text` given, those
-    files, and the keys of `fingerprints` signing it, when one does.
+    """Return the directory of the files of the MANIFEST of `prefix`, stored or `text`, those files, and the keys of
+    `fingerprints` signing it, when one does.
     """
     if text is None and (storage.url, prefix) not in _manifests:
         with tempfile.TemporaryDirectory(prefix="xcraft-manifest-") as tmp:
@@ -184,10 +178,8 @@ def _checked_manifest(
 def verified_manifest(
     prefix: str, text: bytes, keys: list[str]
 ) -> tuple[str, dict[str, str], dict[str, int], frozenset[str]] | None:
-    """Return the directory of the files of the MANIFEST `text` of `prefix`, those files, their sizes it has, and the
-    fingerprints of the public `keys` signing it, or None when it is invalid.
-
-    Only the text gpg verified is read, not what may be around its signed part.
+    """Return the directory of the files of the MANIFEST `text` of `prefix`, the files, their sizes and the fingerprints
+    of the `keys` signing it, or None when invalid. Only the text gpg verified is read.
     """
     with tempfile.TemporaryDirectory(prefix="xcraft-manifest-") as tmp:
         work = Path(tmp)
@@ -210,9 +202,7 @@ def verified_manifest(
 def _manifest(
     storage: Remote, prefix: str, trusted: Signer | None, signer: str | None = None
 ) -> tuple[str, dict[str, str]] | None:
-    """Return the directory of the files of the trusted tree `prefix`, and their SHA-256, signed by `signer`, with one,
-    or None.
-    """
+    """Return the directory and the SHA-256 of the files of the trusted tree `prefix`, or None."""
     fingerprints = frozenset(storage.trusted_keys + ([trusted.key.upper()] if trusted else []))
     if not fingerprints:
         return None
@@ -224,9 +214,9 @@ def _manifest(
 
 
 def unverified_manifest(storage: Remote, prefix: str) -> tuple[str, dict[str, str]] | None:
-    """Return the directory of the files of the tree `prefix`, and their SHA-256, from its manifest, without checking
-    its signature, or None: for the pruning of the storage, which a forged manifest can make remove anything, but only
-    those who can write the storage can forge one, and remove anything themselves.
+    """Return the directory and the SHA-256 of the files of `prefix` without checking its signature, or None: for
+    pruning, which a forged manifest can make remove anything, but only those who can write the storage can forge one,
+    and remove anything themselves.
     """
     with tempfile.TemporaryDirectory(prefix="xcraft-manifest-") as tmp:
         if not remote.download(storage, f"{prefix}/{MANIFEST}", manifest := Path(tmp) / MANIFEST):
@@ -243,25 +233,25 @@ def unverified_manifest(storage: Remote, prefix: str) -> tuple[str, dict[str, st
 def checked_manifest(
     storage: Remote, prefix: str, text: bytes, *, trusted: Signer | None = None
 ) -> tuple[str, dict[str, str]] | None:
-    """Return the directory of the files of the tree `prefix` of the storage, and their SHA-256, from the `text` of
-    its manifest, like a copy of it has, when a key the storage trusts signs it: None otherwise.
+    """Return the directory and the SHA-256 of the files of `prefix` from the `text` of its manifest, when a trusted key
+    signs it, or else None.
     """
     fingerprints = frozenset(storage.trusted_keys + ([trusted.key.upper()] if trusted else []))
     return checked[:2] if (checked := _checked_manifest(storage, prefix, trusted, fingerprints, text)) else None
 
 
 def manifest_bytes(storage: Remote, prefix: str) -> bytes | None:
-    """Return the manifest of the tree `prefix` as it was read, and checked if it was, by read_tree(), or None."""
+    """Return the manifest of `prefix` as read_tree() read it, or None."""
     return _manifests.get((storage.url, prefix))
 
 
 def tree_exists(storage: Remote, prefix: str, *, trusted: Signer | None = None, signer: str | None = None) -> bool:
-    """Return whether the storage has the tree `prefix`, signed by `signer`, with one, from its manifest only."""
+    """Return whether the storage has the tree `prefix`, signed by `signer`, if given, from its manifest only."""
     return _manifest(storage, prefix, trusted, signer) is not None
 
 
 def tree_complete(storage: Remote, prefix: str, *, trusted: Signer | None = None, signer: str | None = None) -> bool:
-    """Return whether the storage has the tree `prefix`, signed by `signer`, with one, and all its files, whose contents
+    """Return whether the storage has the tree `prefix`, signed by `signer`, if given, and all its files, whose contents
     are not checked.
     """
     found = _manifest(storage, prefix, trusted, signer)
@@ -274,8 +264,8 @@ def _own(project: Project) -> Signer | None:
 
 
 def _first[T](project: Project, attempt: Callable[[Remote], T]) -> T | None:
-    """Return the first result of `attempt` on main, dev, then the private storage, that is not empty, or else raise
-    the error of one, if any.
+    """Return the first result of `attempt` on main, dev, then the private storage that is not empty, or else raise the
+    error of one, if any.
     """
     error = None
     for storage in remote.storages(project):
@@ -290,15 +280,12 @@ def _first[T](project: Project, attempt: Callable[[Remote], T]) -> T | None:
 
 
 def tree_available(project: Project, prefix: str, fingerprint: str | None = None) -> bool:
-    """Return whether main, dev, or else the private storage, has the trusted tree `prefix`, signed by `fingerprint`,
-    with one, and all its files, see tree_complete().
-    """
+    """Return whether main, dev, or the private storage, has the whole trusted tree `prefix`."""
     trusted = _own(project)
     return bool(_first(project, lambda s: tree_complete(s, prefix, trusted=trusted, signer=fingerprint)))
 
 
 def _total(storage: Remote, prefix: str, names: list[str]) -> int | None:
-    """Return the size of the files `names` of the tree `prefix` checked, when its manifest has all of them."""
     sizes = _sizes.get((storage.url, prefix), {})
     return sum(sizes[n] for n in names) if all(n in sizes for n in names) else None
 
@@ -315,9 +302,8 @@ def download_tree(
     shown_as: str | None = None,
     keep: bool = False,
 ) -> bool:
-    """Download the tree `prefix`, signed by `signer`, with one, as the new directory `dest`, and return whether the
-    storage has it: shown by `transfer`, as a whole, as `shown_as` or else its prefix, if given, see
-    display.transfers(), or else given to `on_line`. With `keep`, its MANIFEST is kept in it too.
+    """Download the tree `prefix` as the new directory `dest`, and return whether the storage has it: shown by
+    `transfer`, as `shown_as`, or else given to `on_line`. With `keep`, its MANIFEST is kept in it.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     # next to it, to move it there
@@ -356,7 +342,6 @@ def download_tree(
 
 
 def _moved(moved: Callable[[int], None]) -> Callable[[int, int, int], None]:
-    """Return the ``urlretrieve`` report hook of a file giving `moved` the bytes downloaded since its last call."""
     seen = 0
 
     def report(blocks: int, block_size: int, total: int) -> None:
@@ -379,9 +364,8 @@ def fetch_tree(
     shown_as: str | None = None,
     keep: bool = False,
 ) -> bool:
-    """Download the trusted tree `prefix`, signed by `fingerprint`, with one, from main, dev, or else the private
-    storage, as `dest`, its manifest checked before its files, and return whether one has it: shown by `transfer`, if
-    given, and with its manifest, with `keep`, see download_tree().
+    """Download the trusted tree `prefix` from main, dev, or the private storage as `dest`, its manifest checked before
+    its files, and return whether one has it.
     """
     trusted = _own(project)
     return bool(
@@ -403,8 +387,8 @@ def fetch_tree(
 
 
 def tree_size(project: Project, prefix: str, fingerprint: str | None = None) -> int | None:
-    """Return the size of the files of the trusted tree `prefix`, signed by `fingerprint`, with one, in main, dev, or
-    else the private storage, from its manifest, or None when none has it: 0 when its manifest has not their sizes.
+    """Return the size of the files of the trusted tree `prefix` from its manifest, or None when no storage has it: 0
+    when its manifest has not their sizes.
     """
 
     def found(storage: Remote) -> tuple[int] | None:  # a tuple, true with a size of 0 too, for _first()
@@ -422,10 +406,8 @@ def update_tree(
     wanted: Callable[[str, str], bool],
     on_line: Callable[[str], None] = lambda _: None,
 ) -> int | None:
-    """Download into the directory `dest`, remote.MANY at once, the files of the trusted tree `prefix`, from main or
-    dev, that `wanted` takes, by path and SHA-256, and return how many were skipped, those missing, corrupted or failing
-    to download, or None when no storage has it. Each file is checked against the signed manifest, then renamed into
-    `dest`.
+    """Download the files of the trusted tree `prefix` that `wanted` takes into `dest`, remote.MANY at once, each
+    checked then renamed, and return how many were skipped, or None when no storage has it.
     """
     found = _first(project, lambda s: (s, m) if (m := _manifest(s, prefix, _own(project))) is not None else None)
     if found is None:
@@ -465,7 +447,7 @@ def required_signer(signer: Signer | None) -> Signer:
 
 
 def signed_manifest(root: str, files: dict[str, str], signer: Signer, sizes: dict[str, int] | None = None) -> bytes:
-    """Return the MANIFEST of `files`, in `root`, with the `sizes` of those given, signed by `signer`."""
+    """Return the MANIFEST of `files` in `root`, with the `sizes` given, signed by `signer`."""
     TreeManifest(files=files)
     with tempfile.TemporaryDirectory(prefix="xcraft-sign-") as tmp:
         payload, file = Path(tmp) / "payload", Path(tmp) / MANIFEST
@@ -483,8 +465,8 @@ def write_manifest(
     root: str | None = None,
     sizes: dict[str, int] | None = None,
 ) -> None:
-    """Write the manifest of the tree `prefix`, of its files in `root`, its generation, or else in the tree itself,
-    with the `sizes` of those given, which completes it.
+    """Write the manifest of the tree `prefix`, of its files in `root`, its generation, or else the tree itself, which
+    completes it.
     """
     signer = required_signer(signer)
     with tempfile.TemporaryDirectory(prefix="xcraft-sign-") as tmp:
@@ -507,10 +489,9 @@ def upload_tree(
     transfer: Transfer | None = None,
     shown_as: str | None = None,
 ) -> dict[str, str]:
-    """Upload the entries `names` of the directory `src` as the tree `prefix`, made once, in its generation of their
-    files, and return their SHA-256: see MANIFEST. Shown by `transfer`, as a whole, as `shown_as` or else its prefix,
-    if given, see display.transfers(). A failed upload leaves the files it wrote, of no tree, which a retry writes
-    again and xcraft prune removes: never deleted then, as another command may be writing the same generation.
+    """Upload the entries `names` of `src` as the tree `prefix`, in a generation, and return their SHA-256. A failed
+    upload leaves the files it wrote, which a retry writes again and xcraft prune removes: never deleted then, as
+    another command may be writing the same generation.
     """
     required_signer(signer)
     files = sorted(f for name in names for f in [src / name, *(src / name).rglob("*")] if f.is_file())
@@ -525,9 +506,9 @@ def upload_tree(
 
 
 def copy_tree(source: Remote, storage: Remote, prefix: str, *, signer: str) -> bool:
-    """Copy the trusted tree `prefix` of `source`, signed by the key `signer`, to `storage`, another bucket of the same
-    S3 service, server-side, as it is: its files, the public key of `signer`, then its manifest, which completes it, as
-    it was read: even when `source` gets another generation meanwhile. Return whether `source` has it.
+    """Copy the trusted tree `prefix` signed by `signer` from `source` to `storage`, server-side: its files, the public
+    key, then its manifest as it was read, even when `source` gets another generation meanwhile. Return whether `source`
+    has it.
     """
     root, files = read_tree(source, prefix, signer=signer)
     if not files or (text := manifest_bytes(source, prefix)) is None:
@@ -544,8 +525,8 @@ def copy_tree(source: Remote, storage: Remote, prefix: str, *, signer: str) -> b
 def read_tree(
     storage: Remote, prefix: str, *, trusted: Signer | None = None, signer: str | None = None
 ) -> tuple[str, dict[str, str]]:
-    """Return the directory of the files of the tree `prefix` in the storage, and their SHA-256, by path in the tree:
-    none without its manifest, signed by `signer`, with one.
+    """Return the directory of the files of the tree `prefix` and their SHA-256, by path: none without its manifest,
+    signed by `signer`, if given.
     """
     return _manifest(storage, prefix, trusted, signer) or (prefix, {})
 

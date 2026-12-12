@@ -1,14 +1,9 @@
 """The shared storage: public reads over http(s), authenticated writes with S3.
 
-It has the published repositories and ISOs, in ``repos/`` and ``isos/``, and,
-in ``.xcraft/``, what xcraft keeps for itself: the source archives, as
-``.xcraft/sources/<sha256>/<filename>`` like the local source cache, and the
-builds, as ``.xcraft/builds/<arch>/<package>/<key>/`` trees, with the signed
-builds, the compiler caches, the resolutions, the public keys, the ISOs of the checkouts, and the
-copy of the pinned upstream packages, see xcraft.buildenv.upstream_copy.
-Garage, like other S3 storages, stores identical files once: copies cost
-nothing, so builds are stored as their files, for the published repositories
-to be copies of them.
+It has the published repositories and ISOs, in repos/ and isos/, and in .xcraft/ what xcraft keeps for itself: the
+source archives, the builds, the compiler caches, the resolutions, the public keys, the ISOs of the checkouts, and the
+copy of the pinned upstream packages. Garage stores identical files once, so the builds are stored as their files, which
+the published repositories copy at no cost.
 """
 
 from __future__ import annotations
@@ -44,9 +39,7 @@ if TYPE_CHECKING:
 
 
 class Located(NamedTuple):
-    """A file of another storage, which the copies to a storage read server-side: of the same S3 service, see
-    transfer().
-    """
+    """A file of another storage of the same S3 service, which the copies read server-side."""
 
     storage: Remote
     path: str
@@ -57,7 +50,6 @@ class RemoteError(RuntimeError):
 
 
 def _url(storage: Remote, path: str) -> str:
-    """Return the public URL of `path`, only the characters a path of a URL cannot have being encoded."""
     return f"{storage.url.rstrip('/')}/{quote(path, safe="/!$&'()*+,;=:@^")}"
 
 
@@ -66,8 +58,8 @@ def _s3_url(storage: Remote, path: str) -> str:
 
 
 MANY = 64
-"""The requests at the same time for the trees of many small files, like the compiler caches: the storage takes ~70ms
-to write each, which more requests at once hide."""
+"""The requests at once for the trees of many small files, like the compiler caches: the storage takes ~70ms to write
+each, which more requests at once hide."""
 
 
 @functools.cache
@@ -85,7 +77,6 @@ def _pooled(url: str) -> bool:
 
 
 def _request(method: str, url: str) -> urllib3.BaseHTTPResponse:
-    """Request `url`, failing like urllib, with an OSError, an HTTPError for an HTTP error."""
     import urllib3  # noqa: PLC0415
 
     try:
@@ -100,7 +91,6 @@ def _request(method: str, url: str) -> urllib3.BaseHTTPResponse:
 
 
 def _absent_or_raise(storage: Remote, path: str, error: OSError) -> bool:
-    """Return False when `error` is that the storage does not have `path`, or raise it as a RemoteError."""
     if isinstance(error, urllib.error.HTTPError) and error.code == HTTPStatus.NOT_FOUND:
         return False
     msg = f"{_url(storage, path)}: {error}"
@@ -108,7 +98,6 @@ def _absent_or_raise(storage: Remote, path: str, error: OSError) -> bool:
 
 
 def _read_privately[T](storage: Remote, path: str, read: Callable[[S3Client], T]) -> T | None:
-    """Return what `read` reads of `path` in the private storage, through S3, or None when it does not have it."""
     from botocore.exceptions import ClientError  # noqa: PLC0415
 
     log.debug("reading %s", _s3_url(storage, path))
@@ -122,9 +111,7 @@ def _read_privately[T](storage: Remote, path: str, read: Callable[[S3Client], T]
 
 
 def contents(storage: Remote, path: str) -> bytes | None:
-    """Return the contents of `path`, read through S3, rather than the public URL, which may be cached, or None when
-    the storage does not have it.
-    """
+    """Return the contents of `path` read through S3, rather than the cached public URL, or None."""
     from botocore.exceptions import ClientError  # noqa: PLC0415
 
     with writing(storage, f"read {path}") as s3:
@@ -137,10 +124,9 @@ def contents(storage: Remote, path: str) -> bytes | None:
 
 
 def lost(storage: Remote, path: str, digest: str, *, unreadable: bool = False) -> bool:
-    """Return whether the storage lost the contents of `path`, of SHA-256 `digest`: it has others, or none, or, with
-    `unreadable`, fails to give them, again and again, while it answers about it. Read through S3, with the credentials,
-    rather than the public URL, which may be another one, or cached. Raise a RemoteError when it cannot tell: without
-    an answer, or without `unreadable`, as a storage fails to give what it has too, like with a node down.
+    """Return whether the storage lost the contents of `path`: it has others, or none, or, with `unreadable`, fails to
+    give them again and again while it answers about it. Read through S3 rather than the public URL, which may be
+    cached. Raise a RemoteError when it cannot tell, as a storage fails to give what it has too, like with a node down.
     """
     from botocore.exceptions import ClientError, IncompleteReadError, ResponseStreamingError  # noqa: PLC0415
 
@@ -183,15 +169,15 @@ def exists(storage: Remote, path: str) -> bool:
 
 
 REQUESTS = 16
-"""The requests at the same time to the storage, many of which are only small: the time is in their round trips."""
+"""The requests at once to the storage: the time of small ones is in their round trips."""
 
 
 SINGLE = 8 * 2**20
-"""The size of the files uploaded in one request, rather than in parts: those smaller than the parts of boto3."""
+"""The size of the files uploaded in one request rather than in parts: those smaller than boto3's parts."""
 
 
 def existing(storage: Remote, paths: list[str]) -> set[str]:
-    """Return those of `paths` the shared storage has, asking for them concurrently."""
+    """Return the `paths` the shared storage has, asked concurrently."""
     with thread_pool(REQUESTS) as pool:
         return {path for path, found in zip(paths, pool.map(lambda p: exists(storage, p), paths), strict=True) if found}
 
@@ -200,7 +186,6 @@ _BLOCK = 1 << 16
 
 
 def _get(url: str, dest: Path, report: Callable[[int, int, int], None]) -> None:
-    """Download `url` to `dest` like process.download(), over the connections of _pool()."""
     import urllib3  # noqa: PLC0415
 
     log.debug("downloading %s to %s", url, dest)
@@ -224,8 +209,8 @@ def download(
     on_line: Callable[[str], None] = lambda _: None,
     report: Callable[[int, int, int], None] | None = None,
 ) -> bool:
-    """Download `path` to `dest`, its progress given to `on_line`, or to the ``urlretrieve`` hook `report`, and return
-    whether the shared storage has it.
+    """Download `path` to `dest`, its progress given to `on_line`, or to the urlretrieve hook `report`, and return
+    whether the storage has it.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     # of its own, not another file of the directory, like one of a tree named so
@@ -251,7 +236,7 @@ def download(
 
 @functools.cache
 def _s3(endpoint: str, region: str, access_key: str, secret_key: str, session_token: str) -> S3Client:
-    """Return the client of the storage, made once: a new one opens new connections, for each request."""
+    """Return the client of the storage, made once: a new one opens new connections."""
     import boto3  # noqa: PLC0415, only for the writes, and slow to import
     from botocore.config import Config  # noqa: PLC0415
 
@@ -268,9 +253,8 @@ def _s3(endpoint: str, region: str, access_key: str, secret_key: str, session_to
 
 
 KEYRING = "xcraft"
-"""The service of the S3 credentials in the keyring, by name, see Remote.credentials: a key has its rights on several
-buckets, like writing the dev bucket and reading the main one, for the server-side copies from one to the other, which
-the remotes sharing it name the same."""
+"""The service of the S3 credentials in the keyring: a key has its rights on several buckets, like writing dev and
+reading main, for the server-side copies, and the remotes sharing it name it the same."""
 
 
 class Credentials(NamedTuple):
@@ -283,9 +267,7 @@ class Credentials(NamedTuple):
 
 
 def credentials(name: str) -> Credentials | None:
-    """Return the S3 credentials named `name`, see Remote.credentials: those of the environment, else those of the
-    keyring, if any.
-    """
+    """Return the S3 credentials `name`: of the environment, or else of the keyring, if any."""
     if (key := os.environ.get("AWS_ACCESS_KEY_ID")) and (secret := os.environ.get("AWS_SECRET_ACCESS_KEY")):
         return Credentials(key, secret, os.environ.get("AWS_SESSION_TOKEN", ""), "environment")
     import keyring  # noqa: PLC0415, slow to import
@@ -300,7 +282,6 @@ def credentials(name: str) -> Credentials | None:
 
 
 def _client(storage: Remote, action: str, given: Credentials | None = None) -> S3Client:
-    """Return the S3 client of `storage`, to `action`, with the `given` credentials, or else its own."""
     if not (storage.s3_endpoint and storage.bucket):
         msg = f"the storage has no s3_endpoint or bucket in xcraft.toml, so it's impossible to {action}"
         raise RemoteError(msg)
@@ -324,9 +305,7 @@ def readable(storage: Remote, given: Credentials) -> bool:
 
 
 def login(storage: Remote, given: Credentials) -> None:
-    """Store the `given` credentials in the keyring, under the name of those of `storage`, once checked on its
-    bucket.
-    """
+    """Store the `given` credentials in the keyring under the name of those of `storage`, once checked."""
     import keyring  # noqa: PLC0415
 
     with writing(storage, f"access {storage.bucket}", given) as client:
@@ -335,7 +314,7 @@ def login(storage: Remote, given: Credentials) -> None:
 
 
 def logout(name: str) -> bool:
-    """Remove the credentials named `name` from the keyring: whether it had them."""
+    """Remove the credentials `name` from the keyring, and return whether it had them."""
     import keyring  # noqa: PLC0415
     from keyring.errors import PasswordDeleteError  # noqa: PLC0415
 
@@ -348,9 +327,7 @@ def logout(name: str) -> bool:
 
 @contextlib.contextmanager
 def writing(storage: Remote, action: str, given: Credentials | None = None) -> Generator[S3Client]:
-    """Return the S3 client of `storage`, with the `given` credentials, or else those of its server, reporting the S3
-    errors of `action` as RemoteError.
-    """
+    """Return the S3 client of `storage`, reporting the S3 errors of `action` as RemoteError."""
     client = _client(storage, action, given)
     try:
         yield client
@@ -370,8 +347,8 @@ on_write: list[Callable[[Remote, list[str]], None]] = []
 
 
 def _etag(source: Located, storage: Remote) -> str:
-    """Return the ETag of the file `source`, read through the S3 service of its own storage, with its credentials, or
-    else those of `storage`, which reach the buckets of both when they are of the same service.
+    """Return the ETag of `source` read through the S3 service of its storage, with its credentials or those of
+    `storage`, which reach both buckets on the same service.
     """
     given = credentials(source.storage.credentials_name) or credentials(storage.credentials_name)
     with writing(source.storage, f"read {source.path}", given) as s3:
@@ -386,13 +363,12 @@ def transfer(
     requests: int = REQUESTS,
     moved: Callable[[int], None] | None = None,
 ) -> None:
-    """Write the paths of `files`, `requests` at once: copies of the paths of the storage, or of another bucket of the
-    same S3 service, or uploads of the local files, with their SHA-256, or that of each of their parts, which the
-    storage checks: it refuses the data altered on the way. The bytes uploaded are given to `moved`, if any, as they
-    go.
+    """Write the paths of `files`, `requests` at once: copies of files of the storage or of another bucket of the same
+    service, or uploads of local files with their SHA-256, which the storage checks, refusing the data altered on the
+    way. The bytes uploaded are given to `moved` as they go.
 
-    A copy from a storage of another endpoint is of the ETag of the file read through the service of that storage:
-    another service would read its own bucket of the same name, if it has one, which a RemoteError reports.
+    A copy from a storage of another endpoint is of the ETag read through that storage's service: another service would
+    read its own bucket of the same name.
     """
     from botocore.exceptions import ClientError  # noqa: PLC0415
 
@@ -448,7 +424,7 @@ INDEX = "index.html"
 
 
 def objects(s3: S3Client, bucket: str, prefix: str, *, below: bool) -> tuple[set[str], dict[str, Entry]]:
-    """Return the subdirectories and files of `prefix`, or with `below`, all the files below it, but the pages."""
+    """Return the subdirectories and files of `prefix`, or all the files below it with `below`, but the pages."""
     log.debug("listing s3://%s/%s", bucket, prefix)
     paginator = s3.get_paginator("list_objects_v2")
     pages = (
@@ -470,15 +446,15 @@ def objects(s3: S3Client, bucket: str, prefix: str, *, below: bool) -> tuple[set
 
 
 def listing(storage: Remote, prefix: str) -> list[str]:
-    """Return the files below the directory `prefix`, relative to it, but the pages of the directories, with the S3
-    credentials, as the public reads cannot list.
+    """Return the files below the directory `prefix`, relative to it, but the pages, with the S3 credentials, as the
+    public reads cannot list.
     """
     with writing(storage, f"list {prefix}") as s3:
         return list(objects(s3, storage.bucket, prefix, below=True)[1])
 
 
 def subdirectories(storage: Remote, prefix: str) -> set[str]:
-    """Return the names of the subdirectories of the directory `prefix`, with the S3 credentials."""
+    """Return the subdirectories of `prefix`, with the S3 credentials."""
     with writing(storage, f"list {prefix}") as s3:
         return objects(s3, storage.bucket, prefix, below=False)[0]
 
@@ -501,14 +477,14 @@ def delete(storage: Remote, paths: list[str]) -> None:
 
 
 class Unfinished(NamedTuple):
-    """An upload in parts not completed nor cancelled, whose parts the storage keeps, but does not list as a file."""
+    """An upload in parts neither completed nor cancelled, whose parts the storage keeps, unlisted."""
 
     path: str
     upload_id: str
 
 
 def unfinished_uploads(storage: Remote, before: dt.datetime) -> list[Unfinished]:
-    """Return the uploads to the storage unfinished, started before the date `before`: those after it may be running."""
+    """Return the uploads unfinished, started before `before`: those after may be running."""
     with writing(storage, "list the unfinished uploads") as s3:
         return [
             Unfinished(u["Key"], u["UploadId"])  # pyright: ignore[reportTypedDictNotRequiredAccess]
@@ -519,7 +495,7 @@ def unfinished_uploads(storage: Remote, before: dt.datetime) -> list[Unfinished]
 
 
 def cancel(storage: Remote, uploads: Iterable[Unfinished]) -> None:
-    """Cancel the unfinished `uploads` to the storage, which removes their parts, but those gone meanwhile."""
+    """Cancel the unfinished `uploads`, which removes their parts, but those gone meanwhile."""
     for path, upload_id in uploads:
         log.debug("cancelling the upload to %s", _s3_url(storage, path))
         with writing(storage, f"cancel the upload to {path}") as s3, contextlib.suppress(s3.exceptions.NoSuchUpload):
@@ -527,7 +503,7 @@ def cancel(storage: Remote, uploads: Iterable[Unfinished]) -> None:
 
 
 def modified(storage: Remote, path: str) -> dt.datetime | None:
-    """Return the date of the file `path` of the storage, its Last-Modified, or None when it does not have it."""
+    """Return the Last-Modified of `path`, or None when the storage does not have it."""
     if storage.private:
         return _read_privately(
             storage, path, lambda s3: s3.head_object(Bucket=storage.bucket, Key=path)["LastModified"]
@@ -552,7 +528,7 @@ def modified(storage: Remote, path: str) -> dt.datetime | None:
 
 
 _embargoed: dict[str, bool] = {}
-"""Whether the checkout is on an embargo branch, by root, for the storages of the command."""
+"""Whether the checkout is on an embargo branch, by root."""
 
 
 def forget() -> None:
@@ -561,8 +537,8 @@ def forget() -> None:
 
 
 def trusting(project: Project, name: StorageName, storage: Remote) -> Remote:
-    """Return the `storage` named `name` with the keys its trees are trusted signed with: those of all the storages for
-    those the builds are read from, where a tree is as trusted in any, or else its own.
+    """Return `storage` with the keys its trees are trusted signed with: those of all the storages for the builds, as
+    trusted in any, or else its own.
     """
     if name not in ("main", "dev", "private"):
         return storage
@@ -579,9 +555,9 @@ def storages(project: Project) -> list[Remote]:
 
 
 def named_storage(project: Project, name: StorageName, *, write: bool = True, remove: bool = False) -> Remote:
-    """Return the storage `name` of the project, to `write` to it, or only `remove` from it: only the private one on an
-    embargo branch, for nothing under embargo to go to the others, nor anything the history fetched cannot tell it is
-    not. Raises a RemoteError otherwise, or when the project has no such storage.
+    """Return the storage `name`, to `write` to it, or only `remove` from it: only the private one on an embargo branch,
+    for nothing under embargo to go to the others. Raise a RemoteError otherwise, or when the project has no such
+    storage.
     """
     if write and name != "private":
         if embargoed := branches.embargoed(project):
