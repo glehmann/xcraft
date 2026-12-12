@@ -1,12 +1,8 @@
-"""Packages built from their source trees, the git trees of their projects, as they are, for the development builds:
-see xcraft link, and Linking a package to its source tree in docs/builds.md.
+"""Packages built from their source trees, as they are, for the development builds: see xcraft link, and docs/builds.md.
 
-A package linked to its source tree keeps its spec, but its build tree: its main archive is the tree, its patches are
-those of the tree, and its %prep keeps the directory of its sources, the one of its %setup, from one build to the next,
-synchronized with the tree, rather than unpacked again: the builds of a tree are incremental, like a build in it. Its
-version and release are those of the spec: its development builds upgrade the hosts, as those of any change.
-
-The links are a setting of the checkout, in .xcraft/, never in git: the final builds, publish and push refuse them.
+A linked package keeps its spec, but its main archive is the tree, and its %prep keeps the directory of its sources from
+one build to the next, synchronized with the tree: the builds of a tree are incremental, like a build in it. The links
+are a setting of the checkout, in .xcraft/, never in git: the final builds, publish and push refuse them.
 """
 
 from __future__ import annotations
@@ -37,13 +33,12 @@ if TYPE_CHECKING:
 ARCHIVE = "xcraft-tree.tar"
 """The main archive of a package linked to its source tree, in its SOURCES/: the tree, as git archive makes it."""
 SYNC = "sync.py"
-"""The script of BUILDENV synchronizing the directory of the sources with the archive before rpmbuild, out of the
-root, on the directories %prep names, see _setup()."""
+"""The script synchronizing the directory of the sources with the archive before rpmbuild, see _setup()."""
 PUSHED = "refs/xcraft/tree"
-"""The ref of the commit of a source tree in the bare repository of a builder it is pushed to, see push()."""
+"""The ref of the commit of a source tree in the bare repository of a builder it is pushed to."""
 REQUEST = "xcraft-request"
-"""The file of that repository by which the builder asks the machine of the tree to push it as it is now, see
-pushed_again(): renamed REQUEST.taken once seen there, removed once pushed, with the error in REQUEST.error, if any."""
+"""The file by which a builder asks the machine of the tree to push it as it is now: renamed REQUEST.taken once seen,
+removed once pushed, with the error in REQUEST.error, if any."""
 _PUSH_TIMEOUT = 300
 FORMAT = 4
 """The version of how a tree is staged, in the keys of its builds: changed with it, to build them again."""
@@ -79,7 +74,7 @@ def save(project: Project, linked: dict[str, Path]) -> None:
 
 
 def show(project: Project) -> None:
-    """Show the source trees the packages are linked to, if any, on stderr: a setting nobody should forget."""
+    """Show the source trees the packages are linked to on stderr: a setting nobody should forget."""
     if linked := links(project):
         messages.print(f"[yellow]linked[/]: {', '.join(f'{n} to {t}' for n, t in linked.items())}")
 
@@ -112,13 +107,11 @@ class SourceTree(NamedTuple):
     commit: str
     """The commit git archive makes the archive of: HEAD, or a commit of the files of the tree on top of it."""
     describe: str
-    """What git describe says of HEAD, for the messages."""
 
 
 def source_tree(project: Project, name: str) -> SourceTree | None:
-    """Return the state of the source tree `name` is linked to, if any: its files, untracked ones too, but those git
-    ignores, as a commit, the same for the same files and HEAD, which git archive makes the same archive of. On a
-    builder, the commit pushed to it, see push().
+    """Return the state of the source tree `name` is linked to, if any: its files, but those git ignores, as a commit,
+    the same for the same files and HEAD. On a builder, the commit pushed to it.
     """
     if not (path := links(project).get(name)):
         return None
@@ -148,8 +141,8 @@ def source_tree(project: Project, name: str) -> SourceTree | None:
 
 
 def push(source_tree: SourceTree, repository: str, ssh: str) -> None:
-    """Push the commit of `source_tree` to the bare `repository` of a builder, through the command `ssh`: its history
-    once, then what changed, whatever the repository of the tree is, like a worktree, without its hooks.
+    """Push the commit of `source_tree` to the bare `repository` of a builder through `ssh`: its history once, then what
+    changed, without the hooks of the repository of the tree.
     """
     options = ["--quiet", "--force", "--no-verify", "--no-signed", "--no-follow-tags", "--recurse-submodules=no"]
     env = {**os.environ, "GIT_SSH_COMMAND": ssh, "GIT_SSH_VARIANT": "ssh"}
@@ -157,8 +150,8 @@ def push(source_tree: SourceTree, repository: str, ssh: str) -> None:
 
 
 def pushed_again(project: Project, name: str, stop: Event) -> SourceTree:
-    """Return the state of the source tree `name` is linked to, as it is now: on a builder, once the machine of the tree
-    pushed it there, see REQUEST, unless `stop` is set meanwhile. Raise a LinkError when it cannot be.
+    """Return the state of the source tree `name` is linked to as it is now: on a builder, once the machine of the tree
+    pushed it there, unless `stop` is set meanwhile. Raise a LinkError when it cannot be.
     """
     if not (found := source_tree(project, name)):
         msg = f"{name} is not linked to a source tree anymore"
@@ -181,9 +174,7 @@ def pushed_again(project: Project, name: str, stop: Event) -> SourceTree:
 
 
 def directory_hash(plain: str, source_tree: SourceTree | None) -> str:
-    """Return the hash of the directory of a package, `plain`, with its source tree, if any: what its build trees get,
-    see rpmbuild.prepare_tree().
-    """
+    """Return the hash of the package directory `plain` with its source tree, if any, as its build trees get it."""
     if not source_tree:
         return plain
     sync = hashlib.sha256((BUILDENV / SYNC).read_bytes()).hexdigest()
@@ -191,9 +182,8 @@ def directory_hash(plain: str, source_tree: SourceTree | None) -> str:
 
 
 def _setup(line: str) -> list[str]:
-    """Return the lines replacing the %setup or %autosetup `line` of a package linked to its source tree, unless it
-    does not unpack the main archive, with -T: keeping its directory, synchronized with the archive before rpmbuild, by
-    SYNC, which the line naming them, before, tells, and unpacking the other archives it unpacks, with -a and -b.
+    """Return the lines replacing the %setup or %autosetup `line` of a linked package, unless it does not unpack the
+    main archive: keeping its directory, synchronized by SYNC, and unpacking the other archives it unpacks.
     """
     directory, others, tokens = "%{name}-%{version}", [], line.split()[1:]
     while tokens:
@@ -215,11 +205,9 @@ def _setup(line: str) -> list[str]:
 
 
 def spec_text(text: str) -> str:
-    """Return the spec `text` of a package linked to its source tree: its main archive the tree's, ARCHIVE, without
-    its patches, and the %setup or %autosetup of %prep unpacking it keeping the directory of the sources, synchronized
-    with the archive, see _setup(): all of them, like its Source0, for those of the branches of an %if. The directory
-    is the one of the %setup, of the builds of the package, which compile in it: those of the tree compile in the
-    same, for the cache of the compilers, which tells the directories apart.
+    """Return the spec `text` of a linked package: its main archive ARCHIVE, without its patches, and every %setup or
+    %autosetup keeping the directory of the sources, see _setup(). The directory is the one of the builds of the
+    package, so that the compiler cache, which tells the directories apart, serves both.
     """
     lines: list[str] = []
     prep, replaced, source = False, False, False
@@ -252,8 +240,6 @@ def archive(source_tree: SourceTree, sources: Path) -> None:
 
 
 def stage(source_tree: SourceTree, spec: Path, sources: Path) -> None:
-    """Stage `source_tree` in a build tree: its `spec` rewritten, see spec_text(), and its archive in `sources`, see
-    archive().
-    """
+    """Stage `source_tree` in a build tree: its `spec` rewritten, see spec_text(), and its archive in `sources`."""
     spec.write_text(spec_text(spec.read_text()))
     archive(source_tree, sources)

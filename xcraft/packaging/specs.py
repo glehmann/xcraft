@@ -1,9 +1,6 @@
-"""Package metadata, extracted from the specs by rpm in the build environment.
-
-All the specs are parsed in a single container, so that macros are expanded
-and conditionals evaluated as in a build: natively, in the build environment of
-the host, for the target architecture, like rpmbuild --target. The result is
-cached until a package directory or the build environment image changes.
+"""Package metadata, extracted from the specs by rpm, all in one container, so that macros expand and conditionals
+evaluate as in a build: natively, for the target architecture, like rpmbuild --target. Cached until a package directory
+or the image changes.
 """
 
 from __future__ import annotations
@@ -38,10 +35,7 @@ _Packages = TypeAdapter(dict[str, Package])
 
 
 def main_spec(pkg_dir: Path) -> Path:
-    """Return the spec of a package: ``<name>.spec``, or its only spec.
-
-    Other specs are sources of the main one.
-    """
+    """Return the spec of a package: <name>.spec, or its only spec. Other specs are sources of the main one."""
     if (spec := pkg_dir / f"{pkg_dir.name}.spec").exists():
         return spec
     if len(specs := list(pkg_dir.glob("*.spec"))) == 1:
@@ -51,17 +45,16 @@ def main_spec(pkg_dir: Path) -> Path:
 
 
 STAGED_TIME = 315532800
-"""The modification time of what the build trees get, the same for all: 1980-01-01, the earliest zip archives have."""
+"""The modification time of the files of the build trees: 1980-01-01, the earliest zip archives have."""
 
 
 def hash_dir(path: Path, root: Path | None = None, stage: Callable[[str, bytes, bool], None] | None = None) -> str:
-    """Return a hash of the files in `path`, but its ``origin``, giving each one to `stage`, if any, by path, with its
-    content and whether it is executable: what the build trees get, from the same reads, see rpmbuild.prepare_tree().
+    """Return a hash of the files in `path`, but its origin, giving each one to `stage` with its content and whether it
+    is executable: what the build trees get, from the same reads.
 
-    That is their paths, contents, and whether their owners may run them, like git: the rest of their modes depends on
-    the umask, and what the user may run on the mounts, with the ACLs. A symbolic link is the file it points to, in
-    `root`, `path` by default, rather than out of the project, a directory, or nothing. The empty directories are not
-    in it, nor in git.
+    Like git, it covers their paths, contents, and whether their owners may run them: the rest of their modes depends on
+    the umask and the mounts. A symbolic link is the file it points to in `root`, and the empty directories are left
+    out.
     """
     h = hashlib.sha256()
     for file in sorted(p for p in path.rglob("*") if p.is_symlink() or (p.is_file() and p != path / "origin")):
@@ -78,7 +71,6 @@ def hash_dir(path: Path, root: Path | None = None, stage: Callable[[str, bytes, 
 
 
 def _rpm_target(arch: str) -> str:
-    """Return the rpm target of an RPM architecture: our packages are built for x86_64 on x86_64_v2."""
     return f"{arch.removesuffix('_v2')}-linux"
 
 
@@ -87,8 +79,8 @@ _read: set[Path] = set()
 
 
 def parse(project: Project, dirs: list[Path]) -> dict[str, Package]:
-    """Return the metadata of the packages of the directories `dirs`, by name, for the architecture of `project`: those
-    of the other platforms are parsed with it, in the same container, when not cached either, as they are needed next.
+    """Return the metadata of the packages of `dirs`, by name, for the architecture of `project`: those of the other
+    platforms are parsed in the same container, as they are needed next.
     """
     # where they are too: their specs may expand their paths, like %{_sourcedir}
     hashes = [(d.relative_to(project.root).as_posix(), hash_dir(d, project.root)) for d in dirs]
@@ -142,8 +134,8 @@ def parse(project: Project, dirs: list[Path]) -> dict[str, Package]:
 
 
 def load_packages(project: Project) -> dict[str, Package]:
-    """Return the metadata of all the packages of `project`, by name, for its architecture: a binary package of
-    several of them is an error, which would make two packages of a name, and their records ambiguous.
+    """Return the metadata of all the packages, by name, or raise when two have a binary package of the same name, which
+    would make their records ambiguous.
     """
     packages = parse(project, list(project.package_dirs.values()))
     owners: dict[str, list[str]] = {}

@@ -39,11 +39,8 @@ def _release(spec: str) -> re.Match[str]:
 
 
 def bump_release(spec: str) -> str:
-    """Return `spec` with the last number of its Release, outside of macros, incremented: the last part of it between
-    dots and macros which is a number.
-
-    That is the XCP-ng part in releases like ``1%{?xsrel}.3%{?dist}``, and not a number in a hash, like in
-    ``2.219ab5b``.
+    """Return `spec` with the last number of its Release outside of macros incremented: the XCP-ng part in
+    1%{?xsrel}.3%{?dist}, and not a number in a hash, like in 2.219ab5b.
     """
     m = _release(spec)
     release = m.group(1)
@@ -78,7 +75,7 @@ def reset_release(spec: str) -> str:
 
 
 def set_version(spec: str, version: str) -> str:
-    """Return `spec` with `version` as its Version, or as the macro its Version is, like ``%{usver}``."""
+    """Return `spec` with `version` as its Version, or as the macro its Version is, like %{usver}."""
     if not (m := _VERSION_RE.search(spec)):
         msg = "no Version in the spec"
         raise ValueError(msg)
@@ -101,7 +98,7 @@ def _path(project: Project, spec: Path) -> str:
 
 def bumped(project: Project, spec: Path) -> bool:
     """Return whether the branch of the checkout bumped the release of `spec` already: its latest changelog entry is not
-    the one of the branch it forks from. False without that branch, or a changelog there, like for a new package.
+    the one of the branch it forks from, if any.
     """
     if not (fork := branches.fork_point(project)):
         return False
@@ -110,9 +107,7 @@ def bumped(project: Project, spec: Path) -> bool:
 
 
 def changelog_changed(project: Project, spec: Path) -> bool:
-    """Return whether the changelog of `spec` changed since the branch the checkout forks from: False without that
-    branch, or a changelog there, like for a new package.
-    """
+    """Return whether the changelog of `spec` changed since the branch the checkout forks from, if any."""
     if not (fork := branches.fork_point(project)):
         return False
     forked = branches.git(project, "show", f"{fork.commit}:./{_path(project, spec)}") or ""
@@ -128,7 +123,7 @@ def latest_entry(spec: str) -> str:
 
 
 def author(project: Project) -> str:
-    """Return the git user of the project, the author of its changelog entries: ``name <email>``."""
+    """Return the git user of the project, name <email>, the author of its changelog entries."""
     name, email = (process.git("-C", str(project.root), "config", key) for key in ("user.name", "user.email"))
     return f"{name} <{email}>"
 
@@ -167,13 +162,11 @@ _HEADER_RE = re.compile(
 )
 """The first line of a changelog entry: its date, its author, and its epoch-version-release, if any."""
 _MOST_CONFLICTS = 127
-"""The most conflicts git merge-file counts in its exit status."""
 type _Merge = Callable[[str, str, str], tuple[str, bool]]
 """A merge of the texts of the official side and of the branch from a base, see merged_spec()."""
 
 
 def _cut(spec: str) -> _Spec | None:
-    """Return `spec` cut at its %changelog, None without one, or without a Release."""
     if not (m := _CHANGELOG_RE.search(spec)) or not _RELEASE_RE.search(spec[: m.start()]):
         return None
     changelog = spec[m.end() :]
@@ -197,8 +190,8 @@ def _day(entry: str) -> date | None:
 
 
 def _three_way(base: str, ours: str, theirs: str, *, labels: tuple[str, str]) -> tuple[str, bool]:
-    """Return the merge of `ours` and `theirs` from `base`, by git merge-file, with its conflicts marked by `labels`,
-    and whether it has some.
+    """Return the merge of `ours` and `theirs` from `base` by git merge-file, its conflicts marked by `labels`, and
+    whether it has some.
     """
     with tempfile.TemporaryDirectory(prefix="xcraft-merge-") as tmp:
         names = (labels[0], "base", labels[1])
@@ -224,7 +217,6 @@ def _renumbered(entry: str, *, evr: str | None, day: date) -> str:
 
 
 def _first_evr(entries: list[str]) -> tuple[str, str] | None:
-    """Return the epoch-version and the release the first of `entries` names, None when it names none."""
     if not entries or not (m := _HEADER_RE.fullmatch(_header(entries[0]))) or not m["evr"] or "-" not in m["evr"]:
         return None
     version, release = str(m["evr"]).rsplit("-", 1)
@@ -232,9 +224,6 @@ def _first_evr(entries: list[str]) -> tuple[str, str] | None:
 
 
 def _next_evr(entries: list[str], *, sub: bool) -> str | None:
-    """Return the epoch-version-release of the first of `entries`, its release bumped, see bump_release(), or under it
-    with `sub`, see sub_release().
-    """
     if not (named := _first_evr(entries)):
         return None
     version, release = named
@@ -245,22 +234,20 @@ def _next_evr(entries: list[str], *, sub: bool) -> str | None:
 
 
 def _items(entry: str) -> str:
-    """Return the text of the changelog `entry` after its header."""
     return entry.split("\n", 1)[1].strip() if "\n" in entry else ""
 
 
 def _new(base: _Spec, spec: _Spec) -> list[str]:
-    """Return the changelog entries `spec` added since `base`: an entry of the same header, like of the same author on
-    the same day, is another one when its text differs.
+    """Return the changelog entries `spec` added since `base`: an entry of the same header is another one when its text
+    differs.
     """
     before = {_header(e) for e in base.entries}
     return [e for e in spec.entries if _header(e) not in before]
 
 
 def _added(base: _Spec, official: _Spec, branch: _Spec) -> list[str]:
-    """Return the changelog entries `branch` added since `base`, see _new(), which `official` does not have: of the
-    same text, or of the same items as one `official` added too, of another header, like a change of a preview landed
-    on master by commits of their own, of another day and release.
+    """Return the changelog entries `branch` added since `base` that `official` does not have, with the same text, or
+    the same items under another header, like a change of a preview landed on master by its own commits.
     """
     listed = {e.rstrip() for e in official.entries}
     landed = {_items(e) for e in _new(base, official)} - {""}
@@ -269,8 +256,7 @@ def _added(base: _Spec, official: _Spec, branch: _Spec) -> list[str]:
 
 def _versioned(old: _Spec, new: _Spec) -> bool:
     """Return whether `new` changed the version of `old`: its Version, or the epoch-version of its newest changelog
-    entry, which tells the versions of macros, like that of %{upstream} in Version: %{upstream}. An entry naming none,
-    like an old one, tells nothing.
+    entry, which tells the versions of macros, like %{upstream}.
     """
     was, now = (named[0] if (named := _first_evr(s.entries)) else None for s in (old, new))
     return new.version != old.version or (None not in (was, now) and was != now)
@@ -280,10 +266,9 @@ def _merged_entries(
     base: _Spec, official: _Spec, branch: _Spec, *, merge: _Merge, above: bool, sub: bool, day: date
 ) -> tuple[str, bool]:
     """Return the changelog entries of the merge of `official` and `branch` from `base`, and whether they conflict:
-    those of `official`, with the changes `branch` made to them since `base` merged by `merge`, and the new ones of
-    `branch` by date; its newest first, of `day`, and of the epoch-version-release after the newest of `official`,
-    or under it with `sub`, when `above`. An entry one side removed and the other changed is left marked by `merge`,
-    where the side changing it has it.
+    those of `official` with the changes of `branch` merged by `merge`, and the new ones of `branch` by date, its newest
+    first, of `day`, above the newest of `official` with `above`, under its release with `sub`. An entry one side
+    removed and the other changed is left marked.
     """
     before, theirs = ({_header(e): e for e in s.entries} for s in (base, branch))
     added = _added(base, official, branch)
@@ -321,19 +306,14 @@ def _merged_entries(
 def merged_spec(
     base: str, ours: str, theirs: str, *, theirs_official: bool, day: date, sub: bool = False
 ) -> tuple[str, bool]:
-    """Return the merge of the specs `ours` and `theirs` from `base`, and whether it has conflicts left, marked: one is
-    of the official line, like master, `theirs` when `theirs_official`, the other of a branch of it. The conflicts are
-    marked with ours first, as the merge tools expect.
+    """Return the merge of the specs `ours` and `theirs` from `base`, and whether it has conflicts left, marked with
+    ours first, as the merge tools expect. One is of the official line, like master: `theirs` when `theirs_official`.
 
-    When both bumped the release, each adding a changelog entry, the branch moves above the official line, as it lands
-    after it: its release is the official one bumped, see bump_release(), or with `sub` a release under it, like a
-    preview's under master's, see sub_release(), and its newest entry is of that release, of `day`, first. Unless the
-    branch changed the version, in its Version or in the epoch-version-release of its newest entry, which keeps its
-    release. The other entries of the branch are merged by date, and the changes it made to the official ones kept.
-    The entries of the branch the official line has too, of the same items, like a change of a preview landed on master
-    by commits of their own, are the official line's, and so is its release when the branch has no other entry. The
-    rest of the spec is merged by git merge-file, its conflicts left to people, like those of the Release changed on
-    both sides without a new entry on both.
+    When both bumped the release, the branch moves above the official line, as it lands after it: its newest entry gets
+    the official release bumped, or with `sub` a release under it, like a preview's under master's, see sub_release(),
+    of `day`, unless the branch changed the version. Its other entries are merged by date,
+    and its changes to the official ones kept. The entries the official line has too, like a change of a preview landed
+    on master, are the official line's. The rest of the spec is merged by git merge-file.
     """
     official, branch = (theirs, ours) if theirs_official else (ours, theirs)
 
@@ -376,16 +356,13 @@ def merged_spec(
 
 
 def _check_parsed(packages: dict[str, Package], names: list[str]) -> None:
-    """Raise when the specs of `names` cannot be parsed."""
     if errors := [f"{name}: {packages[name].error}" for name in names if packages[name].error]:
         msg = f"the specs cannot be parsed: {'; '.join(errors)}"
         raise RuntimeError(msg)
 
 
 def _check_increased(before: dict[str, Package], after: dict[str, Package], names: list[str]) -> None:
-    """Raise when the epoch-version-release of one of `names` did not increase, like with a Release in an %if not
-    taken.
-    """
+    """Raise when the EVR of one of `names` did not increase, like with a Release in an %if not taken."""
     for name in names:
         old, new = before[name].binaries, after[name].binaries
         if old and new and evr_compare(new[0].evr, old[0].evr) <= 0:
@@ -415,7 +392,6 @@ def check_version(packages: dict[str, Package], names: list[str], version: str) 
 def _download_archives(
     project: Project, before: dict[str, Package], after: dict[str, Package], names: list[str]
 ) -> None:
-    """Download the archives of the new Source0 of `names`, and put them in their sources manifests."""
     digests: dict[str, str] = {}
 
     def manifest_of(name: str) -> Path:
@@ -450,9 +426,8 @@ def update_specs(
     day: date,
 ) -> dict[str, Package]:
     """Bump the specs of `names`, or set their `version`, with a changelog entry of `day`, and return the packages
-    after. On a preview, a spec whose latest entry is master's gets a release under master's, see sub_release().
-
-    The specs and the sources manifests are written back as they were on errors.
+    after. On a preview, a spec whose latest entry is master's gets a release under master's, see sub_release(). The
+    specs and sources manifests are written back as they were on errors.
     """
     # the files of links, which stay links
     specs = {package: main_spec(project.package_dirs[package]).resolve() for package in names}

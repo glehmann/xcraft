@@ -1,8 +1,5 @@
-"""Patchsets: the commits of a git branch, exported as patches of a package.
-
-The patches are listed in the spec in a block managed by xcraft, recording
-where they come from, and applied by ``%autosetup`` or ``%autopatch``, in
-the order of their numbers.
+"""Patchsets: the commits of a git branch exported as patches of a package, listed in the spec in a block xcraft
+manages, and applied by %autosetup or %autopatch, in the order of their numbers.
 """
 
 from __future__ import annotations
@@ -43,7 +40,6 @@ class PatchsetError(RuntimeError):
 
 
 def _origin(repo: Path) -> str:
-    """Return the URL of the origin remote of a git repository, or its path without one."""
     try:
         return git("-C", str(repo), "remote", "get-url", "origin")
     except subprocess.CalledProcessError:
@@ -94,7 +90,7 @@ def _subject(patch: str) -> str:
 
 
 def _identity(patch: str) -> tuple[str, str, str]:
-    """Return the subject, the author and the date of the commit `patch` is an export of: what a rebase keeps."""
+    """Return the subject, author and date of the commit `patch` is an export of: what a rebase keeps."""
     author, date = (re.search(rf"^{field}: (.*)$", patch, re.MULTILINE) for field in ("From", "Date"))
     return _subject(patch), str(author[1]).strip() if author else "", str(date[1]).strip() if date else ""
 
@@ -108,20 +104,20 @@ class Update:
     updated: list[str]
     """Patches of the same names whose changes differ."""
     replaced: list[str]
-    """Patches of the spec outside of a patchset block, replaced as previous exports of the same commits."""
+    """Patches outside of a patchset block, replaced as previous exports of the same commits."""
 
 
 def _change(patch: str) -> str:
-    """Return the change of `patch`: its diff, without what depends on the export, its index lines, whose hashes take
-    the length of the user's configuration, and the signature of git's version.
+    """Return the diff of `patch` without what depends on the export: its index lines, whose hash lengths depend on the
+    configuration, and the signature of git's version.
     """
     diff = re.sub(r"\n-- \n[^\n]*\n*\Z", "\n", patch[patch.find("\ndiff --git ") :] if "\ndiff --git " in patch else "")
     return "".join(line for line in diff.splitlines(keepends=True) if not line.startswith("index "))
 
 
 def _logged(spec: str, changes: dict[str, list[str]]) -> str:
-    """Return `spec` with the patches `changes`, by kind of _LISTS, listed in its latest changelog entry, in place of
-    those it lists, as in sm.spec.
+    """Return `spec` with the patches `changes`, by kind, listed in its latest changelog entry in place of those it
+    lists, as in sm.spec.
     """
     if not (m := _ENTRY_RE.search(spec)):
         return spec
@@ -141,9 +137,7 @@ def _logged(spec: str, changes: dict[str, list[str]]) -> str:
 
 
 def _patches(spec: str, read: Callable[[str], str | None]) -> dict[str, tuple[str, str]]:
-    """Return the changes of the patches of `spec`, see _change(), and their subjects, by name, from their contents
-    `read` gives.
-    """
+    """Return the changes and subjects of the patches of `spec`, by name, from their contents."""
     return {
         name: (_change(text), _subject(text))
         for m in _PATCH_RE.finditer(spec)
@@ -152,8 +146,8 @@ def _patches(spec: str, read: Callable[[str], str | None]) -> dict[str, tuple[st
 
 
 def _forked(project: Project, spec: Path) -> tuple[str | None, dict[str, tuple[str, str]]] | None:
-    """Return the first line of the latest changelog entry of `spec` on the branch the checkout forks from, if any,
-    and the changes and subjects of its patches there, see _patches(), or None without that branch.
+    """Return the first line of the latest changelog entry of `spec` on the branch the checkout forks from, and the
+    changes and subjects of its patches there, or None without that branch.
     """
     if not (fork := branches.fork_point(project)):
         return None
@@ -174,9 +168,9 @@ def _forked(project: Project, spec: Path) -> tuple[str | None, dict[str, tuple[s
 def _place(
     spec: Path, pkg_dir: Path, commits: set[tuple[str, str, str]], *, adopt: bool
 ) -> tuple[list[str], int, int, list[str], list[str]]:
-    """Return the lines of `spec`, where its patchset block goes, from its start to its end, the patches it replaces,
-    and those of them outside of a block, previous exports of the `commits`, see _identity(), or, to `adopt`, of their
-    subjects. Raise on those of their subjects only otherwise: they may be other patches.
+    """Return the lines of `spec`, where its patchset block goes, the patches it replaces, and those of them outside of
+    a block, previous exports of the `commits`, or of their subjects to `adopt`. Raise otherwise on those of their
+    subjects only: they may be other patches.
     """
     lines = spec.read_text().splitlines(keepends=True)
     if (start := next((i for i, line in enumerate(lines) if line.startswith(BEGIN)), None)) is not None:
@@ -216,9 +210,7 @@ def _place(
 
 
 def check_applied(project: Project, pkg_dir: Path, patches: list[str]) -> None:
-    """Check that the %prep of the spec in `pkg_dir`, a package directory of `project`, applies the `patches`, for each
-    target the package builds on, as rpm expands it: raise PatchsetError otherwise.
-    """
+    """Check that the %prep of the spec in `pkg_dir` applies the `patches` on each target, or raise PatchsetError."""
     for platform in project.all_platforms():
         package = specs.parse(platform, [pkg_dir])[pkg_dir.name]
         if package.error:
@@ -243,10 +235,8 @@ def update_patchset(
     project: Project | None = None,
 ) -> Update:
     """Replace the patchset of the package in `pkg_dir` with the commits of `base`..HEAD in `repo`, and the patches of
-    the spec which are previous exports of them, see _place(), with `adopt`.
-
-    With `project`, the package directory as it would be is checked first, see check_applied(), and left as it is
-    when its spec would not apply the patches.
+    the spec that are previous exports of them. With `project`, the package directory is left as it is when its spec
+    would not apply the patches.
     """
     with tempfile.TemporaryDirectory(prefix="xcraft-patchset-") as tmp:
         patches = export(repo, base, Path(tmp))
@@ -300,10 +290,9 @@ def update_patchset(
 
 
 def _changes(current: dict[str, tuple[str, str]], before: dict[str, tuple[str, str]]) -> dict[str, list[str]]:
-    """Return the patches added, removed and updated, by kind of _LISTS, from those `before` to those `current`, by
-    name, with their changes and subjects, see _patches(). A patch renamed, like by a commit inserted before it, which
-    numbers it again, is paired with the one it was by its change, and then not listed, or else by its subject, and
-    listed as updated: when one patch only of each side has it.
+    """Return the patches added, removed and updated from `before` to `current`, by kind. A renamed patch, like after a
+    commit inserted before it, is paired by its change, and not listed, or else by its subject, and listed as updated,
+    when one patch only of each side has it.
     """
     added, removed = sorted(current.keys() - before.keys()), sorted(before.keys() - current.keys())
     updated = [n for n in current.keys() & before.keys() if current[n][0] != before[n][0]]
@@ -318,9 +307,9 @@ def _changes(current: dict[str, tuple[str, str]], before: dict[str, tuple[str, s
 
 
 def log_patches(project: Project, spec: Path) -> bool | None:
-    """List the patches of `spec` added, removed and updated since the branch the checkout forks from in its latest
-    changelog entry, in place of those it lists, see _logged(), and return True; False, listing nothing, when that
-    entry is the one of that branch, released, and some patches changed; None without an entry, or that branch.
+    """List the patches of `spec` changed since the branch the checkout forks from in its latest changelog entry, and
+    return True; False when that entry is the one of that branch, released, and some patches changed; None without an
+    entry, or that branch.
     """
     text = spec.read_text()
     if not (entry := _ENTRY_RE.search(text)) or not (forked := _forked(project, spec)):

@@ -1,19 +1,11 @@
-"""Imports of packages into the project, as git branches the project merges: ``import/<pkg>/<branch>``.
+"""Imports of packages into the project, as git branches the project merges: import/<pkg>/<branch>, see docs/import.md.
 
-The history of the branches of a packaging repository, ``SPECS/<name>.spec`` and ``SOURCES/*``, or the files at its top,
-like Fedora's, with the source archives stored with git LFS, is rewritten for the project: the files go in the directory
-of the package, the archives in its ``sources`` manifest, by the SHA-256 of their LFS pointer, and nothing else. The
-commits only changing what is left out are skipped, and each one gets an ``Imported-from`` trailer, with the repository
-and the commit it comes from. The rewrite only depends on the imported commits and the first commit of the project,
-empty, which the first ones get as parent: importing again gives the same commits, with the new ones on top, and the
-branches sharing commits, like master merging XS-9.0, share them. Merging a branch into the project, where the package
-is not yet, joins the histories. The archives of the imported branches which are neither in the source cache nor in the
-remote storage come from git LFS into the source cache, for xcraft push.
-
-Source RPMs, like XenServer's, are imported as new commits of these branches too, laid out the same way: their
-archives go into the source cache.
-
-Only git is used, and git-lfs for the archives, rather than the API of a forge like GitHub.
+The history of the branches of a packaging repository, with SPECS/ and SOURCES/ or the files at its top, and the
+archives in git LFS, is rewritten for the project: the files go in the directory of the package, and the archives in its
+sources manifest. Each commit gets an Imported-from trailer. The rewrite depends only on the imported commits and the
+empty first commit of the project, so importing again gives the same commits, and the branches share their commits.
+Source RPMs, like XenServer's, are imported as new commits of these branches too. Only git and git-lfs are used, rather
+than the API of a forge.
 """
 
 from __future__ import annotations
@@ -47,14 +39,12 @@ _LFS_SIZE = 1024
 """The pointers of git LFS are smaller."""
 _TRAILER = re.compile(rb"^[\w-]+: ")
 _NOT_PACKAGED = re.compile(rb"\.|README|(sources|Makefile|import\.log)$")
-"""The files at the top of a packaging repository of a flat layout which are not of the package: those of git and of
-GitHub, the README, and those of Fedora's dist-git, like its ``sources``, of archives in its lookaside cache, whose
-SHA-256 are unknown."""
+"""The files at the top of a flat packaging repository that are not of the package: those of git and GitHub, the README,
+and those of Fedora's dist-git, like its sources, whose SHA-256 are unknown."""
 _DELETED = "File deleted from the original sources for trademark-related or copyright-related legal reasons.\n"
 
 
 def _is_file_to_import(path: Path, top: Path) -> bool:
-    """Return whether `path` is a file to import, or a directory, refusing anything else, like symbolic links."""
     if path.is_symlink() or not (path.is_file() or path.is_dir()):
         msg = f"{path.relative_to(top)} isn't a regular file, so it isn't imported"
         raise RuntimeError(msg)
@@ -62,8 +52,8 @@ def _is_file_to_import(path: Path, top: Path) -> bool:
 
 
 def _unpack_srpm(project: Project, srpm: Path, dest: Path, *, on_line: Callable[[str], None]) -> list[str]:
-    """Unpack the source RPM `srpm` into `dest`, but its archives: they go into the source cache, and the ``sources``
-    manifest of `dest`; and but the files [import] removes, replaced by notes saying so, which are returned.
+    """Unpack `srpm` into `dest`, its archives into the source cache and the sources manifest, and replace the files
+    [import] removes by notes saying so, which are returned.
     """
     with tempfile.TemporaryDirectory(prefix="xcraft-srpm-") as content:
         # rpm2cpio is not on every host
@@ -100,7 +90,6 @@ class _Commit:
     mark: bytes
     oid: bytes
     header: bytes
-    """The author and committer lines."""
     message: bytes
     parents: list[bytes]
     files: dict[bytes, tuple[bytes, bytes]] = field(default_factory=dict)
@@ -108,7 +97,6 @@ class _Commit:
 
 
 def _unquote(path: bytes) -> bytes:
-    """Return a path of git fast-export, which quotes those with special characters like C."""
     return path[1:-1].decode("unicode_escape").encode("latin-1") if path.startswith(b'"') else path
 
 
@@ -165,8 +153,8 @@ def _lfs_pointers(repo: str, blobs: set[bytes]) -> dict[bytes, str]:
 def _layout(
     commit: _Commit, prefix: bytes, pointers: dict[bytes, str]
 ) -> tuple[dict[bytes, tuple[bytes, bytes]], bytes]:
-    """Return the files of `commit` in the package directory `prefix`, and its ``sources`` manifest: those of
-    ``SPECS/`` and ``SOURCES/``, or else those at its top, but those which are not of the package.
+    """Return the files of `commit` in the package directory `prefix`, and its sources manifest: those of SPECS/ and
+    SOURCES/, or else those at its top that are of the package.
     """
     files: dict[bytes, tuple[bytes, bytes]] = {}
     manifest: dict[str, str] = {}
@@ -207,14 +195,13 @@ def _repository(root: Path) -> tuple[str, str]:
 
 
 def _commit(repo: str, ref: str) -> str | None:
-    """Return the commit of `ref`, if it exists."""
     found = process.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", ref], check=False, capture=True)
     return found.stdout.strip() if found.returncode == 0 else None
 
 
 def _fast_forward(repo: str, commits: dict[str, str]) -> None:
-    """Move the branches of `commits` forward to theirs, together, refusing to drop their commits: none moves when one
-    cannot, nor when one moved meanwhile.
+    """Move the branches of `commits` forward together, refusing to drop their commits: none moves when one cannot, nor
+    when one moved meanwhile.
     """
     olds = {ref: _commit(repo, ref) for ref in commits}
     for ref, old in olds.items():
@@ -235,8 +222,8 @@ def _fast_forward(repo: str, commits: dict[str, str]) -> None:
 
 
 def _cache_lfs_archives(project: Project, repo: str, url: str, manifests: dict[str, dict[str, str]]) -> list[str]:
-    """Put into the source cache the archives of the `manifests` of the refs of `repo`, fetched from `url`, which
-    neither the source cache nor the remote storage have, from git LFS, and return those found nowhere.
+    """Put into the source cache the archives of the `manifests` that neither it nor the remote storage has, from the
+    git LFS of `url`, and return those found nowhere.
     """
     wanted = {(n, d) for m in manifests.values() for n, d in m.items() if not has_cached_source(project, n, d)}
     paths = {source_path(n, d): (n, d) for n, d in wanted}
@@ -266,9 +253,8 @@ def _cache_lfs_archives(project: Project, repo: str, url: str, manifests: dict[s
 
 
 def import_history(project: Project, pkg_dir: Path, url: str, branches: list[str]) -> tuple[dict[str, str], list[str]]:
-    """Import the history of the `branches` of `url` into the branches import/<pkg>/<branch> of the git repository of
-    the project, for the package in `pkg_dir`, and return their commits, and the archives of their ``sources`` which
-    are neither in the source cache, the remote storage, nor git LFS. Missing branches are skipped, and those having
+    """Import the history of the `branches` of `url` into the branches import/<pkg>/<branch> for the package in
+    `pkg_dir`, and return their commits, and the archives found nowhere. Missing branches are skipped, and those having
     commits that are not imported refused.
     """
     repo, start = _repository(project.root)
@@ -338,9 +324,8 @@ def import_history(project: Project, pkg_dir: Path, url: str, branches: list[str
 def import_srpm(
     project: Project, srpm: Path, pkg_dir: Path, *, on_line: Callable[[str], None] = lambda _: None
 ) -> str | None:
-    """Commit the content of the source RPM `srpm`, of the package in `pkg_dir`, on import/<pkg>/<branch>, the
-    srpm_branch of [import] in xcraft.toml,
-    started from the first commit of the project for a new one, and return the commit, or None when it is the same.
+    """Commit the content of `srpm` on the srpm_branch of [import] of the package in `pkg_dir`, started from the first
+    commit of the project for a new one, and return the commit, or None when it is the same.
     """
     repo, first = _repository(project.root)
     ref = f"refs/heads/import/{pkg_dir.name}/{project.config.import_.srpm_branch}"

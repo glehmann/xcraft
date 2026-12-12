@@ -1,9 +1,7 @@
-"""Source archives: the ``sources`` manifest of a package, the local source cache, and their downloads.
+"""Source archives: the sources manifest of a package, the local source cache, and their downloads.
 
-Archives are not committed with the specs. A package's ``sources`` file lists
-them as ``<sha256>  <filename>`` lines, and the cache stores them as
-``<cache_dir>/<sha256>/<filename>``. Missing ones come from the remote storage,
-or else from the URLs of the spec.
+A package's sources file lists them as <sha256> <filename> lines, and the cache stores them as <sha256>/<filename>.
+Missing ones come from the remote storage, or else from the URLs of the spec.
 """
 
 from __future__ import annotations
@@ -35,7 +33,7 @@ class SourceError(RuntimeError):
 
 
 class SourceManifest(BaseModel):
-    """The archives of a ``sources`` manifest, by file name, with their SHA-256: names of files of the source cache."""
+    """The archives of a sources manifest, by file name, with their SHA-256."""
 
     files: dict[
         Annotated[str, Field(pattern=r"^[^/\s](?:[^/]*[^/\s])?$")], Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -54,8 +52,8 @@ class SourceManifest(BaseModel):
 
 
 def parse_manifest(text: str) -> dict[str, str]:
-    """Return the filename to SHA-256 mapping of the content of a ``sources`` manifest, and raise SourceError for
-    the lines that are not a SHA-256 and a file name, or name a file twice.
+    """Return the archives of the text of a sources manifest, or raise SourceError for a line that is not a SHA-256 and
+    a file name, or names a file twice.
     """
     lines = [[*line.split(maxsplit=1), ""][:2] for line in text.splitlines() if line.strip()]
     if len(files := {name.rstrip(): digest for digest, name in lines}) != len(lines):
@@ -93,7 +91,7 @@ def cache_source(cache_dir: Path, path: Path) -> str:
 
 
 def archive_name(url: str) -> str:
-    """Return the file name of the archive at `url`: after its ``#/``, like rpm, or the last part of its path."""
+    """Return the file name of the archive at `url`: after its #/, like rpm, or the last part of its path."""
     return url.rsplit("#/", maxsplit=1)[-1] if "#/" in url else urllib.parse.urlparse(url).path.rsplit("/", 1)[-1]
 
 
@@ -113,9 +111,7 @@ def package_archives(project: Project, names: Iterable[str]) -> list[tuple[str, 
 
 
 def _urls(sources: list[str], filename: str) -> list[str]:
-    """Return the URLs of `sources` of the archive `filename`, once each: not those urllib cannot parse, which it
-    cannot download either.
-    """
+    """Return the URLs of `sources` of `filename`, once each, but those urllib cannot parse."""
     urls = []
     for source in sources:
         try:
@@ -128,9 +124,8 @@ def _urls(sources: list[str], filename: str) -> list[str]:
 
 
 def _fetch_source(project: Project, name: str, filename: str, digest: str) -> bool:
-    """Download an archive of `name` into the source cache, and return whether it was found.
-
-    It comes from the remote storage, or else from the sources of the spec of `name` whose URLs are its own.
+    """Download an archive of `name` into the source cache, from the remote storage, or else the URLs of its spec, and
+    return whether it was found.
     """
     archive = project.source_cache / digest / filename
     archive.parent.mkdir(parents=True, exist_ok=True)
@@ -168,9 +163,7 @@ def _fetch_source(project: Project, name: str, filename: str, digest: str) -> bo
 
 
 def has_cached_source(project: Project, filename: str, digest: str) -> bool:
-    """Return whether the source cache has the archive `filename`, and raise when it has other contents than
-    `digest`.
-    """
+    """Return whether the source cache has `filename`, or raise when it has other contents than `digest`."""
     archive = project.source_cache / digest / filename
     if not archive.exists():
         return False
@@ -182,8 +175,8 @@ def has_cached_source(project: Project, filename: str, digest: str) -> bool:
 
 
 def fetch_sources(project: Project, name: str, manifest: dict[str, str] | None = None) -> list[str]:
-    """Put the archives of `name` in the source cache, downloaded when missing, and return those found nowhere: those
-    of its `manifest`, the filename to SHA-256 mapping of its ``sources``, read from it unless given.
+    """Put the archives of the `manifest` of `name`, its sources by default, in the source cache, and return those found
+    nowhere.
     """
     if manifest is None:
         path = project.package_dirs[name] / "sources"
@@ -196,9 +189,8 @@ def fetch_sources(project: Project, name: str, manifest: dict[str, str] | None =
 
 
 def _fetchable(project: Project, packages: Iterable[str]) -> set[tuple[str, str]]:
-    """Return the archives of `packages` that a URL of the spec of each of them having it serves, for their builds to
-    download them, by file name and SHA-256: a build reads the URLs of its own spec only. Not those of the packages the
-    specs exclude for the architecture, which are not parsed.
+    """Return the archives of `packages` that a URL of their own spec serves, for their builds to download them, by file
+    name and SHA-256: not those of the packages excluded for the architecture.
     """
     served: set[tuple[str, str]] = set()
     unserved: set[tuple[str, str]] = set()
@@ -212,12 +204,11 @@ def _fetchable(project: Project, packages: Iterable[str]) -> set[tuple[str, str]
 def stored_sources(
     project: Project, storage: Remote, packages: list[str] | None, *, unfetchable: bool = False
 ) -> dict[tuple[str, str], bool]:
-    """Return whether `storage`, or the main one, has each archive of `packages`, all by default, by file name and
-    SHA-256, sorted by path. All the builds read the main storage, so the others need not have what it has.
+    """Return whether `storage`, or the main one, has each archive of `packages`, all by default: all the builds read
+    the main storage.
 
-    With `unfetchable`, only the archives no URL of their spec serves, which the builds could not download: the others
-    are downloaded, which checks their URLs. The private storage gets them all, as an embargo may use URLs not public
-    yet.
+    With `unfetchable`, only the archives no URL of their spec serves: the others are downloaded, which checks their
+    URLs. The private storage gets them all, as an embargo may use URLs not public yet.
     """
     names = packages or list(project.package_dirs)
     skipped = _fetchable(project, names) if unfetchable and not storage.private else set()
@@ -234,8 +225,8 @@ def stored_sources(
 def push_sources(
     project: Project, storage: Remote, packages: list[str] | None, *, unfetchable: bool = False
 ) -> list[str]:
-    """Upload the cached archives of `packages`, all by default, which `storage` misses, and return those missing from
-    the source cache. With `unfetchable`, only those the builds could not download, see stored_sources().
+    """Upload the cached archives of `packages` that `storage` misses, and return those missing from the source cache.
+    With `unfetchable`, only those the builds could not download.
     """
     stored = stored_sources(project, storage, packages, unfetchable=unfetchable)
     absent = [archive for archive, here in stored.items() if not here and not has_cached_source(project, *archive)]
