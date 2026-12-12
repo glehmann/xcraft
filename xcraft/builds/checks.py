@@ -1,7 +1,5 @@
-"""The checks of the builds, and what they found, recorded in the lock; whether two builds are the same.
-
-A build is checked against what was resolved for it, and what was parsed from
-its spec.
+"""The checks of the builds against what was resolved and parsed for them, what they found, recorded in the lock, and
+whether two builds are the same.
 """
 
 from __future__ import annotations
@@ -44,7 +42,7 @@ class _BuildRoot(BaseModel):
 
 
 def _unresolved(project: Project, error: str) -> str:
-    """Return `error`, of a build root that cannot be resolved, saying which package of ours provides what nothing
+    """Return `error`, of a build root that cannot be resolved, naming the package of ours that provides what nothing
     does, when its spec excludes the architecture.
     """
     if match := re.match(r"nothing provides (.+?): when a package of ours does", error):
@@ -56,12 +54,9 @@ def _unresolved(project: Project, error: str) -> str:
 
 
 def resolved_root(project: Project, name: str) -> Resolved:
-    """Return what is resolved for the build of `name`, but raise when its build root cannot be resolved, or has
-    upstream packages with the names of ours.
-
-    Those are packages of ours its build should get, but in the builds of the
-    packages ours need, and of ours. It happens with requirements xcraft cannot
-    see in the specs: files, versions.
+    """Return what is resolved for the build of `name`, or raise when its build root cannot be resolved, or has upstream
+    packages with the names of ours: requirements xcraft cannot see in the specs, like files or versions, would get
+    those rather than our builds.
     """
     resolved = resolution.resolve(project)
     if error := resolved.errors.get(name):
@@ -83,9 +78,8 @@ class BuildRootChangedError(BuildError):
 
 
 def _check_build_root(project: Project, name: str, installed: dict[str, Locked]) -> None:
-    """Raise when dnf installed, in the build root of `name`, other packages than those pinned for it, by name,
-    version and architecture, or than ours resolved for it: the pinned ones were checked when downloaded, see
-    xcraft.buildenv.pinned.
+    """Raise when dnf installed, in the build root of `name`, other packages than those pinned or resolved for it: the
+    pinned ones were checked when downloaded, see xcraft.buildenv.pinned.
     """
     lock, arch, resolved = load_lock(project), project.arch, resolution.resolve(project)
     ours, obsoleted = resolved.ours[name], resolved.obsoleted.get(name, [])
@@ -101,9 +95,7 @@ def _check_build_root(project: Project, name: str, installed: dict[str, Locked])
 
 
 def record_dynamic(project: Project, name: str, tree: Path) -> bool:
-    """Record in the lock of the builds the dynamic BuildRequires the build of `name` asked for, and return whether they
-    changed.
-    """
+    """Record the dynamic BuildRequires of the build of `name` in the lock, and return whether they changed."""
     path = tree / "buildrequires.txt"
     static = set(project.parsed[name].buildrequires)
     lines = path.read_text().splitlines() if path.exists() else []
@@ -119,11 +111,9 @@ def record_dynamic(project: Project, name: str, tree: Path) -> bool:
 
 
 def check_made(project: Project, name: str, tree: Path, *, suffix: str) -> None:
-    """Raise when the build of `name` did not make the binary packages parsed from its spec for the architecture.
-
-    Their names, versions and architectures, and the provides and requirements their spec declares, those rpm
-    generates apart, and the debug packages too, which rpm splits while building. The release `suffix`, %autorev, is
-    where Package.suffixed() puts it, in their names too, which may include their release.
+    """Raise when the build of `name` did not make the binary packages parsed from its spec: their names, versions,
+    architectures, and the provides and requirements of the spec, the debug packages included. The release `suffix`,
+    %autorev, is where Package.suffixed() puts it.
     """
     package = project.parsed[name]
     found = TypeAdapter(dict[str, _Made]).validate_json((tree / "made.json").read_bytes())
@@ -153,13 +143,12 @@ def check_made(project: Project, name: str, tree: Path, *, suffix: str) -> None:
 
 
 def _rpms(build: Path) -> list[Path]:
-    """Return the binary packages of a build, but the debug ones."""
     return [p for p in (build / "RPMS").rglob("*.rpm") if not is_debug(p.name.rsplit("-", 2)[0])]
 
 
 RECORDING = 2
-"""The version of how xcraft records what rpm generated for a build, in its rpm-deps.json: changed with it, so that
-the builds recorded before are recorded again."""
+"""The version of how xcraft records what rpm generated for a build, in its rpm-deps.json: changed with it, to record
+the builds again."""
 
 
 class _RpmDeps(BaseModel):
@@ -178,12 +167,10 @@ class _RpmDeps(BaseModel):
     provides: dict[str, list[str]]
     unresolved: list[str]
     waiting: dict[str, list[str]]
-    """The binary packages waiting for builds of ours, with the capabilities they miss, which only packages of ours
-    without builds provide."""
+    """The binary packages waiting for builds of ours, with the capabilities only those provide."""
 
 
 def _enumerate(names: list[str]) -> str:
-    """Return `names` in a sentence, like ``a, b and c``."""
     return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
 
 
@@ -191,8 +178,8 @@ def _record_new_rpm_deps(
     project: Project, builds: dict[str, Path], supplied: dict[str, str], context: str, *, quiet: bool
 ) -> None:
     """Keep with the `builds` what rpm generated for their binary packages, in `context`, resolved with the builds of
-    ours `supplied`, by package and cache key, as soon as each one can be resolved: those which cannot yet, shown unless
-    `quiet`, are kept as unresolved, to resolve again next time, once what they need is there.
+    ours `supplied`, by package and cache key: those that cannot be resolved yet, shown unless `quiet`, are kept as
+    unresolved, to resolve again.
     """
     current = [rpm for n, k in supplied.items() for rpm in _rpms(cached_build(project, n, k))]
     # the binary packages of the builds, by their names as built, with the release suffix, to their names in the specs
@@ -243,8 +230,8 @@ def _record_new_rpm_deps(
 
 
 def _unsuffixed(project: Project, name: str, value: str, suffix: str) -> str:
-    """Return `value`, what rpm generated for a build of `name`, without its release `suffix`, %autorev: at the start of
-    %dist, or at the end of the release of the package defining %dist.
+    """Return `value`, what rpm generated for a build of `name`, without its release `suffix`: at the start of %dist, or
+    at the end of the release of the package defining %dist.
     """
     dist = project.parsed[name].dist
     if suffix and dist and f"{suffix}{dist}" in value:
@@ -253,8 +240,8 @@ def _unsuffixed(project: Project, name: str, value: str, suffix: str) -> str:
 
 
 def _rpm_deps(project: Project, build: Path) -> _RpmDeps | None:
-    """Return what `build` kept of what rpm generated, its rpm-deps.json, of the current version of the recording, if
-    any: not when missing, unreadable, or damaged, which records it again.
+    """Return the rpm-deps.json of `build`, of the current version of the recording, if any: not when missing,
+    unreadable, or damaged, to record it again.
     """
     try:
         recorded = _RpmDeps.model_validate_json(project.read(build / "rpm-deps.json") or "")
@@ -266,13 +253,11 @@ def _rpm_deps(project: Project, build: Path) -> _RpmDeps | None:
 def _kept_rpm_deps(
     project: Project, build: Path, context: str, base: str, supplied: dict[str, str], *, loose: bool
 ) -> _RpmDeps | None:
-    """Return what `build` kept of what rpm generated, its rpm-deps.json, if it holds, else None, see _rpm_deps().
+    """Return the rpm-deps.json of `build` if it holds, or else None.
 
-    It holds when its `context` is the current one, or else when all of these are the same as when it was resolved:
-    - the base context, `base`: the context without the builds of ours, like the lock and the repositories;
-    - the names of the packages of ours with builds there, those `supplied`, which may provide what it requires;
-    - the cache keys of the builds of ours its requirements resolved to.
-    When `loose`, the base context is enough.
+    It holds when its `context` is the current one, or else when these are the same as when it was resolved: the context
+    without the builds of ours, `base`; the packages of ours with builds there, `supplied`; and the cache keys of the
+    builds of ours its requirements resolved to. When `loose`, the base context is enough.
     """
     if not (recorded := _rpm_deps(project, build)):
         return None
@@ -287,8 +272,8 @@ def _kept_rpm_deps(
 
 
 def _waits(recorded: _RpmDeps, supplied: dict[str, str], providers: dict[str, set[str]]) -> bool:
-    """Return whether all the binary packages `recorded` left unresolved wait for packages of ours without builds, not
-    in `supplied`, among the `providers` of what they miss: resolving them again is useless until one of them is built.
+    """Return whether all the binary packages `recorded` left unresolved wait for packages of ours without builds, among
+    the `providers` of what they miss: resolving them again is useless until one is built.
     """
     missing = {c for cs in recorded.waiting.values() for c in cs}
     return len(recorded.waiting) == len(recorded.unresolved) and all(
@@ -297,9 +282,8 @@ def _waits(recorded: _RpmDeps, supplied: dict[str, str], providers: dict[str, se
 
 
 def _log_waiting(records: list[_RpmDeps], providers: dict[str, set[str]]) -> None:
-    """Log the binary packages of `records` waiting for builds of ours, with those they wait for, among the `providers`
-    of what they miss: not shown, as they are recorded once those are built, by whatever builds them, with nothing to
-    do.
+    """Log the binary packages of `records` waiting for builds of ours, rather than show them: they are recorded once
+    those are built, with nothing to do.
     """
     if pending := {binary: missing for recorded in records for binary, missing in recorded.waiting.items()}:
         waiting = sorted(pending)
@@ -314,9 +298,6 @@ def _log_waiting(records: list[_RpmDeps], providers: dict[str, set[str]]) -> Non
 
 
 def _note_waits(project: Project, records: dict[str, _RpmDeps | None]) -> None:
-    """Note in the project the waits of the binary packages of the builds of `records`, by package: the capabilities
-    they miss, see Project.waits.
-    """
     binaries = {b.name: recorded for name, recorded in records.items() for b in project.parsed[name].binaries}
     before = {b: project.waits.pop(b, None) for b in binaries}
     for binary, recorded in binaries.items():
@@ -329,23 +310,17 @@ def _note_waits(project: Project, records: dict[str, _RpmDeps | None]) -> None:
 def record_rpm_deps(
     project: Project, names: list[str], keys: dict[str, str], *, quiet: bool = False, loose: bool = False
 ) -> bool:
-    """Record in the lock of the builds what rpm generated for the binary packages of the cached builds of `names`, with
-    `keys`, without their release suffixes, nor the provides their specs declare, and return whether it changed.
+    """Record in the lock of the builds what rpm generated for the binary packages of the cached builds of `names` with
+    `keys`, without their release suffixes, nor the provides of their specs, and return whether it changed.
 
-    What a build generated is kept with it, for the same version of the recording, RECORDING, and what its requirements
-    are resolved with, the builds of ours included: see rpm_deps_context(). The binary packages which cannot be
-    resolved yet are shown, unless `quiet`, and resolved again each time, while the others are recorded; but those
-    waiting for packages of ours without builds, resolved again once one of them is built, or when what they were
-    resolved with changes.
+    What a build generated is kept with it, with what its requirements are resolved with, see rpm_deps_context(), and
+    used while it holds, see _kept_rpm_deps(): a new build of another package of ours resolves it again only when its
+    requirements resolved to that package. So a build of ours providing what they resolved upstream is not noticed. The
+    binary packages that cannot be resolved yet are shown, unless `quiet`, and resolved again each time, but those
+    waiting for packages of ours without builds.
 
-    What a build kept is used rather than resolved again while it holds, see _kept_rpm_deps(): a new build of another
-    package of ours resolves it again only when its requirements resolved to that package. A build of ours providing
-    something its requirements resolved to upstream is not noticed then.
-
-    With `loose`, what the builds kept is recorded while the base context alone is the same: to restore what they
-    recorded before the build keys are computed, without resolving it again; only the builds without what they
-    generated kept, or with packages unresolved, are resolved. The builds record it all again after them, see
-    xcraft.builds.scheduler.
+    With `loose`, what the builds kept is recorded while the base context is the same: to restore it before the build
+    keys are computed, without resolving it again. The builds record it all again after them.
     """
     # the builds the requirements may resolve to
     supplied = {n: k for n, k in keys.items() if usable_build(project, n, k)}
@@ -387,7 +362,7 @@ def record_rpm_deps(
 
 
 def record_build(project: Project, name: str, tree: Path, *, suffix: str) -> bool:
-    """Record the dynamic BuildRequires of the build of `name` in `tree`, check what it installed and made, with its
+    """Record the dynamic BuildRequires of the build of `name` in `tree`, check what it installed and made with its
     release `suffix`, and return whether the lock of the builds changed.
     """
     changed = record_dynamic(project, name, tree)
@@ -404,9 +379,8 @@ def record_build(project: Project, name: str, tree: Path, *, suffix: str) -> boo
 
 
 def compare(project: Project, name: str, build: tuple[Path, str], other: tuple[Path, str]) -> list[str]:
-    """Return how the builds of `name` in the directories of `build` and `other`, each with its release suffix, differ,
-    see buildenv/scripts/same.py, nothing when they are the same: compared in the image of the host, as they do not
-    depend on the architecture.
+    """Return how the builds of `name` in `build` and `other`, each with its release suffix, differ, see
+    buildenv/scripts/same.py: compared in the image of the host, as they do not depend on the architecture.
     """
     with project.tmp_dir("same") as work:
         container.run(

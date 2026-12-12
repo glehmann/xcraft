@@ -1,9 +1,4 @@
-"""The cache of the builds, under keys covering everything that goes into them, and their releases.
-
-The key of a build is its build key (see xcraft.builds.buildid), with its release
-suffix, %autorev: the number of its build ID, and its development build
-suffix, if any.
-"""
+"""The cache of the builds, by cache key: the build key, see xcraft.builds.buildid, and the release suffix, %autorev."""
 
 from __future__ import annotations
 
@@ -46,14 +41,12 @@ def cache_keys(
     ids: dict[str, BuildId] | None = None,
     inputs: buildkey.Inputs | None = None,
 ) -> dict[str, str]:
-    """Return the cache key of each package: its build key, the same on all the architectures, then its release
-    suffix, %autorev: the number of its build ID, ``+b<n>``, and its development build suffix of `autorev`, if any.
+    """Return the cache key of each package: its build key, the same on all the architectures, then its release suffix,
+    %autorev: the number of its build ID, +b<n>, and its development suffix of `autorev`, if any.
 
-    See xcraft.builds.buildid. A development build, or one built against development builds, has the hash of its build
-    key and of the cache keys of the builds of ours it is built against rather than its build key, but a reused build.
-    The `hashes` of the package directories are those of buildkey.directories(), computed now by default, and the build
-    `ids` are those computed then, unless given, both from the `inputs` of the keys, unless given. The lock must be
-    prepared: see resolution.prepare().
+    A development build, or one built against development builds, but a reused one, has the hash of its build key and of
+    the cache keys of the builds of ours it is built against rather than its build key. The `hashes` of the package
+    directories and the build `ids` are computed now unless given. The lock must be prepared: see resolution.prepare().
     """
     inputs = inputs or buildkey.Inputs(project, hashes)
     ids = ids if ids is not None else buildid.compute(project, buildid.base(project), inputs=inputs)
@@ -84,12 +77,12 @@ def release_suffix(key: str) -> str:
 
 
 def is_dev_build(key: str) -> bool:
-    """Return whether the build of the cache `key` is a development build, whose release suffix is ``~<n>.<ident>``."""
+    """Return whether the build of the cache `key` is a development build, of suffix ~<n>.<ident>."""
     return "~" in release_suffix(key)
 
 
 def signed_build_dir(project: Project, fingerprint: str, name: str, key: str) -> Path:
-    """Return where the build of `name` with `key` signed by the key `fingerprint` is cached."""
+    """Return where the build of `name` with `key` signed by `fingerprint` is cached."""
     return project.state / "cache/builds" / fingerprint / project.arch / name / key
 
 
@@ -99,16 +92,16 @@ def cached_builds(project: Project, name: str, key: str = "*") -> list[Path]:
 
 
 def cached_build(project: Project, name: str, key: str) -> Path:
-    """Return where the build of `name` with `key` is cached: signed by the key of the command, or else by another,
-    which the builds use as well, or where the command caches it, when none is.
+    """Return where the build of `name` with `key` is cached: signed by the key of the command, or else by another, or
+    where the command caches it, when none is.
     """
     own = signed_build_dir(project, project.signer.key if project.signer else "none", name, key)
     return own if own.exists() else next(iter(cached_builds(project, name, key)), own)
 
 
 def signed_build(project: Project, name: str, key: str, signer: Signer) -> Path:
-    """Return the cached build of `name` with `key` signed by `signer`, signing a copy of the one of another key, if
-    needed: a build is signed once by key, as signatures have a date, so that the storage has one of each.
+    """Return the cached build of `name` with `key` signed by `signer`, signing a copy of another key's if needed: a
+    build is signed once by key, as signatures have a date, so that the storage has one of each.
     """
     signed = signed_build_dir(project, signer.key, name, key)
     if not signed.exists():
@@ -128,17 +121,16 @@ def signed_build(project: Project, name: str, key: str, signer: Signer) -> Path:
 
 
 def _package_files(build: Path) -> list[Path]:
-    """Return the packages of the cached `build`."""
     return [p for d in ("RPMS", "SRPMS") for p in sorted((build / d).rglob("*")) if p.is_file()]
 
 
 _trusted: dict[Path, tuple[tuple[object, ...], dict[str, str]]] = {}
-"""The packages of the cached builds build_packages() checked, by build, with the state of their files then: checked
-again only when it changed, in a command."""
+"""The packages of the cached builds build_packages() checked, by build, with the state of their files then, checked
+again when it changes."""
 
 
 def write_build_manifest(project: Project, name: str, key: str, build: Path, signer: Signer) -> None:
-    """Write in the cached `build` of `name` with `key` the MANIFEST of its packages, signed by `signer`, its key, which
+    """Write in the cached `build` of `name` with `key` the MANIFEST of its packages, signed by `signer`, which
     build_packages() checks.
     """
     files = {p.relative_to(build).as_posix(): sha256_of(p) for p in _package_files(build)}
@@ -148,9 +140,8 @@ def write_build_manifest(project: Project, name: str, key: str, build: Path, sig
 
 
 def build_packages(build: Path) -> dict[str, str]:
-    """Return the packages of the cached `build`, by path in it, and their SHA-256, as its MANIFEST signed by the key of
-    its directory lists them, or else raise BuildError: written when it was built, signed again or fetched, see
-    write_build_manifest(); those cached by an older xcraft, without, are not trusted.
+    """Return the SHA-256 of the packages of the cached `build`, by path, as its MANIFEST signed by the key of its
+    directory lists them, or else raise BuildError: those cached by an older xcraft, without one, are not trusted.
     """
     fingerprint, name = build.parents[2].name, build.parent.name
     invalid = f"the cached build of {name} has no valid manifest, like those of older xcraft versions"
@@ -178,8 +169,8 @@ def build_packages(build: Path) -> dict[str, str]:
 
 
 def remove_unusable_builds(project: Project, name: str, key: str) -> None:
-    """Remove the cached builds of `name` with `key` which are not as their manifests list them, see build_packages():
-    fetched or built again then.
+    """Remove the cached builds of `name` with `key` that are not as their manifests list them, to fetch or build them
+    again.
     """
     for build in cached_builds(project, name, key):
         try:
@@ -190,9 +181,7 @@ def remove_unusable_builds(project: Project, name: str, key: str) -> None:
 
 
 def usable_build(project: Project, name: str, key: str) -> Path | None:
-    """Return the cached build of `name` with `key`, see cached_build(), when it is as its manifest lists it, see
-    build_packages(), or else None.
-    """
+    """Return the cached build of `name` with `key` when it is as its manifest lists it, or else None."""
     if not (build := cached_build(project, name, key)).exists():
         return None
     try:
@@ -203,9 +192,8 @@ def usable_build(project: Project, name: str, key: str) -> Path | None:
 
 
 def check_signed_build(project: Project, name: str, key: str, signer: Signer) -> Path:
-    """Return the cached build of `name` with `key` signed by `signer`, checked: its packages are those of its manifest,
-    see build_packages(), signed by `signer`, before a manifest of the storage records them, which a
-    fetch trusts.
+    """Return the cached build of `name` with `key` signed by `signer`, with its packages checked against its manifest,
+    before a manifest of the storage records them, which a fetch trusts.
     """
     try:
         packages = build_packages(build := signed_build_dir(project, signer.key, name, key))
@@ -218,20 +206,19 @@ def check_signed_build(project: Project, name: str, key: str, signer: Signer) ->
 
 
 NOCHECK = "nocheck"
-"""The file marking the builds without the tests of their specs in the cache, see untested()."""
+"""The file marking the builds without the tests of their specs, see untested()."""
 
 
 def untested(project: Project, name: str, key: str) -> bool:
-    """Return whether the cached build of `name` with `key` was made without the tests of its spec, %check, which the
-    builds with them make again, and which is never pushed: a development build, or a final one cached by an xcraft
-    giving --nocheck to the final builds too.
+    """Return whether the cached build of `name` with `key` was made without the tests of its spec, which the builds
+    with them make again, and which is never pushed.
     """
     return (cached_build(project, name, key) / NOCHECK).exists()
 
 
 def latest_build(project: Project, name: str, evr: str) -> str | None:
-    """Return the key of the latest cached build of `name` of the architecture of the epoch-version-release `evr`,
-    whatever its release suffix, if any: not one in progress, nor of another version, like of another branch.
+    """Return the key of the latest cached build of `name` of the epoch-version-release `evr`, if any: not one in
+    progress, nor of another version, like of another branch.
     """
     prefix = f"{name}-{evr.rsplit(':', maxsplit=1)[-1]}"
     builds = [
@@ -249,10 +236,9 @@ against, see triggers()."""
 
 
 def triggers(project: Project, name: str, keys: dict[str, str], hashes: dict[str, str]) -> list[str]:
-    """Return the packages whose change makes the cached builds of `name` made here outdated, by the cache `keys` and
-    the `hashes` of the package directories now: those the latest build of its directory as it is now is built against
-    with other keys, and those it is built against now, and was not, like a package of ours replacing one of the image.
-    None when it has no such build.
+    """Return the packages whose change outdates the cached builds of `name` made here, by the cache `keys` and the
+    `hashes` of now: those the latest build of its directory is built against with other keys, and those it is built
+    against now and was not, like a package of ours replacing one of the image. None without such a build.
     """
     builds = [
         (b.stat().st_mtime, recorded)
@@ -278,9 +264,8 @@ def has_normal_build(project: Project, name: str) -> bool:
 def builds_repo(
     project: Project, keys: dict[str, str], names: Iterable[str] | None = None, *, build: str = ""
 ) -> LocalRepo:
-    """Return the repository the builds run against, with the cached builds matching `keys`, of `names` only, or of
-    all the packages: the one of the build of `build`, if given, see LocalRepo. Those not as their manifests list them
-    are skipped, see usable_build().
+    """Return the repository the builds run against, with the usable cached builds matching `keys`, of `names` only, or
+    of all the packages: the one of the build of `build`, if given.
     """
     repo = LocalRepo(project, project.state / ("repos/" + build if build else "repo"), name=build)
     repo.reset()
@@ -292,8 +277,8 @@ def builds_repo(
 
 
 def deps_repo(project: Project, name: str, keys: dict[str, str]) -> LocalRepo:
-    """Return the repository the build of `name` runs against, its own: the builds of its dependencies, with their
-    `keys`, which its build root can have.
+    """Return the repository of the build of `name`: the builds of its dependencies, with their `keys`, which its build
+    root can have.
     """
     return builds_repo(project, keys, reachable(project.deps, project.deps[name]), build=name)
 
@@ -309,7 +294,7 @@ def build_path(project: Project, name: str, key: str, fingerprint: str) -> str:
 
 def build_signers(project: Project) -> list[str]:
     """Return the keys whose builds the remote storage gives, in order: the command's, or the developer's, then the
-    trusted keys of the storages, `trusted_keys`.
+    `trusted_keys` of the storages.
     """
     own = project.signer or dev_signer(project)
     trusted = sorted({key for storage in project.config.remote.values() for key in storage.trusted_keys})
@@ -317,9 +302,8 @@ def build_signers(project: Project) -> list[str]:
 
 
 BUILD_FILES = ["RPMS", "SRPMS", "build.log", "rpm-deps.json", KEY_FILE]
-"""What a build is made of, in the cache and in the remote storage: what rpm generated for its binary packages too, see
-checks.record_rpm_deps(), which a machine with the same builds of ours there does not resolve again. The builds pushed
-before it was have none."""
+"""What a build is made of, in the cache and the remote storage, with what rpm generated for its binary packages, which
+a machine with the same builds of ours does not resolve again."""
 
 
 def previous_duration(project: Project, name: str) -> float | None:

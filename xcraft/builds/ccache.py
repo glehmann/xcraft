@@ -1,13 +1,8 @@
-"""The compiler caches of the packages, shared through the remote storage.
+"""The compiler caches of the packages, shared through the remote storage, see docs/ccache-sync-design.md.
 
-Each package built with a compiler ccache wraps has its own ccache directory, which the builds of CI fill: their build
-roots have ccache, see buildenv/scripts/resolve.py. It is shared as a signed tree,
-``.xcraft/ccache/<release>/<arch>/<package>/``, by release, the builds of the branches of each release differing, and
-``.xcraft/ccache/<release>/<preview>/<arch>/<package>/`` for those of a preview, with an object by entry, at its path in
-the directory, rather than read from the storage by ccache itself, as the builds run without the network: a build
-without a local compiler cache gets it first. Only what one side has and the other has not is transferred, see push()
-and fetch(). The entries are compressed again with a higher level before being shared. See
-docs/ccache-sync-design.md.
+Each package whose build root has ccache has its own cache directory, which the builds of CI fill. It is shared by
+release, and by preview, as a signed tree with an object by entry, rather than read by ccache from the storage, as the
+builds run without the network: a build without a local cache gets it first.
 """
 
 from __future__ import annotations
@@ -34,28 +29,27 @@ if TYPE_CHECKING:
 
 
 INSTALL = f"{DNF_LOCK} dnf -q -y --disablerepo='*' --enablerepo={pinned.REPO_ID} install ccache"
-"""Installs the pinned ccache in a container of the build environment, whose image does not have it: the build roots
-with a compiler it wraps do."""
+"""Installs the pinned ccache in a container of the build environment, whose image does not have it."""
 LEVEL = 9
-"""The zstd level of the entries of the shared compiler caches: higher than the one of the builds, ccache's, which
-favors their speed, for smaller entries to transfer. For the kernel, on 8 CPUs, from 2,046 MiB at level 1: 1,731 MiB
-in 20s at level 9, 1,720 MiB in 36s at 12, 1,702 MiB in 77s at 15, and 1,538 MiB in 224s at 19."""
+"""The zstd level of the shared entries: higher than ccache's, which favors the speed of the builds, for smaller
+transfers. For the kernel, on 8 CPUs, from 2,046 MiB at level 1: 1,731 MiB in 20s at level 9, 1,720 MiB in 36s at 12,
+1,702 MiB in 77s at 15, and 1,538 MiB in 224s at 19."""
 _LAST_BUILD = "xcraft-last-build"
-"""When the last successful build of the package started: the entries ccache dates after, as it dates them of their
-last use, are those it used or made."""
+"""When the last successful build of the package started: the entries ccache dates after, of their last use, are those
+it used or made."""
 _LOCAL = {"ccache.conf", "tmp", _LAST_BUILD}
 """What is not shared: the configuration of a cache, its temporary files, and when its last build started."""
 
 
 def local_path(project: Project, name: str) -> Path:
-    """Return the compiler cache of `name`, which its builds use."""
+    """Return the compiler cache of `name`."""
     return project.state / "ccache" / name
 
 
 def remote_path(project: Project, name: str, *, released: bool = False) -> str:
-    """Return the tree of the compiler cache of `name` in the remote storage, of the release of the checkout, and of its
-    preview, if any, unless `released`: a push of a preview would replace the entries of master's, which its next
-    build would miss, and the other way round. Raise without a release.
+    """Return the tree of the compiler cache of `name` in the remote storage, for the release of the checkout, and its
+    preview, unless `released`: a push of a preview would replace the entries of master's, which its next build would
+    miss, and the other way round. Raise without a release.
     """
     if not (release := project.config.publish.release):
         msg = (
@@ -68,19 +62,19 @@ def remote_path(project: Project, name: str, *, released: bool = False) -> str:
 
 
 def used(project: Project, name: str) -> bool:
-    """Return whether the builds of `name` use ccache: whether its build root has it."""
+    """Return whether the build root of `name` has ccache."""
     return "ccache" in cached_lock(project).roots.of(project.arch).get(name, [])
 
 
 def note_build(project: Project, name: str, start: float) -> None:
-    """Note that the build of `name` started at `start` succeeded, when it used ccache: see push()."""
+    """Note that the build of `name` started at `start` succeeded, when it used ccache, see push()."""
     if used(project, name):
         (local_path(project, name) / _LAST_BUILD).write_text(f"{start}\n")
 
 
 def _result(entry: str) -> bool:
-    """Return whether `entry` is a result: its name is the hash of its inputs, valid whatever its bytes, unlike a ccache
-    manifest, which ccache changes in place.
+    """Return whether `entry` is a result, named by the hash of its inputs, whatever its bytes, unlike a manifest, which
+    ccache changes in place.
     """
     return entry.endswith("R")
 
@@ -94,12 +88,10 @@ def _level(path: Path) -> int:
 def push(project: Project, storage: Remote, name: str, *, signer: Signer | None) -> bool:
     """Update the compiler cache of `name` in the storage with the local one, and return whether there is one.
 
-    Only the entries its last successful build used or made are kept, if it was built: not those of the older builds,
-    which the local cache keeps. Its statistics neither, which would count them. The local cache is compressed again
-    first, with the zstd `LEVEL`, in place, once: ccache keeps the dates of the entries, which tell those the last
-    build used, and leaves those compressed so already. Then the entries the storage does not have so are uploaded:
-    those it has with other bytes, but the results, which are the same by name. The others of the storage, and those
-    of pushes interrupted before their manifest, are deleted after the new manifest.
+    Only the entries its last successful build used or made are kept: not those of older builds, nor the statistics. The
+    local cache is compressed again first at `LEVEL`, in place, once: ccache keeps the dates of the entries. Then the
+    entries the storage does not have so are uploaded, but the results, the same by name. The others, and those of
+    interrupted pushes, are deleted after the new manifest.
     """
     if not (cache := local_path(project, name)).is_dir():
         return False
@@ -143,9 +135,9 @@ def push(project: Project, storage: Remote, name: str, *, signer: Signer | None)
 
 
 def fetch(project: Project, name: str) -> bool:
-    """Add to the local compiler cache of `name` the entries of the storage it does not have, telling how many could not
-    be downloaded, and return whether the storage has one. On a preview, those of master's cache it does not have are
-    added after the preview's: the code master changed since the last build of the preview.
+    """Add the entries of the storage to the local compiler cache of `name`, telling how many could not be downloaded,
+    and return whether the storage has one. On a preview, those of master's cache follow the preview's: the code master
+    changed since the last build of the preview.
     """
     cache = local_path(project, name)
 
@@ -172,9 +164,7 @@ def fetch(project: Project, name: str) -> bool:
 
 
 def fetch_missing(project: Project, name: str) -> None:
-    """Get the compiler cache of `name` from the remote storage, when its builds use one, it has none, and the storage
-    has one.
-    """
+    """Fetch the compiler cache of `name` when its builds use one, it has none, and the storage has one."""
     if (
         not project.config.remote
         or not project.config.publish.release

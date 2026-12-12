@@ -1,7 +1,5 @@
 """Build keys: what the builds of our packages are made from, as docs/build-keys.md specifies, section by section.
-
-Nothing else computes them: xcraft.builds.buildid numbers the builds by them, and xcraft.builds.cache caches them by
-them.
+Nothing else computes them.
 """
 
 from __future__ import annotations
@@ -27,8 +25,8 @@ if TYPE_CHECKING:
     from xcraft.project import Project
 
 FORMAT = 1
-"""The version of how xcraft gives the builds what their keys cover, besides the scripts of the builds, like the build
-trees, see rpmbuild.prepare_tree(): changed with it, to build them all again."""
+"""The version of how xcraft gives the builds what their keys cover, besides the scripts, like the build trees: changed
+with it, to build them all again."""
 SCRIPTS = (
     "Containerfile",
     "Containerfile.root",
@@ -41,8 +39,7 @@ SCRIPTS = (
     "made.py",
     "rpmdeps.py",
 )
-"""The Containerfiles of the image and of its root, and the scripts of the builds, in xcraft/buildenv/scripts/: see The
-recipe."""
+"""The Containerfiles of the image and its root, and the scripts of the builds: see The recipe."""
 RECIPE = hashlib.sha256("".join([REPO_FILE, *((BUILDENV / s).read_text() for s in SCRIPTS)]).encode()).hexdigest()
 """What makes the builds, besides the settings of the image and the packages: a change to it rebuilds them all, but see
 _SAME_BUILDS."""
@@ -103,15 +100,13 @@ def _sha256(text: str) -> str:
 
 
 def directory(project: Project, name: str) -> str:
-    """Return the hash of the directory of the package `name`, with its source tree, if any: see The package
-    directory, and xcraft.packaging.links.
-    """
+    """Return the hash of the directory of `name`, with its source tree, if any: see The package directory."""
     return links.directory_hash(hash_dir(project.package_dirs[name], project.root), links.source_tree(project, name))
 
 
 def directories(project: Project, *, source_trees: bool = True) -> dict[str, str]:
-    """Return the hash of the directory of each package: see The package directory. With the source trees they are
-    linked to, see directory(), unless not `source_trees`, for the build IDs, which they never change.
+    """Return the hash of the directory of each package: see The package directory. Without the source trees with not
+    `source_trees`, for the build IDs, which they never change.
     """
     if source_trees:
         return {name: directory(project, name) for name in project.package_dirs}
@@ -171,9 +166,8 @@ class Platform:
 def lock_inputs(
     on: list[Platform], lock: Lock, builds: Builds, name: str, ignored: set[str] | None = None
 ) -> dict[str, list[object]]:
-    """Return what `lock` and `builds` have for `name` on the architectures `on` it is built for, but the versions and
-    the SHA-256 of the binary packages of the upstream source packages `ignored`, those xcraft reuse ignores the updates
-    of: see The lock.
+    """Return what `lock` and `builds` have for `name` on the architectures `on`, but the versions and SHA-256 of the
+    binary packages of the upstream source packages `ignored`, whose updates xcraft reuse ignores: see The lock.
     """
 
     def pinned(arch: str, names: list[str]) -> dict[str, list[str]]:
@@ -205,8 +199,8 @@ def lock_inputs(
 
 
 class Inputs:
-    """What the build keys of a project are computed from, read once, from one lock and one lock of the builds: nothing
-    else is read after, from the project or the files, see The build key.
+    """What the build keys of a project are computed from, read once: nothing is read from the project or the files
+    after, see The build key.
     """
 
     def __init__(
@@ -216,8 +210,8 @@ class Inputs:
         lock: Lock | None = None,
         builds: Builds | None = None,
     ) -> None:
-        """Read them for `project`, with the `hashes` of its package directories, those of directories() unless given,
-        and `lock` and `builds`, its own unless given, like those of another commit.
+        """Read them for `project`, with the `hashes` of its package directories, and `lock` and `builds`, its own
+        unless given, like those of another commit.
         """
         self.lock = (lock or cached_lock(project)).model_copy(deep=True)
         self.builds = (builds or load_builds(project)).model_copy(deep=True)
@@ -235,9 +229,7 @@ class Inputs:
         self.hashes = dict(hashes or directories(project))
 
     def of(self, component: set[str], ids: dict[str, BuildId]) -> dict[str, list[object]]:
-        """Return the inputs of the packages of `component`, by name, with the build `ids` of their dependencies: see
-        The build key, and Cycles.
-        """
+        """Return the inputs of the packages of `component`, with the build `ids` of their dependencies."""
         return {
             name: [
                 self.hashes[name],
@@ -256,8 +248,8 @@ def key(inputs: Mapping[str, Sequence[object]], name: str) -> str:
 
 def development_key(component: dict[str, list[str]], outside: dict[str, str], name: str) -> str:
     """Return the hash of the cache key of a development build of `name`, or of one built against development builds,
-    with the build key and the development suffix of each package of its `component`, by name, and the cache keys of
-    the packages it is built against, out of it, `outside`, by name: see The cache key.
+    with the build key and development suffix of each package of its `component`, and the cache keys `outside` of the
+    packages it is built against out of it: see The cache key.
     """
     together = _sha256(json.dumps([[component[n] for n in sorted(component)], [outside[n] for n in sorted(outside)]]))
     return _sha256(f"{together}\0{name}")

@@ -1,10 +1,8 @@
-"""rpmlint, with Fedora's rules, on the specs of our packages and on their binary packages, in the lint image.
+"""rpmlint, with Fedora's rules, on the specs of our packages and their binary packages, in the lint image.
 
-The configuration of the project is in lint/, out of the package directories, which stay as imported: ``rpmlint.toml``
-for all the packages, but ReleaseExtension, xcraft's, and ``<package>.rpmlintrc`` for the filters of one, after those of
-its upstream rpmlintrc files, in its directory, if any. rpmlint runs once per package, for the filters to be its own
-only, all in one container, natively: what it finds in the binary packages does not depend on their architecture. The
-filters unused, like those of the binary packages when linting a spec, are not reported.
+The configuration is in lint/, out of the package directories, which stay as imported: rpmlint.toml for all the
+packages, and <package>.rpmlintrc for the filters of one, after those of its upstream rpmlintrc files. rpmlint runs once
+per package, for its filters to be its own, all in one container, natively: its findings are the same on all.
 """
 
 from __future__ import annotations
@@ -32,7 +30,6 @@ if TYPE_CHECKING:
     from xcraft.project import Project
 
 LINT_DIR = "lint"
-"""The directory of the configuration of rpmlint, in the project."""
 
 _FINDING = re.compile(r"([^\s:]+)(:\d+)?(: [EW]: .*)")
 """A line of what rpmlint found: an error or a warning, after the package, or the name of the spec and its line."""
@@ -42,9 +39,8 @@ _RPM_LINE = re.compile(r"\bline (\d+): ")
 
 
 def _line(spec: Path, finding: str) -> str:
-    """Return the line of `spec`, ``:<number>``, of `finding`, ``: E: <message>`` of rpmlint without one, for the
-    editors: the one rpm's error gives, like ``line 12: Unknown tag``, or the one it ends with, like ``bad date in
-    %changelog: <the entry>``, without its ``*``, if any, else nothing.
+    """Return the line of `spec`, :<number>, of `finding`, an rpmlint error without one, for the editors: the line rpm's
+    error gives, or the one of the changelog entry it ends with, if any.
     """
     if match := _RPM_LINE.search(finding):
         return f":{match[1]}"
@@ -54,7 +50,7 @@ def _line(spec: Path, finding: str) -> str:
 
 
 def spec(project: Project, name: str) -> Path:
-    """Return the spec of the package `name`."""
+    """Return the spec of `name`."""
     return main_spec(project.package_dirs[name])
 
 
@@ -66,20 +62,16 @@ def binaries(rpms: Path) -> list[Path]:
 _CONFIG = r"""ReleaseExtension = '\+b\d.*$'
 Checks = ["BuildDirectoryCheck", "BuildIdCheck"]
 """
-"""The configuration of all the projects: the latest changelog entry compared with the version-release of the packages
-without what %{autorev}, the release suffix of their builds, starts: the changelogs do not have it, nor the dist tag
-after it; and xcraft's checks, in the lint image, see container.RPMLINT_CHECKS, added to rpmlint's.
-"""
+"""The configuration of all the projects: the changelog compared with the version-release without %{autorev}, which the
+changelogs do not have, and xcraft's checks, see container.RPMLINT_CHECKS."""
 
 _FILTERS = 'addFilter(": E: unknown-key ")\n'
-"""The filters of all the packages: the signatures of the builds, which xcraft checks, by keys rpmlint does not have."""
+"""The filters of all the packages: the signatures of the builds, by keys rpmlint does not have, which xcraft checks."""
 
 
 def _config_dir(project: Project, directory: Path, *, linked: bool = False) -> None:
-    """Write the configuration of all the packages into `directory`, xcraft's and the project's, in one directory, as
-    rpmlint takes one -c: its files load in no given order, hence xcraft's ReleaseExtension only.
-
-    The project's is `linked`, rather than copied, to follow its changes, where the project is at its path.
+    """Write the configuration of all the packages, xcraft's and the project's, into `directory`, as rpmlint takes one
+    -c: its files load in no given order. The project's is `linked` rather than copied, to follow its changes.
     """
     directory.mkdir(parents=True, exist_ok=True)
     write_atomically(directory / "xcraft.toml", _CONFIG)
@@ -102,17 +94,15 @@ _MARK = "@@xcraft-lint "
 
 
 def _shown(path: Path) -> str:
-    """Return how to show `path`, to open it from the terminal: relative to the current directory when in it."""
     return str(path.relative_to(Path.cwd()) if path.is_relative_to(Path.cwd()) else path)
 
 
 def findings(
     project: Project, files: dict[str, list[Path]], *, show: str, tag: bool = True, width: int = 0
 ) -> dict[str, bool]:
-    """Return whether rpmlint finds errors in the `files` of each package, its spec, or its binary packages, or fails
-    to run, by package, showing `show` with the package linted while it runs, and what it finds as it comes, after the
-    name of the package, padded to `width`, or to the longest name of `files`, unless not `tag`, like for the editors,
-    colored like the build logs.
+    """Return whether rpmlint finds errors in the `files` of each package, its spec or its binary packages, or fails,
+    showing `show` while it runs, and its findings as they come, after the name of the package padded to `width`, unless
+    not `tag`, like for the editors.
     """
     native = project.on_host()
     image = side_image(native, "lint")
@@ -158,14 +148,11 @@ SPEC_DOC = Path("/usr/share/doc/rpm/spec.md")
 
 
 def serve(project: Project) -> int:
-    """Run rpmls, the language server of the specs, on stdin and stdout, in the lint image, linting them with rpmlint
-    and the configuration of the project, for the diagnostics of xcraft lint --spec as the specs are typed, and return
-    its exit status.
+    """Run rpmls, the language server of the specs, on stdin and stdout, in the lint image, and return its exit status.
 
-    The project is mounted read-only at its path, for the paths of the editor to be those of the container, where the
-    spec typed runs without network, as rpm parses it, but lint/, where rpmls adds the filters of the findings
-    suppressed, and the copies of the macro files of the image in .xcraft/lsp/macros/, for the editor to open their
-    definitions. The changelog entries are those of git's user.
+    The project is mounted read-only at its path, for the paths of the editor to be those of the container, but lint/,
+    where rpmls adds the filters of suppressed findings, and the copies of the macro files of the image, in
+    .xcraft/lsp/macros/, for the editor to open their definitions. The changelog entries are those of git's user.
     """
     native = project.on_host()
     with contextlib.redirect_stdout(sys.stderr):  # the protocol's: the progress of building the image goes to stderr
@@ -192,15 +179,15 @@ def serve(project: Project) -> int:
 
 
 def _out() -> Console:
-    """Return the console of the findings, the results: the messages' when both are the terminal, for them to show
-    above the progress, which other consoles would overwrite.
+    """Return the console of the findings: the messages' when both are the terminal, to show above the progress, which
+    other consoles would overwrite.
     """
     return messages if messages.is_interactive and console.is_terminal else console
 
 
 def _failed(work: Path, name: str) -> bool:
-    """Return whether rpmlint found errors for `name`, its output and status in `work`: 64 for errors, 66 for a badness
-    over the threshold, others when it could not run, whose output is shown.
+    """Return whether rpmlint found errors for `name`, from its output and status in `work`: 64 for errors, 66 for a
+    badness over the threshold, and others when it could not run, whose output is shown.
     """
     if (status := int((work / f"{name}.status").read_text())) not in (0, 64, 66):
         lines = (work / f"{name}.out").read_text().splitlines()[-20:]

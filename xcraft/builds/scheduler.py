@@ -1,9 +1,4 @@
-"""Building packages in the build environment, with a cache of the results (see xcraft.builds.cache).
-
-The builds run against a local repository holding the cached results matching
-the current keys, with a priority taking over the build environment's
-repositories. Packages not built locally come from those repositories.
-"""
+"""Building packages in the build environment, against a local repository of their cached builds."""
 
 from __future__ import annotations
 
@@ -83,8 +78,7 @@ if TYPE_CHECKING:
 Status = Literal["cached", "stored", "fetched", "built", "reused", "failed", "skipped", "again"]
 """What became of a package in a build: stored, in the remote storage only, see Fetch; again, to build again."""
 Fetch = Literal["all", "needed", "none"]
-"""What the builds fetch from the remote storage rather than build: all they can, or the builds of the dependencies
-of those to build only, or nothing."""
+"""What the builds fetch from the remote storage: all they can, the dependencies of those to build only, or nothing."""
 
 
 @dataclass
@@ -101,9 +95,7 @@ class Result:
 
 
 class Plan(NamedTuple):
-    """The packages of builds, in their order, those to build, those only in the remote storage, and those of them to
-    fetch.
-    """
+    """The builds in their order, those to build, those only in the remote storage, and those of them to fetch."""
 
     order: list[str]
     to_build: list[str]
@@ -113,9 +105,8 @@ class Plan(NamedTuple):
 
 @contextmanager
 def _shown(project: Project, name: str, tag: int, *, whole: bool = False) -> Generator[Callable[[str], None]]:
-    """Show the build log of `name`, given line by line to the function yielded: whole with `whole`, or only its errors
-    and warnings, while it runs, on a line of the board of the builds on a terminal, and in CI when it starts and every
-    minute. The lines shown follow the name of the package, padded to `tag`, like those of the other builds.
+    """Yield the function showing the build log of `name`, line by line: whole with `whole`, or else its errors and
+    warnings, on the board, and in CI at its start and every minute.
     """
     if whole:
         yield tagged(name, tag, console)
@@ -149,9 +140,8 @@ def fetch_build(
     on_line: Callable[[str], None] | None = None,
     transfer: Transfer | None = None,
 ) -> bool:
-    """Download the build of `name` with `key` from the remote storage into the cache, signed by the first key of
-    build_signers() it has, and return whether it has one: shown by `transfer`, see display.transfers(), or else by
-    `on_line`, or else by an activity of its own.
+    """Download the build of `name` with `key` from the remote storage, and return whether it has one: shown by
+    `transfer`, or else by `on_line`, or else by an activity of its own.
     """
     quiet = on_line is not None or transfer is not None
     with nullcontext(on_line or (lambda _: None)) if quiet else activity(f"downloading the build of {name}") as shown:
@@ -171,9 +161,7 @@ def fetch_build(
 
 
 def build_size(project: Project, name: str, key: str) -> int | None:
-    """Return the size of the build of `name` with `key` in the remote storage, signed by the first key of
-    build_signers() it has, from its manifest, or None when it has none.
-    """
+    """Return the size of the build of `name` with `key` in the remote storage, or None without one."""
     return next(
         (
             size
@@ -185,8 +173,8 @@ def build_size(project: Project, name: str, key: str) -> int | None:
 
 
 def _fetched_builds(project: Project, names: list[str], keys: dict[str, str]) -> set[str]:
-    """Download the builds of `names` with `keys` from the remote storage into the cache, concurrently, and return
-    those it had, by `<name>/<key>`: not those it failed to download, asked again one by one then.
+    """Download the builds of `names` concurrently, and return those found, by `<name>/<key>`: the others are asked
+    again one by one.
     """
 
     def fetched(name: str) -> bool:
@@ -204,14 +192,12 @@ def _fetched_builds(project: Project, names: list[str], keys: dict[str, str]) ->
 
 
 def _stored_build(project: Project, name: str, key: str) -> bool:
-    """Return whether the remote storage has the build of `name` with `key`, signed by a key of build_signers()."""
     return any(trees.tree_available(project, build_path(project, name, key, f), f) for f in build_signers(project))
 
 
 def _hint_ended_reuses(project: Project, before: dict[str, BuildId], ids: dict[str, BuildId]) -> None:
-    """Hint at keeping the builds of the main branch that it reused by a choice of the maintainer, which the build IDs
-    `before` still reused, and `ids` no longer do, though the package directories did not change: like after a change
-    of a package they are built against, or the merge conflicts of xcraft.builds.
+    """Hint at keeping the builds of the main branch reused by a choice of the maintainer, which `before` reused and
+    `ids` no longer do, though the package directories did not change.
     """
     if not (fork := buildid.base(project)) or not (point := branches.fork_point(project)):
         return
@@ -234,9 +220,8 @@ def _hint_ended_reuses(project: Project, before: dict[str, BuildId], ids: dict[s
 
 
 def _warn_unbumped(project: Project, names: list[str], ids: dict[str, BuildId]) -> None:
-    """Warn of the packages of `names` whose changelog changed since the main branch, but not their
-    epoch-version-release, in `ids`: like a bump of the branch which the main branch made too meanwhile, after a
-    rebase. Their builds would have the release of the main branch's, for other changes.
+    """Warn of the packages of `names` whose changelog changed since the main branch, but not their release in `ids`:
+    their builds would have the release of the main branch's, for other changes.
     """
     if not (fork := buildid.base(project)):
         return
@@ -256,10 +241,7 @@ def _warn_unbumped(project: Project, names: list[str], ids: dict[str, BuildId]) 
 
 
 def update_build_ids(project: Project) -> list[str]:
-    """Update the build IDs of the packages, showing the changed ones, and return them, or fail with --locked, see
-    xcraft.builds.buildid, and the packages of the merge conflicts of xcraft.builds it numbered again. Hint at keeping
-    the builds of the main branch it reused, when they stop being reused.
-    """
+    """Update the build IDs, see xcraft.builds.buildid, and show and return the packages changed."""
     before, conflicted = buildid.read(project), sorted(project.conflicted)
     if changed := buildid.update(project):
         ids = buildid.read(project)
@@ -274,9 +256,8 @@ def update_build_ids(project: Project) -> list[str]:
 
 
 def _record_cached(project: Project, dev: str | None, hashes: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
-    """Return the keys of the package directories of `hashes`, and the suffixes of the development builds `dev`, with
-    what rpm generated for the cached builds of these keys recorded first: restored from what they kept, without
-    resolving it again but for those without it, which the builds do after them, see _recorded_again().
+    """Return the keys and the development suffixes of `hashes`, after recording what rpm generated for the cached
+    builds: restored from what they kept, rather than resolved again.
     """
     for _ in range(5):
         keys, autorev = dev_keys(project, dev, hashes)
@@ -302,10 +283,7 @@ def planned(
     nocheck: bool = False,
     fetch: Fetch = "all",
 ) -> Plan:
-    """Return the plan of the builds of `targets` and, unless `with_deps` is false, what they need, see build(), with
-    what rpm generated for the cached builds recorded first: those cached without the tests of their specs are built
-    again, but the development builds with `nocheck`.
-    """
+    """Return the plan of the builds of `targets` and, with `with_deps`, of what they need, see build()."""
     if dev is None:
         links.check_none(project, "final builds")
     keys, autorev = _record_cached(project, dev, buildkey.directories(project))
@@ -334,8 +312,8 @@ def planned(
 
 
 def stored(project: Project, names: list[str], keys: dict[str, str]) -> dict[str, bool]:
-    """Return whether the remote storage has the builds of `names` with `keys`, by `<name>/<key>`, asked
-    concurrently: nothing when it cannot be asked, as each one is asked again then.
+    """Return whether the remote storage has the builds of `names`, by `<name>/<key>`: nothing when it cannot be asked,
+    as each one is asked again then.
     """
     try:
         with thread_pool(remote.REQUESTS) as pool:
@@ -346,9 +324,8 @@ def stored(project: Project, names: list[str], keys: dict[str, str]) -> dict[str
 
 
 def hint_unbuilt_dependents(project: Project, names: list[str], dev: str | None) -> None:
-    """Hint at building the packages built against `names`, which xcraft repo, iso and boot given packages do not
-    build: those whose builds of the development builds `dev` are neither cached nor in the remote storage. The full
-    build makes them, and reuses the builds of the main branch the same.
+    """Hint at building the packages built against `names`, which xcraft repo, iso and boot leave unbuilt, when their
+    builds are neither cached nor in the remote storage.
     """
     if not names or not (built_against := dependents(project.deps, names) - set(names)):  # deps prepare the project
         return
@@ -367,9 +344,8 @@ def hint_unbuilt_dependents(project: Project, names: list[str], dev: str | None)
 
 
 def missing_builds(project: Project, names: list[str]) -> dict[str, list[str]]:
-    """Return the architectures of the project whose builds of `names` are neither cached nor in the remote storage, by
-    name: a reused build is never made again, and fails to build there, as the main branch never had it. Not those
-    whose specs exclude an architecture.
+    """Return the architectures whose builds of `names` are neither cached nor in the remote storage, by name: a reused
+    build is never made again, so it fails to build there.
     """
     keys, missing = cache_keys(project), dict[str, list[str]]()
     for platform in project.all_platforms():
@@ -394,11 +370,9 @@ def _lock_state(project: Project) -> bytes:
 
 
 def _show_failure(project: Project, name: str, error: Exception, *, verbose: bool, tag: int) -> None:
-    """Show why the build of `name` failed, with the end of its log when it failed in the build environment, after
-    the whole log in CI, to debug it there: folded on GitHub Actions. The end of its log follows its name, padded to
-    `tag`, like the other lines of its build; the whole log is as xcraft log shows it. Both are among the messages: the
-    runner of CI reads stdout and stderr apart, and would put the messages following a whole log on stdout in its
-    middle, written in a pipe while they are read.
+    """Show why the build of `name` failed, with the end of its log, and the whole log in CI, folded on GitHub Actions.
+    Both go among the messages: the CI runner reads stdout and stderr apart, and would put the next messages in the
+    middle of a log on stdout.
     """
     console.print(f"[bold red]✗[/] {name}: {escape(str(error))}")
     if isinstance(error, ContainerError) and not verbose:
@@ -423,17 +397,14 @@ class _Started:
     start: float
     on_line: Callable[[str], None]
     shown: ExitStack
-    """Its display, closed as soon as it is done."""
     turn: ExitStack = field(default_factory=ExitStack)
     """Its turn, see progress.turn(), closed once recorded."""
     wall_start: float = field(default_factory=time.time)
-    """When it started, for ccache.note_build()."""
+    """The wall clock time of `start`, for ccache.note_build()."""
 
 
 def _priorities(project: Project, plan: list[str]) -> dict[str, float]:
-    """Return the priority of each package of `plan` to start: the expected duration of the longest chain of builds
-    it starts, itself and the packages built against it, from the durations of their last builds.
-    """
+    """Return the priority of each package of `plan`: the expected duration of the longest chain it starts."""
     durations = {n: previous_duration(project, n) or 60 for n in plan}
     built_against: dict[str, set[str]] = {n: set() for n in plan}
     for name in plan:
@@ -447,10 +418,9 @@ def _priorities(project: Project, plan: list[str]) -> dict[str, float]:
 
 
 def _default_jobs() -> int:
-    """Return how many packages build at once by default: a third of the processors, rounded, as a build alone keeps
-    about 4 of them busy on average, its configure script, links, tests and packaging mostly on one, measured with 8
-    processors; and one by 4 GiB of memory at most, as each one runs its compilers on all the processors, and links
-    the large packages with LTO.
+    """Return how many packages build at once by default: a third of the processors, as a build keeps about 4 of 8 busy
+    on average, and one by 4 GiB of memory at most, as each one runs its compilers on all of them, and links large
+    packages with LTO.
     """
     try:
         memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2**30
@@ -461,9 +431,8 @@ def _default_jobs() -> int:
 
 @dataclass
 class _Run:
-    """A run of builds, of the packages as they were at the start, with the `hashes` of their directories: the `keys`
-    of all the packages, and the suffixes `autorev` of the development builds `dev`, follow the lock, which the builds
-    change.
+    """A run of builds of the packages as they were at the start, with the `hashes` of their directories. The `keys` and
+    the suffixes `autorev` follow the lock, which the builds change.
     """
 
     project: Project
@@ -477,56 +446,52 @@ class _Run:
     build_missing: bool = True
     lint_dev: bool = False
     reuse: bool = True
-    """Whether the rebuilds the same as the builds of the main branch reuse those, see _reproduced()."""
+    """Whether the rebuilds the same as the builds of the main branch reuse those."""
     dune_cache: bool = False
     """Whether the development builds have the cache of dune, see rpmbuild.DUNE_CACHE."""
     again: bool = False
     """Whether the reused builds are made again too, rather than failing, like those xcraft reproduce compares."""
     width: int = 0
-    """The least width of the names of the packages, which their lines follow, see tag."""
+    """The least width of `tag`."""
     jobs: int = 1
-    """How many packages build at once, see build()."""
     results: dict[str, Result] = field(default_factory=dict)
     stored: dict[str, bool] = field(default_factory=dict)
     """Whether the remote storage has the builds, by `<name>/<key>`."""
     prefetched: set[str] = field(default_factory=set, init=False)
-    """The builds fetched at the start, by `<name>/<key>`, shown as fetched at their turn, see _done()."""
+    """The builds fetched at the start, by `<name>/<key>`, shown at their turn."""
     use_remote: bool = field(default=False, init=False)
     recorded: bytes = field(default=b"", init=False)
     """The state of the lock of the `keys`, see _lock_state()."""
     unrecorded: list[str] = field(default_factory=list, init=False)
     """The packages fetched, whose builds are recorded together, see _record_fetched()."""
     step: int = field(default=0, init=False)
-    """The packages built so far, for their step numbers."""
+    """The packages started so far, numbering their steps."""
     steps: int = field(default=0, init=False)
-    """The packages of the plan to build, as known so far, for their step numbers, see _to_build()."""
+    """The packages to build, as known so far."""
     counted: dict[str, str] = field(default_factory=dict, init=False)
-    """The keys of the packages of the plan to build, as known at the start."""
+    """The keys of the packages to build, as known at the start."""
     linted: dict[str, bool] = field(default_factory=dict, init=False)
-    """Whether rpmlint found errors in the specs of the packages to build, see _lint_specs()."""
+    """Whether rpmlint found errors in the specs."""
     board: Board | None = field(default=None, init=False)
-    """The board of the builds, on a terminal, see display.board()."""
     tag: int = field(default=0, init=False)
-    """The width of the names of the packages, which their lines follow, see _shown()."""
+    """The width of the package names starting the lines of the builds."""
     expected: dict[str, float] = field(default_factory=dict, init=False)
-    """The expected durations of the packages to build, as known at the start, which the board shows the progress of."""
+    """The expected durations of the packages to build, which the board shows the progress of."""
     pending: list[str] = field(default_factory=list, init=False)
-    """The packages of the plan not started yet, the one starting the longest chain of builds first."""
+    """The packages not started yet, the one starting the longest chain of builds first."""
     running: dict[Future[None], _Started] = field(default_factory=dict, init=False)
-    """The builds running, by their futures."""
     needs: dict[str, set[str]] = field(default_factory=dict, init=False)
-    """The packages of the plan each one is built against, at the start, for the time left, see _left()."""
+    """The packages of the plan each one needs at the start, for _left()."""
     known: set[str] = field(default_factory=set, init=False)
-    """The packages of the plan and those they need, at the start, see _unplanned()."""
+    """The packages of the plan and those they need at the start, see _unplanned()."""
     requeued: set[str] = field(default_factory=set, init=False)
-    """The packages put back in the queue, once each, to wait for packages of the plan, see _start()."""
+    """The packages put back in the queue once, to wait for packages of the plan."""
 
     def build(self, plan: list[str]) -> list[Result]:
-        """Build the packages of `plan`, `jobs` at once, and return how it went, see xcraft.builds.scheduler.build().
+        """Build the packages of `plan`, `jobs` at once, and return how it went, see scheduler.build().
 
-        A package starts once the packages of `plan` it needs are done, the one starting the longest chain of builds
-        first. The builds only run their containers in threads: the main thread does the rest, one package at a time,
-        like the recordings in the lock, and the checks and caching of the builds.
+        A package starts once the packages of `plan` it needs are done, the one starting the longest chain first. Only
+        the containers run in threads: the main thread does the rest, one package at a time, like recording in the lock.
         """
         project = self.project
         self.use_remote = self.fetch != "none" and bool(project.config.remote)
@@ -577,8 +542,8 @@ class _Run:
         return self._recorded_again()
 
     def _ask_storage(self, plan: list[str]) -> None:
-        """Ask the remote storage at once for the builds of `plan` not cached, with the keys of the start, which may
-        change after: which it has with `fetch` needed, see _from_storage(), and else fetched, but those of `autorev`.
+        """Ask the remote storage at once for the builds of `plan` not cached, with the keys of the start: which it has
+        with `fetch` needed, or else fetch them, but the development builds.
         """
         if not self.use_remote:
             return
@@ -589,9 +554,7 @@ class _Run:
             self.prefetched = _fetched_builds(self.project, missing, self.keys)
 
     def _startable(self, pending: list[str], plan: set[str], running: dict[Future[None], _Started]) -> str | None:
-        """Return the first package of `pending` whose packages of the `plan` it needs are done, if any, or the first
-        one when nothing is `running`, as before the builds ran at once.
-        """
+        """Return the first package of `pending` whose dependencies in `plan` are done, or the first if none runs."""
         if ready := next(
             (n for n in pending if all(d in self.results for d in self.project.planned_deps[n] & plan)), None
         ):
@@ -599,9 +562,8 @@ class _Run:
         return pending[0] if pending and not running else None
 
     def _left(self) -> float:
-        """Return the expected time left: that of the builds running, and of those pending started as they would be,
-        `jobs` at once, once what they are built against is done, the longest chains first, from the durations of their
-        last builds. Called by the board, in its thread: on copies of what the main thread changes.
+        """Return the expected time left, running the pending builds `jobs` at once from their last durations. Called by
+        the board, in its thread: on copies of what the main thread changes.
         """
         now, clock, done = time.monotonic(), 0.0, set(self.results)
         running = {s.name: max(self.expected.get(s.name, 0) - (now - s.start), 0) for s in list(self.running.values())}
@@ -623,9 +585,7 @@ class _Run:
         return clock
 
     def _done_with(self, result: Result) -> None:
-        """Take the `result` of a package, counting its expected duration as done on the board when it was to build and
-        is built, or out of its total when it is not, like fetched from the remote storage, or skipped.
-        """
+        """Take the `result` of a package, and count its expected duration as done on the board, or out."""
         self.results[result.name] = result
         if self.board and (expected := self.expected.pop(result.name, 0)):
             if result.status == "built":
@@ -634,9 +594,6 @@ class _Run:
                 self.board.total -= expected
 
     def _summarize(self) -> None:
-        """Show the counts of the builds on the board: those finished out of those to build, like their steps, without
-        the packages cached, nor those fetched instead, and those failed, if any: the running ones have their lines.
-        """
         if self.board:
             counts = Counter(r.status for r in self.results.values())
             failed = counts["failed"] + counts["skipped"]
@@ -645,12 +602,9 @@ class _Run:
             )
 
     def _start(self, name: str) -> Result | _Started | None:
-        """Return the result of `name`, unless it is to build: then start its build, and return it, see _finish(). It
-        is not built when it is done, in the remote storage, or not to build, like when it reuses the build of the
-        main branch, made by CI. It counts in the steps the board shows, the packages to build: those counted to build
-        but not built, like those fetched or skipped, are counted out. What the builds of its dependencies fetched
-        generated may change its key, like to the one of the build of the main branch it reuses: it is looked for again
-        then. It may also make it need packages of the plan not done yet: None then, once, to put it back in the queue.
+        """Return the result of `name` when it is not to build, or else start its build, see _finish(). Its key is
+        looked for again when what the builds fetched for its dependencies recorded changes it, like to the key of the
+        build of the main branch it reuses. None, once, when it now needs packages of the plan not done yet.
         """
         project = self.project
         turn = ExitStack()
@@ -692,24 +646,17 @@ class _Run:
             turn.close()
 
     def _waited(self, name: str) -> list[str]:
-        """Return the packages of the plan `name` needs now, not done yet: what the builds fetched for it recorded may
-        add some, after it was started, like packages of ours the builds it needs wait for, see Project.planned_deps.
-        """
+        """Return the packages of the plan `name` now needs, not done yet, as what was fetched recorded more."""
         deps = self.project.planned_deps
         return sorted(reachable(deps, deps[name]) & self.needs.keys() - self.results.keys() - {name})
 
     def _unplanned(self, name: str) -> list[str]:
-        """Return the packages of ours `name` needs now, without builds, that it did not need at the start: what the
-        builds recorded may add some, like what rpm generated resolved to an upstream package of the same name, or
-        waiting for a package of ours, see Project.planned_deps.
-        """
+        """Return the packages of ours to build that `name` now needs, and did not need at the start."""
         deps = self.project.planned_deps
         return sorted(d for d in reachable(deps, deps[name]) - self.known if self._to_build(d))
 
     def _show_kept(self, result: Result) -> None:
-        """Show that the package of `result`, to build at the start, keeps the build of the main branch, as packages it
-        is built against, which are logged, reuse theirs since, see _reproduced().
-        """
+        """Show that `result` keeps the build of the main branch, as packages it is built against reuse theirs."""
         project, name = self.project, result.name
         if result.failed or self.counted.get(name) in (None, self.keys[name]) or not (fork := buildid.base(project)):
             return
@@ -720,12 +667,10 @@ class _Run:
             log.debug("%s not built, as %s reused", name, ", ".join(reused))
 
     def _failed(self, name: str, error: Exception) -> Result:
-        """Show why the build of `name` failed, see _show_failure(), and return its result."""
         _show_failure(self.project, name, error, verbose=self.verbose, tag=self.tag)
         return Result(name, "failed")
 
     def _launch(self, name: str) -> Result | _Started:
-        """Start the build of `name`, see _run_build(), and return it, or its failure."""
         project = self.project
         built_image(project)  # only when a package is to build, rather than cached, fetched or stored: failing all
         start = time.monotonic()
@@ -745,7 +690,6 @@ class _Run:
         return _Started(name, tree, repo, replace, self.keys[name], start, on_line, shown)
 
     def _run_build(self, started: _Started) -> None:
-        """Run the build of `started`, in a thread: against the builds of its dependencies, in its repository."""
         project, name = self.project, started.name
         run_build(
             project,
@@ -762,9 +706,7 @@ class _Run:
         )
 
     def _lint_specs(self, names: list[str]) -> None:
-        """Lint the specs of `names`, but those that cannot be parsed, which fail to build, and show what rpmlint
-        found: the spec of one package after its name, like the lines of its build.
-        """
+        """Lint the specs of `names`, but those that cannot be parsed, which fail to build."""
         project = self.project
         if not (names := [n for n in names if n not in self.linted and not project.packages[n].error]):
             return
@@ -776,17 +718,15 @@ class _Run:
             self.linted |= lint.findings(project, specs, show=f"linting the spec of {names[0]}", width=self.tag)
 
     def _lint_failed(self, name: str) -> Result | None:
-        """Return the result of `name` when rpmlint found errors in its spec, failed for a final build: a development
-        build only shows them.
-        """
+        """Return the failure of `name` when rpmlint found errors in its spec: a development build only shows them."""
         self._lint_specs([name])
         if name in self.autorev or not self.linted.get(name):
             return None
         return self._failed(name, BuildError("rpmlint found errors in its spec"))
 
     def _lint_binaries(self, name: str, tree: Path) -> None:
-        """Lint the binary packages of the build of `name` in `tree`, those of the final builds, or of all with
-        `lint_dev`, and show what rpmlint found: raise for the errors of a final build, not to cache it.
+        """Lint the binary packages of `name` in `tree`, those of the final builds, or of all with `lint_dev`: raise for
+        the errors of a final build, not to cache it.
         """
         if name in self.autorev and not self.lint_dev:
             return
@@ -797,22 +737,17 @@ class _Run:
             raise BuildError(msg)
 
     def _nocheck(self, name: str) -> bool:
-        """Return whether `name` is built without the tests of its spec: a development build with `nocheck`, while
-        the final builds, which may be pushed and published, always run them.
-        """
         return self.nocheck and name in self.autorev
 
     def _refresh(self) -> None:
-        """Compute the `keys` and the suffixes `autorev` again when the builds changed the lock: not with the packages,
-        as they were at the start.
-        """
+        """Compute the `keys` and `autorev` again, from the `hashes`, when the builds changed the lock."""
         if (state := _lock_state(self.project)) != self.recorded:
             resolution.prepare(self.project)
             (self.keys, self.autorev), self.recorded = dev_keys(self.project, self.dev, self.hashes), state
 
     def _done(self, name: str) -> Result | None:
-        """Return the result of `name` when it is not to build: failed, as it or one of its dependencies changed since
-        they had their `hashes`, fetched at the start, or cached.
+        """Return the result of `name` when it is not to build: failed, as it or a dependency changed since the start,
+        fetched at the start, or cached.
         """
         project = self.project
         if edited := [
@@ -826,22 +761,17 @@ class _Run:
         return Result(name, "cached") if self._cached(name) else None  # nothing to show: only the counts
 
     def _to_build(self, name: str) -> bool:
-        """Return whether `name` is to build, as known now: not cached, nor known in the remote storage."""
         return not self._cached(name) and not self.stored.get(f"{name}/{self.keys[name]}", False)
 
     def _cached(self, name: str) -> bool:
-        """Return whether `name` has a cached build to use: with the tests its spec asks for, unless --nocheck, and as
-        its manifest lists it.
-        """
+        """Return whether `name` has a usable cached build: with the tests of its spec, unless --nocheck."""
         remove_unusable_builds(self.project, name, self.keys[name])  # its key may have changed since the start
         if not cached_build(self.project, name, self.keys[name]).exists():
             return False
         return self._nocheck(name) or not untested(self.project, name, self.keys[name])
 
     def _from_storage(self, name: str) -> Result | None:
-        """Return the result of `name` when the remote storage has its build: fetched, or only noted there with `fetch`
-        needed, as `stored` says, or asked now.
-        """
+        """Return the result of `name` when the remote storage has its build: fetched, or noted with `fetch` needed."""
         if not self.use_remote or name in self.autorev:
             return None
         try:
@@ -857,15 +787,13 @@ class _Run:
             return None
 
     def _reused(self, name: str) -> bool:
-        """Return whether `name` reuses the build of the main branch, with its current key: what the builds recorded may
-        have ended its reuse since the build IDs were updated.
-        """
+        """Return whether `name` reuses the build of the main branch with its current key."""
         i = buildid.read(self.project).get(name)
         return bool(i and i.accepts and self.keys[name] == f"{i.key}+b{i.build}")
 
     def _not_built(self, name: str) -> Result | None:
-        """Return the result of `name` when it is not to build: skipped, as dependencies failed or are to build
-        again, or failed without `build_missing`, or when it reuses the build of the main branch, but `again`.
+        """Return the failure of `name` when it is not to build: skipped after failed dependencies, failed without
+        `build_missing`, or when it reuses the build of the main branch, unless `again`.
         """
         deps = self.project.planned_deps[name]
         if failed := sorted(dep for dep in deps if dep in self.results and self.results[dep].failed):
@@ -886,9 +814,8 @@ class _Run:
         return self._failed(name, BuildError(f"{found}{unused}. {why}"))
 
     def _fetch_for(self, name: str) -> None:
-        """Fetch from the remote storage what the build of `name` needs: the compiler cache of the storage, without
-        one, and the builds of its dependencies only there, see Fetch, and of the packages of ours they wait for, see
-        Project.planned_deps.
+        """Fetch what the build of `name` needs from the remote storage: the compiler cache, and the builds of its
+        dependencies only there, see Fetch.
         """
         project, deps = self.project, self.project.planned_deps
         ccache.fetch_missing(project, name)
@@ -904,9 +831,6 @@ class _Run:
             )
 
     def _unfetched(self, name: str) -> Result | None:
-        """Return the failure of `name` when builds it needs, noted in the remote storage, were not fetched, see
-        _fetch_for(): not built without them.
-        """
         project, deps = self.project, self.project.planned_deps
         if missing := [
             dep
@@ -928,8 +852,7 @@ class _Run:
 
     def _waiting_for(self, names: list[str]) -> list[str]:
         """Return the packages whose binary packages miss what those of `names` provide, see Project.waits: recorded
-        again once those are built or fetched, before the builds installing them, whether they alone provide it or
-        not, which dnf finds.
+        again before the builds installing them.
         """
         project = self.project
         provided = {c for c, ps in providers(project.packages).items() if ps & {*names}}
@@ -937,11 +860,9 @@ class _Run:
         return sorted({owners[b] for b, missing in project.waits.items() if b in owners and provided & {*missing}})
 
     def _record_fetched(self) -> None:
-        """Record what rpm generated for the builds fetched since the last time, together, before a build, which may
-        need them, and else at the end, see _recorded_again(): once, rather than after each fetch, with only some of
-        our builds there, which what they generated may resolve to. Their builds are the main branch's, which CI
-        recorded, with all ours there too, like in a new checkout once all are fetched. Those waiting for them are
-        recorded again, see _waiting_for().
+        """Record what rpm generated for the builds fetched since the last time, together, before a build that may need
+        them: once, rather than after each fetch with only some of our builds there, which what they generated may
+        resolve to. The packages waiting for them are recorded again, see _waiting_for().
         """
         if self.unrecorded:
             names = [*self.unrecorded, *self._waiting_for(self.unrecorded)]
@@ -952,15 +873,10 @@ class _Run:
     def _finish(self, started: _Started, future: Future[None]) -> Result:
         """Return the result of the build of `started`, done in `future`, once checked and cached, and show it.
 
-        It only got the builds of its dependencies. What its build found is
-        recorded in the lock: its dynamic BuildRequires, even when it fails, and
-        what rpm generated for its binary packages. It is not cached when its spec
-        directory changed during the build, when its build root is not the one
-        resolved for it, or when it did not make the packages parsed from its
-        spec (see xcraft.builds.checks). It is to build again when it found what changes
-        its build root, after the packages it needs, or its build number. The keys
-        are those of the `hashes` of the package directories at the start of the
-        builds, computed again with them when the build changes the lock.
+        Its dynamic BuildRequires are recorded in the lock, even when it fails. It is not cached when its package
+        directory changed during the build, when its build root is not the one resolved for it, or when it did not make
+        the packages of its spec, see xcraft.builds.checks. It is to build again when it found what changes its build
+        root or its build number.
         """
         project, name, tree = self.project, started.name, started.tree
         started.shown.close()
@@ -1002,13 +918,10 @@ class _Run:
         return Result(name, "built")
 
     def _forked(self, name: str, built: str) -> str | None:
-        """Return the key of the build of `name` of the main branch, where the current one forks from it, when it is
-        not `built`, the key of the build just made, which the build IDs may not have yet. It is cached, or fetched from
-        the remote storage: one it may reuse, see _reproduced(). Not with --locked, which forbids changing the build
-        IDs, nor without `reuse`, nor after a build without the tests of its spec, which the build IDs would skip
-        for good, nor when the package directory changed since, as its build cannot be reused then, nor
-        when it, or a package it is built against, is linked to a source tree: the build IDs, which accept the build,
-        are those of the packages as committed, not of their trees.
+        """Return the key of the build of the main branch that the build of `name` may reuse, see _reproduced(), when it
+        is cached or fetched, and is not `built`, the key of the new build. None when the build IDs cannot accept it:
+        with --locked, after a build without the tests of its spec, which the build IDs would skip for good, or when a
+        package it is built against is linked to a source tree, as the build IDs are those of the packages as committed.
         """
         project = self.project
         if (
@@ -1036,10 +949,9 @@ class _Run:
         return None
 
     def _accepted(self, name: str, key: str, forked: str) -> bool:
-        """Return whether the build of `name` with `key`, made the same as the main branch's of the cache key `forked`,
-        is accepted for its key, reusing that build, see _reproduced(): the build IDs are written only when they accept
-        the key of the inputs it was built from, the package directories, the lock and the build IDs of the main branch,
-        which may have changed since, and reuse that build.
+        """Return whether the build of `name` with `key`, the same as the main branch's `forked`, is accepted and now
+        reuses it: the build IDs are written only when they accept the key of the inputs it was built from, which may
+        have changed since.
         """
         project = self.project
         # with the lock as it is now, and what this build recorded: not when it changed since its build, like a pin
@@ -1072,11 +984,10 @@ class _Run:
         return name in changed
 
     def _reproduced(self, name: str, key: str) -> str | None:
-        """Return the release suffix of the build of the main branch, see _forked(), which the build of `name` with
-        `key` made again, when it reuses it now, as xcraft reuse would, see buildid.reuse(): with the same package
-        directory, and the builds the same, see checks.differences(), on the architecture of the command. The keys of
-        those built against it follow, and its new build is dropped. A reuse of one of them ends with the key it
-        accepted: the reused build has another release than the new one, which it was accepted with.
+        """Return the release suffix of the build of the main branch that the new build of `name` with `key` made again,
+        when it now reuses it, as xcraft reuse would: the new build is dropped, and the keys of the packages built
+        against it follow. A reuse of one of them ends with the key it accepted: the reused build has another release
+        than the new one, which it was accepted with.
         """
         project = self.project
         if not (forked := self._forked(name, key)):
@@ -1100,9 +1011,8 @@ class _Run:
         return release_suffix(forked)
 
     def _checked(self, name: str, tree: Path, key: str) -> dict[str, str]:
-        """Check the build of `name` in `tree`, for the cache `key`, see _launch(), and return the keys, with what it
-        recorded. It is to build again when its key changed during the build, like when a package it is built against
-        reused its build of the main branch, see _reproduced(): made against another build, or with another release.
+        """Check the build of `name` in `tree` for `key`, and return the keys, with what it recorded. It is to build
+        again when its key changed during the build, like when a package it is built against reused a build.
         """
         project, keys, suffix = self.project, self.keys, release_suffix(key)
         if keys[name] != key:
@@ -1125,9 +1035,8 @@ class _Run:
         return keys
 
     def _cache(self, name: str, key: str, tree: Path) -> None:
-        """Move the build of `name` in `tree` to the cache, with its `key`, and the suffixes `autorev` when it is a
-        development build, signed by the key of the command, see xcraft.signing.run_signer(), once rpmbuild is gone:
-        the specs never get near the key.
+        """Move the build of `name` in `tree` to the cache with its `key`, signed by the key of the command once
+        rpmbuild is gone: the specs never get near the key.
         """
         project, signer = self.project, run_signer(self.project)
         sign_rpms(signer, project, tree / "RPMS", tree / "SRPMS")
@@ -1157,9 +1066,8 @@ class _Run:
         remove_tree(project, name)
 
     def _recorded_again(self) -> list[Result]:
-        """Record what rpm generated for the cached builds again, and return the results: packages built or fetched now
-        may provide what they could not resolve before, which changes the keys of those built against them, then built
-        again, like a change of the lock during the builds, or fetched again from the remote storage.
+        """Record what rpm generated for the cached builds again, and return the results: the packages built or fetched
+        may provide what was unresolved before, so those built against them are built or fetched again.
         """
         self.unrecorded.clear()  # recorded with all the others
         cached = [n for n, k in self.keys.items() if cached_build(self.project, n, k).exists()]
@@ -1168,7 +1076,6 @@ class _Run:
         return [r if self._holds(r) else Result(r.name, "again") for r in self.results.values()]
 
     def _holds(self, result: Result) -> bool:
-        """Return whether `result` holds with the current keys: its build still cached, or in the remote storage."""
         key = self.keys[result.name]
         if result.status == "stored":
             return bool(self.stored.get(f"{result.name}/{key}"))
@@ -1195,35 +1102,27 @@ def build(
     width: int = 0,
     jobs: int | None = None,
 ) -> tuple[list[Result], dict[str, str], dict[str, str]]:
-    """Build `targets` and, unless `with_deps` is false, what they need, skipping what is cached, and return how
-    it went, with the keys of all the packages, those of their builds, and the suffixes of the development builds.
+    """Build `targets` and, with `with_deps`, what they need, skipping what is cached, and return the results, the keys
+    of all the packages, and the suffixes of the development builds.
 
-    `dev` is the identifier of the development builds, see xcraft.builds.devbuilds, none for final builds. With
-    `nocheck`, the development builds skip the tests of their specs, see xcraft.builds.cache.untested(): those cached
-    without them are built again otherwise; the final builds, like those of the dependencies the remote storage misses,
-    run them.
+    `dev` names the development builds, see xcraft.builds.devbuilds; none for final builds. With `nocheck`, the
+    development builds skip the tests of their specs; the final builds always run them, as they may be pushed and
+    published.
 
-    What is not cached locally is fetched from the remote storage when it has it, but only the builds of the
-    dependencies of the packages to build with `fetch` needed, or nothing with none: it is built then. Without
-    `build_missing`, what is neither cached nor in the remote storage fails, rather than being built. When builds find
-    what changes the build roots of others, the builds are planned again, once. A package whose directory, or one of
-    its dependencies', changed since the start fails: the builds work on the packages as they were then.
+    What is not cached is fetched from the remote storage: all of it, only the dependencies of the packages to build
+    with `fetch` needed, or nothing. Without `build_missing`, what is neither cached nor stored fails rather than being
+    built. When builds find what changes the build roots of others, the builds are planned again, once. A package fails
+    when its directory, or a dependency's, changed since the start.
 
-    The build IDs are updated before the builds, and after, with what they found, or checked with --locked: all the
-    builds are numbered by them. The lock must be prepared: see resolution.prepare().
+    The build IDs are updated before and after the builds, or checked with --locked. The lock must be prepared: see
+    resolution.prepare().
 
-    rpmlint lints the specs of the packages to build first, and the binary packages of the final builds, or of all
-    with `lint_dev`, see xcraft.builds.lint: its errors fail the final builds, and only show for the development builds.
+    rpmlint lints the specs to build, and the binary packages of the final builds, or of all with `lint_dev`: its errors
+    fail the final builds only.
 
-    A rebuild the same as the build of the main branch reuses it, unless not `reuse`, see _Run._reproduced(). With
-    `dune_cache`, the development builds have the cache of dune, which makes them faster, but never the same. The
-    reused builds, which the main branch has, are never made again, but `again`, to compare them, see
-    xcraft.builds.reproduce.
-
-    The lines of the builds follow the names of their packages, padded to the longest one, or to `width`, like for
-    builds made one by one, aligned all the same.
-
-    `jobs` packages build at once, _default_jobs() by default, those independent of each other, see _Run.build().
+    A rebuild the same as the build of the main branch reuses it, unless not `reuse`. `dune_cache` makes the development
+    builds faster, but never the same. `again` makes the reused builds again, to compare them, see
+    xcraft.builds.reproduce. `width` is the least padding of the package names, and `jobs` defaults to _default_jobs().
     """
     if dev is None:
         links.check_none(project, "final builds")

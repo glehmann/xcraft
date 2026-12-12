@@ -27,9 +27,7 @@ if TYPE_CHECKING:
 
 
 def remove_tree(project: Project, name: str) -> None:
-    """Remove the build tree of `name`, but the BUILD/ of a package linked to its source tree, which its next build
-    continues, see xcraft.packaging.links.
-    """
+    """Remove the build tree of `name`, but the BUILD/ of a package linked to its source tree."""
     tree = project.state / "build" / name
     if name not in links.links(project):
         shutil.rmtree(tree, ignore_errors=True)
@@ -44,24 +42,18 @@ def remove_tree(project: Project, name: str) -> None:
 
 
 def _replaced_archive(project: Project, name: str) -> str:
-    """Return the main archive of `name`, which its source tree replaces, or nothing when another source is the same
-    file.
-    """
+    """Return the main archive of `name`, which its source tree replaces, or nothing when another source is it."""
     main = archive_name(project.parsed[name].source0)
     return main if [archive_name(source) for source in project.parsed[name].sources].count(main) == 1 else ""
 
 
 def prepare_tree(project: Project, name: str, expected: str | None = None) -> Path:
-    """Return a fresh build tree of `name`, laid out as a packaging repository, of the files whose hash, see
-    buildkey.directory(), is `expected`, if given.
+    """Return a fresh build tree of `name`, laid out as a packaging repository, of the files whose hash is `expected`,
+    if given.
 
-    The main spec is in SPECS/, everything else in SOURCES/, with the archives
-    from the source cache, downloaded when missing (see fetch_sources). The
-    files have the modes 0644, or 0755 for those their owners may run, and
-    0444 for the archives, the directories 0755, whatever the umask, and all
-    of them have the time STAGED_TIME: the same trees for the same hash. A package
-    linked to its source tree has its spec and its archive, rather than its main one,
-    and keeps the BUILD/ of the previous build tree, as it was, see xcraft.packaging.links.
+    The main spec is in SPECS/, the rest in SOURCES/, with the archives from the source cache. The files and directories
+    have fixed modes, whatever the umask, and the time STAGED_TIME: the same trees for the same hash. A package linked
+    to its source tree has its archive rather than its main one, and keeps the BUILD/ of its previous build.
     """
     pkg_dir = project.package_dirs[name]
     spec = main_spec(pkg_dir)
@@ -105,17 +97,15 @@ def prepare_tree(project: Project, name: str, expected: str | None = None) -> Pa
 
 
 DUNE_CACHE = "export DUNE_CACHE=enabled DUNE_CACHE_ROOT=/dune-cache DUNE_CACHE_STORAGE_MODE=copy\n"
-"""The cache of dune, for the development builds asking for it, like ccache's for the compilers, but kept on this
-machine only: in the build environment, but not in the recipe of the builds, which it does not change. All the rules are
-cached, those of the projects too: enabled-except-user-rules caches none of xapi's. One missing a dependency may get
-an output of a previous build, which xcraft clean --dune-cache forgets; the final builds, without the cache, never do.
-The entries are copied, from another filesystem than the build tree's. Not by default: the files dune takes from it are
-read-only, and the sources of what it did not compile again miss from the debugsource packages, so that the build is
-never the same as the one of the main branch, which it would reuse otherwise."""
+"""The cache of dune, for the development builds asking for it, kept on this machine only, out of the recipe of the
+builds. All the rules are cached: enabled-except-user-rules caches none of xapi's. A rule missing a dependency may get
+the output of a previous build, which xcraft clean --dune-cache forgets. Not by default: the files dune takes from it
+are read-only, and the sources of what it did not compile again miss from the debugsource packages, so the build is
+never the same as the main branch's, which it would reuse."""
 
 
 def dune_cache(project: Project, name: str) -> Path:
-    """Return the cache of dune of `name`, which its builds use, if they run dune."""
+    """Return the cache of dune of `name`, if its builds run dune."""
     return project.state / "dune-cache" / name
 
 
@@ -141,15 +131,13 @@ def run_build(
     log: Path | None = None,
     on_line: Callable[[str], None] | None = None,
 ) -> None:
-    """Run rpmbuild `rpmbuild_stage` (a: all, p: prep...) in the build tree of `name`, then the `after` commands.
+    """Run rpmbuild `rpmbuild_stage`, like a for all, in the build tree of `name`, then the `after` commands.
 
-    The upstream packages of the root named in `replace` are replaced first by ours. `suffix` is the release suffix
-    of the build, %autorev: its number, and its development build suffix, if any. With `nocheck`, rpmbuild skips
-    %check. With `fast`, for the development builds, the binary packages are compressed with zstd at level 3 rather
-    than 19: their packaging takes a third of the time, for packages a third bigger. With `cached_dune`, for the
-    development builds of a developer iterating on a package, dune has its cache, see DUNE_CACHE. The container has
-    no network but its loopback interface, but with `network`, for the shell, whose rpmbuild has it too. It has the
-    other `volumes`. The output goes to `log`, or to an interactive terminal without log.
+    The upstream packages of the root named in `replace` are replaced by ours first. `suffix` is the release suffix,
+    %autorev. With `nocheck`, rpmbuild skips %check. With `fast`, for the development builds, the binary packages are
+    compressed with zstd at level 3 rather than 19: a third of the time, for packages a third bigger. With
+    `cached_dune`, dune has its cache. The container has no network, but with `network`, for the shell. The output goes
+    to `log`, or to an interactive terminal without one.
     """
     parameters = {
         "spec": main_spec(project.package_dirs[name]).name,
@@ -195,14 +183,14 @@ def run_build(
 
 def root_replacements(resolved: Resolved, name: str) -> list[str]:
     """Return the upstream packages of the root to replace by ours in the `resolved` build root of `name`: of their
-    names, or obsoleting them, which dnf distro-sync installs rather than them, like xcp-ng-release almalinux-release.
+    names, or obsoleted by them, which dnf distro-sync installs otherwise.
     """
     return sorted({*resolved.ours.get(name, []), *resolved.obsoleted.get(name, [])} & set(resolved.root))
 
 
 REFRESH = ".xcraft-refresh"
-"""The file of the build tree of a package linked to its source tree, see xcraft.packaging.links, by which its shell
-asks for its archive again, see _refreshing(), and the host tells its error, in REFRESH.error, if any."""
+"""The file of the build tree of a package linked to its source tree by which its shell asks for its archive again, see
+_refreshing(); the host writes its error in REFRESH.error."""
 REFRESHED_RPMBUILD = f"""
 rpmbuild() {{{{
     : > /build/{REFRESH}
@@ -222,15 +210,14 @@ rpmbuild() {{{{
         && printf '%s\\n' "$parsed" | python3 /xcraft/{links.SYNC} && command rpmbuild --noclean "$@"
 }}}}
 """
-"""The rpmbuild of the shell of a package linked to its source tree, with its `{spec}`: with the archive of the tree as
-it is then, its directories synchronized with it, and kept, like a build."""
+"""The rpmbuild of the shell of a package linked to its source tree, with the archive of the tree as it is then, and its
+directories synchronized with it."""
 
 
 @contextlib.contextmanager
 def _refreshing(project: Project, name: str, tree: Path) -> Generator[None]:
-    """Make the archive of the source tree of `name` in its build tree `tree` again, whenever its shell asks,
-    meanwhile, see REFRESH: with the files of the tree as they are then, like a build, rather than as they were when
-    the shell opened, pushed again to a builder, see links.pushed_again().
+    """Make the archive of the source tree of `name` in its build tree `tree` again whenever its shell asks, see
+    REFRESH: with the files as they are then, like a build, pushed again to a builder.
     """
     request, stop = tree / REFRESH, threading.Event()
 
@@ -259,21 +246,17 @@ SHELL_COMMANDS = {
     ' --setopt=cachedir=/var/cache/dnf "$@"',
     "root": 'exec python3 /xcraft/chroot.py bash -l "$@"',
 }
-"""The commands of the shell, before the others in its PATH, with the RPM architecture of the root in `{arch}`:
-rpmbuild in the root, like the builds, dnf of the image installing in the root, and a shell in the root."""
+"""The commands of the shell, before the others in its PATH: rpmbuild in the root, like the builds, dnf of the image
+installing in the root, and a shell in the root."""
 
 
 def shell(project: Project, name: str) -> None:
     """Open a shell in the build tree of `name`, with its build dependencies installed and sources prepared.
 
-    The shell runs in the container, with the tools of the image, and its commands act on the root where the builds
-    run, see SHELL_COMMANDS: rpmbuild works on the build tree there, like in the builds, rpmbuild -ba SPECS/<spec>
-    builds it again, shown before the prompt, dnf install installs other packages in the root, and root opens a shell
-    in the root. The build tree is the one of the host, in .xcraft/build/, where its files can be edited, and its
-    packages are. Its dependencies are their development builds, as last built, if any. dnf has the upstream
-    repositories too, disabled, to try the packages not pinned yet: dnf --enablerepo='*' install <package>. For a
-    package linked to its source tree, rpmbuild unpacks the tree as it is when it runs, see _refreshing() and
-    REFRESHED_RPMBUILD.
+    The shell runs in the container, and its commands act on the root of the builds, see SHELL_COMMANDS. The build tree
+    is the host's, in .xcraft/build/, where its files can be edited. Its dependencies are their development builds, as
+    last built, if any. dnf has the upstream repositories too, disabled, to try the packages not pinned yet: dnf
+    --enablerepo='*' install <package>.
     """
     from xcraft.builds.devbuilds import built_dev_suffixes  # noqa: PLC0415, which imports the builds
 

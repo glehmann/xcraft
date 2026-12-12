@@ -29,7 +29,6 @@ def _marking(path: Path) -> Generator[None]:
 
 
 def _marked_text(path: Path) -> str | None:
-    """Return the text of the marker `path` while what it marks runs, see _marking(), or None."""
     try:
         with path.open() as f:
             try:

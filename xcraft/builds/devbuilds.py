@@ -1,5 +1,5 @@
-"""Development builds: the release suffixes of the packages whose build ID is not the main branch's, and the
-repositories of the builds, signed for those of development builds.
+"""Development builds: the release suffixes of the packages whose build ID is not the main branch's, and the signed
+repositories of their builds.
 """
 
 from __future__ import annotations
@@ -33,8 +33,8 @@ if TYPE_CHECKING:
 
 
 _COUNTERS = TypeAdapter(dict[str, tuple[int, str, str]])
-"""The counters of the development builds, by package, epoch-version-release and build number: the counter, and the
-fingerprint and the identifier of the last one, in .xcraft/dev-builds.json, see _suffixes()."""
+"""The counters of the development builds in .xcraft/dev-builds.json, by package, epoch-version-release and build
+number: the counter, and the fingerprint and the identifier of the last one."""
 
 
 def _counters(project: Project) -> dict[str, tuple[int, str, str]]:
@@ -45,8 +45,8 @@ def _counters(project: Project) -> dict[str, tuple[int, str, str]]:
 def _current(
     project: Project, hashes: dict[str, str] | None = None
 ) -> tuple[Inputs, dict[str, BuildId], dict[str, str], set[str]]:
-    """Return the inputs of the keys, the build IDs, the cache keys of the final builds, and the packages with
-    development builds, computed once, with the `hashes` of the package directories, those of now by default.
+    """Return the inputs of the keys, the build IDs, the cache keys of the final builds and the developed packages,
+    computed once, with the `hashes` of the package directories, by default those of now.
     """
     fork, inputs = buildid.base(project), Inputs(project, hashes)
     ids = buildid.compute(project, fork, inputs=inputs)
@@ -64,10 +64,9 @@ def _suffixes(
     current: tuple[Inputs, dict[str, BuildId], dict[str, str], set[str]],
     suffix: Callable[[dict[str, str], str], dict[str, str]],
 ) -> dict[str, str]:
-    """Return the suffixes of the development builds of `current`, see _current(), by package, those `suffix` returns
-    for the developed packages of each component, with the keys of their counters, and the fingerprint of the
-    component: the hash of the final cache keys of its packages and of the cache keys of the packages they are built
-    against, out of it, with their suffixes, chosen before, rather than with their own counters.
+    """Return the suffixes of the development builds of `current` by package, from `suffix`, for the developed packages
+    of each component, with the keys of their counters and the fingerprint of the component: the hash of the final cache
+    keys of its packages and of those they are built against out of it.
     """
     inputs, ids, final, developed = current
     suffixes: dict[str, str] = {}
@@ -85,7 +84,7 @@ def _suffixes(
 
 
 def dev_counter() -> int | None:
-    """Return the counter of all the development builds, $XCRAFT_DEV_COUNTER, if any."""
+    """Return $XCRAFT_DEV_COUNTER, the counter of all the development builds, if set."""
     if not (counter := os.environ.get("XCRAFT_DEV_COUNTER")):
         return None
     if not counter.isdigit() or not 0 < int(counter) < 2**31:
@@ -97,19 +96,15 @@ def dev_counter() -> int | None:
 def dev_keys(
     project: Project, ident: str | None, hashes: dict[str, str] | None = None
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """Return the cache keys of the builds, see xcraft.builds.cache.cache_keys(), with the release suffixes of the
-    development builds, ``~<n>.<ident>``, and those suffixes: of the packages whose build ID is not the main branch's,
-    see xcraft.builds.buildid, or none for final builds, without `ident`.
+    """Return the cache keys of the builds, see cache_keys(), with the suffixes of the development builds, ~<n>.<ident>,
+    and those suffixes: none without `ident`, for final builds.
 
-    The counter <n> of a package, epoch-version-release and build number, from 1 for a new one, goes up when the inputs
-    of its build, those of the development builds it is built against included, or `ident` change, so that a development
-    build upgrades the previous ones, whatever their identifiers, and a build of the same inputs is cached: the suffixes
-    are those the builds have, or would have, until keep_built() keeps the counters of new ones. The developed packages
-    of a component, built against each other, have the same counter, the next one when one of them changed. The `hashes`
-    of the package directories are those of now by default.
+    The counter of a package, epoch-version-release and build number goes up when the inputs of its build or `ident`
+    change, so that a development build upgrades the previous ones, and a build of the same inputs is cached. The
+    developed packages of a component, built against each other, share a counter. The suffixes are those the builds
+    would have until keep_built() keeps the counters of new ones.
 
-    $XCRAFT_DEV_COUNTER gives the counter of all the development builds instead, like the run number of a CI
-    workflow, which only grows, as CI keeps nothing between its runs.
+    $XCRAFT_DEV_COUNTER gives the counter instead, like the run number of CI, which keeps nothing between its runs.
     """
     if ident is None:
         return cache_keys(project, {}, hashes), {}
@@ -131,9 +126,8 @@ def dev_keys(
 def keep_built(
     project: Project, ident: str | None, autorev: dict[str, str], names: list[str], hashes: dict[str, str]
 ) -> None:
-    """Keep the counters of the development builds of `names`, just made with the suffixes `autorev`, for the inputs
-    they have once built, with the project's generated files, across `clean`: the `hashes` of the package directories
-    the builds started with, which may have changed since.
+    """Keep the counters of the development builds of `names`, made with the suffixes `autorev`, across `clean`, with
+    the `hashes` the builds started with, which may have changed since.
     """
     if ident is None or not (built := [name for name in names if name in autorev]):
         return
@@ -153,9 +147,7 @@ def keep_built(
 
 
 def built_dev_suffixes(project: Project) -> dict[str, str]:
-    """Return the release suffixes of the development builds, as last built: those whose inputs did not change since,
-    whatever their identifiers.
-    """
+    """Return the release suffixes of the development builds as last built, whose inputs did not change since."""
     counters = _counters(project)
 
     def last(members: dict[str, str], fingerprint: str) -> dict[str, str]:
@@ -170,11 +162,9 @@ def built_dev_suffixes(project: Project) -> dict[str, str]:
 
 
 def make_repo(project: Project, names: list[str], dest: Path, keys: dict[str, str], *, alone: bool = False) -> None:
-    """Make `dest` a repository with the builds of `names`, with their `keys`, and the extra upstream RPMs.
-
-    Check that everything they require is available, from this repository or from the
-    build environment's ones. With `alone`, the repository only has them, to install over a host's packages, and
-    they are checked with our other builds.
+    """Make `dest` a repository of the builds of `names` with their `keys`, and the extra upstream RPMs, checking that
+    what they require is available. With `alone`, it only has them, to install over a host's packages, and they are
+    checked with our other builds.
     """
     if missing := [name for name in names if not cached_build(project, name, keys[name]).exists()]:
         msg = f"not built: {', '.join(missing)}"
@@ -218,9 +208,9 @@ DEV_KEY_FILE = "RPM-GPG-KEY-xcraft-test"
 
 
 def sign_repo(project: Project, output: Path, developed: list[str], keys: dict[str, str]) -> list[str]:
-    """Sign the metadata of the repository `output` of the development builds `developed`, with their `keys`, by the
-    key of the command, and return the files of the public keys of the repository and of the signers of its packages,
-    which keep the signatures of their builds: of the key of the command, or of a former one.
+    """Sign the metadata of the repository `output` of the development builds `developed` by the key of the command, and
+    return the files of the public keys of the repository and of the signers of its packages, which keep the signatures
+    of their builds.
     """
     signer, signers = run_signer(project), {}
     for name in developed:

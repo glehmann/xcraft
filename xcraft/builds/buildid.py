@@ -1,14 +1,9 @@
-"""Build IDs: the numbers of the builds of our packages, with the build keys they are built from.
+"""Build IDs: the numbers of the builds of our packages, with the build keys they are built from, in the lock of the
+builds, see xcraft.buildenv.buildlock.
 
-A package's build ID is in the lock of the builds, see xcraft.buildenv.buildlock: its number and build key. The build
-key is the same on all the architectures: it covers what goes into the package on any of them, from the package
-directory, the recipe and the locks, and the build IDs of the packages of ours it is built against, but not its own
-number, which it decides.
-A package keeps the build ID of the main branch, where the current branch forks from it, as long as its key is the
-same, and gets the next number otherwise. On a maintenance branch, or a branch of one, the next number is a
-maintenance one, +b<n>.<m>, after the release's +b<n>, see docs/embargo-design.md. On a preview, or a branch of one,
-it is the next of the line, +b<n>.0.<name>.<c>, after the main branch's build, see docs/preview-design.md. Which
-branches these are, and where the current one forks from them, is xcraft.branches'.
+The build key is the same on all the architectures, and covers the build IDs of the packages of ours a package is built
+against, but not its own number. The rules of the numbers are in docs/builds.md: on the main branch, a maintenance
+branch, see docs/embargo-design.md, and a preview, see docs/preview-design.md.
 """
 
 from __future__ import annotations
@@ -45,11 +40,10 @@ class Base(NamedTuple):
     others: tuple[dict[str, BuildId], ...]
     """Those of the maintenance branches merged, kept for the same keys."""
     parents: tuple[dict[str, BuildId], ...]
-    """Those of the parents of the fork point, the first one and those of official branches, and of the official
-    commits the checkout merges, see compute()."""
+    """Those of the parents of the fork point, the first one and those of official branches, and of the official commits
+    the checkout merges."""
     preview: str | None = None
-    """The name of the preview line of the fork point, whose builds are numbered after the main branch's, see
-    _next_preview(); None out of a preview."""
+    """The preview line of the fork point, whose builds are numbered after the main branch's, if any."""
 
 
 def read(project: Project) -> dict[str, BuildId]:
@@ -65,14 +59,13 @@ _commits: dict[tuple[str, str], dict[str, BuildId]] = {}
 
 
 def _at(project: Project, commit: str) -> dict[str, BuildId]:
-    """Return the build IDs of `commit`, a commit id, read once."""
+    """Return the build IDs of `commit`, read once."""
     if (str(project.root), commit) not in _commits:
         _commits[str(project.root), commit] = _builds_at(project, commit).ids
     return _commits[str(project.root), commit]
 
 
 def _evr(project: Project, name: str) -> str | None:
-    """Return the epoch-version-release of the package `name`, without %dist, if its spec is parsed."""
     package = project.parsed.get(name)
     return package.binaries[0].evr.removesuffix(package.dist) if package and package.binaries else None
 
@@ -88,8 +81,8 @@ def _given_again(i: BuildId, previous: BuildId | None) -> bool:
 
 
 def _next(known: BuildId | None, evr: str | None, *, maintenance: bool) -> tuple[int, int]:
-    """Return the number after `known`, the build ID of the fork, for a build of the epoch-version-release `evr`:
-    +b<n+1> on the main branch, +b<n>.<m+1> on a maintenance one, and 1, or 0.1, for a greater epoch-version-release.
+    """Return the number after `known`, the build ID of the fork, for a build of `evr`: +b<n+1> on the main branch,
+    +b<n>.<m+1> on a maintenance one, and 1, or 0.1, for a greater epoch-version-release.
     """
     if not known or _newer(evr, known.evr):
         return (0, 1) if maintenance else (1, 0)
@@ -97,15 +90,13 @@ def _next(known: BuildId | None, evr: str | None, *, maintenance: bool) -> tuple
 
 
 def _alike(i: BuildId, evr: str | None) -> bool:
-    """Return whether the build ID `i` is of the epoch-version-release `evr`, or tells none."""
     return not _newer(evr, i.evr) and not _newer(i.evr, evr)
 
 
 def _next_preview(numbered: list[BuildId], evr: str | None, line: str) -> tuple[int, int, int]:
-    """Return the number of a new build of the preview `line`, of the epoch-version-release `evr`, after the build IDs
-    `numbered`, of the fork and of the official commits before: the latest build of the main branch, of the same
-    epoch-version-release, +b<n>, or +b<n>.<m>, or +b0 for one it never built, like a release bumped on the preview,
-    and the next counter of the line on it, from 1.
+    """Return the number of a new build of the preview `line` of `evr`, after the build IDs `numbered`, of the fork and
+    of the official commits before: the latest build of the main branch of the same epoch-version-release, or +b0 for
+    one it never built, and the next counter of the line on it, from 1.
     """
     alike = [i for i in numbered if i.preview in (None, line) and _alike(i, evr)]
     number, sub = max(((i.number, i.sub) for i in alike), default=(0, 0))
@@ -114,8 +105,8 @@ def _next_preview(numbered: list[BuildId], evr: str | None, line: str) -> tuple[
 
 
 def base(project: Project) -> Base | None:
-    """Return the build IDs of the official branch where the current one forks from it, see branches.fork_point(), or
-    None out of a git repository, or without the main branch.
+    """Return the build IDs of the official branch the current one forks from, or None out of a git repository, or
+    without the main branch.
     """
     if not (fork := branches.fork_point(project)):
         return None
@@ -131,13 +122,12 @@ def base(project: Project) -> Base | None:
 
 
 def _check_parents(project: Project, ids: dict[str, BuildId]) -> None:
-    """On an official branch, check that the packages whose build key changed since the first parent of the current
-    commit, or since its parents of official branches, like the release of another maintenance branch, have greater
-    numbers, or greater epoch-version-releases: one number is never given to two different builds of an EVR, even by a
-    merge conflict resolved by keeping one side. On the main branch, check that the maintenance
-    numbers come from the maintenance branches it merges, the other parents, with the same keys, rather than from a
-    fast-forward or a squash of one: the maintenance branches, or their release tags, must be fetched. Out of a preview,
-    check that no build ID is of a preview, which a merge of one would bring.
+    """On an official branch, check that the packages whose build key changed since the parents of the current commit of
+    official branches have greater numbers, or epoch-version-releases: one number is never given to two different
+    builds, even by a merge conflict resolved by keeping one side.
+
+    On the main branch, check that the maintenance numbers come from the maintenance branches it merges, rather than
+    from a fast-forward or a squash of one. Out of a preview, check that no build ID is of a preview.
     """
     head = branches.git(project, "rev-parse", "-q", "--verify", "HEAD")
     if not head or not (owner := branches.owner(project, head)):
@@ -182,11 +172,9 @@ def update(
     hashes: dict[str, str] | None = None,
     ids: dict[str, BuildId] | None = None,
 ) -> list[str]:
-    """Write the build IDs of the packages, `ids`, or computed, and return those changed, those `reuse` takes reusing
-    their builds, see compute(), with the `hashes` of the package directories, without their source trees, those of now
-    by default. When the project is frozen, fail instead if they would change, or, on an official branch, if they reuse
-    the numbers of the previous commits for other builds, see _check_parents(). Fail when a package changed gets a
-    lower epoch-version-release than the main branch's, whose numbers may have been given before.
+    """Write the build IDs `ids`, or computed, see compute(), and return the packages changed. Fail when the project is
+    frozen and they would change, or reuse the numbers of previous commits, see _check_parents(), and when a changed
+    package gets a lower epoch-version-release than the main branch's, whose numbers may have been given before.
     """
     fork, current = base(project), read(project)
     if ids is None:
@@ -215,9 +203,8 @@ def update(
 
 
 def directory_changed(project: Project, name: str, commit: str) -> bool:
-    """Return whether the directory of the package `name` changed since `commit`, its untracked files included, ignored
-    or not, with those its links point to, like those of another package: what its hash covers, see specs.hash_dir(),
-    but its origin.
+    """Return whether the directory of the package `name` changed since `commit`, with its untracked files, ignored or
+    not, and those its links point to: what specs.hash_dir() covers, but its origin.
     """
     path = project.package_dirs[name]
     links = [p.resolve() for p in path.rglob("*") if p.is_symlink()]
@@ -228,8 +215,8 @@ def directory_changed(project: Project, name: str, commit: str) -> bool:
 
 
 def _upstream_changes(before: dict[str, list[object]], after: dict[str, list[object]]) -> list[str]:
-    """Return the upstream binary packages pinned differently in the lock inputs `before` and `after` of a package, see
-    buildkey.lock_inputs(), on the architectures of both.
+    """Return the upstream binary packages pinned differently in the lock inputs `before` and `after` of a package, on
+    the architectures of both.
     """
     pins = [
         (b, a) for arch in before.keys() & after.keys() for b, a in zip(before[arch][:2], after[arch][:2], strict=True)
@@ -246,9 +233,8 @@ def _upstream_changes(before: dict[str, list[object]], after: dict[str, list[obj
 
 
 class _Reuses:
-    """What reuses the builds of the main branch where the current one forks from it, for compute(), see reuse(): those
-    of the packages `names`, and of those whose only changes are the updates of `sources` or `ours`, putting in
-    `refused` why it does not reuse the others of these.
+    """What reuses the builds of the fork for compute(), see reuse(): those of `names`, and of the packages whose only
+    changes are updates of `sources` or `ours`, putting in `refused` why it does not reuse the others.
     """
 
     def __init__(
@@ -276,8 +262,8 @@ class _Reuses:
         self.component_of = {n: component for component in components(self.forked_inputs.deps) for n in component}
 
     def built_alike(self, name: str) -> bool:
-        """Return whether `name` has the key of the fork with its lock: only the lock changed since, not the recipe,
-        nor the build IDs of the packages it is built against.
+        """Return whether `name` has the key of the fork with its lock: only the lock changed since, not the recipe, nor
+        the build IDs of the packages it is built against.
         """
         component, forked, deps = self.component_of[name], self.forked, self.forked_inputs.deps
         if name not in forked or any(d not in forked for n in component for d in deps[n] - component):
@@ -329,10 +315,9 @@ def reuse(
     ours: list[str] | None = None,
     refused: dict[str, str] | None = None,
 ) -> list[str]:
-    """Reuse the builds of the main branch where the current one forks from it, despite changes, of the packages
-    `names`, but those whose directories changed, and of those whose only changes are updates of the upstream source
-    packages `sources`, or of the packages of ours `ours` they are built against, as chosen, see BuildId.reused, and
-    return those changed. Why the others are not reused goes in `refused`, by package.
+    """Reuse the builds of the fork, despite changes, of `names`, but those whose directories changed, and of the
+    packages whose only changes are updates of the upstream source packages `sources`, or of the packages of ours
+    `ours`, and return the build IDs changed. Why the others are not reused goes in `refused`.
 
     The packages built against them keep their builds too, unless they changed otherwise.
     """
@@ -340,9 +325,8 @@ def reuse(
 
 
 def reproduced(project: Project, name: str, hashes: dict[str, str]) -> dict[str, BuildId]:
-    """Return the build IDs, not written, with the build of the main branch of `name` reused, as made again the same,
-    see reuse(), with the `hashes` of the package directories, without their source trees: those of the build
-    compared.
+    """Return the build IDs, not written, with the build of the fork of `name` reused, as made again the same, with the
+    `hashes` of the build compared.
     """
     return compute(project, base(project), hashes, reuse=_Reuses(project, [name], [], None, identical=True))
 
@@ -355,26 +339,18 @@ def compute(
     shown: dict[str, dict[str, list[object]]] | None = None,
     inputs: buildkey.Inputs | None = None,
 ) -> dict[str, BuildId]:
-    """Return the build ID of each package, from those of the main branch where the current one forks from it, `fork`,
-    see base(), from the `inputs` of the keys, read with the `hashes` of the package directories unless given (see
-    xcraft.builds.buildkey.Inputs).
+    """Return the build ID of each package, numbered against `fork`, see base(), with the `hashes` of the package
+    directories, by default those of now. The inputs of the keys go in `shown`, if given.
 
-    The build keys are those of xcraft.builds.buildkey, see docs/build-keys.md: their inputs are put in `shown`, by
-    package, if given.
+    A package keeps the build ID of the fork while it has its key, or reuses its build. It keeps one of a maintenance
+    branch merged, a parent of the fork or an official commit merged, with the same key, when no other gave it to
+    another build. Otherwise, a package `reuse` takes reuses the build of the fork, and the others get the next number,
+    see _next(), after the highest of the fork and of the official commits merged.
 
-    A package with the key of the fork keeps its build ID, and so does one reusing a build for the key, there or in the
-    working tree, while it is the fork's, or one with the key of a maintenance branch merged, or of a parent of the fork
-    or an official commit merged, which none of the others gave to another build, and a greater number than the fork's.
-    Otherwise, a package `reuse` takes, with the build IDs of those before it, reuses the build of the fork, accepting
-    the key; and the others get the next number of the fork's, see _next(), or of the highest of its parents and of the
-    official commits merged without one of the fork, of its epoch-version-release if they have one, or 1, or 0.1, for a
-    greater epoch-version-release than theirs, which tells its builds apart already: a lower one, whose numbers may have
-    been given before, fails update(). The numbers the main branch gave since the fork do not count: giving one again
-    conflicts on merge, in the lines of the package. A build ID of the fork giving the number of one of its parents, or
-    of an official commit the checkout merges, to another build, which --locked refuses there, see _check_parents(), is
-    the highest of theirs instead: the next commit numbers it again.
-    Without the main branch, the numbers are those of the working tree, 1 for new packages: there is nothing to number
-    them against.
+    The numbers the main branch gave since the fork do not count: giving one again conflicts on merge, in the lines of
+    the package. A build ID of the fork giving the number of a parent to another build, which --locked refuses, see
+    _check_parents(), is numbered after the highest instead, so the next commit fixes it. Without the main branch, the
+    numbers are those of the working tree, 1 for new packages.
     """
     inputs, current = inputs or buildkey.Inputs(project, hashes), read(project)
     ids: dict[str, BuildId] = {}
@@ -428,9 +404,8 @@ def compute(
 
 
 def proposed(fork: Base | None, ids: dict[str, BuildId]) -> set[str]:
-    """Return the packages whose build ID of `ids` is not the one of the official branch where the current one forks
-    from it, `fork`, see base(), nor of a maintenance branch it merges: those of development builds, none without the
-    main branch. A reused build is the main branch's.
+    """Return the packages whose build ID is neither the fork's nor of a maintenance branch it merges: those of
+    development builds, none without the main branch. A reused build is the main branch's.
     """
     if fork is None:
         return set()

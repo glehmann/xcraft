@@ -1,7 +1,5 @@
-"""Cleaning: removing what xcraft can regenerate.
-
-The removals are what to remove, by what it is, like "outdated builds", selected the same for a dry run: see freed()
-and remove().
+"""Cleaning: removing what xcraft can regenerate. The removals are lists of paths, by what they are, like "outdated
+builds", the same for a dry run.
 """
 
 from __future__ import annotations
@@ -27,7 +25,7 @@ if TYPE_CHECKING:
 
 
 def freed(paths: list[Path]) -> int:
-    """Return the disk usage of the files only `paths` have, all their hard links there: what removing them frees."""
+    """Return the disk usage of the files only `paths` have, all their hard links there."""
     files = {f for p in paths for f in (p.rglob("*") if p.is_dir() and not p.is_symlink() else [p])}
     links: dict[int, tuple[int, int, int]] = {}  # inode: links in `paths`, links, blocks
     for f in files:
@@ -46,15 +44,14 @@ def _existing(removal: dict[str, list[Path]]) -> dict[str, list[Path]]:
 
 
 def _build_trees(project: Project) -> list[Path]:
-    """Return the trees of the cached builds of the platform, one by signer."""
     return sorted((project.state / "cache/builds").glob(f"*/{project.arch}"))
 
 
 def _builds(
     project: Project, keys: list[dict[str, str]], names: list[str] | None, *, current: bool, used_since: float
 ) -> dict[str, list[Path]]:
-    """Return the builds of the platform of the packages `names`, or of all of them, whatever their signers: the
-    outdated ones, of none of the `keys`, unused since the time `used_since`, and the current ones too with `current`.
+    """Return the builds of the platform of `names`, or of all, whatever their signers: the outdated ones, of none of
+    the `keys`, unused since `used_since`, and the current ones too with `current`.
     """
     removal = {}
     for tree in _build_trees(project):
@@ -68,9 +65,6 @@ def _builds(
 
 
 def _other_isos(project: Project, isos: set[str]) -> tuple[list[Path], list[Path]]:
-    """Return the ISOs of the platform but those of the keys `isos`: their cache, and those in .xcraft/iso/, by
-    the end of their names, see iso.iso_name(), but the hard links to the ISOs kept.
-    """
     ours = re.compile(rf"-{re.escape(project.arch)}(-netinstall)?(-partial)?\.iso$")
     trees = list((project.state / "cache/isos" / project.arch).glob("*"))
     kept = {(t / "image.iso").stat().st_ino for t in trees if t.name in isos and (t / "image.iso").exists()}
@@ -89,15 +83,12 @@ def routine_removal(
     current: bool = False,
     used_since: float = math.inf,
 ) -> dict[str, list[Path]]:
-    """Return the routine cleanup: the build trees and the outdated builds of the platform, whatever their signers, or
-    all of them with `current`, see _builds_removal(), of the packages `names`, or of all of them with what they share:
-    the temporary files, the metadata of the specs and the resolutions of the platform but those this process read,
-    the results of the checks, the requirements of the upstream packages, the upstream packages downloaded, the ISOs of
-    the platform but those of the keys `isos`, those in .xcraft/iso/ of its names too, but the hard links to their
-    cache, see xcraft.distribution.iso, and the logs of the packages removed from the project.
+    """Return the routine cleanup of `names`, or of all the packages with what they share: the build trees, the outdated
+    builds, or all with `current`, the temporary files, the metadata of the specs and the resolutions but those this
+    process read, the results of the checks, the requirements and the downloads of the upstream packages, the ISOs but
+    those of `isos`, and the logs of the packages removed.
 
-    The outdated builds, ISOs, specs and resolutions used since the time `used_since` are kept: those xcraft read last
-    then, see the os.utime() of their uses.
+    What xcraft used since `used_since` is kept, from the os.utime() of their uses.
     """
     state = project.state
     removal = _builds_removal(project, keys, names, current=current, used_since=used_since)
@@ -136,9 +127,8 @@ def _builds_removal(
     current: bool = False,
     used_since: float = math.inf,
 ) -> dict[str, list[Path]]:
-    """Return the builds of the platform of the packages `names`, or of all of them, whatever their signers, see
-    _builds(), with the local repository and snapshot, made again when needed, which have hard links to their files. A
-    build removed is fetched again from the remote storage, where pushing or publishing put it, or else built again.
+    """Return the builds of the platform of `names`, see _builds(), with the local repository and snapshot, which have
+    hard links to their files. A removed build is fetched again from the remote storage, or built again.
     """
     state = project.state
     removal = _builds(project, keys, names, current=current, used_since=used_since)
@@ -146,13 +136,13 @@ def _builds_removal(
 
 
 def caches_removal(project: Project, cache: str, names: list[str] | None = None) -> dict[str, list[Path]]:
-    """Return the caches `cache`, like ccache, of the packages `names`, or of all of them."""
+    """Return the caches `cache`, like ccache, of `names`, or of all the packages."""
     caches = project.state / cache
     return _existing({cache: list(caches.glob("*")) if names is None else [caches / name for name in names]})
 
 
 def sources_removal(project: Project, used_since: float = math.inf) -> dict[str, list[Path]]:
-    """Return the source archives no package of the checkout has, but those used since the time `used_since`."""
+    """Return the source archives no package of the checkout has, but those used since `used_since`."""
     manifests = [d / "sources" for d in project.package_dirs.values() if (d / "sources").exists()]
     had = {digest for manifest in manifests for digest in read_manifest(manifest).values()}
     return _existing({
@@ -180,9 +170,7 @@ class _Image(BaseModel):
 
 
 def other_images(kept: set[str], built_since: float = math.inf) -> list[str]:
-    """Return the tags of the build environment and side images of the machine, but the tags `kept` and those built
-    since the time `built_since`.
-    """
+    """Return the images of the machine but the tags `kept` and those built since `built_since`."""
     names = [BUILD_IMAGE, *map(side_name, SIDE_IMAGES)]
     listed = process.run(
         ["podman", "images", "--format", "json", *(a for n in names for a in ("--filter", f"reference={n}"))],
@@ -208,9 +196,8 @@ class _Untagged(BaseModel):
 
 
 def untagged_images(built_since: float = math.inf) -> list[str]:
-    """Return the images xcraft built which lost their tag, built before the time `built_since`: replaced by a new
-    image of the same tag, or left by a build interrupted. Removing one removes its layers, which podman build keeps
-    without the label, unless another image has them.
+    """Return the images xcraft built that lost their tag before `built_since`: replaced, or left by an interrupted
+    build. Removing one removes its layers, which podman build keeps without the label.
     """
     listed = process.run(
         ["podman", "images", "--format", "json", "--filter", "dangling=true", "--filter", f"label={IMAGE_LABEL}"],

@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from xcraft.project import Project
 
 DIR = "reproduce"
-"""The directory of the project's state keeping the rebuilds which differ from their builds, by package."""
+"""The directory of the project's state keeping the rebuilds that differ from their builds."""
 
 
 def reproduce(
@@ -28,16 +28,14 @@ def reproduce(
     with_caches: bool = False,
     times: int = 1,
 ) -> dict[str, list[str]]:
-    """Build the packages `names` again, each alone, `times` times, or until a rebuild differs, against the same
-    builds of their dependencies, without their compiler caches, but `with_caches`, and return how the rebuild of
-    each differs from its build, see checks.compare(): nothing when the same each time. With the caches, what they
-    cache is the same by construction, copied from them: only the rest is checked, like the links and the packaging,
+    """Build `names` again, each alone, `times` times or until a rebuild differs, against the same builds of their
+    dependencies, without their compiler caches, but `with_caches`, and return how the rebuild of each differs from its
+    build, see checks.compare(). With the caches, what they cache is the same by construction: only the rest is checked,
     quickly.
 
-    Their builds, and those of what they need, must be ready: cached, or in the remote storage, which they are fetched
-    from, with the development builds `dev`, if any, and without the tests of their specs with `nocheck`. They are
-    never built first, which would only make the build to compare with: the rebuild is the only one. The builds stay,
-    and the rebuilds are dropped, but those which differ, kept in .xcraft/reproduce/<name>/again, to see how.
+    Their builds, and those of what they need, must be cached or in the remote storage: building them first would only
+    make the build to compare with. The rebuilds are dropped, but those that differ, kept in
+    .xcraft/reproduce/<name>/again.
     """
     results, keys, _ = scheduler.build(project, names, dev=dev, nocheck=nocheck, verbose=verbose, build_missing=False)
     if failed := sorted(r.name for r in results if r.failed):
@@ -65,7 +63,6 @@ def reproduce(
 
 
 def _put_back(work: Path, aside: list[tuple[Path, Path]]) -> None:
-    """Put back what was set `aside` in `work`, by path, with where it was moved."""
     for path, moved in aside:
         moved.rename(path)
     shutil.rmtree(work / "aside", ignore_errors=True)
@@ -82,10 +79,8 @@ def _again(
     with_caches: bool,
     width: int,
 ) -> list[str]:
-    """Build `name` again with `key`, its builds of all the signers and its compiler caches, but `with_caches`, set
-    aside, the compiler cache of the remote storage fetched then, when there is none, and return how
-    it differs from the build of `key`: the rebuild, compared, is dropped, or kept when it differs, and all that was
-    set aside is put back. Its lines follow its name, padded to `width`.
+    """Build `name` again with `key`, with its builds and compiler caches set aside, but `with_caches`, and return how
+    it differs from the build of `key`. The rebuild is kept only when it differs, and what was set aside is put back.
     """
     if not (builds := cached_builds(project, name, key)):
         msg = f"{name} has no build {release_suffix(key)} to compare the rebuild with"
