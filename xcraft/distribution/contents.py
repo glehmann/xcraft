@@ -1,5 +1,5 @@
-"""The contents of a snapshot: its sets of packages, of its repositories and of its ISO, from the resolution and the
-lock, without building, why each package is there, and what changes between two of them: see docs/contents-design.md.
+"""The contents of a snapshot: its sets of packages, from the resolution and the lock, without building, why each
+package is there, and what changes between two of them, see docs/contents-design.md.
 """
 
 from __future__ import annotations
@@ -32,7 +32,6 @@ FILE = "contents.json"
 DEBUG = ("-debuginfo", "-debugsource")
 """The suffixes of the debug packages, which follow theirs: not shown, nor counted, nor compared."""
 SETS = ("base", "base/Source", "build", "build/Source", "iso", "install.img")
-"""The sets, in their order."""
 _ROOTS = {
     "ours": "ours",
     "extra": "in [publish] extra",
@@ -54,9 +53,7 @@ class Entry(BaseModel):
 
 
 class Contents(BaseModel):
-    """The sets of packages of a snapshot, of an architecture, by name, and why the binary ones are there, see
-    resolution.Resolved.why.
-    """
+    """The sets of packages of a snapshot of an architecture, by name, and why the binary ones are there."""
 
     sets: dict[str, dict[str, Entry]]
     why: dict[str, dict[str, list[str]]] = {}
@@ -69,9 +66,7 @@ class Published(BaseModel):
 
 
 class Change(BaseModel):
-    """A package of a set, added, removed, or updated, as it was, `old`, and as it is, `new`, and `entry`, the one it
-    has.
-    """
+    """A package of a set, added, removed or updated, as it was, `old`, and as it is, `new`."""
 
     name: str
     old: Entry | None
@@ -80,9 +75,8 @@ class Change(BaseModel):
 
 
 def contents(project: Project, keys: dict[str, str] | None = None) -> Contents:
-    """Return the contents of the snapshot of the platform of `project`, prepared, of our builds of `keys`, or else of
-    the final ones: without the release suffixes of the development builds, as once on the main branch. The extra
-    upstream RPMs are in base, without their source packages, which it does not have.
+    """Return the contents of the snapshot of `project` with our builds of `keys`, or else the final ones: without the
+    development suffixes, as once on the main branch. The extra upstream RPMs are in base, without source packages.
     """
     resolved, lock = resolution.resolve(project), cached_lock(project)
     keys = keys or dev_keys(project, None, buildkey.directories(project))[0]
@@ -124,9 +118,7 @@ def contents(project: Project, keys: dict[str, str] | None = None) -> Contents:
 
 
 def why(contents: Contents, name: str) -> dict[str, list[str]]:
-    """Return why the package `name` is in each binary set of `contents` it is in, as the steps of its path from a
-    root, by set.
-    """
+    """Return the path of the package `name` from a root in each binary set of `contents`, by set."""
     paths = {}
     for kind, packages in contents.sets.items():
         if name in packages and kind in contents.why:
@@ -135,7 +127,6 @@ def why(contents: Contents, name: str) -> dict[str, list[str]]:
 
 
 def _path(why: dict[str, list[str]], name: str) -> list[str]:
-    """Return the steps bringing `name` in, from its root, by `why`."""
     steps: list[str] = []
     seen = {name}
     while how := why.get(name):
@@ -157,8 +148,8 @@ def reason(contents: Contents, kind: str, name: str) -> str:
 
 
 def changes(old: Contents, new: Contents) -> dict[str, list[Change]]:
-    """Return the packages added, removed or updated from `old` to `new`, by set: those of ours first, then by source
-    package and name.
+    """Return the packages added, removed or updated from `old` to `new`, by set: ours first, then by source package and
+    name.
     """
     found: dict[str, list[Change]] = {}
     for kind in SETS:
@@ -176,8 +167,7 @@ def changes(old: Contents, new: Contents) -> dict[str, list[Change]]:
 @contextlib.contextmanager
 def worktree(project: Project, ref: str) -> Generator[Project]:
     """Return the project at the git revision `ref`, in a temporary worktree sharing the caches of `project` keyed by
-    their inputs, the parsed specs, the resolutions and the packages of the base image: what is resolved once is
-    resolved for both.
+    their inputs: what is resolved once is resolved for both.
     """
     with project.tmp_dir("contents") as work:
         tree = work / "tree"
@@ -195,8 +185,8 @@ def worktree(project: Project, ref: str) -> Generator[Project]:
 
 
 def published(project: Project, storage: remote.Remote, stage: str, snapshot: str, work: Path) -> Contents:
-    """Return the contents of the published `snapshot` of the `stage`, of the architecture of `project`, from its
-    contents.json, trusted like its manifest, downloaded in `work`.
+    """Return the contents of the published `snapshot` of `stage` for the architecture of `project`, from its
+    contents.json, trusted like its manifest.
     """
     tree = f"repos/{project.config.publish.release}/{stage}/{snapshot}"
     manifest = trees.read_manifest(storage, tree, trusted=project.signer or dev_signer(project))

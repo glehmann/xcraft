@@ -1,11 +1,9 @@
 """The copy of the latest snapshots of a stage, for the mirrors to sync from, see docs/publishing-layout-design.md.
 
-The copy has the paths of the storage, `<dir>/<kind>/<release>/<stage>/latest`, each a symlink to a version of its own,
-`.latest-<generation>`, or `.latest-<generation>-<n>` when made again, made from the public endpoint of the storage, its
-signed manifest checked first, then switched at once: an rsync session sees one complete tree. A file has the date of
-the storage, its Last-Modified, and fixed modes, so a copy made again from scratch is the same for rsync, which compares
-sizes and dates: the mirrors transfer nothing again. A file of the previous version, of the same path, SHA-256, checked
-again, and date, is hard linked rather than downloaded.
+Each latest snapshot is a symlink to a version of its own, made from the public endpoint of the storage, its signed
+manifest checked first, then switched at once: an rsync session sees one complete tree. A file has the date of the
+storage and fixed modes, so a copy made again from scratch is the same for rsync, and the mirrors transfer nothing
+again. A file of the previous version, the same, is hard linked rather than downloaded.
 """
 
 from __future__ import annotations
@@ -34,16 +32,12 @@ if TYPE_CHECKING:
 KINDS = ("repos", "isos")
 """The latest snapshots of a stage the copy has."""
 _VERSION = ".latest-"
-"""The prefix of the versions of a latest snapshot, next to its symlink."""
 GRACE = 24 * 3600
-"""How long the versions of a latest snapshot are kept once switched from, in seconds, for the rsync sessions reading
-them."""
+"""How long the versions of a latest snapshot are kept once switched from, in seconds, for the rsync sessions."""
 
 
 def _local(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> tuple[Path, dict[str, str]] | None:
-    """Return the version of the copy of `tree`, at `link`, with the SHA-256 of its files, when its manifest is
-    signed by a key the storage trusts.
-    """
+    """Return the version of the copy of `tree` at `link`, with the SHA-256 of its files, when trusted."""
     if not (link.is_symlink() and (link / trees.MANIFEST).exists()):
         return None
     checked = trees.checked_manifest(storage, tree, (link / trees.MANIFEST).read_bytes(), trusted=trusted)
@@ -56,13 +50,11 @@ def _missing(tree: str, f: str) -> NoReturn:
 
 
 def _date(path: Path, date: dt.datetime) -> None:
-    """Give `path` the date `date`, and the mode of the copy."""
     path.chmod(0o644)
     os.utime(path, (date.timestamp(), date.timestamp()))
 
 
 def _fetch(storage: Remote, path: str, dest: Path, digest: str | None, date: dt.datetime) -> None:
-    """Download `path` to `dest`, checking its SHA-256 `digest`, if given, with its `date`."""
     if not remote.download(storage, path, dest) or (digest and sha256_of(dest) != digest):
         msg = f"{path} is missing or corrupted in the storage"
         raise BuildError(msg)
@@ -70,11 +62,9 @@ def _fetch(storage: Remote, path: str, dest: Path, digest: str | None, date: dt.
 
 
 def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> bool:
-    """Make the copy of the latest snapshot `tree` at `link`, and return whether it changed: not without a snapshot.
-
-    It raises when its manifest is not signed by a trusted key, the copy staying as it is, and when a publication
-    changed the snapshot meanwhile, its manifest dated otherwise after the copy than before, to the second: the copy is
-    not switched to, and the next run makes it again.
+    """Make the copy of the latest snapshot `tree` at `link`, and return whether it changed. Raise when its manifest is
+    not trusted, the copy staying as it is, and when a publication changed it meanwhile, its manifest dated otherwise:
+    the next run makes it again.
     """
     _remove_old(link)
     dated = remote.modified(storage, f"{tree}/{trees.MANIFEST}")
@@ -126,9 +116,7 @@ def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> boo
 
 
 def _switch(link: Path, part: Path, version: Path) -> None:
-    """Make the copy `part` the version `version` of the latest snapshot at `link`, a new directory, switched at once,
-    dating the one it was then, see _remove_old().
-    """
+    """Make the copy `part` the version `version` of the latest snapshot at `link`, switched at once."""
     for directory in [part, *(p for p in part.rglob("*") if p.is_dir())]:
         directory.chmod(0o755)
     previous = link.resolve() if link.is_symlink() else None
@@ -142,9 +130,8 @@ def _switch(link: Path, part: Path, version: Path) -> None:
 
 
 def _remove_old(link: Path) -> None:
-    """Remove the versions of the latest snapshot at `link` switched from more than GRACE ago, by the date of their
-    directory, set then: an rsync session may read them still, like a long transfer of an ISO; and the staging
-    directories of the runs which failed, abandoned: the runs hold the lock, see _locked().
+    """Remove the versions of the latest snapshot at `link` switched from more than GRACE ago, which an rsync session
+    may read still, and the staging directories of the failed runs.
     """
     current = link.resolve() if link.is_symlink() else None
     for old in link.parent.glob(f"{_VERSION}*"):
@@ -154,8 +141,8 @@ def _remove_old(link: Path) -> None:
 
 @contextlib.contextmanager
 def _locked(dest: Path) -> Generator[None]:
-    """Hold the lock of the copy in `dest`, which the runs writing in it hold, one after the other: an overlapping one
-    waits, rather than removing or replacing the files being written.
+    """Hold the lock of the copy in `dest`: an overlapping run waits, rather than removing or replacing the files being
+    written.
     """
     fd = os.open(dest, os.O_RDONLY)
     try:
@@ -166,10 +153,8 @@ def _locked(dest: Path) -> Generator[None]:
 
 
 def mirrored(project: Project, storage: Remote, dest: Path, trusted: Signer | None) -> list[str]:
-    """Make the copy of the latest snapshots of the stage of `project` in `dest`, and return those that changed.
-
-    It raises when one cannot be copied, see _copy(), after copying the others. The runs of `dest` are one after
-    the other, see _locked().
+    """Make the copy of the latest snapshots of the stage in `dest`, and return those that changed. Raise when one
+    cannot be copied, after copying the others.
     """
     changed: list[str] = []
     problems: list[str] = []
@@ -187,9 +172,8 @@ def mirrored(project: Project, storage: Remote, dest: Path, trusted: Signer | No
 
 
 def checked(project: Project, storage: Remote, dest: Path, trusted: Signer | None, *, repair: bool = True) -> list[str]:
-    """Return the problems of the copy of the latest snapshots of the stage of `project` in `dest`: its manifests
-    not signed by a key the storage trusts, its files missing or damaged, downloaded again unless not `repair`, and
-    those the manifests do not have, or that it has none of them.
+    """Return the problems of the copy of the latest snapshots of the stage in `dest`: its untrusted manifests, its
+    files missing or damaged, downloaded again unless not `repair`, and those the manifests do not have.
     """
     if not any((dest / snapshot_tree(project, kind, "latest")).is_symlink() for kind in KINDS):
         return [f"no copy of the latest snapshots of the stage in {dest}"]
@@ -198,7 +182,6 @@ def checked(project: Project, storage: Remote, dest: Path, trusted: Signer | Non
 
 
 def _checked(project: Project, storage: Remote, dest: Path, trusted: Signer | None, *, repair: bool) -> list[str]:
-    """Return the problems of the copy in `dest` of the latest snapshots of the stage of `project`, see checked()."""
     problems: list[str] = []
     for kind in KINDS:
         tree = snapshot_tree(project, kind, "latest")

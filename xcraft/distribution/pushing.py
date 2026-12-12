@@ -44,8 +44,8 @@ def push_builds(
     project: Project, storage: Remote, packages: list[str] | None, *, signer: Signer | None, final: bool
 ) -> list[str]:
     """Upload the current builds of `packages`, all by default, signed by `signer`, signing again those of other keys,
-    and return those not built: the final builds, but of the packages with development builds, unless `final`. The
-    builds without the tests of their specs, see xcraft.builds.cache.untested(), are not built for it.
+    and return those not built: the final builds, but of the packages with development builds, unless `final`, and
+    without the builds without their tests.
     """
     links.check_none(project, "pushing builds")
     signer = trees.required_signer(signer)
@@ -97,12 +97,10 @@ def push_builds(
 def copy_packages(
     project: Project, source: Remote, storage: Remote, packages: list[str] | None = None, *, builds: bool = True
 ) -> list[str]:
-    """Copy from `source` to `storage`, server-side, the source archives and the final builds of `packages`, all those
-    of the checkout by default, `storage` does not have, those signed by a key it trusts: the builds of a maintenance
-    branch, made in private, released as they are, or those of the release it starts from, which its private bucket
-    has as well, see docs/embargo-design.md. Without `builds`, the source archives only, of the packages of all the
-    architectures by default, without preparing the project. Return the archives, and the packages whose builds, neither
-    has, whole.
+    """Copy the source archives and the final builds of `packages`, all by default, that `storage` misses from `source`,
+    server-side: those signed by a key it trusts, like the builds of a maintenance branch, made in private, released as
+    they are, see docs/embargo-design.md. Without `builds`, the archives only, without preparing the project. Return the
+    archives, and the packages whose builds neither has.
     """
     names = packages or sorted(project.packages if builds else project.package_dirs)
     paths_of = {source_path(*archive): archive[0] for archive in package_archives(project, names)}
@@ -147,19 +145,15 @@ def copy_packages(
 def copy_to_private(
     project: Project, storage: Remote, packages: list[str] | None = None, *, builds: bool = True
 ) -> None:
-    """Copy to `storage`, when it is the private bucket, what the main one has of `packages`, all by default, which it
-    does not: the sources and builds of the release an embargo branch starts from, for it to have all those of its
-    checkout, like the others, rather than only those of the packages the branch changed. The sources only without
-    `builds`, see copy_packages().
+    """Copy what the main bucket has of `packages` to `storage`, when it is the private bucket: the sources and builds
+    of the release an embargo branch starts from, for it to have all those of its checkout.
     """
     if storage.private and (main := project.config.remote.get("main")):
         copy_packages(project, main, storage, packages, builds=builds)
 
 
 def _published(project: Project) -> set[str]:
-    """Return the pinned packages the snapshots publish, of the lock: those of the published repositories, and of the
-    build environment and the build roots, with the build repository, see publish.build_dependencies().
-    """
+    """Return the pinned packages the snapshots publish, with the build repository's."""
     lock, arch = load_lock(project), project.arch
     names = {*lock.runtime.get(arch, [])}
     if project.config.publish.build:
@@ -173,8 +167,8 @@ def _published(project: Project) -> set[str]:
 def _wanted(
     entries: dict[str, Entry], files: dict[str, tuple[str, Pin]]
 ) -> tuple[dict[str, tuple[str, Pin]], list[str]]:
-    """Return those of the pinned packages `files`, by file name, the copy of `entries` misses, and the problems: the
-    file names it has with other contents.
+    """Return the pinned packages `files` the copy of `entries` misses, by file name, and the problems: the file names
+    it has with other contents.
     """
     names = {repodata.location(e): digest for digest, e in entries.items()}
     missing = {f: (n, p) for f, (n, p) in files.items() if p.sha256 not in entries}
@@ -186,8 +180,8 @@ def _wanted(
 
 
 def _copied(storage: Remote, directory: str, work: Path) -> tuple[dict[str, Entry], list[str]]:
-    """Return the metadata entries of the upstream copy `directory`, see upstream_copy.read(), but of the packages the
-    storage lost, and the paths of its metadata files.
+    """Return the metadata entries of the upstream copy `directory`, but of the packages lost, and its metadata
+    files.
     """
     entries, hrefs = upstream_copy.read(storage, directory, work)
     stored = set(remote.listing(storage, f"{upstream_copy.PREFIX}/{directory}/")) if entries else set()
@@ -195,10 +189,9 @@ def _copied(storage: Remote, directory: str, work: Path) -> tuple[dict[str, Entr
 
 
 def push_upstream(project: Project, storage: Remote) -> list[str]:
-    """Copy to `storage` the pinned packages of the architecture of `project` its copy misses, or lost, and the source
-    packages of those the snapshots publish, from the store of the pinned RPMs of the machine, signed, the latest
-    snapshot, or else the upstream repositories, and return the problems: the packages found nowhere, and those of the
-    file names of others. The pages of the directories of the copy are updated when it changes.
+    """Copy to `storage` the pinned packages its copy misses or lost, and the source packages of those the snapshots
+    publish, from the store of the machine, the latest snapshot, or the upstream repositories, and return the problems:
+    the packages found nowhere, and the file names of others.
     """
     pins = pinned.pins(project)
     snapshot: list[tuple[dict[str, tuple[Entry, str]], dict[str, str]]] = []

@@ -1,13 +1,10 @@
-"""Pruning the remote storage: the builds no publication has, see docs/publishing-layout-design.md.
+"""Pruning the remote storage of the builds no publication has, see docs/publishing-layout-design.md.
 
-What is published is the reference: the builds whose packages a snapshot of the repositories of a stage has, dated or
-latest, are kept, so that any published state is a starting point for a fix, as are those pushed during the grace
-period, for a publication failing, its builds waiting for the next one. The latest snapshot of a cumulative stage
-without its manifest, while it changes, or after a publication interrupted then, has the packages of what it was made
-from. The ISOs pushed, which the snapshots of the ISOs copy, are kept the same way, by those snapshots, dated or latest:
-they keep no build of their own, an ISO kept longer than the snapshots of its packages is not a starting point anymore.
-The copies of Garage share their blocks: removing
-the builds of a snapshot would free nothing. It must not run during a publication, which may copy a build it removes.
+The builds whose packages a snapshot of a stage has, dated or latest, are kept, so that any published state is a
+starting point for a fix, and so are those pushed during the grace period, for a failed publication. The latest snapshot
+of a cumulative stage without its manifest has the packages of what it was made from. The ISOs pushed are kept the same
+way, by the snapshots of the ISOs. The copies of Garage share their blocks, so removing the builds of a snapshot would
+free nothing. It must not run during a publication, which may copy a build it removes.
 """
 
 from __future__ import annotations
@@ -32,14 +29,14 @@ if TYPE_CHECKING:
 GRACE = 15
 """The days the builds and the ISOs are kept after their push, published or not."""
 UNFINISHED = 1
-"""The days after which an unfinished upload is not running anymore, but failed, with its cancellation."""
+"""The days after which an unfinished upload is not running anymore, but failed."""
 _KINDS = {BUILDS: ("repos", ".rpm"), ISOS: ("isos", ".iso")}
-"""The publications of the trees of each prefix, their snapshots by release and stage, and the files they copy."""
+"""The publications of the trees of each prefix, and the files they copy."""
 
 
 class Pruned(NamedTuple):
-    """What pruning removes: the trees of the builds and of the ISOs, and the files of the storage, with their total
-    size; and what it cancels, the unfinished uploads, whose size is unknown.
+    """What pruning removes: the trees of the builds and of the ISOs, and the files, with their total size, and the
+    unfinished uploads it cancels.
     """
 
     trees: list[str]
@@ -61,13 +58,12 @@ def trees_of(files: dict[str, remote.Entry]) -> list[str]:
 
 def _packages(files: dict[str, str], suffix: str) -> set[str]:
     """Return the SHA-256 of the packages, or ISOs, of `files`, by their `suffix`: not of the other files, like the
-    public key of a signer, which the builds and the snapshots it signs all have.
+    public key of a signer, which they all have.
     """
     return {digest for f, digest in files.items() if f.endswith(suffix)}
 
 
 def _ancestors(path: str) -> list[str]:
-    """Return the directories `path` is in, the nearest first."""
     return [str(d) for d in PurePosixPath(path).parents][:-1]
 
 
@@ -77,15 +73,11 @@ def _unreadable(path: str) -> NoReturn:
 
 
 def _snapshot(storage: Remote, tree: str) -> dict[str, str]:
-    """Return the files of the snapshot `tree`, without checking its signature."""
     found = trees.unverified_manifest(storage, tree) or _unreadable(f"{tree}/{trees.MANIFEST}")
     return found[1]
 
 
 def _inputs(storage: Remote, tree: str) -> dict[str, str]:
-    """Return the files of what the latest snapshot of the tree of inputs `tree` was made from, without checking its
-    signature.
-    """
     root, files = trees.unverified_manifest(storage, tree) or _unreadable(f"{tree}/{trees.MANIFEST}")
     with tempfile.TemporaryDirectory(prefix="xcraft-inputs-") as tmp:
         found = remote.download(storage, f"{root}/{upload.INPUTS}", path := Path(tmp) / upload.INPUTS)
@@ -98,21 +90,19 @@ def _inputs(storage: Remote, tree: str) -> dict[str, str]:
 
 
 _Likeness = tuple[str, int]
-"""What tells a file of a snapshot without a manifest, see _likeness()."""
 
 
 def _likeness(path: str, entry: remote.Entry) -> _Likeness:
-    """Return what the file `path` of a build, or of an ISO pushed, and its copy in a snapshot have the same, but their
-    contents: the name of a package, and the size, as an ISO is named when it is published.
+    """Return what the file `path` of a build, or of a pushed ISO, and its copy in a snapshot have the same but their
+    contents: the name of a package, and the size, as an ISO is renamed when published.
     """
     return PurePosixPath(path).name if path.endswith(".rpm") else "", entry[0]
 
 
 def _published(storage: Remote, published: str, suffix: str) -> tuple[set[str], set[_Likeness], set[_Likeness]]:
-    """Return the SHA-256 of the packages, or ISOs, by their `suffix`, of the publications of the storage, `published`
-    below, and of what their latest snapshots were made from: it raises when one of those listed cannot be read. With
-    the likeness of those of the snapshots without a manifest, like those of a publication interrupted, or lost, and
-    of all of them, for the earlier generations of the builds and ISOs, whose SHA-256 no manifest has anymore.
+    """Return the SHA-256 of the packages, or ISOs, of the publications below `published`, and of what their latest
+    snapshots were made from, or raise when one cannot be read. With the likeness of those of the snapshots without a
+    manifest, and of all, for the earlier generations of the trees.
     """
     files = listing(storage, f"{published}/")
     tree_paths = trees_of(files)
@@ -132,12 +122,11 @@ def _published(storage: Remote, published: str, suffix: str) -> tuple[set[str], 
 
 
 def pruned(storage: Remote, keep_days: int, now: dt.datetime) -> Pruned:
-    """Return what pruning the storage removes: the builds whose packages, of any of their generations, no publication
-    has, and the ISOs no snapshot of the ISOs has, pushed more than `keep_days` ago, none of their files written since,
-    and the files of the generations of the others their manifests do not have anymore, but those published, or of no
-    tree, written more than `keep_days` ago; and the uploads unfinished since more than UNFINISHED days, to any path.
+    """Return what pruning the storage removes: the builds and ISOs no publication has, pushed more than `keep_days` ago
+    and not written since, the files of the older generations of the others, and the uploads unfinished for more than
+    UNFINISHED days.
 
-    A build or an ISO whose manifest cannot be read is pruned too: no command uses it. It raises when the publications
+    A build or an ISO whose manifest cannot be read is pruned too: no command uses it. Raise when the publications
     cannot all be read.
     """
     since = now - dt.timedelta(days=keep_days)
@@ -151,9 +140,7 @@ def pruned(storage: Remote, keep_days: int, now: dt.datetime) -> Pruned:
 
 
 def _pruned(storage: Remote, prefix: str, published_in: str, suffix: str, since: dt.datetime) -> Pruned:
-    """Return what pruning the trees below `prefix` removes, those whose files of `suffix` no publication of
-    `published_in` has, and the garbage, older than `since`, see pruned().
-    """
+    """Return what pruning the trees below `prefix` removes, see pruned()."""
     files, (published, like, alike) = listing(storage, f"{prefix}/"), _published(storage, published_in, suffix)
     tree_paths = trees_of(files)
     with thread_pool(remote.REQUESTS) as pool:
@@ -190,8 +177,8 @@ def _pruned(storage: Remote, prefix: str, published_in: str, suffix: str, since:
 
 
 def prune(project: Project, storage: Remote, pruning: Pruned) -> None:
-    """Remove from the storage what `pruning` has, the manifests first: an interrupted pruning must not leave a tree
-    trusted without all its files; with the pages of the directories emptied, and those of their parents updated.
+    """Remove what `pruning` has, the manifests first: an interrupted pruning must not leave a tree trusted without all
+    its files. The pages of the directories are updated.
     """
     remote.cancel(storage, pruning.uploads)
     manifests = [f for f in pruning.files if f.endswith(f"/{trees.MANIFEST}")]

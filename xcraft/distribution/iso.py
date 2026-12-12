@@ -1,8 +1,6 @@
-"""The installation ISO, made from a snapshot of the distribution, with the hook of the project, iso/hook.
-
-Its repository is the closure of [iso] packages in the snapshot, and install.img, the installer's root filesystem, is
-installed from the snapshot too, which has its packages. The tools making it, which are not in the build
-environment image, are installed in its containers, from the packages pinned for them in the lock.
+"""The installation ISO, made from a snapshot of the distribution, with the hook of the project, iso/hook. Its
+repository is the closure of the [iso] packages, and install.img, the installer's root filesystem, is installed from the
+snapshot too.
 """
 
 from __future__ import annotations
@@ -38,9 +36,7 @@ if TYPE_CHECKING:
 
 
 def install_tools(arch: str) -> str:
-    """Return the command installing the tools making the ISO of `arch`, which the image does not have, from the
-    pinned packages only.
-    """
+    """Return the command installing the tools making the ISO of `arch`, from the pinned packages only."""
     return (
         f"{container.DNF_LOCK} dnf -q -y --disablerepo='*' --enablerepo={REPO_ID} --setopt=install_weak_deps=False "
         "install " + " ".join(resolution.iso_tools(arch))
@@ -58,9 +54,8 @@ class Image(BaseModel):
 
 
 def _templates_hash(project: Project) -> str:
-    """Return the hash of the templates of the ISO: their files, with whether they are executable, which gives their
-    modes in the ISO, see copy_templates() in buildenv/scripts/iso.py, and the targets of their links, like the units
-    masked by links to /dev/null.
+    """Return the hash of the templates of the ISO: their files, whether they are executable, which gives their modes in
+    the ISO, and the targets of their links, like the units masked by links to /dev/null.
     """
     root = project.root / "iso"
     digest = hashlib.sha256()
@@ -74,10 +69,8 @@ def _templates_hash(project: Project) -> str:
 
 
 def dev_suffixes(project: Project, dev: str | None) -> dict[str, str]:
-    """Return the release suffixes of the development builds `dev` of the ISO of the checkout.
-
-    None for final builds, nor for packages whose build ID is the main branch's. Read without preparing the lock when
-    they are all final ones, see final_only().
+    """Return the release suffixes of the development builds `dev` of the ISO of the checkout: empty when they are all
+    final ones, read then without preparing the lock.
     """
     if not dev or buildid.final_only(project):
         return {}
@@ -96,13 +89,9 @@ def iso_key(
     keep: bool = False,
     partial: dict[str, str] | None = None,
 ) -> str:
-    """Return the key of the ISO of the checkout, with the development builds `dev`, if any, and with the builds
-    without the tests of their specs with `nocheck`, and keeping the signatures of our builds with `keep`: what it is
-    made of. Of a partial one with the keys of the builds of our packages it has, `partial`, if given, see
-    publish.partial_keys().
-
-    Read without the secret key of `signer`, and without containers but for the development builds, whose suffixes
-    need the lock prepared, see dev_suffixes().
+    """Return the key of the ISO of the checkout: what it is made of, see checkout_iso() for the arguments; of a partial
+    one with the keys of its builds, `partial`. Read without the secret key of `signer`, and without containers but for
+    the development builds.
     """
     lock, builds = load_lock(project), load_builds(project)
     config = project.config.model_dump(
@@ -139,21 +128,18 @@ def iso_key(
 
 
 def iso_inputs(project: Project, *, signer: Signer | None, dev: str | None = None) -> dict[str, str]:
-    """Return the keys of the full and netinstall ISOs of a snapshot of the checkout, by architecture and variant: of
-    dev mode with the development builds `dev`, see _snapshot_iso_keys().
-    """
+    """Return the keys of the full and netinstall ISOs of a snapshot of the checkout, by architecture and variant."""
     full, netinstall = _snapshot_iso_keys(project, signer=signer, dev=dev)
     return {f"{project.arch}/full": full, f"{project.arch}/netinstall": netinstall}
 
 
 def _id_of(keys: list[str]) -> str:
-    """Return the identifier of the ISOs of `keys`, of all the architectures: the beginning of a hash of them."""
     return hashlib.sha256(json.dumps(sorted(keys)).encode()).hexdigest()[:6]
 
 
 def iso_id(project: Project, *, signer: Signer | None) -> str:
-    """Return the identifier of the ISOs of the checkout, the same for all the architectures and variants: the
-    beginning of a hash of all their keys.
+    """Return the identifier of the ISOs of the checkout, the same for all the architectures and variants: the beginning
+    of a hash of their keys.
     """
     return _id_of([key for p in project.all_platforms() for key in _snapshot_iso_keys(p, signer=signer, dev=None)])
 
@@ -167,9 +153,8 @@ def iso_name(
     partial: bool = False,
     ident: str | None = None,
 ) -> str:
-    """Return the file name of an ISO of the checkout: the name and version of the distribution, with its
-    identifier, `ident` or the one of the checkout, the one of its development builds `dev`, if any, and its
-    architecture, of a `partial` one too.
+    """Return the file name of an ISO of the checkout: the name and version of the distribution, the identifier `ident`,
+    or the checkout's, the one of the development builds `dev`, and the architecture.
     """
     iso, ident = project.config.iso, f"{ident or iso_id(project, signer=signer)}{f'.{dev}' if dev else ''}"
     variant = f"{'-netinstall' if netinstall else ''}{'-partial' if partial else ''}"
@@ -177,7 +162,7 @@ def iso_name(
 
 
 def cached_iso(project: Project, key: str) -> Path:
-    """Return the directory of a cached ISO."""
+    """Return the directory of the cached ISO of `key`."""
     return project.state / "cache/isos" / project.arch / key
 
 
@@ -191,8 +176,8 @@ def iso_path(project: Project, key: str) -> str:
 
 
 def _cached(tree: Path) -> bool:
-    """Return whether the cached ISO `tree` is there, with its metadata: one without, which lost them, is removed, for
-    the ISO to be fetched or made again.
+    """Return whether the cached ISO `tree` is there with its metadata: one without is removed, to fetch or make it
+    again.
     """
     if (tree / "image.iso").is_file() and (tree / "image.json").is_file():
         return True
@@ -201,7 +186,6 @@ def _cached(tree: Path) -> bool:
 
 
 def _verified_image(tree: Path) -> Image:
-    """Return the metadata of the cached ISO in `tree`. Raise when the ISO does not match its SHA-256."""
     image = Image.model_validate_json((tree / "image.json").read_text())
     if sha256_of(tree / "image.iso") != image.sha256:
         msg = f"cached ISO does not match its SHA-256: {tree}"
@@ -210,9 +194,7 @@ def _verified_image(tree: Path) -> Image:
 
 
 def _check_signature(tree: Path, signer: Signer, public_key: str | None = None) -> None:
-    """Raise when the cached ISO `tree` has not its valid detached signature by `signer`, of `public_key`, or else of
-    its keyring.
-    """
+    """Raise unless the cached ISO `tree` has a valid detached signature by `signer`."""
     public_key = public_key or signer.public_key()
     if not ((tree / SIGNATURE).exists() and signed_by(public_key, signer.key, tree / "image.iso", tree / SIGNATURE)):
         msg = f"the cached ISO {tree} has no valid signature by {signer.key}, so it must be made again"
@@ -222,9 +204,8 @@ def _check_signature(tree: Path, signer: Signer, public_key: str | None = None) 
 def _copy_iso(
     project: Project, tree: Path, output: Path | None, name: str, signer: Signer | None, public_key: str | None = None
 ) -> Path:
-    """Give the cached ISO in `tree` as `output`, or as `name` in .xcraft/iso/ by default, and return it: a hard link
-    to it, not a copy, on the same file system, like in .xcraft/: read-only, not to change the cache through it.
-    Raise when it is signed by `signer`, of `public_key`, without its valid detached signature, see _check_signature().
+    """Give the cached ISO in `tree` as `output`, or `name` in .xcraft/iso/, and return it: a read-only hard link on the
+    same file system, not to change the cache through it. Its signature by `signer` is checked.
     """
     image = _verified_image(tree)
     if signer:
@@ -258,9 +239,8 @@ def _existing_iso(
     public_key: str | None = None,
     fetch: bool = True,
 ) -> Path | None:
-    """Return the ISO of `key`, signed by `signer`, if any, of `public_key`, or else of its keyring, copied to `output`
-    or as `name`, when cached or, with `fetch`, in the remote storage, which has none of development builds, nor
-    partial ones.
+    """Return the ISO of `key`, copied to `output` or as `name`, when cached or, with `fetch`, in the remote storage,
+    which has none of development builds, nor partial ones.
     """
     tree = cached_iso(project, key)
     if _cached(tree):
@@ -278,18 +258,16 @@ def _existing_iso(
 
 
 def _snapshot_iso_keys(project: Project, *, signer: Signer | None, dev: str | None) -> list[str]:
-    """Return the keys of the full and netinstall ISOs of a snapshot of the checkout signed by `signer`, see
-    snapshot_isos(), the same as xcraft iso makes: of dev mode with the development builds `dev`, keeping the
-    signatures of our builds.
+    """Return the keys of the full and netinstall ISOs of a snapshot of the checkout, as xcraft iso makes them: of dev
+    mode with `dev`, keeping the signatures of our builds.
     """
     dev, _, keep = _modes(project, dev, nocheck=False)
     return [iso_key(project, netinstall=n, volid=None, signer=signer, dev=dev, keep=keep) for n in (False, True)]
 
 
 def fetch_isos(project: Project, *, signer: Signer | None, dev: str | None = None) -> bool:
-    """Put the full and netinstall ISOs of a snapshot of the checkout in the cache, see _snapshot_iso_keys(), fetched
-    from the remote storage when missing, which has none of dev mode, and return whether they are all there: made
-    by xcraft iso, like on a host of their architecture, which pushes them, or hands its cache over, in dev mode.
+    """Put the full and netinstall ISOs of a snapshot of the checkout in the cache, fetched from the remote storage when
+    missing, and return whether they are all there: made by xcraft iso on a host of their architecture.
     """
     keys = _snapshot_iso_keys(project, signer=signer, dev=dev)
     if all(_cached(cached_iso(project, key)) for key in keys):
@@ -307,9 +285,7 @@ def fetch_isos(project: Project, *, signer: Signer | None, dev: str | None = Non
 
 
 def _final_isos(project: Project, *, signer: Signer | None) -> dict[str, list[tuple[str, str]]]:
-    """Return the keys and the file names of the full and netinstall ISOs of a snapshot of the checkout in final mode,
-    by architecture, see _snapshot_iso_keys(): the names from the same keys, read once.
-    """
+    """Return the keys and file names of the ISOs of a snapshot of the checkout in final mode, by architecture."""
     platforms = {p.arch: p for p in [*project.all_platforms(), project]}
     keys = {arch: _snapshot_iso_keys(p, signer=signer, dev=None) for arch, p in platforms.items()}
     ident = _id_of([key for p in project.all_platforms() for key in keys[p.arch]])
@@ -325,9 +301,8 @@ def _final_isos(project: Project, *, signer: Signer | None) -> dict[str, list[tu
 def push_isos(
     project: Project, storage: Remote, *, signer: Signer | None, isos: list[tuple[str, str]] | None = None
 ) -> dict[str, publish.StoredFile]:
-    """Upload the cached ISOs of the checkout the storage misses, and return their paths there, with their SHA-256,
-    by file name: the full and netinstall ones of `isos`, by key with their file names, those of the checkout by
-    default. Raise when one signed by `signer` has not its valid detached signature.
+    """Upload the cached ISOs of `isos` the storage misses, those of the checkout by default, and return their paths
+    there with their SHA-256, by file name. Raise when one has not its valid signature by `signer`.
     """
     count = present = 0
     stored: dict[str, publish.StoredFile] = {}
@@ -354,8 +329,8 @@ def push_isos(
 
 
 def _stored(storage: Remote, path: str, name: str, *, trusted: Signer | None) -> dict[str, publish.StoredFile]:
-    """Return the ISO of the tree `path` of `storage` and its signature, if any, as the manifest found has them, which
-    may be of another machine's image, by their file names in a snapshot, the ISO's `name`.
+    """Return the ISO of the tree `path` and its signature as the manifest has them, which may be of another machine's
+    image, by their file names in a snapshot.
     """
     root, files = trees.read_tree(storage, path, trusted=trusted)
     stored = {name: publish.StoredFile(f"{root}/image.iso", files["image.iso"])}
@@ -367,9 +342,8 @@ def _stored(storage: Remote, path: str, name: str, *, trusted: Signer | None) ->
 def pushed_isos(
     project: Project, storage: Remote, *, signer: Signer | None, isos: list[tuple[str, str]] | None = None
 ) -> dict[str, publish.StoredFile]:
-    """Return the full and netinstall ISOs of `isos`, by key with their file names, by default of a snapshot of the
-    checkout in final mode, see _final_isos(), with their signatures, if `storage` has them all, pushed by xcraft push
-    isos, for a publication to copy them there rather than download them, by file name; none otherwise.
+    """Return the ISOs of `isos`, those of a snapshot of the checkout by default, with their signatures, if `storage`
+    has them all, for a publication to copy them there, by file name; none otherwise.
     """
     trusted = signer or key_signer(project)
     paths = {name: iso_path(project, key) for key, name in isos or _final_isos(project, signer=signer)[project.arch]}
@@ -397,8 +371,8 @@ def _made_natively(arch: str) -> str:
 def check_emulated_isos(
     platforms: list[Project], storage: Remote | None, *, signer: Signer | None, dev: str | None
 ) -> None:
-    """Raise unless the ISOs of the `platforms` the host emulates are in `storage`, if any, cached, or in the remote
-    storage: they are made natively only, as the programs of their packages run to make them, like their builds.
+    """Raise unless the ISOs of the `platforms` the host emulates are cached or in the remote storage: they are made
+    natively only, as the programs of their packages run to make them.
     """
     for platform in platforms:
         if (
@@ -410,9 +384,7 @@ def check_emulated_isos(
 
 
 def _check_installed_tools(project: Project, recorded: Path) -> None:
-    """Raise when the tools making the ISO, `recorded` by record.py, are not those pinned in the lock, besides the
-    image's.
-    """
+    """Raise when the tools making the ISO, `recorded`, are not those pinned in the lock."""
     lock = load_lock(project)
     pinned, image = lock.binaries.get(project.arch, {}), {*lock.image.get(project.arch, [])}
     installed = json.loads(recorded.read_text())["installed"]
@@ -427,7 +399,7 @@ def _check_installed_tools(project: Project, recorded: Path) -> None:
 
 def check_iso_config(project: Project) -> None:
     """Raise when the ISO of the platform cannot be made: on x86_64 and aarch64 only, for its boot loaders, with the
-    installer's packages, and the hook of the project, an executable iso/hook.
+    installer's packages and an executable iso/hook.
     """
     if not project.config.iso.installer:
         msg = "the ISO needs the installer's packages: see [iso] in xcraft.toml"
@@ -443,9 +415,8 @@ def check_iso_config(project: Project) -> None:
 def _assemble_iso(
     project: Project, snapshot: Path, *, netinstall: bool, volid: str | None, signer: Signer | None, keep: bool
 ) -> Path:
-    """Make the ISO of `snapshot`, its binaries for the architecture, in .xcraft/tmp/, and return it: trusting the key
-    of `signer`, if any, which signs all its packages in final mode, or else, with `keep`, those of the signers of
-    our packages and of the upstream repositories too.
+    """Make the ISO of `snapshot` in .xcraft/tmp/, and return it: trusting the key of `signer`, which signs all its
+    packages in final mode, or else, with `keep`, those of the signers of our packages and of the upstream repositories.
     """
     iso = project.config.iso
     check_iso_config(project)
@@ -523,13 +494,9 @@ def _snapshot_iso(
     keep: bool = False,
     partial: dict[str, str] | None = None,
 ) -> tuple[Path, str]:
-    """Return the ISO of `snapshot`, made of `checkout`, with the development builds `dev`, if any, and those without
-    the tests of their specs with `nocheck`, keeping the signatures of our builds with `keep`, with its key: cached,
-    fetched, or assembled and cached by the key of the checkout, or of a partial one, with the keys of its builds,
-    `partial`.
-
-    Raise when the checkout is not the snapshot's anymore, or when the key changed while assembling it, like the lock
-    by a git checkout: the ISO would be of the one before.
+    """Return the ISO of `snapshot`, made of `checkout`, with its key: cached, fetched, or assembled and cached. Raise
+    when the checkout or the key changed while assembling it, like the lock by a git checkout: the ISO would be of the
+    one before.
     """
     with project.exclusive():
         publish.check_checkout(project, checkout)
@@ -568,11 +535,8 @@ def snapshot_isos(
     signer: Signer | None,
     dev: str | None = None,
 ) -> dict[Path, str]:
-    """Make the full and netinstall ISOs of `snapshot`, its binaries for the architecture, made of `checkout`, in
-    `dest`, with their detached signatures by `signer`, if any, made with them, and return them, with their keys: of
-    dev mode with the development builds `dev`, keeping the signatures of our builds.
-
-    `dest` is the directory of the ISOs of all the architectures.
+    """Make the full and netinstall ISOs of `snapshot` in `dest`, the directory of the ISOs of all the architectures,
+    with their detached signatures by `signer`, and return them with their keys.
     """
     dest.mkdir(parents=True, exist_ok=True)
     isos = {}
@@ -605,14 +569,10 @@ def pushed_snapshot_isos(
     dev: str | None,
     fetch_only: bool,
 ) -> tuple[dict[str, publish.StoredFile], dict[str, str]]:
-    """Return the full and netinstall ISOs of the `platforms` in `storage`, if any, by file name, for a publication of
-    the snapshot `snapshot`, made of `checkout`, to copy them there: those pushed already, see pushed_isos(), or made
-    in its ISO directory, see snapshot_isos(), and pushed; none of dev mode with the development builds `dev`, made
-    only. The packages the storage has, `stored`, as publish.snapshot() returns them, are downloaded to make them,
-    unless they are cached, see fetch_isos(). With the keys of all the ISOs, by architecture and variant, as
-    iso_inputs(): of those selected or made, rather than of the checkout, which may have changed since.
-
-    Raise with `fetch_only` when the storage does not have them all.
+    """Return the ISOs of the `platforms` in `storage`, by file name, for a publication to copy them there: pushed
+    already, or made and pushed; none of dev mode, made only. The packages `stored` are downloaded to make them, unless
+    cached. With the keys of all the ISOs, by architecture and variant: of those selected or made, rather than of the
+    checkout, which may have changed since. Raise with `fetch_only` when the storage does not have them all.
     """
     # by key with their file names, as selected or made: the checkout may change meanwhile
     final = _final_isos(platforms[0], signer=signer) if storage and dev is None and platforms else {}
@@ -658,8 +618,8 @@ def pushed_snapshot_isos(
 
 
 def _public_key(project: Project, fingerprint: str) -> str | None:
-    """Return the public key `fingerprint`, which a remote storage trusts, for all the buckets, from the keyring of
-    [sign], or gpg's, or else from one of them, or None when untrusted, or none gives it.
+    """Return the public key `fingerprint` that a remote storage trusts, from the keyring of [sign], or gpg's, or one of
+    them, or None.
     """
     storages = project.config.remote.values()
     if not any(fingerprint in storage.trusted_keys for storage in storages):
@@ -675,17 +635,15 @@ def _public_key(project: Project, fingerprint: str) -> str | None:
 
 
 def _build_signers(project: Project) -> list[Signer]:
-    """Return the keys of the builds of the remote storages, which sign what CI publishes, see Remote.trusted_keys."""
     return [
         Signer(key) for key in sorted({k for storage in project.config.remote.values() for k in storage.trusted_keys})
     ]
 
 
 def checkout_iso_keys(project: Project, dev: str) -> set[str]:
-    """Return the keys of the ISOs of the checkout, which xcraft clean keeps: the full and netinstall ones, signed with
-    the default key, with those of the builds of the storage, like CI's, or unsigned, of final builds, or of the
-    development builds `dev`, of dev mode or not, but those of another volume id or without the tests of the specs,
-    made again if needed.
+    """Return the keys of the ISOs of the checkout that xcraft clean keeps: full and netinstall, signed with the default
+    key, the keys of the builds of the storage, or unsigned, of final or development builds, of dev mode or not; not
+    those of another volume id or without the tests, made again if needed.
     """
     signers = [key_signer(project), *_build_signers(project), None]
     idents = [None, dev] if dev_suffixes(project, dev) else [None]
@@ -699,8 +657,8 @@ def checkout_iso_keys(project: Project, dev: str) -> set[str]:
 
 
 def _modes(project: Project, dev: str | None, *, nocheck: bool) -> tuple[str | None, bool, bool]:
-    """Return the development builds of the ISO of the checkout with `dev`, whether without the tests of their specs
-    with `nocheck`, and whether our packages keep the signatures of their builds, see checkout_iso().
+    """Return the development builds of the ISO of the checkout, whether they skip their tests, and whether our packages
+    keep the signatures of their builds.
     """
     keep = dev is not None
     dev = dev if dev_suffixes(project, dev) else None  # of final builds only otherwise, like the remote storage's
@@ -717,9 +675,7 @@ def checkout_iso_key(
     nocheck: bool,
     only: list[str] | None = None,
 ) -> str:
-    """Return the key of the ISO checkout_iso() gives with the same arguments, see iso_key(): once its packages are
-    built, for a partial one, of `only`.
-    """
+    """Return the key of the ISO checkout_iso() gives with the same arguments, once its packages are built."""
     dev, nocheck, keep = _modes(project, dev, nocheck=nocheck)
     partial = None if only is None else publish.partial_keys(project, only, dev)[0]
     return iso_key(
@@ -730,8 +686,8 @@ def checkout_iso_key(
 def _published_signers(
     project: Project, signer: Signer | None, *, dev: str | None, published: bool, only: list[str] | None
 ) -> list[Signer]:
-    """Return the keys of the ISOs CI published, which checkout_iso() takes with `published` rather than make the one
-    of `signer`: none of the development builds `dev`, as returned by _modes(), nor partial ones, of `only`.
+    """Return the keys of the ISOs CI published that checkout_iso() takes with `published`: none of development builds,
+    nor partial ones.
     """
     if dev or not published or only is not None:
         return []
@@ -747,9 +703,7 @@ def published_iso_keys(
     dev: str | None,
     only: list[str] | None,
 ) -> list[str]:
-    """Return the keys of the ISOs CI published that checkout_iso() takes with `published` and the same arguments,
-    see _published_signers().
-    """
+    """Return the keys of the ISOs CI published that checkout_iso() takes with the same arguments."""
     dev = _modes(project, dev, nocheck=False)[0]
     return [
         iso_key(project, netinstall=netinstall, volid=volid, signer=ci)
@@ -770,7 +724,7 @@ def existing_checkout_iso(
     only: list[str] | None = None,
 ) -> Path | None:
     """Return the ISO checkout_iso() gives with the same arguments when there is one to take rather than make: cached,
-    or in the remote storage, signed by `signer`, or else, with `published`, one CI published.
+    in the remote storage, or published by CI with `published`.
     """
     with project.exclusive():
         # of a partial one, by the keys of the builds it would have, like once made on a builder
@@ -805,13 +759,10 @@ def checkout_iso(
 ) -> Path:
     """Return the ISO of the checkout: build or fetch its packages, assemble a local snapshot, and make its ISO.
 
-    With the development builds `dev`, like xcraft build makes them, or final builds only without, and without the
-    tests of the specs with `nocheck`. With `dev`, in dev mode, our packages keep the signatures of their builds, and
-    the ISO imports all their keys. With `published`, when the ISO signed by `signer` is neither cached nor in the
-    remote storage, the one CI published, signed with a key of the builds of the storage, is taken rather than made.
-
-    With `only`, a partial ISO, to iterate quickly: only these packages are built, and the others are their latest
-    builds, see publish.partial_keys(), with a key and a name of its own, which tell it apart from the checkout's.
+    With the development builds `dev`, or final builds only without, and without the tests of the specs with `nocheck`.
+    With `dev`, in dev mode, our packages keep the signatures of their builds. With `published`, the ISO CI published is
+    taken rather than made when the one of `signer` is neither cached nor stored. With `only`, a partial ISO: only these
+    packages are built, the others are their latest builds, with a key and a name of its own.
     """
     with project.exclusive():
         if found := existing_checkout_iso(

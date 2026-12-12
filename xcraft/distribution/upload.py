@@ -1,8 +1,5 @@
-"""Publishing the snapshots made by xcraft.distribution.publish to the remote storage: uploaded, or the latest one
-republished.
-
-The repositories and the ISOs of a snapshot are published as ``<kind>/<release>/<stage>/<name>/``, with ``repos`` or
-``isos`` as kind, and copied as ``<kind>/<release>/<stage>/latest/``.
+"""Publishing the snapshots of xcraft.distribution.publish to the remote storage, as <kind>/<release>/<stage>/<name>/,
+of repos or isos, copied as <kind>/<release>/<stage>/latest/.
 """
 
 from __future__ import annotations
@@ -48,28 +45,27 @@ if TYPE_CHECKING:
 SUMS = "SHA256SUMS"
 """The checksums of the published ISOs, as sha256sum writes them, next to them."""
 _VARIANTS = {"full": ".iso", "netinstall": "-netinstall.iso"}
-"""The ends of the names of the ISOs of each variant, after their architecture, see iso_name()."""
+"""The ends of the names of the ISOs of each variant, after their architecture."""
 INPUTS = "inputs.json"
-"""What the latest snapshot of a stage was made from, a SnapshotInputs, in the tree inputs_tree() of the storage."""
+"""What the latest snapshot of a stage was made from, a SnapshotInputs, in its inputs_tree()."""
 
 
 class SnapshotInputs(BaseModel):
-    """The input keys of the architectures or ISO variants of the latest snapshot, and its files, with their SHA-256:
-    it is republished while they are the same.
+    """The input keys of the latest snapshot, by architecture or ISO variant, and its files with their SHA-256: it is
+    republished while they are the same.
     """
 
     keys: dict[str, str]
     files: dict[str, str]
     commit: str | None = None
-    """The git commit of its publication, a maintenance branch of the release starts from, see xcraft maint start:
-    <commit>-dirty for a checkout with changes, see xcraft.branches.commit(), none for the snapshots published before it
-    was recorded."""
+    """The git commit of its publication, which a maintenance branch of the release starts from: <commit>-dirty for a
+    checkout with changes, none for the snapshots published before it was recorded."""
     snapshot: str | None = None
     """The name of the dated snapshot of a cumulative stage, whose latest one has the older versions too."""
     left: dict[str, str] = {}
     """When each older version of the latest snapshot of a cumulative stage left it, by path."""
     retired: dict[str, str] = {}
-    """When each public key the latest snapshot of a cumulative stage keeps for its older versions left it, by path."""
+    """When each public key kept for the older versions of a cumulative stage left it, by path."""
 
 
 def inputs_tree(latest: str) -> str:
@@ -83,16 +79,14 @@ def repo_file(project: Project) -> str:
 
 
 def _key_files(files: list[str]) -> list[str]:
-    """Return the public keys of a snapshot of `files`, by path in it."""
     return sorted(f for f in files if "/" not in f and f.startswith(KEY_FILE))
 
 
 def _repo_files(
     platforms: list[Project], storage: Remote, name: str, key_files: list[str], *, keep: bool
 ) -> dict[str, str]:
-    """Return the .repo file of each of the `platforms` of the snapshot `name`, or of the latest one, by file name, for
-    the hosts: its repository, trusting the keys of `key_files`, in it, and with `keep`, those of the repositories of
-    xcraft.toml, whose packages keep their signatures.
+    """Return the .repo file of each of the `platforms` of the snapshot `name` for the hosts, trusting the keys of
+    `key_files`, and with `keep`, those of the repositories of xcraft.toml, whose packages keep their signatures.
     """
     project = platforms[0]
     tree = f"{storage.url.rstrip('/')}/{snapshot_tree(project, 'repos', name)}"
@@ -109,15 +103,13 @@ def _repo_files(
 
 
 def _delete_stale(storage: Remote, prefix: str, keep: set[str]) -> None:
-    """Delete the files under `prefix` but those of `keep`, and the pages of the directories, written again after."""
+    """Delete the files under `prefix` but those of `keep`, and the pages, written again after."""
     remote.delete(storage, [f"{prefix}/{p}" for p in remote.listing(storage, f"{prefix}/") if p not in keep])
 
 
 def remove_trees(project: Project, storage: Remote, prefixes: list[str]) -> int:
-    """Remove the directories `prefixes` from the storage, with the pages of their directories, and update those of
-    their parents, and return the number of files removed.
-
-    The manifests go first: an interrupted removal must not leave a tree trusted without all its files.
+    """Remove the directories `prefixes` with their pages, update the pages of their parents, and return the number of
+    files removed. The manifests go first: an interrupted removal must not leave a tree trusted without all its files.
     """
     files = [f"{prefix}/{f}" for prefix in prefixes for f in remote.listing(storage, f"{prefix}/")]
     directories = {
@@ -134,12 +126,12 @@ def remove_trees(project: Project, storage: Remote, prefixes: list[str]) -> int:
 
 
 _DATED = re.compile(r"(\d{4}-\d{2}-\d{2})(\.\d+)?")
-"""The name of a dated snapshot, by the day of its publication, with a suffix after the first one of the day."""
+"""The name of a dated snapshot: the day of its publication, with a suffix after the first one of the day."""
 
 
 def expired_snapshots(names: set[str], complete: set[str], days: int, today: date) -> list[str]:
-    """Return those of the snapshots `names` published more than `days` ago, but the latest one of those `complete`,
-    which is kept: not an incomplete one, whose upload failed.
+    """Return the snapshots of `names` published more than `days` ago, but the latest of those `complete`: not an
+    incomplete one, whose upload failed.
     """
     dated = {name: m for name in names if (m := _DATED.fullmatch(name))}
     newest = max(
@@ -149,20 +141,18 @@ def expired_snapshots(names: set[str], complete: set[str], days: int, today: dat
 
 
 def _source(path: str) -> bool:
-    """Return whether the package `path` of a snapshot is a source package."""
     return path.split("/")[1] == "Source"
 
 
 def _name_arch(entry: Entry) -> tuple[str, str]:
-    """Return the name and the architecture of a package, from its metadata."""
     name, _, arch = repodata.nevra(entry)
     return name, arch
 
 
 def _not_newer(older: dict[str, Entry], entries: dict[str, Entry], latest: str) -> dict[str, Entry]:
-    """Return the `older` packages of the latest snapshot `latest` of a cumulative stage, by path, with their metadata,
-    but the binary ones newer than a version of the same package in `entries` they compete with, of the same
-    architecture, or one of them noarch, telling them withdrawn: the hosts would install them rather than it.
+    """Return the `older` packages of the latest snapshot of a cumulative stage, but the binary ones newer than a
+    version of the same package and architecture in `entries`, telling them withdrawn: the hosts would install them
+    rather than it.
     """
     current: dict[tuple[str, str], list[tuple[str, str]]] = {}
     for f, e in entries.items():
@@ -185,9 +175,8 @@ def _not_newer(older: dict[str, Entry], entries: dict[str, Entry], latest: str) 
 
 
 def check_versions(previous: dict[str, list[Entry]], current: dict[str, list[Entry]], latest: str) -> None:
-    """Raise unless the binary packages `current`, by repository, keep those of `previous`, of the latest snapshot
-    `latest`: a package whose versions in `current` are all lower, of the same architecture, or one of them noarch,
-    which the hosts would not install, or a version of another build, by its build time, one number given to two
+    """Raise unless the binary packages `current` keep those of `previous`, of the latest snapshot: a package whose
+    versions are all lower, which the hosts would not install, or a version of another build, one number given to two
     builds.
     """
     versions: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
@@ -222,19 +211,15 @@ def check_versions(previous: dict[str, list[Entry]], current: dict[str, list[Ent
 
 
 def _repos(manifest: dict[str, str]) -> list[str]:
-    """Return the repositories of a snapshot of `manifest`, by path in it."""
     return sorted(f.removesuffix("/repodata/repomd.xml") for f in manifest if f.endswith("/repodata/repomd.xml"))
 
 
 def _metadata(manifest: dict[str, str]) -> set[str]:
-    """Return the metadata files of the repositories of a snapshot of `manifest`."""
     return {f for f in manifest if "/repodata/" in f}
 
 
 def _check_read(files: dict[str, str], known: dict[str, tuple[Entry, str]], tree: str, loss: str) -> None:
-    """Raise when the metadata of some packages of `files` cannot be read in `tree`, `known`: telling the `loss`, what
-    follows from it.
-    """
+    """Raise when the metadata of packages of `files` cannot be read in `tree`, telling the `loss`."""
     if unread := sorted(f for f, d in files.items() if f.endswith(".rpm") and d not in known):
         msg = f"the metadata of {', '.join(unread)} can't be read in {tree}, so {loss}"
         raise BuildError(msg)
@@ -247,10 +232,8 @@ def kept_versions(
     retention: Retention,
     now: datetime,
 ) -> set[str]:
-    """Return those of the `older` binary packages, by path, with their names and architectures, that the latest
-    snapshot of a cumulative stage keeps, with the `retention` of the stage: those which `left` it `days` ago at most,
-    and the newest ones of the packages it has, `current` by repository, name and architecture, `keep` with the
-    current version, however old: those which left it last, a publication replacing one version of a package at most.
+    """Return the `older` binary packages that the latest snapshot of a cumulative stage keeps with the `retention` of
+    the stage: those that `left` it `days` ago at most, and the `keep` newest ones of the packages it has, however old.
     """
     by_package: dict[tuple[str, str, str], list[str]] = {}
     for path, (name, arch) in older.items():
@@ -264,8 +247,8 @@ def kept_versions(
 
 
 def check_architectures(project: Project, platforms: list[Project]) -> None:
-    """Raise unless the repositories of the `platforms` are of all the architectures of `project` when its stage keeps
-    older versions: the latest snapshot would lose the metadata of the others.
+    """Raise unless the repositories of `platforms` are of all the architectures of `project` when its stage keeps older
+    versions: the latest snapshot would lose the metadata of the others.
     """
     others = sorted({p.arch for p in project.all_platforms()} - {p.arch for p in platforms})
     if others and project.config.publish.current().retention is not None:
@@ -277,8 +260,8 @@ def check_architectures(project: Project, platforms: list[Project]) -> None:
 
 
 def _batches(files: list[str]) -> list[list[str]]:
-    """Return `files` in the batches to write one after the other: the packages, then the metadata listing them,
-    then repomd.xml with its signature, as close as can be.
+    """Return `files` in the batches to write one after the other: the packages, the metadata listing them, then
+    repomd.xml with its signature, as close as can be.
     """
     last = [f for f in files if f.endswith(("/repomd.xml", "/repomd.xml.asc"))]
     return [
@@ -289,9 +272,7 @@ def _batches(files: list[str]) -> list[list[str]]:
 
 
 def _manifest(src: Path, stored: dict[str, StoredFile]) -> dict[str, str]:
-    """Return the SHA-256 of the files of `src`, but the ISOs of a snapshot, and of those of `stored` not there, by
-    path.
-    """
+    """Return the SHA-256 of the files of `src`, but the ISOs, and of those of `stored` not there, by path."""
     files = {
         f.relative_to(src).as_posix(): f
         for f in sorted(src.rglob("*"))
@@ -302,9 +283,7 @@ def _manifest(src: Path, stored: dict[str, StoredFile]) -> dict[str, str]:
 
 @dataclass
 class Uploader:
-    """Publishing the snapshots of the stage of `project` to `storage`, signed by `signer`, if any, with the build
-    repository with `build`.
-    """
+    """Publishing the snapshots of the stage of `project` to `storage`, signed by `signer`, if any."""
 
     project: Project
     storage: Remote
@@ -317,7 +296,7 @@ class Uploader:
 
     @property
     def _signing(self) -> Signer | None:
-        """The key signing the trees: the one of the snapshot, or that of xcraft.toml."""
+        """The key signing the trees: the snapshot's, or that of xcraft.toml."""
         return self.signer or key_signer(self.project)
 
     @property
@@ -325,8 +304,8 @@ class Uploader:
         return trusted_key(self.project, self.signer)
 
     def snapshot_name(self) -> str:
-        """Return the name of a new snapshot: today's date, with the first suffix used neither by repositories nor
-        ISOs: by their manifests, or by the metadata of the repositories, uploaded before their manifest.
+        """Return the name of a new snapshot: today's date, with the first suffix used neither by the repositories nor
+        the ISOs, by their manifests or the metadata, uploaded before their manifest.
         """
         day = datetime.now(UTC).date().isoformat()
         for name in (day, *(f"{day}.{n}" for n in range(2, 1000))):
@@ -344,9 +323,8 @@ class Uploader:
         raise BuildError(msg)
 
     def check_withdrawals(self, dest: Path) -> None:
-        """Raise when the snapshot in `dest` withdraws packages of the latest one, on a stage without withdrawals, see
-        check_versions(), or when the latest one, or the metadata of one of its repositories, cannot be read to check
-        it.
+        """Raise when the snapshot in `dest` withdraws packages of the latest one on a stage without withdrawals, or
+        when the latest one cannot be read to check it.
         """
         if self.project.config.publish.current().withdrawals:
             return
@@ -373,9 +351,7 @@ class Uploader:
         check_versions({repo: list((entries or {}).values()) for repo, entries in repos.items()}, current, latest)
 
     def expire(self) -> None:
-        """Remove the dated snapshots of the stage, of its repositories and of its ISOs, published more than its
-        snapshot_days ago, but the latest complete one of each.
-        """
+        """Remove the dated snapshots of the stage older than its snapshot_days, but the latest complete one."""
         if not (days := self.project.config.publish.current().snapshot_days):
             return
         today, snapshots = datetime.now(UTC).date(), []
@@ -390,9 +366,8 @@ class Uploader:
             console.print(f"removed {', '.join(snapshots)}, published more than {days} days ago")
 
     def republish(self, platforms: list[Project], *, only: str | None, isos: list[Project]) -> str | None:
-        """Publish the latest snapshot of the `platforms` again, as a new one, by copies in the storage, when it is
-        trusted and made of the same, and return its name, if it was: its repositories with their own .repo files,
-        rather than those of the latest one.
+        """Publish the latest snapshot again as a new one, by copies in the storage, when it is trusted and made of the
+        same, and return its name: its repositories with .repo files of their own.
         """
         wanted = self._inputs(platforms, only, isos)
         sources = {kind: found for kind, keys in wanted.items() if (found := self._republishable(kind, keys))}
@@ -424,9 +399,7 @@ class Uploader:
         return name
 
     def _inputs(self, platforms: list[Project], only: str | None, isos: list[Project]) -> dict[str, dict[str, str]]:
-        """Return the input keys of the snapshot to publish, by kind: of the repositories of the `platforms`, but with
-        `only` isos, and of the ISOs of `isos`.
-        """
+        """Return the input keys of the snapshot to publish, by kind: of its repositories and its ISOs."""
         wanted = {}
         if only != "isos":
             wanted["repos"] = {
@@ -438,7 +411,6 @@ class Uploader:
         return wanted
 
     def _read_inputs(self, latest: str) -> SnapshotInputs | None:
-        """Return what the latest snapshot `latest` was made from, if it is trusted."""
         with self.project.tmp_dir("snapshot-inputs") as work:
             try:
                 if not trees.download_tree(self.storage, inputs_tree(latest), work / "inputs", trusted=self._trusted):
@@ -471,9 +443,8 @@ class Uploader:
         left: dict[str, str] | None = None,
         retired: dict[str, str] | None = None,
     ) -> None:
-        """Write what the latest snapshot `latest` was made from: its input `keys`, its `manifest`, and the commit;
-        of a cumulative stage, its dated `snapshot`, the day each older version `left` it, and each key kept for them
-        `retired`.
+        """Write what the latest snapshot `latest` was made from, and, of a cumulative stage, its dated `snapshot`, when
+        each older version `left` it, and when each key kept for them was `retired`.
         """
         with self.project.tmp_dir("snapshot-inputs") as work:
             inputs = SnapshotInputs(
@@ -488,7 +459,6 @@ class Uploader:
             trees.upload_tree(self.storage, inputs_tree(latest), work, [INPUTS], signer=self._signing)
 
     def _repomds(self, tree: str, manifest: dict[str, str]) -> dict[str, bytes]:
-        """Return the repomd.xml of the repositories of the snapshot `tree`, with its `manifest`, by repository."""
         repomds = {}
         with self.project.tmp_dir("repomd") as work:
             for repo in _repos(manifest):
@@ -502,9 +472,9 @@ class Uploader:
         return repomds
 
     def _metalinks(self, tree: str, repomds: dict[str, bytes], previous: dict[str, str]) -> dict[str, str]:
-        """Return the metalinks of the repositories of the snapshot `tree`, whose repomd.xml are `repomds`, by
-        repository, by path in it: on the mirrors of the stage first, for its latest snapshot, then on our server; with
-        the repomd.xml of the latest snapshot of `previous` manifest as alternates.
+        """Return the metalinks of the repositories of the snapshot `tree`, by path: on the mirrors of the stage first,
+        for its latest snapshot, then on our server, with the repomd.xml of the `previous` latest snapshot as
+        alternates.
         """
         if self.storage.private:  # which the hosts do not read
             return {}
@@ -522,9 +492,7 @@ class Uploader:
         return links
 
     def _stored(self, tree: str, manifest: dict[str, str]) -> dict[str, str]:
-        """Return the files of the `manifest` of the snapshot `tree` the storage has, telling once those it
-        lost.
-        """
+        """Return the files of the `manifest` of `tree` the storage has, telling once those it lost."""
         stored = set(remote.listing(self.storage, f"{tree}/")) if manifest else set()
         if lost := sorted(manifest.keys() - stored - self._told):
             self._told.update(lost)
@@ -534,10 +502,9 @@ class Uploader:
     def _update_latest(
         self, kind: str, tree: str, manifest: dict[str, str], keys: dict[str, str], on_line: Callable[[str], None]
     ) -> None:
-        """Make the latest snapshot of `kind` of an exact stage the snapshot `tree`, with its `manifest`, made from the
-        input `keys`, with metalinks of its own, writing only the files changed, or which the storage lost.
-
-        It is without its manifest while it changes: a latest snapshot left incomplete is copied entirely next time.
+        """Make the snapshot `tree` the latest one of `kind` of an exact stage, writing only the files changed, or that
+        the storage lost. It is without its manifest while it changes: a latest snapshot left incomplete is copied
+        entirely next time.
         """
         latest = snapshot_tree(self.project, kind, "latest")
         previous = self._stored(latest, trees.read_manifest(self.storage, latest, trusted=self._trusted))
@@ -566,14 +533,12 @@ class Uploader:
         retention: Retention,
         on_line: Callable[[str], None],
     ) -> None:
-        """Make the latest snapshot of the cumulative stage the snapshot `tree`, `name`, with its `manifest`, made
-        from the input `keys`, and the older versions of the previous latest one that its `retention` keeps, with the
-        metadata of all of them.
+        """Make the snapshot `tree` the latest one of the cumulative stage, with the older versions of the previous one
+        that its `retention` keeps, and the metadata of all.
 
-        A package of the snapshot replaces an older one of the same path, with other contents. The older ones the
-        storage lost leave it, and so do those a publication interrupted replaced, see _replaced(), those newer than
-        the version of the snapshot, which the hosts would install rather than it, and those of the repositories it has
-        not, like the build one, no longer published, whose metadata it has not either.
+        A package of the snapshot replaces an older one of the same path. The older ones leave it when the storage lost
+        them, an interrupted publication replaced them, they are newer than the version of the snapshot, which the hosts
+        would install instead, or their repositories are no longer published.
         """
         latest, now = snapshot_tree(self.project, "repos", "latest"), datetime.now(UTC).replace(microsecond=0)
         listed_before, inputs, complete = self._previous(latest)
@@ -655,9 +620,9 @@ class Uploader:
     def _intact(
         self, tree: str, keep: Callable[[set[str]], set[str]], digests: dict[str, str], *, complete: bool
     ) -> set[str]:
-        """Return the older versions of the latest snapshot `tree` of a cumulative stage that `keep` keeps, but those a
-        publication interrupted replaced, unless `complete`, see _replaced(): `keep` is given them to exclude, and
-        others take their places, checked too, with their SHA-256, `digests`.
+        """Return the older versions of the latest snapshot `tree` of a cumulative stage that `keep` keeps, but those an
+        interrupted publication replaced, unless `complete`: `keep` is given them to exclude, and others take their
+        places.
         """
         kept, checked, replaced = keep(set()), set(), set()
         while found := self._replaced(tree, {f: digests[f] for f in kept - checked}, complete=complete):
@@ -667,8 +632,8 @@ class Uploader:
         return kept
 
     def _replaced(self, tree: str, files: dict[str, str], *, complete: bool) -> set[str]:
-        """Return the `files` of the latest snapshot `tree` of a cumulative stage that a publication interrupted, unless
-        `complete`, replaced by other contents of the same names than their SHA-256, telling them: downloaded to check.
+        """Return the `files` of `tree` that an interrupted publication replaced by other contents of the same names,
+        unless `complete`, telling them: downloaded to check.
         """
         if complete:
             return set()
@@ -685,9 +650,8 @@ class Uploader:
         return found
 
     def _latest_repo_files(self, manifest: dict[str, str], older_keys: list[str] | None = None) -> dict[str, str]:
-        """Return the .repo files of the latest snapshot of repositories, made from the snapshot of `manifest`: of its
-        own repositories, which follow the stage, rather than those of the snapshot, copied; trusting the keys of its
-        older versions too, `older_keys`, by path.
+        """Return the .repo files of the latest snapshot of repositories: of its own repositories, which follow the
+        stage, trusting the keys of its older versions too, `older_keys`.
         """
         platforms = [p for p in self.project.all_platforms() if repo_file(p) in manifest]
         keys = sorted({*_key_files(list(manifest)), *(older_keys or ())})
@@ -703,16 +667,13 @@ class Uploader:
         now: datetime,
         work: Path,
     ) -> tuple[dict[str, str], dict[str, Path], dict[str, str]]:
-        """Return the public keys of the previous latest snapshot `latest` of a cumulative stage, with its `previous`
-        manifest, made from `inputs`, that the snapshot of `manifest` has not, kept for its older versions, which left
-        it on the days `left`: those which left it, when `inputs` say, or now, after one of them did, as the packages
-        they sign left it then at the latest. By path, with their SHA-256, the files written in `work`, and when they
-        left.
+        """Return the public keys of the previous latest snapshot of a cumulative stage that the new one has not, kept
+        for its older versions, with their SHA-256, the files written in `work`, and when they left: when `inputs` say,
+        or now.
 
-        The key of the signer of the previous snapshot, KEY_FILE, which the new one replaces, is kept by its
-        fingerprint, see signer_key_file(): from its dated snapshot when a publication interrupted replaced it in
-        `latest`, or the storage lost it. It raises when a key kept is not the one of `previous`, before `latest`
-        changes.
+        The key of the signer of the previous snapshot, which the new one replaces, is kept by its fingerprint: from its
+        dated snapshot when an interrupted publication replaced it, or the storage lost it. Raise when a key kept is not
+        the one of `previous`, before `latest` changes.
         """
         kept: dict[str, str] = {}
         written: dict[str, Path] = {}
@@ -739,11 +700,8 @@ class Uploader:
 
     def _previous(self, latest: str) -> tuple[dict[str, str], SnapshotInputs, bool]:
         """Return the manifest of the latest snapshot `latest` of a cumulative stage, what it was made from, and whether
-        it is complete: otherwise, the manifest of what it was made from, without its own while it changes, or after a
-        publication interrupted then.
-
-        It raises when it, or what it was made from, has a manifest no key trusted signs: its older versions would be
-        lost.
+        it is complete: otherwise, the manifest of what it was made from. Raise when a manifest no trusted key signs:
+        its older versions would be lost.
         """
         inputs = self._read_inputs(latest)
         if manifest := trees.read_manifest(self.storage, latest, trusted=self._trusted):
@@ -766,12 +724,9 @@ class Uploader:
         *,
         stored: dict[str, StoredFile],
     ) -> Callable[[], None]:
-        """Upload the repositories of the snapshot in `src` of the `platforms`, with the keys of their packages, as
-        `name`, and return what makes them the latest ones, see _upload().
-
-        The packages already in the storage, in the latest snapshot or the builds with the keys of the platforms, are
-        copied there, and so are those of `stored`, which are not in `src`, by path in the snapshot, with their paths in
-        the storage and SHA-256.
+        """Upload the repositories of the snapshot in `src` of the `platforms` as `name`, and return what makes them the
+        latest ones, see _upload(). The packages the storage has already, in the latest snapshot or the builds, are
+        copied there, and so are those of `stored`, not in `src`.
         """
         signed = [f"{BUILDS}/{self.signer.key}/{p.arch}/" for p, _ in platforms if not self.dev and self.signer]
         return self._upload(
@@ -787,8 +742,8 @@ class Uploader:
         )
 
     def _built(self, platforms: list[tuple[Project, dict[str, str]]]) -> dict[str, StoredFile]:
-        """Return the packages of the trees of the builds of the `platforms` in the storage, by path in the snapshot,
-        with their paths there and SHA-256: those of the first architecture, for the source packages.
+        """Return the packages of the builds of the `platforms` in the storage, by path in the snapshot, with their
+        paths there and SHA-256: of the first architecture, for the source packages.
         """
         stored: dict[str, StoredFile] = {}
         if not (signer := self.signer) or self.dev:  # of other keys, in the snapshot's stored ones then
@@ -808,10 +763,8 @@ class Uploader:
     def upload_isos(
         self, src: Path, name: str, keys: dict[str, str], *, stored: dict[str, StoredFile] | None = None
     ) -> Callable[[], None]:
-        """Upload the ISOs of the snapshot in `src`, in ISO_DIR, of all the architectures, as `name`, and those of
-        `stored`, copied in the storage, with their checksums, in SHA256SUMS, signed by `signer`, if any, and return
-        what makes them the latest ones, see _upload(): made from the `keys` of the ISOs, by architecture and variant,
-        as iso_inputs(), of those published.
+        """Upload the ISOs of the snapshot in `src` and of `stored` as `name`, with their SHA256SUMS signed by `signer`,
+        if any, and return what makes them the latest ones, see _upload(): made from the `keys` of the ISOs.
         """
         isos = src / ISO_DIR
         isos.mkdir(parents=True, exist_ok=True)
@@ -838,13 +791,13 @@ class Uploader:
         stored: dict[str, StoredFile],
         dirs: list[str] | None = None,
     ) -> Callable[[], None]:
-        """Upload the files of `src` as the snapshot `name` of `kind`, made from the input keys `inputs`, and return
-        what makes it the latest one too, and writes the pages of their directories and of the directories `dirs`: to
-        call once all the kinds published are uploaded, for a failure of any to leave all the latest ones as they were.
+        """Upload the files of `src` as the snapshot `name` of `kind`, and return what makes it the latest one, and
+        writes the pages: to call once all the kinds published are uploaded, so that a failure leaves all the latest
+        ones as they were.
 
-        The files the storage has already, in the latest snapshot, or in `stored`, as path and SHA-256 by file, are
-        copied there, with those of `stored` not in `src`: from the latest snapshot when it has them, which the storage
-        was checked to have, rather than from `stored`, like the builds, which it may have lost.
+        The files the storage has, in the latest snapshot or in `stored`, are copied there: from the latest snapshot
+        when it has them, which the storage was checked to have, rather than from `stored`, like the builds, which it
+        may have lost.
         """
         tree, latest = snapshot_tree(self.project, kind, name), snapshot_tree(self.project, kind, "latest")
         if kind == "repos":
@@ -884,9 +837,9 @@ class Uploader:
         on_line: Callable[[str], None],
         lingering: set[str] | None = None,
     ) -> None:
-        """Write the `files` to `tree`, from their sources, by batches, then its `manifest`, deleting the files
-        of a failed publish of the same name, and of the previous latest snapshot, but the pages, and the `lingering`
-        ones: the metadata of the previous latest snapshot, which a host may read until the next publication.
+        """Write the `files` to `tree` by batches, then its `manifest`, deleting the files of a failed publication of
+        the same name, and of the previous latest snapshot, but the pages and the `lingering` ones: its metadata, which
+        a host may read until the next publication.
         """
         for batch in _batches(sorted(files)):
             remote.transfer(self.storage, {f"{tree}/{f}": files[f] for f in batch}, on_line)
@@ -897,9 +850,8 @@ class Uploader:
 def write_snapshot_files(
     built: list[tuple[Project, dict[str, str]]], dest: Path, storage: Remote, name: str, *, keep: bool
 ) -> None:
-    """Write in the snapshot `dest`, to publish as `name`, its contents, of the platforms `built`, with the keys of
-    their builds, see xcraft contents, and the .repo file of each platform, see _repo_files(). The latest snapshot of
-    the stage has its own, see Uploader._latest_repo_files().
+    """Write the contents of the snapshot `dest` of the platforms `built`, see xcraft contents, and the .repo file of
+    each platform. The latest snapshot has its own, see Uploader._latest_repo_files().
     """
     published = contents.Published(arches={p.arch: contents.contents(p, keys) for p, keys in built})
     (dest / contents.FILE).write_text(published.model_dump_json())

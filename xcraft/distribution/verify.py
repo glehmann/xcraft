@@ -1,17 +1,15 @@
 """Checking that the files xcraft stored are intact, see xcraft verify.
 
-In a remote storage, each file is downloaded and compared with the checksum recorded for it: a source archive, or a
-blob of the copy of the base images, with the SHA-256 in its name, the copies of the upstream packages with their
-metadata, the other files with the signed manifest of their tree, like a build or an ISO. That finds what the storage
-lost or altered, like a block Garage lost when its disk filled up. The published repositories and ISOs are trees too,
-checked on demand: they are mostly copies of the others. In the local caches, the source archives, the ISOs, by their
-image.json, and the builds, by their signed manifests, and their RPMs by their digests.
+In a remote storage, each file is downloaded and compared with its checksum: in its name for the source archives and the
+blobs of the base images, in the metadata for the copies of the upstream packages, and in the signed manifest of its
+tree for the others. That finds what the storage lost or altered, like a block Garage lost when its disk filled up. The
+published trees are checked on demand: they are mostly copies. In the local caches, the source archives, the ISOs and
+the builds are checked.
 
-A broken file of a remote storage is repaired by uploading it again from the local caches, when they have an identical
-copy, which also repairs the copies that share its data, like those of the published snapshots; otherwise its tree is
-deleted, its manifest first, for the next push to upload it again, once a file of it is confirmed lost through S3: not
-for a read which failed, like when the network does, or a node of the storage, unless asked to. In the local caches, it
-is deleted, to be built or downloaded again.
+A broken file of a remote storage is uploaded again from the local caches when they have an identical copy, which
+repairs the copies sharing its data too; otherwise its tree is deleted, its manifest first, for the next push to upload
+it again, once S3 confirms a file of it lost: not for a read that failed, unless asked to. In the local caches, it is
+deleted, to build or download it again.
 """
 
 from __future__ import annotations
@@ -55,12 +53,10 @@ PUBLISHED = ("repos/", "isos/")
 """The published repositories and ISOs of a storage, checked on demand."""
 
 _DEPTHS = {f"{BUILDS}/": 6, f"{ISOS}/": 4, **dict.fromkeys(PUBLISHED, 4)}
-"""The components of the paths of the trees of each prefix, see build_path(), iso_path() and snapshot_tree()."""
+"""The components of the paths of the trees of each prefix."""
 
 _COPIES = {f"{upstream_copy.PREFIX}/": 1, f"{upstream_signed.PREFIX}/": 2}
-"""The components of the directories of the copies of the upstream packages under each prefix: ``<arch>``, or
-``<key>/<arch>`` for those signed.
-"""
+"""The components of the directories of the copies of the upstream packages under each prefix."""
 
 READS = 4
 """The files read back at once: large ones, like the ISOs, whose time is in their transfer."""
@@ -75,7 +71,7 @@ class Problem(NamedTuple):
 
 
 def _read_back(storage: Remote, path: str, read: Callable[[int], None]) -> tuple[str | None, str]:
-    """Return the SHA-256 of `path` in the storage, read back, or None, with why it could not be read, giving `read`
+    """Return the SHA-256 of `path` read back from the storage, or None, with why it could not be read, giving `read`
     the bytes read as they come.
     """
     seen = 0
@@ -97,8 +93,8 @@ def _read_back(storage: Remote, path: str, read: Callable[[int], None]) -> tuple
 
 
 class Plan(NamedTuple):
-    """What to read back of a storage, see plan(): each file expected, with the tree it is in, the directory of its
-    files, and its SHA-256, those its tree has but the storage not, and the trees whose manifests fail already.
+    """What to read back of a storage: each file expected, with its tree, the directory of its files and its SHA-256,
+    the files missing, and the trees whose manifests fail already.
     """
 
     expected: dict[str, tuple[str, str, str]]
@@ -113,8 +109,8 @@ class Plan(NamedTuple):
 
 
 def _copies(files: dict[str, remote.Entry]) -> list[str]:
-    """Return the copies of the upstream packages of `files`, which have metadata rather than a manifest: the
-    directories of their files, with their metadata or without, lost.
+    """Return the copies of the upstream packages of `files`, which have metadata rather than a manifest, with their
+    metadata, or without, lost.
     """
     found = set()
     for f in files:
@@ -125,8 +121,8 @@ def _copies(files: dict[str, remote.Entry]) -> list[str]:
 
 
 def _without_manifest(files: dict[str, remote.Entry], under: list[str], since: dt.datetime) -> list[str]:
-    """Return the builds, ISOs and snapshots of `files` without a manifest, which the storage lost, or their upload,
-    interrupted, did not write: of those whole in the directories `under`, last written before `since`.
+    """Return the trees of `files` without a manifest, which the storage lost, or an interrupted upload did not write:
+    of those whole in the directories `under`, last written before `since`.
     """
     written: dict[str, dt.datetime] = {}
     for f, (_, date) in files.items():
@@ -144,9 +140,8 @@ def _without_manifest(files: dict[str, remote.Entry], under: list[str], since: d
 
 
 def _entries(project: Project, storage: Remote, directory: str) -> dict[str, str]:
-    """Return the packages of the copy `directory`, by SHA-256, with their paths in it, as its metadata says: that they
-    are as copied, which nothing signs, but for the copies signed again, whose metadata are signed by the key they are
-    under, which must be a trusted key of the storage, or the developer's.
+    """Return the packages of the copy `directory`, by SHA-256, with their paths, as its metadata says: signed for the
+    copies signed again, by the key they are under, which the storage must trust.
     """
     prefix, name = directory.rsplit("/", 1)
     signer = None
@@ -173,12 +168,10 @@ def plan(
     now: dt.datetime | None = None,
     on_line: Callable[[str], None] = lambda _: None,
 ) -> Plan:
-    """Return what to read back of `storage`, see Plan: its source archives and its trees, the published repositories
-    and ISOs too with `published`, or those `under` some paths only, whose manifests are read, each given to `on_line`;
-    the trees signed by a trusted key of the storage, see remote.trusting(), or by the developer's key, and the copies
-    of the upstream packages. Those without a manifest, or copies without repomd.xml, are problems, see
-    _without_manifest(), but those written less than a day before `now`, by an upload which may be running. Raise when
-    there is nothing to check under one of them, like inside a tree, without its manifest.
+    """Return what to read back of `storage`: its source archives and trees, with the published ones with `published`,
+    or those `under` some paths only, signed by a trusted key, and the copies of the upstream packages. Those without a
+    manifest are problems, but those written less than a day before `now`, by an upload which may be running. Raise when
+    there is nothing to check under one of them.
     """
     files: dict[str, remote.Entry] = {}
     prefixes = under or [f"{INTERNAL}/", *(PUBLISHED if published else ())]
@@ -243,9 +236,7 @@ def _unshown(_path: str, _size: int) -> Generator[Callable[[int], None]]:
 
 
 def remote_problems(storage: Remote, planned: Plan, shown: Transfer = _unshown) -> list[Problem]:
-    """Return what is broken in `storage`, of what was `planned`: its files downloaded, READS at once, each `shown`
-    while it is, see display.transfers().
-    """
+    """Return what is broken in `storage` of what was `planned`, READS files read back at once."""
 
     def check(path: str) -> str:
         with shown(path, planned.sizes[path]) as read:
@@ -303,9 +294,8 @@ def cache_problems(project: Project) -> list[Problem]:
 
 
 def _cached(project: Project, tree: str, name: str, digest: str) -> Path | None:
-    """Return the file of the caches with the contents of the file `name` of the tree `tree` of a storage, or of the
-    source archives with no tree, of SHA-256 `digest`, if any: the trees of .xcraft/ are under the same paths in the
-    caches, .xcraft/cache/, without their generation, but the compiler caches.
+    """Return the file of the caches with the contents of `name` of the tree `tree`, of SHA-256 `digest`, if any: the
+    trees of .xcraft/ are under the same paths in .xcraft/cache/, without their generation.
     """
     if tree == SOURCES:
         found = project.source_cache / name
@@ -317,9 +307,7 @@ def _cached(project: Project, tree: str, name: str, digest: str) -> Path | None:
 
 
 def _lost(storage: Remote, path: str, digest: str, *, unreadable: bool) -> bool:
-    """Return whether the storage lost `path`, of SHA-256 `digest`, for sure, or fails to give it with `unreadable`, see
-    remote.lost().
-    """
+    """Return whether the storage lost `path` for sure, or fails to give it with `unreadable`, see remote.lost()."""
     try:
         return remote.lost(storage, path, digest, unreadable=unreadable)
     except remote.RemoteError as e:
@@ -328,9 +316,9 @@ def _lost(storage: Remote, path: str, digest: str, *, unreadable: bool) -> bool:
 
 
 def _cumulative(project: Project, storage: Remote, latest: str, files: dict[str, str]) -> bool:
-    """Return whether the latest snapshot `latest`, of `files`, is of a cumulative stage, as the signed inputs of its
-    publication say, whatever the checkout configures: or when they are missing, untrusted, or of other files, like
-    those of a previous publication, the next one interrupted before writing them, not to delete its metadata.
+    """Return whether the latest snapshot `latest` is of a cumulative stage, as the signed inputs of its publication
+    say, whatever the checkout configures, or when they are missing, untrusted or of other files: not to delete its
+    metadata.
     """
     with project.tmp_dir("snapshot-inputs") as work:
         try:
@@ -344,11 +332,10 @@ def _cumulative(project: Project, storage: Remote, latest: str, files: dict[str,
 
 
 def _deletable(project: Project, storage: Remote, path: str, manifest: bytes | None) -> dict[str, str]:
-    """Return the SHA-256 of the files of the latest snapshot, or the copy of upstream packages, `path` that a repair
-    deletes when the storage lost them, by path in the storage, as its signed `manifest`, read again rather than
-    cached, or its metadata, says: none without, while a publication writes it, nor the metadata of the latest snapshot
-    of a cumulative stage, the only ones of its older versions, which the next publication reads, to restore rather
-    than delete.
+    """Return the SHA-256 of the files of the latest snapshot, or the copy of upstream packages, `path`, that a repair
+    deletes when the storage lost them, as its signed `manifest` read again, or its metadata, says: none without, while
+    a publication writes it, nor the metadata of the latest snapshot of a cumulative stage, the only ones of its older
+    versions, to restore rather than delete.
     """
     if path.startswith(PUBLISHED):
         trusted = project.signer or dev_signer(project)
@@ -361,11 +348,9 @@ def _deletable(project: Project, storage: Remote, path: str, manifest: bytes | N
 
 
 def _delete_lost(project: Project, storage: Remote, problem: Problem, *, unreadable: bool) -> bool:
-    """Delete the files of `problem`, of a latest snapshot or a copy of upstream packages, the storage lost, see
-    _deletable(), and return whether they all are: none a publication wrote while they were checked, which deletes the
-    manifest of the latest snapshot before writing them, read again after them. One may still write them between that
-    read and the deletion: Garage has no conditional deletes, and no publication must run meanwhile, see
-    docs/publishing.md.
+    """Delete the files of `problem` the storage lost, and return whether they all are: none a publication wrote while
+    they were checked, by the manifest read again after them. One may still write them between that read and the
+    deletion: Garage has no conditional deletes, so no publication must run meanwhile, see docs/publishing.md.
     """
     manifest = f"{problem.path}/{trees.MANIFEST}"
     text = remote.contents(storage, manifest) if problem.path.startswith(PUBLISHED) else None
@@ -380,13 +365,11 @@ def _delete_lost(project: Project, storage: Remote, problem: Problem, *, unreada
 def repair(
     project: Project, storage: Remote, problems: list[Problem], *, unreadable: bool = False
 ) -> tuple[list[str], list[str]]:
-    """Repair the `problems` of `storage`, see remote_problems(), and return those sent again from the caches, and those
-    removed, the storage having lost them, see remote.lost(): the trees with a trusted manifest, the source archives and
-    the blobs of the copy of the base images; the others, untrusted or published, are left, to remove or publish again,
-    and so are those which only could not be read, but with `unreadable` those the storage fails to give while it
-    answers about them. Of a compiler cache, of a copy of the upstream packages, or of a latest snapshot, only the files
-    lost are, for the next push, or publication, to upload them again, rather than copy those of the storage: not of a
-    dated snapshot, which nothing writes again.
+    """Repair the `problems` of `storage`, and return those sent again from the caches, and those removed, the storage
+    having lost them: the trees with a trusted manifest, the source archives and the blobs of the base images. The
+    others, untrusted or published, are left, and so are those which could not be read, but with `unreadable`. Of a
+    compiler cache, a copy of the upstream packages or a latest snapshot, only the files lost are removed, for the next
+    push or publication to upload them: not of a dated snapshot, which nothing writes again.
     """
     sent: list[str] = []
     removed: list[str] = []
@@ -433,7 +416,7 @@ def repair(
 
 
 def repair_caches(problems: list[Problem]) -> list[str]:
-    """Remove the cached files or directories of the `problems`, see cache_problems(), and return them."""
+    """Remove the cached files or directories of the `problems`, and return them."""
     for problem in problems:
         path = Path(problem.path)
         if path.is_dir():

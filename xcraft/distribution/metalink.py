@@ -1,8 +1,8 @@
-"""The metalinks of the repositories: where dnf finds their repomd.xml, on our server and the mirrors, and its hash.
+"""The metalinks of the repositories: where dnf finds their repomd.xml, on our server and the mirrors.
 
-A metalink lists the URL of the repomd.xml of a repository on each server, with its size, SHA-256 and timestamp, and
-those of the previous ones, its alternates: dnf takes the repository from the first server whose repomd.xml matches
-one of them, skipping the stale or broken mirrors. It is the format of MirrorManager, which dnf reads.
+A metalink lists the URL of the repomd.xml on each server, with its size, SHA-256 and timestamp, and those of the
+previous ones, its alternates: dnf takes the repository from the first server matching one, skipping the stale or broken
+mirrors. It is the format of MirrorManager.
 """
 
 from __future__ import annotations
@@ -29,8 +29,8 @@ def _version(repomd: bytes) -> str:
 
 
 def text(urls: list[str], repomd: bytes, previous: str | None = None) -> str:
-    """Return the metalink of a repository whose repomd.xml is `repomd`, at `urls`, the first ones preferred, with
-    its version in the `previous` metalink, if any, and its alternates, as alternates.
+    """Return the metalink of the repository of `repomd` at `urls`, the first ones preferred, with the version of the
+    `previous` metalink and its alternates as alternates.
     """
     alternates = []
     if previous and (found := re.search(r'<file name="repomd.xml">(.*?)<mm0:alternates>', previous, re.DOTALL)):
