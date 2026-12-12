@@ -171,17 +171,17 @@ def mirrored(project: Project, storage: Remote, dest: Path, trusted: Signer | No
     return changed
 
 
-def checked(project: Project, storage: Remote, dest: Path, trusted: Signer | None, *, repair: bool = True) -> list[str]:
+def checked(project: Project, storage: Remote, dest: Path, trusted: Signer | None) -> list[str]:
     """Return the problems of the copy of the latest snapshots of the stage in `dest`: its untrusted manifests, its
-    files missing or damaged, downloaded again unless not `repair`, and those the manifests do not have.
+    files missing or damaged, downloaded again, and those the manifests do not have.
     """
     if not any((dest / snapshot_tree(project, kind, "latest")).is_symlink() for kind in KINDS):
         return [f"no copy of the latest snapshots of the stage in {dest}"]
     with _locked(dest):
-        return _checked(project, storage, dest, trusted, repair=repair)
+        return _checked(project, storage, dest, trusted)
 
 
-def _checked(project: Project, storage: Remote, dest: Path, trusted: Signer | None, *, repair: bool) -> list[str]:
+def _checked(project: Project, storage: Remote, dest: Path, trusted: Signer | None) -> list[str]:
     problems: list[str] = []
     for kind in KINDS:
         tree = snapshot_tree(project, kind, "latest")
@@ -195,8 +195,6 @@ def _checked(project: Project, storage: Remote, dest: Path, trusted: Signer | No
             if (version / f).is_file() and sha256_of(version / f) == digest:
                 continue
             problems.append(f"{tree}/{f}: {'damaged' if (version / f).exists() else 'missing'}")
-            if not repair:
-                continue
             # a file of its own, not of the hard links of the other versions, downloaded out of the copy, like a new one
             part = version.with_name(f"{version.name}.part") / f
             try:

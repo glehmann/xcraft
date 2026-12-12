@@ -223,7 +223,7 @@ def page_log(lines: Iterable[str]) -> None:
             out.print(_colorize(line))
 
 
-def follow_log(path: Path, offset: int, running: Callable[[], bool], interval: float = 0.3) -> Iterator[str]:
+def follow_log(path: Path, offset: int, running: Callable[[], bool]) -> Iterator[str]:
     """Yield the lines of `path` from `offset` as they are added, until `running()` is false and nothing is added."""
     pending = b""
     while True:
@@ -236,7 +236,7 @@ def follow_log(path: Path, offset: int, running: Callable[[], bool], interval: f
                 if pending:  # without an end of line
                     yield pending.decode(errors="replace")
                 return
-            time.sleep(interval)
+            time.sleep(0.3)
             continue
         with path.open("rb") as f:
             f.seek(offset)
