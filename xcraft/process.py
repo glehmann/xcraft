@@ -1,7 +1,5 @@
-"""Running commands and downloading files, logged at debug level, to follow what xcraft does: xcraft --debug shows
-them; and the hashes, tails and changes of files and sets, which the commands need without the terminal.
-
-The operations on the remote storage are logged there too, in xcraft.storage.remote.
+"""Running commands and downloading files, logged at debug level, which xcraft --debug shows, and the hashes, tails and
+changes of files and sets.
 """
 
 from __future__ import annotations
@@ -26,8 +24,7 @@ log = logging.getLogger("xcraft")
 @contextmanager
 def thread_pool(workers: int) -> Generator[ThreadPoolExecutor]:
     """Return a pool of `workers` threads, which waits for its tasks at the end, an error included, but on Ctrl-C: the
-    tasks not started are cancelled, and those running left to the end of the process, which xcraft's main() does not
-    wait for.
+    tasks not started are cancelled, and those running left to the end of the process.
     """
     pool = ThreadPoolExecutor(workers)
     try:
@@ -102,8 +99,8 @@ def code_hash(root: Path) -> str:
 
 
 TIMEOUT = 60
-"""The seconds a request waits to connect, or for more data, like those of botocore: a server stalled fails it, rather
-than blocking the command, or its fallback to another server."""
+"""The seconds a request waits to connect, or for more data: a stalled server fails it rather than block the command, or
+its fallback to another server."""
 
 _BLOCK = 1 << 16
 
@@ -114,8 +111,8 @@ def download(
     report: Callable[[int, int, int], None] | None = None,
     headers: dict[str, str] | None = None,
 ) -> None:
-    """Download `url` to `dest`, with the request `headers`, giving the progress to `report`, like urlretrieve, and
-    raise OSError when it fails, like when the server closes the connection too soon, or stalls, see TIMEOUT.
+    """Download `url` to `dest` with the request `headers`, giving the progress to `report`, like urlretrieve, or raise
+    OSError, like when the server closes the connection too soon, or stalls.
     """
     log.debug("downloading %s to %s", url, dest)
     request = urllib.request.Request(url, headers=headers or {})  # noqa: S310, a URL of the specs or of xcraft.toml

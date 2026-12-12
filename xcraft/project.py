@@ -29,7 +29,6 @@ if TYPE_CHECKING:
 
 
 def _sync(directory: Path) -> None:
-    """Write the entries of `directory` to its disk."""
     fd = os.open(directory, os.O_RDONLY)
     try:
         os.fsync(fd)
@@ -69,15 +68,15 @@ class Repo(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     baseurl: str
-    """URL of the repository, where ``{arch}`` is the RPM architecture."""
+    """URL of the repository, where {arch} is the RPM architecture."""
     gpgkey: str | None = None
     """URL of the key signing its packages: several, separated by spaces."""
     gpgcheck: bool = True
-    """Whether its packages are checked against the keys of `gpgkey`, which it then needs: not for a repository of
-    unsigned packages, whose pins the lock lists in unsigned."""
+    """Whether its packages are checked against the keys of `gpgkey`: not for a repository of unsigned packages, whose
+    pins the lock lists in unsigned."""
     fingerprints: list[str] = []
-    """The fingerprints of the keys the URLs of `gpgkey` but those of files, of the image, must give, which could give
-    any other key otherwise."""
+    """The fingerprints of the keys the URLs of `gpgkey` must give, but those of the files of the image: a URL could
+    give any other key otherwise."""
     includepkgs: list[str] = []
     """The only packages taken from the repository, when given."""
     source_baseurl: str = ""
@@ -110,20 +109,17 @@ _HOST: dict[str, Platform] = {"x86_64": "linux/amd64", "aarch64": "linux/arm64"}
 
 StorageName = str
 """The name of a remote storage, [remote.<name>] of xcraft.toml: main, dev and private, which the builds are fetched
-from, private on the embargo branches only, or any other, like release, only written by the commands, see
-Config.remote."""
+from, private on the embargo branches only, or any other, only written, see Config.remote."""
 
 
 INTERNAL = ".xcraft"
-"""The directory of the remote storage with what xcraft keeps for itself: the source archives, the builds, the
-signed builds, the compiler caches, the keys and the ISOs, apart from the published repositories and ISOs."""
+"""The directory of the remote storage with what xcraft keeps for itself, apart from the published repositories and
+ISOs."""
 
 
 class Remote(BaseModel):
-    """The shared storage of the source archives and the builds: public reads, authenticated S3 writes.
-
-    The S3 credentials come from the AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY environment variables, or else from
-    the desktop keyring, by S3 endpoint (see xcraft login).
+    """The shared storage of the source archives and the builds: public reads, authenticated S3 writes, with the
+    credentials of AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or else of the keyring, see xcraft login.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -133,15 +129,15 @@ class Remote(BaseModel):
     s3_endpoint: str = ""
     """S3 API, for the writes."""
     credentials: str = ""
-    """The name of its S3 credentials in the keyring, see xcraft login: the remotes with the same name share them, like
-    the buckets a developer's key reaches, on any endpoint. Its s3_endpoint, without one."""
+    """The name of its S3 credentials in the keyring, see xcraft login: the remotes with the same name share them. Its
+    s3_endpoint, without one."""
     bucket: str = ""
     region: str = "garage"
     trusted_keys: list[str] = Field(default=[], validation_alias=AliasChoices("trusted_keys", "build_keys"))
-    """Trusted fingerprints for verifying remote trees, including older release keys. Order does not matter. Named
-    build_keys before, which xcraft.toml may still have."""
+    """Trusted fingerprints for verifying remote trees, including older release keys, in any order. Named build_keys
+    before, which xcraft.toml may still have."""
     private: bool = Field(default=False, exclude=True)
-    """Whether it is the private one, read through S3, with credentials: set by xcraft, for remote.private."""
+    """Whether it is the private one, read through S3, with credentials: set by xcraft."""
 
     @property
     def credentials_name(self) -> str:
@@ -151,12 +147,12 @@ class Remote(BaseModel):
     @field_validator("trusted_keys")
     @classmethod
     def fingerprints(cls, keys: list[str]) -> list[str]:
-        """Check they are fingerprints, and put them in uppercase, like gpg gives them in its status."""
+        """Check they are fingerprints, and put them in uppercase, like gpg's status."""
         return [fingerprint(key) for key in keys]
 
 
 def fingerprint(key: str) -> str:
-    """Return the fingerprint `key`, of 40 hexadecimal digits, in uppercase, like the storage has the public keys."""
+    """Return the fingerprint `key`, of 40 hexadecimal digits, in uppercase, like the storage has the keys."""
     if not re.fullmatch(r"[0-9A-Fa-f]{40}", key):
         msg = f"not the fingerprint of a key, of 40 hexadecimal digits: {key}"
         raise ValueError(msg)
@@ -198,13 +194,13 @@ class Stage(BaseModel):
     retention: Retention | None = None
     """The older versions its latest snapshot keeps, which makes it cumulative; exact without it."""
     mirrors: list[str] = []
-    """The URLs of the mirrors of its latest snapshot, which have the paths of the storage below them, listed by the
-    metalinks of its repositories with our server."""
+    """The URLs of the mirrors of its latest snapshot, with the paths of the storage below them, which the metalinks
+    list before our server."""
     snapshot_days: PositiveInt | None = None
     """How long its dated snapshots are kept, but the latest one; for the life of the release without it."""
     withdrawals: bool = True
-    """Whether a publication may withdraw packages of its latest snapshot, by lower versions, or by other builds of
-    theirs: refused otherwise, unless asked, for a stage the hosts must always upgrade in, like the release."""
+    """Whether a publication may withdraw packages of its latest snapshot, by lower versions or other builds: refused
+    otherwise, unless asked, for a stage the hosts must always upgrade in, like the release."""
 
 
 class Publish(BaseModel):
@@ -213,8 +209,8 @@ class Publish(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(default="xcraft", pattern=r"^[A-Za-z0-9][A-Za-z0-9_.+-]*$")
-    """Name of the distribution, like xcp-ng, which the .repo files of the snapshots and their repositories are named
-    after: <name>-<stage>-<arch>.repo, with the repository <name>-<stage>-<snapshot>, or <name>-<stage>-latest."""
+    """Name of the distribution, like xcp-ng, after which the .repo files and repositories of the snapshots are named:
+    <name>-<stage>-<arch>.repo, with the repository <name>-<stage>-<snapshot> or -latest."""
     release: str = ""
     """Name of the release, in the paths of its repositories: needed to publish."""
     stage: str = Field(default_factory=getpass.getuser, pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
@@ -241,7 +237,7 @@ class Import(BaseModel):
     srpm_branch: str = "srpm"
     """The branch of import/<pkg>/ getting the commits of the source RPMs, like XS-9.0."""
     removed: list[str] = []
-    """Files removed from the source RPMs for legal reasons, each replaced by <file>.deleted-by-XCP-ng.txt saying so."""
+    """Files removed from the source RPMs for legal reasons, each replaced by <file>.deleted-by-XCP-ng.txt."""
 
 
 class Iso(BaseModel):
@@ -256,8 +252,8 @@ class Iso(BaseModel):
     volid: str | None = Field(default=None, pattern=r"^[A-Z0-9_.-]{1,32}$")
     """Volume id of the ISOs: the name and version, in capitals, with underscores, by default."""
     installer: list[str] = []
-    """Packages of the installer's root filesystem, install.img: they are published too. The ISO needs the name and
-    version, and the hook of the project, iso/hook: see xcraft/buildenv/scripts/iso.py."""
+    """Packages of the installer's root filesystem, install.img, published too. The ISO needs the name and version, and
+    the hook of the project, iso/hook."""
     packages: list[str] = []
     """Packages of the repository of the ISO, with what they need, unless --netinstall."""
     unattended: str = ""
@@ -265,7 +261,7 @@ class Iso(BaseModel):
     installer, with the changes of --answer: it does not change the ISO."""
     fast: list[str] = []
     """Changes of the answer file of xcraft boot --unattended --fast, like those of --answer, which make the
-    installation faster, at the cost of what tests do not need, like the checks of the signatures."""
+    installation faster, at the cost of what tests do not need."""
 
     @model_validator(mode="after")
     def _named(self) -> Iso:
@@ -276,7 +272,7 @@ class Iso(BaseModel):
 
     @property
     def default_volid(self) -> str:
-        """The volume id of the ISOs, but the one of -V: the name and version, in capitals, with underscores."""
+        """The volume id of the ISOs but the one of -V: the name and version, in capitals, with underscores."""
         return self.volid or re.sub(r"[^A-Z0-9]+", "_", f"{self.name}_{self.version}".upper())[:32]
 
 
@@ -296,15 +292,14 @@ class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     base_image: str = Field(pattern=r"@sha256:[0-9a-f]{64}$")
-    """Image the build environment is made from, pinned by its digest, which the build keys cover rather than its
-    content."""
+    """Image the build environment is made from, pinned by its digest, which the build keys cover."""
     platforms: list[Platform] = Field(min_length=1)
     """Platforms of the builds: xcraft works on one at a time, see Project.find()."""
     repos: dict[str, Repo]
     """The only repositories of the build environment, with the local builds."""
     macro_files: list[str] = []
     """Files of RPM macros of the build environment, by path in the project, like those a package of the project
-    installs, for the builds made without xcraft: before `macros`, which override them."""
+    installs: before `macros`, which override them."""
     macros: dict[str, str | Literal[False]] = {}
     """RPM macros of the build environment: false undefines one of rpm's configuration, which a macro file cannot."""
     packages: list[str] = []
@@ -319,20 +314,17 @@ class Config(BaseModel):
     main_branch: str = "master"
     """The git branch CI makes the final builds of, which the build IDs of the packages are numbered against."""
     maintenance_branches: list[str] = ["maint/*"]
-    """The git branches of the maintenance of releases, as patterns of git for-each-ref, like embargo/* too: their
-    builds are final ones too, numbered +b<n>.<m> after the release's +b<n>, below the main branch's next one, see
-    docs/embargo-design.md. A single pattern can be given as a string."""
+    """The git branches of the maintenance of releases, as patterns of git for-each-ref, or a single pattern: their
+    builds are final ones, numbered +b<n>.<m> after the release's, see docs/embargo-design.md."""
 
     preview_branches: list[str] = ["preview/*"]
-    """The git branches of the previews, as patterns of git for-each-ref: their builds are final ones too, of the
-    packages they change, numbered +b<n>.0.<name>.<c> after the release's +b<n>, <name> being the last part of the name
-    of the branch, like qcow2 for preview/qcow2, see docs/preview-design.md. A single pattern can be given as a
-    string."""
+    """The git branches of the previews, as patterns of git for-each-ref, or a single pattern: their builds are final
+    ones, numbered +b<n>.0.<name>.<c>, <name> being the last part of the name of the branch, see docs/preview-design.md.
+    """
 
     embargo_branches: list[str] = []
-    """The maintenance branches of fixes under embargo, as patterns of maintenance_branches, like embargo/*: on them,
-    and with their commits, the builds go to the private remote storage only, see remote.private and
-    branches.embargoed()."""
+    """The maintenance branches of fixes under embargo, as patterns, like embargo/*: on them, and in the checkouts with
+    their commits, the builds go to the private remote storage only, see branches.embargoed()."""
 
     @field_validator("maintenance_branches", "preview_branches", "embargo_branches", mode="before")
     @classmethod
@@ -341,11 +333,9 @@ class Config(BaseModel):
 
     import_: Import = Field(default=Import(), alias="import")
     remote: dict[StorageName, Remote] = {}
-    """The remote storages, by name: the independent main and developer buckets, each with its own public URL and S3
-    settings, and the private one, of the embargo branches, read through S3, with credentials, without url: used on
-    them only, where the commands write to no other bucket, but the copies of xcraft push --from private. Any other,
-    like release, is only written, never read for the builds: by publish and push isos, with --to, like a bucket of
-    releases, whose builds and upstream packages are those of the main bucket, signed again by its key."""
+    """The remote storages, by name: the main and developer buckets, each with its public URL and S3 settings, and the
+    private one of the embargo branches, without url, used on them only. Any other, like release, is only written, by
+    publish and push isos with --to, never read for the builds."""
 
     @field_validator("remote")
     @classmethod
@@ -359,7 +349,7 @@ class Config(BaseModel):
     """Link to the logo image of the project, shown at the top of the pages of the remote storage."""
     publish: Publish = Field(default_factory=Publish)
     ccache_size: dict[str, str] = {}
-    """The maximum size of the compiler cache of packages, by name, like 20G: ccache's default, 5G, for the others."""
+    """The maximum size of the compiler cache of packages, by name, like 20G: 5G for the others."""
     same_version: list[list[str]] = []
     """Groups of packages with the same version, like kernel and kernel-headers: bump --version updates them all."""
     iso: Iso = Iso()
@@ -402,30 +392,29 @@ class Project:
     frozen: bool = False
     """Whether the lock cannot change, with --locked."""
     readonly: bool = False
-    """Whether the command only reads the project, like xcraft status: the locks it updates are changed in memory only,
-    see write(), and it never holds the project exclusively, which another command may do meanwhile."""
+    """Whether the command only reads the project, like xcraft status: the locks it updates change in memory only, and
+    it never holds the project exclusively."""
     written: dict[Path, str] = field(default_factory=dict, repr=False, compare=False)
-    """The files changed in memory when `readonly`, by path: shared by the project on all its platforms."""
+    """The files changed in memory when `readonly`, by path, shared by the project on all its platforms."""
     conflicted: set[str] = field(default_factory=set, repr=False, compare=False)
-    """The packages of the merge conflicts of xcraft.builds, which xcraft.buildenv.buildlock.drop_gone() dropped from
-    it, for the next update of the build IDs to number them again: shared by the project on all its platforms."""
+    """The packages of the merge conflicts of xcraft.builds, which drop_gone() dropped, for the next update of the build
+    IDs to number them again."""
     signer: Signer | None = None
     """The key signing the builds of the command, see xcraft.signing.build_signer()."""
     waits: dict[str, list[str]] = field(default_factory=dict, repr=False, compare=False)
-    """The capabilities each binary package misses, which only packages of ours without builds provide, as what rpm
-    generated for it waits for them, see xcraft.builds.checks.record_rpm_deps(): dependencies for the plan only, see
-    planned_deps."""
+    """The capabilities each binary package misses that only packages of ours without builds provide: dependencies for
+    the plan only, see planned_deps."""
     specs: dict[str, dict[str, Package]] = field(default_factory=dict, repr=False, compare=False)
-    """The packages parsed for each platform, by platform: shared by the project on all its platforms, see
-    all_platforms() and on_host(), so that a command parses them once by platform."""
+    """The packages parsed for each platform, shared by the project on all its platforms, so that a command parses them
+    once by platform."""
 
     @classmethod
     def find(cls, arch: str | None = None, *, use: bool = True) -> Project:
         """Find $XCRAFT_PROJECT, or search upward from the current directory, then the xcraft executable.
 
-        It works on the platform of the RPM architecture `arch`, $XCRAFT_ARCH, or the host's, like x86_64 for
-        x86_64_v2, or else on the first one of the configuration. This process uses it, see use(), unless not `use`,
-        for the commands reading only the logs, like xcraft log -f, during xcraft clean.
+        It works on the platform of `arch`, $XCRAFT_ARCH, or the host's, or else the first one of the configuration.
+        This process uses it unless not `use`, for the commands only reading the logs, like xcraft log -f during xcraft
+        clean.
         """
         # resolved: the containers mount it, and links are resolved against it
         candidates = (
@@ -445,9 +434,7 @@ class Project:
 
     @classmethod
     def at(cls, root: Path, arch: str | None = None) -> Project:
-        """Return the project of the directory `root`, on the platform of the RPM architecture `arch`, $XCRAFT_ARCH, or
-        the host's, or else on the first one of the configuration: see find().
-        """
+        """Return the project of `root`, on the platform of `arch`, see find()."""
         with (root / "xcraft.toml").open("rb") as f:
             config = Config.model_validate(tomllib.load(f))
         platforms: dict[str, Platform] = {ARCHES[p]: p for p in config.platforms}
@@ -470,7 +457,7 @@ class Project:
 
     @property
     def first(self) -> str:
-        """The RPM architecture of the first platform of the configuration, whose findings are shared in the lock."""
+        """The RPM architecture of the first platform of the configuration, whose findings the lock shares."""
         return ARCHES[self.config.platforms[0]]
 
     def all_platforms(self) -> list[Project]:
@@ -493,7 +480,7 @@ class Project:
 
     @cached_property
     def package_dirs(self) -> dict[str, Path]:
-        """The directory of each package, by name, but the hidden ones, like those of the imports in progress."""
+        """The directory of each package, by name, but the hidden ones, like those of imports in progress."""
         dirs: dict[str, Path] = {}
         for path in sorted(p for repo in self.config.repositories for p in (self.root / repo).glob("[!.]*/")):
             if path.name in dirs:
@@ -532,9 +519,7 @@ class Project:
 
     @cached_property
     def packages(self) -> dict[str, Package]:
-        """The packages, by name, from their specs, with what their builds found in the lock of the builds: the
-        requirements and capabilities rpm generated for their binary packages, and their dynamic BuildRequires.
-        """
+        """The packages, by name, with what their builds found in the lock of the builds."""
         from xcraft.buildenv.buildlock import load_builds, locked_packages  # noqa: PLC0415
 
         return locked_packages(self.parsed, load_builds(self), self.arch)
@@ -542,7 +527,7 @@ class Project:
     @cached_property
     def spec_deps(self) -> dict[str, set[str]]:
         """The build dependencies of each package from the specs and the root of the image, which the build roots are
-        resolved with: not those of the packages of ours replacing upstream ones of the build roots, see deps.
+        resolved with: not the packages of ours replacing upstream ones of the build roots.
         """
         from xcraft.buildenv.graph import build_deps  # noqa: PLC0415, which needs the project
         from xcraft.buildenv.resolution import resolve_image  # noqa: PLC0415
@@ -551,8 +536,8 @@ class Project:
 
     @cached_property
     def deps(self) -> dict[str, set[str]]:
-        """The build dependencies of each package: the packages to build before it, those of spec_deps and the packages
-        of ours its build root gets rather than the upstream ones of the lock, like kernel-headers with gcc.
+        """The build dependencies of each package: those of spec_deps and the packages of ours its build root gets
+        rather than the upstream ones, like kernel-headers with gcc.
         """
         from xcraft.buildenv.graph import build_deps  # noqa: PLC0415, which needs the project
         from xcraft.buildenv.lock import cached_lock  # noqa: PLC0415
@@ -562,8 +547,8 @@ class Project:
 
     @cached_property
     def planned_deps(self) -> dict[str, set[str]]:
-        """The build dependencies of each package, see deps, with the packages of ours their builds wait for, see
-        waits: those to build first, which the keys do not depend on.
+        """The build dependencies of each package, with the packages of ours their builds wait for: to build first,
+        though the keys do not depend on them.
         """
         from xcraft.buildenv.graph import waited_deps  # noqa: PLC0415, which needs the project
 
@@ -580,9 +565,8 @@ class Project:
 
     @contextmanager
     def tmp_dir(self, name: str) -> Generator[Path]:
-        """Return a new temporary directory in .xcraft/tmp/, for `name` in this thread, see own_id().
-
-        Removed on success, but kept on errors, to debug them.
+        """Return a new temporary directory in .xcraft/tmp/ for `name` in this thread, removed on success, but kept on
+        errors, to debug them.
         """
         tmp = self.state / "tmp" / f"{name}-{own_id()}"
         shutil.rmtree(tmp, ignore_errors=True)
@@ -591,8 +575,8 @@ class Project:
         shutil.rmtree(tmp)
 
     def use(self) -> None:
-        """Use the project, along with the other commands, until this process exits, as they do, see Project.find():
-        xcraft clean, which removes what they may read, runs without another command, see sole_use().
+        """Use the project along with the other commands until this process exits: xcraft clean, which removes what they
+        may read, runs without another command, see sole_use().
         """
         if self.root in _users:
             return
@@ -637,10 +621,8 @@ class Project:
 
     @contextmanager
     def exclusive(self) -> Generator[None]:
-        """Hold the project exclusively, for the commands changing its packages or what xcraft generates.
-
-        It can be held again while held, also through the project on another platform. Not when `readonly`: it
-        changes nothing.
+        """Hold the project exclusively, for the commands changing its packages or what xcraft generates, again while
+        held, also through the project on another platform. Not when `readonly`.
         """
         if self.root in _held or self.readonly:
             yield

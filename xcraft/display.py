@@ -34,9 +34,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 COMMAND = "cyan"
-"""The style of the xcraft commands in the output, which the messages tell to run, see known_commands()."""
+"""The style of the xcraft commands in the output, which the messages tell to run."""
 HINT = "bold green"
-"""The style of the prefix of the hints, see hint()."""
 
 
 class _Commands(Highlighter):
@@ -59,26 +58,26 @@ def known_commands(names: Iterable[str]) -> None:
 
 
 def hint(before: str, command: str = "", after: str = "") -> None:
-    """Print a hint of what to do next, `before`, then a command to run, `command`, whole in the style of the commands,
-    with its arguments, then `after`, on stderr with the other messages, apart from the results.
+    """Print a hint of what to do next among the messages: `before`, the `command` to run, in the style of the commands,
+    then `after`.
     """
     messages.print(Text.assemble(("hint: ", HINT), before, (command, COMMAND), after))
 
 
 def warn(text: str) -> None:
-    """Print the warning `text`, of rich markup, after `warning:` in yellow, on stderr, apart from the results."""
+    """Print the warning `text`, of rich markup, after warning: in yellow, among the messages."""
     messages.print(f"[yellow]warning:[/] {text}")
 
 
 # no wrapping, for logs and pipes; the progress and the pager on a terminal only, even when FORCE_COLOR makes the
 # output of CI coloured, like a terminal's: its logs would have each frame of the progress, with cursor movements
 console = Console(highlighter=_commands, soft_wrap=True, force_interactive=None if sys.stdout.isatty() else False)
-"""The results of the commands, on stdout, for others to read too, like JSON, Markdown or the tables: see messages."""
+"""The results of the commands, on stdout, for others to read too, like JSON, Markdown or the tables."""
 
 
 class _Messages(Console):
     """The messages' console, one column narrower than the terminal: some terminals wrap a line of the full width,
-    leaving the progress of the activities behind it, and clearing only the line it started.
+    leaving the progress of the activities behind it.
     """
 
     @property
@@ -94,8 +93,7 @@ class _Messages(Console):
 messages = _Messages(
     stderr=True, highlighter=_commands, soft_wrap=True, force_interactive=None if sys.stderr.isatty() else False
 )
-"""The messages, on stderr: the progress of the activities, the logs of --debug, and the errors, apart from the
-results, on stdout."""
+"""The messages, on stderr: the progress of the activities, the logs of --debug, and the errors."""
 
 
 def print_wide(table: Table) -> None:
@@ -109,9 +107,7 @@ def print_wide(table: Table) -> None:
 
 
 def changed_version(old: str, new: str) -> tuple[Text, Text]:
-    """Return the versions `old` and `new`, with the numbers and words that differ between them highlighted, in their
-    versions, then in their releases.
-    """
+    """Return the versions `old` and `new`, with what differs between them highlighted."""
     texts = Text(), Text()
     for parts in zip(old.partition("-"), new.partition("-"), strict=True):
         for words in zip_longest(*(re.findall(r"\d+|[^\W\d_]+|.", part) for part in parts), fillvalue=""):
@@ -164,8 +160,8 @@ _TAG_STYLES = ["cyan", "magenta", "green", "blue", "bright_cyan", "bright_magent
 
 
 def _tagged_line(tag: str, width: int, line: str | Text) -> Text:
-    """Return a line of build log after `tag`, padded to `width`, colored as xcraft log colors it, or `line` already
-    colored: the style of the tag only, the name and its bar. Without `tag`, the line alone.
+    """Return a line of build log after `tag`, padded to `width`, colored as xcraft log colors it, unless `line` is
+    colored already.
     """
     text = line if isinstance(line, Text) else _colorize(line)
     style = _TAG_STYLES[sum(tag.encode()) % len(_TAG_STYLES)]
@@ -173,26 +169,22 @@ def _tagged_line(tag: str, width: int, line: str | Text) -> Text:
 
 
 def print_log_lines(lines: Iterable[str | Text], tag: str = "", width: int = 0) -> None:
-    """Print lines of build log with colors, after `tag`, if any, see tagged(), at once: not mixed with those of other
-    builds running meanwhile; among the messages, like the end of the log of a failed build, not to pipe.
+    """Print lines of build log with colors, after `tag`, at once, not to mix them with those of other builds, among the
+    messages.
     """
     messages.print(Text("\n").join(_tagged_line(tag, width, line) for line in lines))
 
 
 def tagged(tag: str, width: int, out: Console = messages) -> Callable[[str], None]:
-    """Return a function printing lines of build log after `tag`, padded to `width`, like docker compose: those of a
-    build running with others, or of the findings of rpmlint, among the messages, or `out`, like the results for whole
-    logs. Without `tag`, the lines alone.
+    """Return a function printing lines of build log after `tag`, padded to `width`, like docker compose, among the
+    messages, or on `out`.
     """
     return lambda line: out.print(_tagged_line(tag, width, line))
 
 
 def diagnostics(on_line: Callable[[str], None]) -> Callable[[str], None]:
-    """Return a function giving to `on_line` the errors and warnings among the lines of build log it gets.
-
-    Those are the lines with ``error:`` or ``FAILED``, those of rpm's warnings, starting
-    with ``warning:``, and the indented ones under the ``RPM build errors:`` and ``RPM
-    build warnings:`` of rpmbuild.
+    """Return a function giving to `on_line` the errors and warnings among the lines of build log it gets: the lines
+    with error: or FAILED, rpm's warnings, and those under the RPM build errors: and RPM build warnings: of rpmbuild.
     """
     under_rpmbuild = False
 
@@ -212,9 +204,8 @@ def diagnostics(on_line: Callable[[str], None]) -> Callable[[str], None]:
 
 
 def page_log(lines: Iterable[str]) -> None:
-    """Show log lines with colors, through ``$PAGER`` (``less`` by default) when on a terminal and available.
-
-    The lines are sent to the pager as they come, and not read anymore once it is quit.
+    """Show log lines with colors, through $PAGER, less by default, on a terminal: sent as they come, and not read
+    anymore once it is quit.
     """
     pager = shlex.split(os.environ.get("PAGER", "less"))
     if not console.is_interactive or not pager or not shutil.which(pager[0]):
@@ -233,9 +224,7 @@ def page_log(lines: Iterable[str]) -> None:
 
 
 def follow_log(path: Path, offset: int, running: Callable[[], bool], interval: float = 0.3) -> Iterator[str]:
-    """Yield the lines of `path` from the `offset` on, as they are added, until `running()` is false and nothing is
-    added anymore.
-    """
+    """Yield the lines of `path` from `offset` as they are added, until `running()` is false and nothing is added."""
     pending = b""
     while True:
         alive = running()  # before the size: what it adds last is read
@@ -263,8 +252,8 @@ def running_step(lines: list[str]) -> str | None:
 
 
 def in_step(lines: Iterable[str], step: str, running: str | None) -> Iterator[str]:
-    """Yield those of the `lines` of a log, as they come, of the rpmbuild step `step`, or of all of them for the last
-    one, the step `running` before them.
+    """Yield the `lines` of a log of the rpmbuild step `step`, or of all of them for the last one, the step `running`
+    before them.
     """
     for line in lines:
         if m := _STEP_RE.match(line):
@@ -279,9 +268,8 @@ def log_steps(lines: list[str]) -> list[str]:
 
 
 def log_step(lines: list[str], step: str = "last") -> list[str]:
-    """Return the lines of an rpmbuild step (``prep``, ``build``...), the last one by default.
-
-    Lines before the first step are returned when the log has no step at all.
+    """Return the lines of an rpmbuild step, like prep or build, the last one by default, or all of them without
+    steps.
     """
     starts = [(i, m.group(1)) for i, line in enumerate(lines) if (m := _STEP_RE.match(line))]
     if not starts:
@@ -306,8 +294,6 @@ def duration(seconds: float) -> str:
 
 
 class _Elapsed(ProgressColumn):
-    """The elapsed time, like the estimates of the durations."""
-
     def render(self, task: Task) -> Text:
         return Text(duration(task.elapsed or 0), style="progress.elapsed")
 
@@ -315,7 +301,7 @@ class _Elapsed(ProgressColumn):
 @contextlib.contextmanager
 def _still(what: str, shown: Callable[[str], None] | None = None) -> Generator[Callable[[str], None]]:
     """Print every minute that `what` is still running, with the elapsed time and the last line given to the returned
-    function, among the messages, or given to `shown`, like the lines of a build after the name of its package.
+    function, among the messages, or to `shown`.
     """
     started, last, done = time.monotonic(), "", threading.Event()
 
@@ -350,7 +336,7 @@ def activity(
     announced: bool = True,
     shown: Callable[[str], None] | None = None,
 ) -> Generator[Callable[[str], None]]:
-    """Show `description` with the elapsed time, and the last line given to the returned function, see _shown(), and
+    """Show `description` with the elapsed time and the last line given to the returned function, see _shown(), and
     record how long it took, see xcraft.timings.
     """
     started, package = time.monotonic(), _package.get()
@@ -373,11 +359,10 @@ def _shown(
 ) -> Generator[Callable[[str], None]]:
     """Show `description` with the elapsed time, and the last line given to the returned function.
 
-    With an `expected` duration in seconds, the board of the builds shows the elapsed time over it, see board(). In
-    CI, it shows `description`, unless not `announced`, then every minute that it is still running, as `still` or
-    `description`, with the elapsed time and the last line, even when no line came, given to `shown` if any. With
-    `log`, other non-interactive output shows the phase and progress at most every 30 seconds. The activities of a
-    package show after its name, see for_package().
+    With an `expected` duration, the board of the builds shows the elapsed time over it. In CI, it shows `description`,
+    unless not `announced`, then every minute that it is still running, as `still`. With `log`, other non-interactive
+    output shows the progress at most every 30 seconds. The activities of a package show after its name, see
+    for_package().
     """
     if _board:
         with _board.line(description, expected) as on_line:
@@ -438,10 +423,9 @@ class _Line:
 
 @dataclass
 class Board:
-    """The progress of activities running at the same time, like the builds, on a terminal, like cargo-nextest's: a
-    main line, with the `title`, the elapsed time, a bar of the `done` part of the `total` expected duration, the
-    `summary` and the time left, from `left`, or by `jobs` at once, then a line for each running activity, with its
-    elapsed time over its expected one, its step, and the last line it gave. See board().
+    """The progress of activities running at the same time, like the builds, on a terminal, like cargo-nextest's: a main
+    line with the `title`, the elapsed time, a bar of the `done` part of the `total`, the `summary` and the time left,
+    then a line for each running activity.
     """
 
     title: str
@@ -458,8 +442,8 @@ class Board:
 
     @contextlib.contextmanager
     def line(self, description: str, expected: float | None = None) -> Generator[Callable[[str], None]]:
-        """Show a line for `description`, as long as it runs, expected to last `expected` seconds, with the step and
-        the last line given to the returned function: the steps of rpmbuild, like %build.
+        """Show a line for `description` as long as it runs, expected to last `expected` seconds, with the step and the
+        last line given to the returned function.
         """
         entry = _Line(description, expected)
         with self.lock:
@@ -521,13 +505,13 @@ class Board:
 
 
 _package: contextvars.ContextVar[tuple[str, int] | None] = contextvars.ContextVar("package", default=None)
-"""The package the activities are for meanwhile, if any, with the width of the names of the packages: for_package()."""
+"""The package the activities are for meanwhile, if any, with the width of the names of the packages."""
 
 
 @contextlib.contextmanager
 def for_package(name: str, width: int) -> Generator[None]:
-    """Show the activities meanwhile as those of the package `name`, in CI: after its name, padded to `width`, like the
-    lines of its build, without the name at the end of their descriptions, like downloading the ccache of `name`.
+    """Show the activities meanwhile as those of the package `name` in CI: after its name, padded to `width`, like the
+    lines of its build.
     """
     token = _package.set((name, width))
     try:
@@ -537,12 +521,12 @@ def for_package(name: str, width: int) -> Generator[None]:
 
 
 _board: Board | None = None
-"""The board shown on the terminal, if any: the activities show their lines in it, see activity()."""
+"""The board shown on the terminal, if any, where the activities show their lines."""
 
 
 class _AboveBoard(io.StringIO):
-    """The output of the results' console while a board shows, on the same terminal: printed by the messages' console,
-    line by line, above the board, which a write of its own at the cursor would leave its lines behind of.
+    """The output of the results' console while a board shows on the same terminal: printed above the board by the
+    messages' console, line by line, as a write of its own would leave its lines behind.
     """
 
     def __init__(self) -> None:
@@ -563,9 +547,9 @@ class _AboveBoard(io.StringIO):
 
 @contextlib.contextmanager
 def board(title: str, total: float, jobs: int, left: Callable[[], float] | None = None) -> Generator[Board]:
-    """Show a Board of activities running at the same time, expected to last `total` seconds, by `jobs` at once, with
-    the time `left` they give, if any, on a terminal: the activities started meanwhile show their lines in it, and the
-    messages show above it. Elsewhere, like in CI, it shows nothing, and the activities show as usual.
+    """Show a Board of activities running at the same time on a terminal, expected to last `total` seconds, `jobs` at
+    once: the activities started meanwhile show their lines in it, and the messages above it. Elsewhere, like in CI, it
+    shows nothing.
     """
     global _board  # noqa: PLW0603, the one live display rich allows
     shown = Board(title, total, jobs, left)
@@ -592,9 +576,8 @@ come. See transfers()."""
 
 @contextlib.contextmanager
 def transfers(title: str, total: int, jobs: int) -> Generator[Transfer]:
-    """Show the transfer of files of `total` bytes, `jobs` at once, like the builds, see board(): the bytes transferred
-    over the total, with their rate and the time left, then a line for each file being transferred, with its own; and
-    yield what shows each, see Transfer.
+    """Show the transfer of files of `total` bytes, `jobs` at once, like board(), with their rate and the time left, and
+    a line for each file, and yield what shows each, see Transfer.
     """
     lock, started, done = threading.Lock(), time.monotonic(), 0
 
@@ -625,7 +608,7 @@ def transfers(title: str, total: int, jobs: int) -> Generator[Transfer]:
 @dataclass
 class TreeProgress:
     """The progress of the `count` files of a tree, downloaded several at once, given together to `on_line`: the files
-    done, and the size downloaded, out of their `total` size, when known.
+    done, and the size downloaded out of their `total` size, when known.
     """
 
     on_line: Callable[[str], None]

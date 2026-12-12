@@ -82,8 +82,8 @@ end
 complete --command %(prog_name)s --no-files --condition __%(complete_func)s \\
     --arguments '(printf "%%s\\n" $__%(complete_func)s_items)'
 """
-"""The completion of fish: typer's runs xcraft once to know whether there are completions, then again to get them;
-this one once only, its condition getting them, which its arguments give, for each completion."""
+"""The completion of fish: typer's runs xcraft twice, to know whether there are completions, then to get them; this one
+once only."""
 _completion_shared._completion_scripts["fish"] = _FISH_COMPLETION  # noqa: SLF001, which typer has no API to change
 
 _option_type = TyperOption.display_type_rich
@@ -91,7 +91,7 @@ _option_type = TyperOption.display_type_rich
 
 def _flag_type(self: TyperOption, ctx: Context) -> str | None:
     """Return the type of the option `self` in the help, but none for a flag: typer shows <bool>, which takes the room
-    of the names of the options, like --install-completion cut in 60 columns.
+    of the names of the options.
     """
     return None if self.is_flag else _option_type(self, ctx)
 
@@ -99,12 +99,12 @@ def _flag_type(self: TyperOption, ctx: Context) -> str | None:
 TyperOption.display_type_rich = _flag_type  # which typer has no API to change
 
 _ORDER: dict[str, int] = {}
-"""The position of each command in its panel, by name, see _Group."""
+"""The position of each command in its panel, by name."""
 
 
 def _fold() -> None:
-    """Make the help of the options fold the words longer than its column, like paths, which typer has it cut: once it
-    is needed only, as typer.rich_utils is not imported for the rest.
+    """Make the help of the options fold the words longer than its column, like paths, which typer cuts: once needed
+    only, as typer.rich_utils is not imported otherwise.
     """
     from rich.columns import Columns  # noqa: PLC0415, for --help only
     from typer import rich_utils  # noqa: PLC0415
@@ -198,13 +198,11 @@ app.command("timings", hidden=True)(spent.timings)
 
 
 def _stop_agents() -> None:
-    """Stop the gpg agents the command started, if it signed anything, see signing.stop_agents()."""
     if signing := sys.modules.get("xcraft.signing"):
         signing.stop_agents()
 
 
 def _pinned(root: Path) -> str | None:
-    """Return the git commit of xcraft the uv.lock of the project `root` pins, or else its version, if any."""
     try:
         lock = tomllib.loads((root / "uv.lock").read_text())
     except (OSError, tomllib.TOMLDecodeError):
@@ -215,11 +213,9 @@ def _pinned(root: Path) -> str | None:
 
 
 def _warn_of_another_xcraft() -> None:
-    """Warn when this process runs another xcraft than the one the uv.lock of the project pins, whose builds have
-    other keys: not one under development, installed from a directory, nor out of a project.
-
-    The metadata is that of the installed xcraft, which has a RECORD, not that of a setuptools build left in a checkout
-    that comes first in sys.path, like the current directory of python -m xcraft.
+    """Warn when this process runs another xcraft than the one the uv.lock of the project pins, whose builds have other
+    keys: not one installed from a directory, nor out of a project. The metadata is that of the installed xcraft, which
+    has a RECORD, not that of a build left in a checkout first in sys.path.
     """
     # out of a project, or of an invalid one; StopIteration: no installed xcraft
     with contextlib.suppress(RuntimeError, ValueError, OSError, StopIteration):
@@ -251,8 +247,8 @@ def options(
 
 
 def _reflowed(doc: str | None) -> str | None:
-    """Return the docstring `doc` with each paragraph on one line, for typer, which wraps them to the terminal, but
-    keeps their line breaks otherwise.
+    """Return the docstring `doc` with each paragraph on one line, for typer, which wraps them, but keeps their line
+    breaks otherwise.
     """
     return doc and "\n\n".join(" ".join(p.split("\n")) for p in inspect.cleandoc(doc).split("\n\n"))
 
@@ -273,8 +269,8 @@ _reflow(app)
 
 
 class _Handler(logging.Handler):
-    """Show the log messages on whole lines, above the progress of the activities, like the other messages, after
-    their level, in its color, like `debug:` in blue.
+    """Show the log messages on whole lines above the progress of the activities, after their level in its color, like
+    debug: in blue.
     """
 
     _COLORS: ClassVar = {logging.DEBUG: "blue", logging.WARNING: "yellow", logging.ERROR: "red"}
@@ -285,8 +281,8 @@ class _Handler(logging.Handler):
 
 
 def _names(typer_app: typer.Typer) -> Iterator[str]:
-    """Return the names of the subcommands of `typer_app`, at all depths, as typer names them: from what it registered,
-    rather than from its commands, which it makes at each start, from their signatures.
+    """Return the names of the subcommands of `typer_app`, at all depths, from what typer registered rather than from
+    its commands, which it makes at each start.
     """
     for info in typer_app.registered_commands:
         yield info.name or typer.main.get_command_name(getattr(info.callback, "__name__", ""))
@@ -309,8 +305,8 @@ def _interrupt(signum: int, _frame: object) -> None:
 
 
 def _exit_interrupted() -> None:
-    """Exit at once, without waiting for the threads still downloading or uploading, see process.thread_pool(), but
-    for stopping the gpg agents the command started.
+    """Exit at once, without waiting for the threads still transferring, but stopping the gpg agents the command
+    started.
     """
     _stop_agents()
     timings.save(sys.argv[1:], 130)
@@ -331,9 +327,7 @@ def _own_args(args: list[str]) -> int:
 
 
 def main() -> None:
-    """Run the command line, showing errors without a stack trace unless --trace is given, and exiting at once on
-    Ctrl-C.
-    """
+    """Run the command line, showing errors without a stack trace unless --trace, and exiting at once on Ctrl-C."""
     socket.setdefaulttimeout(60)  # the downloads, from servers not answering anymore: boto3 has its own
     signal.signal(signal.SIGINT, _interrupt)
     args = sys.argv[1:]

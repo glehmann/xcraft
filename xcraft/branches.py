@@ -1,9 +1,9 @@
-"""Branches: the official branches of the checkout, by git or jj, and where the current one forks from them.
+"""Branches: the official branches of the checkout, by git or jj, and where the current one forks from them, see
+docs/embargo-design.md and docs/preview-design.md.
 
-The official branches are the main one, the maintenance ones, of maintenance_branches in xcraft.toml, and their
-release tags, and the previews, of preview_branches; the embargo branches, of embargo_branches, are maintenance ones
-whose builds go to the private remote storage only. The current branch is numbered against its fork point with them,
-see xcraft.builds.buildid, docs/embargo-design.md and docs/preview-design.md.
+The official branches are the main one, the maintenance ones and their release tags, and the previews; the embargo
+branches are maintenance ones whose builds go to the private remote storage only. The current branch is numbered against
+its fork point with them.
 """
 
 from __future__ import annotations
@@ -25,8 +25,8 @@ if TYPE_CHECKING:
 
 
 PREVIEW_NAME = r"^[a-z][a-z0-9]*$"
-"""The names of the previews: rpm compares the punctuation of a release as a separator, so foo_1 as foo1, and sorts the
-digits of the .0 before a name above the letters of the dist tag only for a name starting with a letter."""
+"""The names of the previews: rpm compares the punctuation of a release as a separator, and sorts the digits of the .0
+before a name above the letters of the dist tag only for a name starting with a letter."""
 
 
 class BranchError(RuntimeError):
@@ -44,9 +44,8 @@ class Fork(NamedTuple):
     others: tuple[str, ...] = ()
     """The fork points with the maintenance branches the current branch merges, whose build IDs it may keep."""
     branch: str = ""
-    """The branch it is a commit of: the main one, or a maintenance one, or a release tag, or a preview."""
+    """The branch it is a commit of: the main one, a maintenance one, a release tag, or a preview."""
     preview: str | None = None
-    """The name of the preview line it is a commit of, see preview_line(), None out of a preview."""
 
 
 def git(project: Project, *args: str) -> str | None:
@@ -56,8 +55,8 @@ def git(project: Project, *args: str) -> str | None:
 
 
 def _jj(project: Project, revset: str, template: str) -> str | None:
-    """Return what jj prints of `revset` with `template`, when the checkout is one of jj, colocated with git: None
-    otherwise. jj snapshots its working copy first.
+    """Return what jj prints of `revset` with `template`, when the checkout is one of jj colocated with git, or None. jj
+    snapshots its working copy first.
     """
     if not (top := git(project, "rev-parse", "--show-toplevel")) or not (Path(top) / ".jj").is_dir():
         return None
@@ -68,8 +67,8 @@ def _jj(project: Project, revset: str, template: str) -> str | None:
 
 
 def commit(project: Project) -> str | None:
-    """Return the commit of the checkout, None out of a git repository: with jj, the commit of its working copy, which
-    it snapshots, or its parent's while it is empty, as git sees it; with git, HEAD, as <commit>-dirty with changes.
+    """Return the commit of the checkout, None out of git: with jj, of its working copy, or its parent's while it is
+    empty; with git, HEAD, as <commit>-dirty with changes.
     """
     if found := _jj(project, "@", 'commit_id ++ " " ++ empty ++ " " ++ parents.map(|c| c.commit_id()).join(" ")'):
         working, empty, *parents = found.split()
@@ -79,7 +78,6 @@ def commit(project: Project) -> str | None:
 
 
 def _main(project: Project) -> str | None:
-    """Return the commit of the main branch: the remote's, as last fetched, or else the local one, if any."""
     branch = project.config.main_branch
     return next(
         filter(None, (git(project, "rev-parse", "-q", "--verify", ref) for ref in (f"origin/{branch}", branch))), None
@@ -116,8 +114,8 @@ def previews(project: Project) -> dict[str, str]:
 
 
 def preview_line(branch: str) -> str:
-    """Return the name of the line of the preview `branch`, the last part of its name, like qcow2 for preview/qcow2,
-    which its builds have in their releases. Raise when rpm could not order them by it, see PREVIEW_NAME.
+    """Return the line of the preview `branch`, the last part of its name, like qcow2 for preview/qcow2, or raise when
+    rpm could not order the releases by it.
     """
     if not re.fullmatch(PREVIEW_NAME, name := branch.rsplit("/", 1)[-1]):
         msg = (
@@ -132,7 +130,7 @@ _chains: dict[tuple[str, str], frozenset[str]] = {}
 
 
 def _chain(project: Project, commit: str) -> frozenset[str]:
-    """Return the commits of the first-parent chain of `commit`, a commit id, read once."""
+    """Return the commits of the first-parent chain of `commit`, read once."""
     if (str(project.root), commit) not in _chains:
         chain = git(project, "rev-list", "--first-parent", commit) or ""
         _chains[str(project.root), commit] = frozenset(chain.split())
@@ -140,9 +138,8 @@ def _chain(project: Project, commit: str) -> frozenset[str]:
 
 
 def owner(project: Project, commit: str) -> str | None:
-    """Return the official branch whose first-parent chain brought `commit`: the main branch, for its chain, else a
-    maintenance branch, or a release tag, or else a preview, for the commits of its chain the main branch's does not
-    have; None for the commits of no official branch.
+    """Return the official branch whose first-parent chain brought `commit`: the main branch, else a maintenance branch
+    or a release tag, else a preview; None for no official branch.
     """
     if (main := _main(project)) and commit in _chain(project, main):
         return project.config.main_branch
@@ -151,10 +148,8 @@ def owner(project: Project, commit: str) -> str | None:
 
 
 def in_official(project: Project, entry: str, path: str | None = None, *, preview: bool = False) -> bool:
-    """Return whether a spec of an official branch has the changelog `entry`, whole, as another entry of the same
-    author and day may have another message: one of the main branch, of a maintenance branch, or of a release tag,
-    see owner(), or of a preview instead, with `preview`. Only the spec `path`, a pathspec of git, when given: the same
-    entry in another package tells nothing.
+    """Return whether a spec of an official branch, see owner(), or of a preview with `preview`, has the whole changelog
+    `entry`, in the pathspec `path` only, if given: the same entry elsewhere tells nothing.
     """
     tips = (
         [*previews(project).values()] if preview else [c for c in [_main(project), *maintenance(project).values()] if c]
@@ -166,14 +161,12 @@ def in_official(project: Project, entry: str, path: str | None = None, *, previe
 
 
 MERGE_DRIVER = "xcraft"
-"""The merge driver of git which merges the specs with xcraft merge-spec, the files of `merge=xcraft` in
-.gitattributes."""
+"""The merge driver of git merging the specs with xcraft merge-spec: the files of merge=xcraft."""
 
 
 def configure_merge_driver(project: Project) -> None:
-    """Make git run xcraft merge-spec, the xcraft running, as the merge driver of the files of `merge=xcraft` in the
-    .gitattributes of the project, when it has some: in the configuration of the clone, as git runs no command a
-    committed file names.
+    """Make git run xcraft merge-spec as the merge driver of the files of merge=xcraft, in the configuration of the
+    clone: git runs no command a committed file names.
     """
     attributes = project.root / ".gitattributes"
     if not attributes.is_file() or f"merge={MERGE_DRIVER}" not in attributes.read_text():
@@ -191,9 +184,8 @@ def _ancestor(project: Project, commit: str, of: str) -> bool:
 
 
 def _current(project: Project) -> list[str]:
-    """Return the branches the checkout is on: with jj, the nearest bookmarks of the main and maintenance branches, and
-    of the previews, on its working copy, or else on its closest ancestors, like `jj new maint/9.0` makes; or else
-    git's, whose HEAD jj may leave on a branch, after jj git init.
+    """Return the branches the checkout is on: with jj, the nearest bookmarks of the official branches on its working
+    copy or its closest ancestors, like jj new maint/9.0 makes; or else git's.
     """
     names = [f"exact:{json.dumps(project.config.main_branch)}"]
     patterns = [*project.config.maintenance_branches, *project.config.preview_branches]
@@ -205,14 +197,13 @@ def _current(project: Project) -> list[str]:
 
 
 target: str | None = None
-"""The branch the builds are numbered against, the main one, a maintenance one or a preview, given by --maintenance,
-like the target of a pull request in CI, rather than told by the fork points: see fork_point()."""
+"""The branch the builds are numbered against, given by --maintenance, like the target of a pull request in CI, rather
+than told by the fork points."""
 
 
 def named(project: Project, branches: dict[str, str] | None = None) -> str | None:
     """Return the branch the builds are numbered against when one is named: by `target`, $XCRAFT_MAINTENANCE, or the
-    current one, see _current(), when it is a maintenance one or a preview, of `branches` (see maintenance() and
-    previews()); None to tell it by the fork points.
+    current one, when it is a maintenance one or a preview; None to tell it by the fork points.
     """
     if name := target or os.environ.get("XCRAFT_MAINTENANCE"):
         return name
@@ -221,16 +212,11 @@ def named(project: Project, branches: dict[str, str] | None = None) -> str | Non
 
 
 def fork_point(project: Project) -> Fork | None:
-    """Return the fork point of the current branch, if any: where it forks from the main branch, or from a
-    maintenance branch when that is the most recent of its fork points, which descends from the others, a BranchError
-    being raised when none does; with a merge in progress, where the merge forks from them. The tip of a maintenance
-    branch without commits of its own yet, like just made, at the release, is one of its commits, but while the main
-    branch is there too.
-
-    A preview is told the same way as a maintenance branch, and its fork point has the name of its line.
-
-    With a `target`, or $XCRAFT_MAINTENANCE, or else on a maintenance branch or a preview, see _current(), the fork
-    point is that of the branch it names.
+    """Return the fork point of the current branch, if any: with the main branch, or with a maintenance branch or a
+    preview when that is the most recent fork point, which descends from the others, or else raise a BranchError; with a
+    merge in progress, where the merge forks from them. The tip of a maintenance branch without commits of its own yet
+    is one of its commits, but while the main branch is there too. A named branch, see named(), gives the fork point
+    instead.
     """
     if not (main := _main(project)):
         return None
@@ -282,17 +268,14 @@ def fork_point(project: Project) -> Fork | None:
 
 
 def _embargoes(project: Project, name: str) -> bool:
-    """Return whether `name` is the one of an embargo branch, fetched or not."""
     patterns = project.config.embargo_branches
     return any(fnmatch.fnmatchcase(name, p) or name.startswith(f"{p.rstrip('/')}/") for p in patterns)
 
 
 def embargoed(project: Project) -> bool | None:
-    """Return whether the checkout is under embargo, its builds going to the private remote storage only, whatever they
-    are numbered against: on an embargo branch, or with one as `target`, or $XCRAFT_MAINTENANCE; with commits of one
-    which no other official branch, nor release tag, has; or forking from the tip of one without commits of its own yet,
-    but the tip of the main branch, or on another official branch. None when the history fetched cannot tell: without a
-    fork point with an official branch under no embargo.
+    """Return whether the checkout is under embargo, its builds going to the private storage only: on or targeting an
+    embargo branch, with commits of one that no other official branch has, or forking from the tip of one, but on
+    another official branch. None when the history fetched cannot tell.
     """
     if not project.config.embargo_branches:
         return False
@@ -327,27 +310,23 @@ def embargoed(project: Project) -> bool | None:
 
 
 def merged(project: Project) -> list[str]:
-    """Return the commits of official branches the checkout merges, see owner(): the other parents of a merge in
-    progress, git's, or those of the working copy of jj, which git does not have.
+    """Return the commits of official branches the checkout merges: the other parents of a merge in progress, git's, or
+    of the working copy of jj, which git does not have.
     """
     jj = (_jj(project, "@", 'parents.map(|c| c.commit_id()).join(" ")') or "").split()[1:]
     return [c for c in [git(project, "rev-parse", "-q", "--verify", "MERGE_HEAD"), *jj] if c and owner(project, c)]
 
 
 def preview(project: Project) -> str | None:
-    """Return the name of the preview line the checkout is on, or forks from, see fork_point(), None out of one."""
+    """Return the preview line the checkout is on, or forks from, or None."""
     return fork.preview if (fork := fork_point(project)) else None
 
 
 def fork_branch(project: Project) -> str | None:
-    """Return the official branch the current one forks from, see fork_point(): None out of a git repository, or
-    without the main branch.
-    """
+    """Return the official branch the current one forks from, or None out of git, or without the main branch."""
     return fork.branch if (fork := fork_point(project)) else None
 
 
 def official(project: Project) -> bool:
-    """Return whether the current commit is one of an official branch, whose build IDs are those of final builds: of
-    the main branch, of a maintenance one, or of a preview.
-    """
+    """Return whether the current commit is one of an official branch, whose build IDs are those of final builds."""
     return bool(head := git(project, "rev-parse", "-q", "--verify", "HEAD")) and owner(project, head) is not None

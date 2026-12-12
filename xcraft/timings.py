@@ -1,8 +1,6 @@
-"""What the commands spend their time on, after real use: the duration of each step they show, see display.activity(),
-and of resolve.py's phases, and of the whole command, appended once it ends, as one JSON line, to the timings of the
-project it used, .xcraft/logs/timings.jsonl, which xcraft timings summarizes.
-
-Recording never fails a command: a timing it cannot write is lost.
+"""What the commands spend their time on: the duration of each activity they show, of resolve.py's phases, and of the
+whole command, appended as one JSON line to .xcraft/logs/timings.jsonl of the project it used, which xcraft timings
+summarizes. Recording never fails a command.
 """
 
 from __future__ import annotations
@@ -39,8 +37,8 @@ def record(step: str, seconds: float, package: str | None = None) -> None:
 
 
 def save(args: list[str], code: int) -> None:
-    """Append the steps recorded, and the duration of the command of the arguments `args`, which exits with `code`, to
-    the timings of its project, if it used one.
+    """Append the steps recorded and the duration of the command of `args`, which exits with `code`, to the timings of
+    its project, if it used one.
     """
     if not _logs:
         return

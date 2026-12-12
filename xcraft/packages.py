@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 
 def dep_name(dep: str) -> str:
-    """Return the capability of a dependency, like ``foo`` for ``foo >= 1.0``, or a rich one whole."""
+    """Return the capability of a dependency, like foo for foo >= 1.0, or a rich one whole."""
     return dep if dep.startswith("(") else dep.split(" ", 1)[0]
 
 
@@ -29,8 +29,7 @@ class Binary(BaseModel):
     conflicts: list[str] = []
     obsoletes: list[str] = []
     autorev_name: str = ""
-    """Its name with ``%{autorev}`` where the release suffix of the builds goes, for those named after their
-    release."""
+    """Its name with %{autorev} where the release suffix goes, for those named after their release."""
 
 
 class Package(BaseModel):
@@ -41,16 +40,14 @@ class Package(BaseModel):
     binaries: list[Binary] = []
     buildrequires: list[str] = []
     dist: str = ""
-    """The value of %{dist}, at the end of the release of the binaries."""
     source0: str = ""
     """Source0, expanded: the URL of its archive, if the spec gives it."""
     sources: list[str] = []
-    """All the sources, expanded, Source0 first: the URLs of their archives, for those the spec gives."""
+    """All the sources, expanded, Source0 first."""
     error: str = ""
     """Why the spec could not be parsed, if it could not."""
     excluded: bool = False
-    """Whether its ExclusiveArch or ExcludeArch exclude the architecture it was parsed for, like rpmbuild: it is not
-    built there, see builds.locked_packages()."""
+    """Whether its ExclusiveArch or ExcludeArch exclude the architecture it was parsed for: it is not built there."""
     applied: list[str] = []
     """The patches its %prep applies, by file name."""
 
@@ -60,8 +57,8 @@ class Package(BaseModel):
         return [*self.buildrequires, *(r for b in self.binaries for r in b.requires)]
 
     def suffixed(self, text: str, evr: str, suffix: str) -> str:
-        """Return `text`, of a binary package of release, or epoch-version-release, `evr`, as built with the release
-        `suffix`, %autorev: at the start of %dist, wherever the spec has it, or else after the release.
+        """Return `text`, of a binary package of `evr`, as built with the release `suffix`: at the start of %dist,
+        wherever the spec has it, or else after the release.
         """
         if self.dist and self.dist in evr:
             return text.replace(self.dist, f"{suffix}{self.dist}")

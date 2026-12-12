@@ -1,10 +1,8 @@
-"""Signing our packages, with the host's gpg, which rpmsign uses from a container, see xcraft.buildenv.rpmsign.
+"""Signing our packages with the host's gpg, which rpmsign uses from a container.
 
-The key never gets near the builds, which run the specs' code: only the host's
-gpg uses it, so it can be in an HSM, through gpg. Each build is signed once made,
-by the key of the command, see build_signer(): in dev mode, the developer's own
-key, which xcraft makes in its own keyring, without passphrase, when there is
-none: it is only for test hosts, and trusted by nobody.
+The key never gets near the builds, which run the specs' code: only the host's gpg uses it, so it can be in an HSM. In
+dev mode, the key is the developer's own, which xcraft makes without passphrase: it is only for test hosts, and trusted
+by nobody.
 """
 
 from __future__ import annotations
@@ -30,12 +28,12 @@ if TYPE_CHECKING:
 
 
 KEY_FILE = "RPM-GPG-KEY"
-"""The public key of the signer of a build, in it, and of a snapshot, in it."""
+"""The public key of the signer of a build, or of a snapshot, in it."""
 
 
 def signer_key_file(fingerprint: str) -> str:
-    """Return the name of the file of the public key `fingerprint` of a signer of the packages of a snapshot, next to
-    its key, KEY_FILE: a file by key, as older versions of rpm import only the first key of a file.
+    """Return the file of the public key `fingerprint` of a signer of the packages of a snapshot, next to KEY_FILE: a
+    file by key, as older versions of rpm import only the first key of a file.
     """
     return f"{KEY_FILE}-{fingerprint}"
 
@@ -86,9 +84,7 @@ class Signer:
 
 
 def valid_signers(status: str) -> set[str]:
-    """Return the keys of the valid signatures of the output of gpg --status-fd: the signing keys, and their primary
-    ones.
-    """
+    """Return the keys of the valid signatures of gpg --status-fd: the signing keys and their primary ones."""
     lines = [line.split() for line in status.splitlines() if line.startswith("[GNUPG:] VALIDSIG ")]
     return {key for fields in lines for key in (fields[2], fields[-1])}
 
@@ -99,8 +95,8 @@ def primary_fingerprints(listing: str) -> list[str]:
 
 
 def signed_by(public_key: str, fingerprint: str, file: Path, signature: Path) -> bool:
-    """Return whether `signature` is a valid detached signature of `file` by the key `fingerprint`, of `public_key`,
-    checked in a keyring of its own, with that key only.
+    """Return whether `signature` is a valid detached signature of `file` by the key `fingerprint`, checked in a keyring
+    of its own, with that key only.
     """
     with tempfile.TemporaryDirectory(prefix="xcraft-verify-") as tmp:
         keyring = Path(tmp) / "keys"
@@ -128,13 +124,12 @@ def dev_keyring(project: Project) -> Path:
 
 
 _dev_keyrings: set[Path] = set()
-"""The keyrings of the developer's keys of the command, whose gpg agents it stops at its end, see stop_agents()."""
+"""The keyrings of the developer's keys of the command, whose gpg agents it stops at its end."""
 
 
 def stop_agents() -> None:
-    """Stop the gpg agents of the keyrings of the developer's keys the command used, which gpg starts and leaves
-    running otherwise: one for each checkout, and for each project of the tests. Their keys have no passphrase to
-    keep.
+    """Stop the gpg agents of the developer's keyrings the command used, which gpg leaves running otherwise, one by
+    checkout and by project of the tests: their keys have no passphrase to keep.
     """
     if shutil.which("gpgconf"):
         for keyring in _dev_keyrings:
@@ -160,8 +155,8 @@ def key_signer(project: Project, key: str | None = None) -> Signer | None:
 
 
 def build_signer(project: Project, key: str | None, *, final: bool) -> Signer:
-    """Return the key signing the builds: `key`, or the default one, see key_signer(), or else, unless `final`, the
-    developer's key, made now, as the development builds are never published by others.
+    """Return the key signing the builds: `key`, or the default one, or else, unless `final`, the developer's key, made
+    now: the development builds are never published by others.
     """
     if signer := key_signer(project, key):
         return signer
@@ -172,9 +167,7 @@ def build_signer(project: Project, key: str | None, *, final: bool) -> Signer:
 
 
 def new_dev_key(project: Project) -> Signer:
-    """Make the developer's key, for the builds of dev mode and their publications, when there is none, and return
-    it, telling it.
-    """
+    """Make the developer's key when there is none, telling it, and return it."""
     signer = create_dev_key(project, f"xcraft developer of {getpass.getuser()}@{socket.gethostname()}")
     warn(
         f"created the developer key {signer.key} in {dev_keyring(project)} to sign the builds. Nobody trusts it: it "
@@ -184,15 +177,15 @@ def new_dev_key(project: Project) -> Signer:
 
 
 def run_signer(project: Project) -> Signer:
-    """Return the key signing the builds of the command: its own, see build_signer(), or else the one of dev mode."""
+    """Return the key signing the builds of the command: its own, or else the one of dev mode."""
     if not project.signer:
         project.signer = build_signer(project, None, final=False)
     return project.signer
 
 
 def use_signer(project: Project, key: str | None, *, final: bool, signer: Signer | None = None) -> None:
-    """Make `signer`, or else the key signing the builds, see build_signer(), the one of the builds of the command,
-    see run_signer(), checked to be in its keyring: before the builds, not after one.
+    """Make `signer`, or else the key of build_signer(), the one of the builds of the command, checked to be in its
+    keyring before the builds, not after one.
     """
     project.signer = signer or build_signer(project, key, final=final)
     project.signer.public_key()
@@ -201,9 +194,8 @@ def use_signer(project: Project, key: str | None, *, final: bool, signer: Signer
 def snapshot_signer(
     project: Project, *, local: bool, dev_key: bool, key: str | None = None, dev_storage: bool = False
 ) -> Signer | None:
-    """Return the key signing a snapshot: `key`, the developer's with `dev_key`, or the default one, see
-    key_signer(), or none, for a `local` one only. One of the `dev_storage` without `key` is signed by the developer's
-    key, made when there is none.
+    """Return the key signing a snapshot: `key`, the developer's with `dev_key`, or the default one, or none for a
+    `local` one only. Without `key`, one of the `dev_storage` is signed by the developer's key.
     """
     if key and dev_key:
         msg = "--key and --dev-key cannot be used together"
@@ -221,7 +213,7 @@ def snapshot_signer(
 
 
 def create_dev_key(project: Project, name: str) -> Signer:
-    """Make the developer's key for development builds, `name` being its user id, and return its signer."""
+    """Make the developer's key, of user id `name`, and return its signer."""
     keyring = dev_keyring(project)
     if (keyring / "fingerprint").exists():
         msg = f"there is already a key in {keyring}"
@@ -246,7 +238,7 @@ def repo_keys(project: Project) -> list[str]:
 
 
 def key_fingerprints(key: Path, work: Path) -> set[str]:
-    """Return the fingerprints of the primary keys of the file `key`, read by gpg in a keyring of `work`."""
+    """Return the fingerprints of the primary keys of the file `key`, read in a keyring of `work`."""
     (home := work / "gnupg").mkdir(mode=0o700, exist_ok=True)
     try:
         listing = process.run(
@@ -259,9 +251,9 @@ def key_fingerprints(key: Path, work: Path) -> set[str]:
 
 
 def key_paths(project: Project, work: Path) -> list[str]:
-    """Return the paths of the keys of the repositories of xcraft.toml in the containers: those of files of the image
-    as they are, the others in `work`, mounted on /work, as the checks have no network: from the cache, or else
-    downloaded, then cached, once checked against the fingerprints of their repositories, as they are then.
+    """Return the paths of the keys of the repositories in the containers, which have no network: those of the image as
+    they are, the others in `work`, mounted on /work, from the cache, or else downloaded and cached once checked against
+    the fingerprints of their repositories.
     """
     pinned: dict[str, set[str]] = {}
     for repo in project.config.repos.values():
