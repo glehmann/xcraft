@@ -54,8 +54,8 @@ def _podman() -> tuple[list[tuple[str, str]], list[str], list[host.Fix]]:
 
 
 def _storage(project: Project) -> list[tuple[str, str]]:
-    """Return the checks of the remote storage, if any: the main one, and the credentials of the S3 servers, missing
-    only for those of buckets the developers push to: not those of `trusted_keys` only, which CI writes, with its key.
+    """Return the checks of the remote storage: the main one, and the credentials of the buckets the developers push to,
+    not those of `trusted_keys` only, which CI writes.
     """
     checks = []
     if storage := project.config.remote.get("main"):
@@ -74,8 +74,8 @@ def _storage(project: Project) -> list[tuple[str, str]]:
 
 
 def _vm(project: Project | None) -> tuple[list[tuple[str, str]], list[str]]:
-    """Check QEMU, the UEFI firmware and the acceleration of the installer VMs of xcraft boot: of x86, and of the
-    other architectures of `project`.
+    """Check QEMU, the UEFI firmware and the acceleration of the VMs of xcraft boot, for x86 and the architectures of
+    `project`.
     """
     checks: list[tuple[str, str]] = []
     missing: list[str] = []
@@ -127,8 +127,8 @@ def _builders(project: Project | None) -> tuple[list[tuple[str, str]], list[str]
 
 
 def _checks(project: Project | None, *, builder: bool = False) -> tuple[list[tuple[str, str]], list[host.Fix]]:
-    """Return the checks of the host, as their state, ok, warning or error, and what they found, and their fixes; of
-    what a builder needs only, with `builder`.
+    """Return the checks of the host, their state and findings, and their fixes; of what a builder needs only, with
+    `builder`.
     """
     checks, missing, fixes = _podman()
     for tool, (needed, required) in (_BUILDER_TOOLS if builder else _TOOLS).items():

@@ -52,9 +52,7 @@ def _estimate(project: Project, name: str) -> str:
 
 
 def _show_plan(project: Project, plan: scheduler.Plan) -> None:
-    """Show what is to build or fetch in `plan`, and how long it took last time, with how many are cached, or only
-    in the remote storage.
-    """
+    """Show what `plan` builds or fetches, how long it took last time, and how many are cached or stored."""
     for name in plan.order:
         if name in plan.to_build:
             console.print(f"[bold]build[/]    {name}{_estimate(project, name)}")
@@ -77,9 +75,8 @@ def _show_plan(project: Project, plan: scheduler.Plan) -> None:
 def _build_remotely(
     project: Project, host: str, packages: list[str] | None, options: dict[str, bool | str], ident: str | None
 ) -> None:
-    """Build `packages`, all by default, on the builder `host`, with the `options` of xcraft build given, then check
-    that their builds came back, under the keys the builder gives them: without preparing the project here, which may
-    build the image of the host, what a builder spares a slow machine.
+    """Build `packages` on the builder `host` with the `options` given, and check that their builds came back under the
+    keys the builder gives: without preparing the project here, which a builder spares a slow machine.
     """
     if ident is None or options.get("--key"):
         msg = "remote builders sign with the developer key only. Add --local to use --final or --key."

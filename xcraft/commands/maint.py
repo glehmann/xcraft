@@ -19,9 +19,8 @@ app = typer.Typer(name="maint", help="The maintenance branches of the releases, 
 
 
 def _released(project: Project, release: str, stage: str, source: StorageName) -> str:
-    """Return the commit the latest snapshot of the repositories of `stage` of `release` was made from, in the remote
-    storage `source`, signed by one of its keys: as the inputs of its publication record it, when they are of its
-    files.
+    """Return the commit the latest snapshot of `stage` of `release` in `source` was made from, as the signed inputs of
+    its publication record it.
     """
     storage, latest = remote_storage(project, source, write=False), f"repos/{release}/{stage}/latest"
     with project.tmp_dir("maint-inputs") as work:

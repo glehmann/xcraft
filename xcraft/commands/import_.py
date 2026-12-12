@@ -40,7 +40,6 @@ def _names(project: Project, sources: list[str], repo: str, url: str | None) -> 
 
 
 def _download(source: str, work: Path, on_line: Callable[[str], None]) -> Path:
-    """Return the path of the source RPM `source`, downloaded into `work` from a URL."""
     if "://" not in source:
         return Path(source).absolute()
     path = work / source.rsplit("/", 1)[-1]

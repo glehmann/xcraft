@@ -58,8 +58,8 @@ def check_port(port: int | None) -> None:
 
 
 def _session_options(root: Path, arch: str) -> str:
-    """Return the options of xcraft vm selecting the session `root` of `arch`: none for the default one, of the
-    project, the architecture's only when not the default one, the directory's outside of it.
+    """Return the options of xcraft vm selecting the session `root` of `arch`: none for the default one of the
+    project.
     """
     try:
         project = Project.find(use=False)
@@ -220,8 +220,8 @@ def ssh_copy_id(
 
 
 def _show_status(root: Path, session: vm.Session, qemu: JsonValue) -> None:
-    """Show the state of the VM of `root`, launched as `session`, with the answer of QEMU to query-status, None when
-    stopped: whether it runs, what it boots, its machine and how to log in.
+    """Show the state of the VM of `root`, with the answer of QEMU to query-status, None when stopped: whether it runs,
+    what it boots, its machine and how to log in.
     """
     state = Text("stopped", "bold") if qemu is None else Text("running", "bold green")
     if isinstance(qemu, dict) and qemu.get("status") not in {None, "running"}:

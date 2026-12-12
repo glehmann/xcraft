@@ -27,8 +27,8 @@ _NEXT: dict[tuple[str | None, str], str | None] = {
 
 
 def _official(project: Project | None, spec: str, path: str | None, *, preview: bool = False) -> bool:
-    """Return whether the latest changelog entry of `spec` is one of an official branch, in its spec `path` if given,
-    or of a preview with `preview`, see branches.in_official().
+    """Return whether the latest changelog entry of `spec` is of an official branch, or of a preview with `preview`, see
+    branches.in_official().
     """
     return bool(project and branches.in_official(project, release.latest_entry(spec), path, preview=preview))
 
@@ -42,12 +42,10 @@ def _preview(project: Project | None) -> bool:
 
 
 def _merged(project: Project | None, base: str, ours: str, theirs: str, path: str | None) -> tuple[str, bool]:
-    """Return the merge of the specs `ours` and `theirs` from `base`, of the pathspec `path` if known, and whether it
-    has conflicts left, see release.merged_spec(): theirs is the official side when its latest changelog entry is
-    official and ours' is not, like when master is merged into a branch; ours otherwise, like for a branch merged into
-    master, or rebased on it. On a preview, the side of the preview is the official one when neither side's is of the
-    other official branches, like when the preview is merged into a branch of it. The branch takes a release under the
-    official one when the latest entry of the official side is master's, see release.sub_release().
+    """Return the merge of the specs `ours` and `theirs` from `base`, and whether it has conflicts left. Theirs is the
+    official side when its latest entry is official and ours' is not, like when master is merged into a branch; ours
+    otherwise. On a preview, its side is the official one when neither side's is of the other official branches, and
+    the branch takes a release under the official one when the latest entry of the official side is master's.
     """
     official = _official(project, theirs, path) and not _official(project, ours, path)
     if (preview := _preview(project)) and not official and not _official(project, ours, path):
@@ -57,9 +55,9 @@ def _merged(project: Project | None, base: str, ours: str, theirs: str, path: st
 
 
 def _sides(text: str, base: str | None = None) -> tuple[str, str, str] | None:
-    """Return the base, ours and theirs of `text`, with conflicts marked as git's diff3, or jj's "git" style: None
-    without conflict. The lines out of the conflicts are on all sides, like the conflicts resolved by hand. A conflict
-    without its base takes `base` as the base of the whole file, like git's index has, raising without it.
+    """Return the base, ours and theirs of `text`, with conflicts marked as git's diff3, or jj's git style, or None. The
+    lines out of the conflicts are on all sides. A conflict without its base takes `base`, the base of the whole file,
+    raising without it.
     """
     sides: tuple[list[str], list[str], list[str]] = ([], [], [])
     state: str | None = None

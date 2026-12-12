@@ -25,7 +25,6 @@ SHOWN = 4
 
 
 def _binaries(lock: Lock, source: str) -> str:
-    """Return the binary packages locked of `source`, which may be few of them."""
     names = sorted({name for pins in lock.binaries.values() for name, pin in pins.items() if pin.source == source})
     more = [f"and {len(names) - SHOWN} more"] if len(names) > SHOWN else []
     return ", ".join([*names[:SHOWN], *more])
@@ -48,8 +47,8 @@ def _unchanged_on_failure(project: Project) -> Generator[None]:
 
 
 def _update(project: Project, packages: list[str], *, write: bool) -> int:
-    """Update the lock, for the `packages`, all by default, or only show what would change without `write`, and return
-    the number of changes.
+    """Update the lock for `packages`, all by default, or only show what would change without `write`, and return the
+    number of changes.
     """
     resolution.expire_metadata(project)  # for the versions the repositories have now
     # first, as it may lock them

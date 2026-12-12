@@ -32,7 +32,6 @@ from xcraft.project import Project
 
 
 def _hosts(hosts: list[str] | None) -> list[str] | None:
-    """Check the hosts, see xcraft.machines.hosts.ssh_host()."""
     for host in hosts or []:
         try:
             ssh_host(host)
@@ -42,8 +41,8 @@ def _hosts(hosts: list[str] | None) -> list[str] | None:
 
 
 def _vm_host(project: Project) -> Host:
-    """Return the VM xcraft boot started for the project, running, by its SSH port: without checking its host key,
-    which each installation changes, on the same port of localhost.
+    """Return the VM xcraft boot started for the project, by its SSH port, without checking its host key, which each
+    installation changes.
     """
     try:
         port = vm.ssh_port(project.state / "vm" / project.arch)
@@ -53,7 +52,6 @@ def _vm_host(project: Project) -> Host:
 
 
 def _copy_to_host(host: Host, output: Path, ident: str, binaries: list[str], *, upgrade: bool) -> None:
-    """Copy the repository of development builds in `output` to `host`, and maybe upgrade `binaries`, showing it."""
     with activity(f"copying the repository to {host.name}"):
         remote = copy_repo(host, output, ident)
     console.print(f"[bold green]✓[/] repository on {host.name}, in {remote}")

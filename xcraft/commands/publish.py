@@ -109,7 +109,7 @@ Arch = Annotated[
 
 def _iso_platforms(project: Project, platforms: list[Project], only: str | None) -> list[Project]:
     """Return the `platforms` of the ISOs to publish, unless `only` the repos: those of the architectures with ISOs,
-    for their boot loaders, when [iso] has the installer's packages.
+    when [iso] has the installer's packages.
     """
     if only == "isos" and not project.config.iso.installer:
         msg = "no ISO to publish: see [iso] in xcraft.toml"
@@ -132,9 +132,8 @@ def _write_summary(
     storage: Remote,
     name: str,
 ) -> None:
-    """Write in `path`, as Markdown, where the snapshot `name` is published: the repositories of the platforms
-    `built`, if any, and its ISOs, by file name, how a host uses the repositories, and the files of the development
-    builds, with their links.
+    """Write in `path`, as Markdown, where the snapshot `name` is published, how a host uses its repositories, and the
+    files of the development builds.
     """
     url = storage.url.rstrip("/")
 
@@ -169,9 +168,7 @@ def _write_summary(
 def _republished(
     uploader: Uploader, platforms: list[Project], only: str | None, isos: list[Project], summary: Path | None
 ) -> bool:
-    """Publish the latest snapshot again, with its own .repo files, with a `summary`, when it is made of the same, see
-    Uploader.republish(), and return whether it was.
-    """
+    """Publish the latest snapshot again, when it is made of the same, with a `summary`, and return whether it was."""
     project, storage = platforms[0], uploader.storage
     if not (name := uploader.republish(platforms, only=only, isos=isos)):
         return False
@@ -199,9 +196,8 @@ def _publish(  # noqa: C901, PLR0912
     fetch_only: bool,
     withdraw: bool = False,
 ) -> None:
-    """Publish the repositories and the ISOs of a snapshot, or `only` the repos or the isos, of dev mode with `dev`,
-    with a `summary` of where it is published; only of what the storage has with `fetch_only`; even when it withdraws
-    packages of the latest one with `withdraw`, see Uploader.check_withdrawals().
+    """Publish the repositories and the ISOs of a snapshot, or `only` one of them, with a `summary`; only of what the
+    storage has with `fetch_only`; even withdrawing packages of the latest one with `withdraw`.
     """
     if dev is not None:
         check_dev_ident(dev, "--dev")

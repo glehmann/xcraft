@@ -35,8 +35,8 @@ app = typer.Typer(name="push", subcommand_metavar="[COMMAND] [ARGS]...")
 
 
 def _push_upstream(project: Project, storage: Remote) -> list[str]:
-    """Copy the pinned upstream packages the upstream copy of `storage` misses, and return the problems: without holding
-    the project exclusively, like during a build, as it only reads the lock, and writes its own files.
+    """Copy the pinned upstream packages the copy of `storage` misses, and return the problems: without holding the
+    project exclusively, as it only reads the lock, and writes its own files.
     """
     problems = push_upstream(project, storage)
     for problem in problems:

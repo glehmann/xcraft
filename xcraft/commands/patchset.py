@@ -17,9 +17,8 @@ from xcraft.project import Project
 
 
 def _log_patches(project: Project, package: str, spec: Path, repo: Path, *, bump: bool, message: str) -> None:
-    """List the patches changed in the latest changelog entry of the `spec` of `package`, see log_patches(); when it
-    is released, in a new one, with `bump`, with its summary `message`, or else hint at it, with the repository of
-    the patchset `repo`.
+    """List the patches changed in the latest changelog entry of `spec`, or in a new one with `bump` when it is
+    released, or else hint at it.
     """
     if log_patches(project, spec) is not False:
         return

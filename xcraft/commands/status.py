@@ -63,9 +63,9 @@ Local = Annotated[
 
 
 def _show_inputs(project: Project, names: list[str]) -> None:
-    """Show the build keys of the packages `names`, with their build IDs and what the keys are computed from, as JSON:
-    a key is the SHA-256 of its inputs, as JSON, keys sorted, then a NUL and the name of its package. The image the
-    specs were parsed in, which depends on the machine, is shown too, but not in the keys.
+    """Show the build keys of `names` as JSON, with their build IDs and inputs: a key is the SHA-256 of its inputs, as
+    JSON with sorted keys, then a NUL and the name of its package. The image the specs were parsed in is shown too, but
+    not in the keys.
     """
     shown: dict[str, dict[str, list[object]]] = {}
     ids, parsed_in = buildid.compute(project, buildid.base(project), shown=shown), image_tag(project.on_host())
@@ -88,9 +88,8 @@ def _show_inputs(project: Project, names: list[str]) -> None:
 
 
 def _on_builder(project: Project, missing: dict[str, Path]) -> builders.OnBuilder:
-    """Return the builds of the builder of the architecture of `project`, if any: those running, and those of the
-    builds `missing` here which it made, see builders.on_builder(): the builds there, of xcraft build, are not shown
-    here otherwise, until they come back.
+    """Return the builds of the builder of the architecture, if any: those running, and those `missing` here that it
+    made, which do not show here until they come back.
     """
     if not (name := builders.builders().get(project.arch)):
         return builders.OnBuilder(set(), [], set())
@@ -109,8 +108,8 @@ def _stored(
     there: builders.OnBuilder,
     queue: list[str],
 ) -> set[str]:
-    """Return those of the builds of `names` the remote storage has, asked for those neither here nor coming: not the
-    development builds, which it never has. Nothing when it cannot be asked.
+    """Return the builds of `names` the remote storage has, asked for those neither here nor coming, but the development
+    builds. Nothing when it cannot be asked.
     """
     asked = [
         n

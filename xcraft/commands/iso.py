@@ -65,7 +65,6 @@ def _made_iso(
     nocheck: bool,
     only: list[str] | None,
 ) -> Path:
-    """Return the ISO of made_iso()."""
     if unknown := sorted(set(only or []) - project.package_dirs.keys()):
         msg = f"unknown package(s): {', '.join(unknown)}"
         raise typer.BadParameter(msg)

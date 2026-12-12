@@ -52,7 +52,6 @@ def _check_edits(
 
 
 def _answer_file(project: Project, answers: list[str]) -> str:
-    """Return vm.answer_file(), with its errors as those of --unattended and --answer."""
     try:
         return vm.answer_file(project, answers)
     except RuntimeError as e:
@@ -71,9 +70,8 @@ _STOPS = {
 
 
 def _show_end(reason: str | None, vm_dir: Path, *, unattended: bool = False) -> None:
-    """Show how the VM ended, by the `reason` QEMU gave, and fail unless the installer asked to reboot, which it does
-    once it has installed the system. With `unattended`, its log, vm.INSTALL_LOG, must say it succeeded too: it asks to
-    reboot after a failure as well.
+    """Show how the VM ended, by the `reason` QEMU gave, and fail unless the installer asked to reboot, once it
+    installed the system. With `unattended`, its log must say it succeeded too: it reboots after a failure as well.
     """
     if reason == "guest-reset":
         log = vm_dir / vm.INSTALL_LOG

@@ -30,7 +30,6 @@ def _complete_step(incomplete: str) -> list[str]:
 
 
 def _read_lines(path: Path) -> Iterator[str]:
-    """Yield the lines of `path`, if it exists, read as needed: logs can be large."""
     if path.exists():
         with path.open(errors="replace") as f:
             yield from (line.rstrip("\n") for line in f)
