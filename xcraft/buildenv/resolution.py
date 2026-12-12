@@ -581,31 +581,22 @@ def _roots_data(project: Project) -> dict[str, object]:
 
 
 def _roots(project: Project) -> Resolved:
-    data = _roots_data(project)
-    show = f"resolving the build roots of {project.arch}, and what is published"
-    return _cached(project, data, show=show)
+    return _cached(
+        project, _roots_data(project), show=f"resolving the build roots of {project.arch}, and what is published"
+    )
 
 
-def _together(platforms: list[Project], data: dict[str, dict[str, object]], what: str) -> None:
-    """Resolve the `data` of the `platforms` not cached yet at the same time, each in its own container, under one
+def _together(platforms: list[Project], request: Callable[[Project], dict[str, object]], what: str) -> None:
+    """Resolve the `request` of the `platforms` not cached yet at the same time, each in its own container, under one
     activity: they take as long as one of them. A single one is left to its own activity.
     """
+    data = {p.arch: request(p) for p in platforms}  # parsing the specs for the build roots, which shows its activity
     pending = [p for p in platforms if not _here(_cache(p, data[p.arch]))]
     if len(pending) < 2:  # noqa: PLR2004, a single one
         return
     show = what.format(", ".join(p.arch for p in pending))
     with activity(show), thread_pool(len(pending)) as pool:
         list(pool.map(lambda p: _cached(p, data[p.arch], show=show, quiet=True), pending))
-
-
-def _images_together(platforms: list[Project]) -> None:
-    data = {p.arch: _image_request(p) for p in platforms}
-    _together(platforms, data, "resolving the images of {}")
-
-
-def _roots_together(platforms: list[Project]) -> None:
-    data = {p.arch: _roots_data(p) for p in platforms}  # parsing the specs, which shows its activity
-    _together(platforms, data, "resolving the build roots of {}, and what is published")
 
 
 def resolve(project: Project) -> Resolved:
@@ -803,7 +794,8 @@ def _record(project: Project, repin: frozenset[str] = frozenset()) -> None:
 def _prepare(project: Project, repinned: frozenset[str], *, roots: bool) -> None:
     native = project.on_host()
     images = [native] if native == project else [native, project]
-    _images_together(list({p.arch: p for p in [*images, *(project.all_platforms() if roots else [])]}.values()))
+    platforms = list({p.arch: p for p in [*images, *(project.all_platforms() if roots else [])]}.values())
+    _together(platforms, _image_request, "resolving the images of {}")
     for platform in images:
         _locking(platform, _image)
     # pinned, for the images to be built: the one of the host parses the specs, which the build roots need
@@ -815,7 +807,7 @@ def _prepare(project: Project, repinned: frozenset[str], *, roots: bool) -> None
         project.refresh()
         for platform in project.all_platforms():
             _locking(platform, _image)
-        _roots_together(project.all_platforms())
+        _together(project.all_platforms(), _roots_data, "resolving the build roots of {}, and what is published")
         for platform in project.all_platforms():
             _locking(platform, _roots)
         _record(project, repinned)
