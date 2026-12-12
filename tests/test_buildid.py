@@ -21,7 +21,7 @@ from xcraft.buildenv.buildlock import BuildId, builds_path, drop_gone, load_buil
 from xcraft.buildenv.lock import Lock, load_lock, save_lock
 from xcraft.builds import buildid, buildkey, checks, devbuilds, scheduler
 from xcraft.builds.cache import cache_keys, cached_build
-from xcraft.distribution.iso import checkout_iso, dev_suffixes, iso_key, iso_name
+from xcraft.distribution.iso import IsoRequest, checkout_iso, dev_suffixes, iso_key, iso_name
 from xcraft.project import Project
 
 if TYPE_CHECKING:
@@ -159,7 +159,7 @@ def should_number_the_builds_until_locked(root: Path) -> None:
     project = Project.find("x86_64_v2")
     project.frozen = True
     with pytest.raises(buildid.BuildIdError, match="--locked forbids it: trivial, with-deps"):
-        checkout_iso(project)
+        checkout_iso(project, IsoRequest())
 
 
 def should_change_nothing_with_xcraft_status_nor_dry_runs(root: Path) -> None:

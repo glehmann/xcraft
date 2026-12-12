@@ -283,7 +283,7 @@ def _check_installable(project: Project, repos: list[Path]) -> None:
     checked.touch()
 
 
-def partial_keys(project: Project, only: list[str], dev: str | None) -> tuple[dict[str, str], list[str]]:
+def partial_keys(project: Project, only: tuple[str, ...], dev: str | None) -> tuple[dict[str, str], list[str]]:
     """Return the keys of our packages for a partial snapshot of `only`: theirs, and the others' when built, or else of
     their latest builds of the version of their specs, whatever they are built against, or still theirs, to build or
     fetch, without any.
@@ -307,7 +307,7 @@ def _built(
     fetch: Fetch,
     dev: str | None,
     nocheck: bool,
-    only: list[str] | None = None,
+    only: tuple[str, ...] | None = None,
     build_missing: bool = True,
 ) -> dict[str, str]:
     """Build or fetch our packages, only fetched on the platforms the host emulates or without `build_missing`, and
@@ -341,7 +341,7 @@ def _built_all(
     fetch: Fetch,
     dev: str | None,
     nocheck: bool,
-    only: list[str] | None = None,
+    only: tuple[str, ...] | None = None,
     build_missing: bool = True,
 ) -> list[dict[str, str]]:
     """Return the keys of our packages of all the `platforms`, built or fetched again until the lock of the builds stops
@@ -820,7 +820,7 @@ def snapshot(
     dev: str | None = None,
     nocheck: bool = False,
     keep: bool = False,
-    only: list[str] | None = None,
+    only: tuple[str, ...] | None = None,
     sources: bool = True,
     build_missing: bool = True,
 ) -> tuple[list[tuple[Project, dict[str, str]]], dict[str, StoredFile], CheckoutState]:

@@ -18,7 +18,7 @@ from xcraft.buildenv.lock import Pin, load_lock, save_lock
 from xcraft.builds import buildkey
 from xcraft.builds.cache import BuildError
 from xcraft.distribution import iso, publish
-from xcraft.distribution.iso import cached_iso, checkout_iso, iso_id, iso_key, iso_name, snapshot_isos
+from xcraft.distribution.iso import IsoRequest, cached_iso, checkout_iso, iso_id, iso_key, iso_name, snapshot_isos
 from xcraft.project import Iso, Project, Remote
 from xcraft.signing import Signer, create_dev_key
 
@@ -128,9 +128,12 @@ def should_get_a_cached_iso_without_preparing_the_project(project: Project, tmp_
     assert not output.stat().st_mode & 0o222
     output.unlink()
     output.write_bytes(b"changed output")
-    assert checkout_iso(project, signer=signer, dev="dev") == output
+    assert checkout_iso(project, IsoRequest(signer=signer, dev="dev")) == output
     assert output.read_bytes() == image.read_bytes()
-    assert checkout_iso(project, tmp_path / "other.iso", signer=signer, dev="dev").read_bytes() == image.read_bytes()
+    assert (
+        checkout_iso(project, IsoRequest(signer=signer, dev="dev"), tmp_path / "other.iso").read_bytes()
+        == image.read_bytes()
+    )
     assert (tree / "image.iso").read_bytes() == image.read_bytes()
 
 
@@ -140,7 +143,7 @@ def should_refuse_a_corrupted_cached_iso(project: Project, tmp_path: Path) -> No
     tree = cache_image(project, image, keep=True)
     (tree / "image.iso").write_bytes(b"corrupted cache")
     with pytest.raises(RuntimeError, match="does not match its SHA-256"):
-        checkout_iso(project, dev="dev")
+        checkout_iso(project, IsoRequest(dev="dev"))
 
 
 @needs_gpg

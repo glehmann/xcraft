@@ -67,7 +67,7 @@ from xcraft.builds import ccache
 from xcraft.builds.cache import build_path, cache_keys, signed_build_dir, write_build_manifest
 from xcraft.builds.rpmbuild import prepare_tree
 from xcraft.distribution import upload, upstream_signed, verify
-from xcraft.distribution.iso import SIGNATURE, checkout_iso, fetch_isos, iso_key, iso_path
+from xcraft.distribution.iso import SIGNATURE, IsoRequest, checkout_iso, fetch_isos, iso_key, iso_path
 from xcraft.distribution.pushing import copy_packages
 from xcraft.machines import builders
 from xcraft.packaging.sources import SourceError, cache_source, source_path, write_manifest
@@ -95,11 +95,11 @@ def should_fetch_pushed_isos_without_preparing_the_checkout(root: Path, tmp_path
     (tree / "image.json").write_text(metadata)
     # No snapshot, RPMs, prepared container state or signing operations are needed to fetch the image.
     project.frozen = True
-    assert checkout_iso(project, signer=signer).read_bytes() == image.read_bytes()
+    assert checkout_iso(project, IsoRequest(signer=signer)).read_bytes() == image.read_bytes()
     assert tree.exists()
     # a checkout signing with another key, like the developer's, gets it rather than making it, the file of its cache
     # rather than a copy
-    assert checkout_iso(project, signer=Signer("0" * 40), published=True).samefile(tree / "image.iso")
+    assert checkout_iso(project, IsoRequest(signer=Signer("0" * 40), published=True)).samefile(tree / "image.iso")
     # offline too, with the public key of the keyring of [sign]
     config = root / "xcraft.toml"
     text = config.read_text()
@@ -107,12 +107,12 @@ def should_fetch_pushed_isos_without_preparing_the_checkout(root: Path, tmp_path
     trees.forget()
     offline = Project.find()
     offline.frozen = True
-    assert checkout_iso(offline, signer=Signer("0" * 40), published=True).samefile(tree / "image.iso")
+    assert checkout_iso(offline, IsoRequest(signer=Signer("0" * 40), published=True)).samefile(tree / "image.iso")
     config.write_text(text)
     # its signature checked with the public key of the storage trusting it: not when damaged
     (tree / SIGNATURE).write_text("damaged")
     with pytest.raises(RuntimeError, match="has no valid signature by"):
-        checkout_iso(project, signer=Signer("0" * 40), published=True)
+        checkout_iso(project, IsoRequest(signer=Signer("0" * 40), published=True))
     assert not (project.state / "publish").exists()
     assert not (project.state / "cache/builds").exists()
 

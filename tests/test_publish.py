@@ -53,6 +53,7 @@ from xcraft.distribution import metalink, mirror, prune, upload, upstream_signed
 from xcraft.distribution import publish as publisher
 from xcraft.distribution.iso import (
     SIGNATURE,
+    IsoRequest,
     checkout_iso,
     iso_inputs,
     iso_key,
@@ -103,7 +104,7 @@ def should_copy_pushed_isos_to_snapshots_rather_than_upload_them(
     assert code == 1
     assert "has no valid signature by" in " ".join(output.split())
     with pytest.raises(RuntimeError, match="has no valid signature by"):
-        checkout_iso(project, signer=signer)
+        checkout_iso(project, IsoRequest(signer=signer))
 
     (cached / SIGNATURE).write_bytes(signature)
     assert "1 ISOs pushed, 0 already" in xcraft("push", "isos")[1]

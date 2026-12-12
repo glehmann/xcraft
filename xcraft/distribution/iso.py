@@ -12,6 +12,7 @@ import os
 import shlex
 import shutil
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -45,6 +46,19 @@ def install_tools(arch: str) -> str:
 
 SIGNATURE = "image.iso.asc"
 """The detached signature of a cached ISO, by the key of its snapshot, made with it."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class IsoRequest:
+    """The ISO of the checkout to give, see checkout_iso()."""
+
+    netinstall: bool = False
+    volid: str | None = None
+    signer: Signer | None = None
+    dev: str | None = None
+    nocheck: bool = False
+    published: bool = False
+    only: tuple[str, ...] | None = None
 
 
 class Image(BaseModel):
@@ -261,7 +275,7 @@ def _snapshot_iso_keys(project: Project, *, signer: Signer | None, dev: str | No
     """Return the keys of the full and netinstall ISOs of a snapshot of the checkout, as xcraft iso makes them: of dev
     mode with `dev`, keeping the signatures of our builds.
     """
-    dev, _, keep = _modes(project, dev, nocheck=False)
+    dev, _, keep = _modes(project, IsoRequest(dev=dev))
     return [iso_key(project, netinstall=n, volid=None, signer=signer, dev=dev, keep=keep) for n in (False, True)]
 
 
@@ -656,88 +670,63 @@ def checkout_iso_keys(project: Project, dev: str) -> set[str]:
     }
 
 
-def _modes(project: Project, dev: str | None, *, nocheck: bool) -> tuple[str | None, bool, bool]:
-    """Return the development builds of the ISO of the checkout, whether they skip their tests, and whether our packages
+def _modes(project: Project, request: IsoRequest) -> tuple[str | None, bool, bool]:
+    """Return the development builds of the ISO of `request`, whether they skip their tests, and whether our packages
     keep the signatures of their builds.
     """
-    keep = dev is not None
-    dev = dev if dev_suffixes(project, dev) else None  # of final builds only otherwise, like the remote storage's
-    return dev, nocheck and dev is not None, keep  # without the tests: of the development builds only
+    keep = request.dev is not None
+    dev = (
+        request.dev if dev_suffixes(project, request.dev) else None
+    )  # of final builds only otherwise, like the storage's
+    return dev, request.nocheck and dev is not None, keep  # without the tests: of the development builds only
 
 
-def checkout_iso_key(
-    project: Project,
-    *,
-    netinstall: bool,
-    volid: str | None,
-    signer: Signer | None,
-    dev: str | None,
-    nocheck: bool,
-    only: list[str] | None = None,
-) -> str:
-    """Return the key of the ISO checkout_iso() gives with the same arguments, once its packages are built."""
-    dev, nocheck, keep = _modes(project, dev, nocheck=nocheck)
-    partial = None if only is None else publish.partial_keys(project, only, dev)[0]
+def checkout_iso_key(project: Project, request: IsoRequest) -> str:
+    """Return the key of the ISO checkout_iso() gives for `request`, once its packages are built."""
+    dev, nocheck, keep = _modes(project, request)
+    partial = None if request.only is None else publish.partial_keys(project, request.only, dev)[0]
     return iso_key(
-        project, netinstall=netinstall, volid=volid, signer=signer, dev=dev, nocheck=nocheck, keep=keep, partial=partial
+        project,
+        netinstall=request.netinstall,
+        volid=request.volid,
+        signer=request.signer,
+        dev=dev,
+        nocheck=nocheck,
+        keep=keep,
+        partial=partial,
     )
 
 
-def _published_signers(
-    project: Project, signer: Signer | None, *, dev: str | None, published: bool, only: list[str] | None
-) -> list[Signer]:
-    """Return the keys of the ISOs CI published that checkout_iso() takes with `published`: none of development builds,
+def _published_signers(project: Project, request: IsoRequest, dev: str | None) -> list[Signer]:
+    """Return the keys of the ISOs CI published that checkout_iso() takes for `request`: none of development builds,
     nor partial ones.
     """
-    if dev or not published or only is not None:
+    if dev or not request.published or request.only is not None:
         return []
-    return [ci for ci in _build_signers(project) if ci.key != (signer and signer.key)]
+    return [ci for ci in _build_signers(project) if ci.key != (request.signer and request.signer.key)]
 
 
-def published_iso_keys(
-    project: Project,
-    *,
-    netinstall: bool,
-    volid: str | None,
-    signer: Signer | None,
-    dev: str | None,
-    only: list[str] | None,
-) -> list[str]:
-    """Return the keys of the ISOs CI published that checkout_iso() takes with the same arguments."""
-    dev = _modes(project, dev, nocheck=False)[0]
+def published_iso_keys(project: Project, request: IsoRequest) -> list[str]:
+    """Return the keys of the ISOs CI published that checkout_iso() takes for `request`."""
     return [
-        iso_key(project, netinstall=netinstall, volid=volid, signer=ci)
-        for ci in _published_signers(project, signer, dev=dev, published=True, only=only)
+        iso_key(project, netinstall=request.netinstall, volid=request.volid, signer=ci)
+        for ci in _published_signers(project, request, _modes(project, request)[0])
     ]
 
 
-def existing_checkout_iso(
-    project: Project,
-    output: Path | None = None,
-    *,
-    netinstall: bool = False,
-    volid: str | None = None,
-    signer: Signer | None = None,
-    dev: str | None = None,
-    nocheck: bool = False,
-    published: bool = False,
-    only: list[str] | None = None,
-) -> Path | None:
-    """Return the ISO checkout_iso() gives with the same arguments when there is one to take rather than make: cached,
-    in the remote storage, or published by CI with `published`.
+def existing_checkout_iso(project: Project, request: IsoRequest, output: Path | None = None) -> Path | None:
+    """Return the ISO checkout_iso() gives for `request` when there is one to take rather than make: cached, in the
+    remote storage, or published by CI with `published`.
     """
     with project.exclusive():
         # of a partial one, by the keys of the builds it would have, like once made on a builder
-        key = checkout_iso_key(
-            project, netinstall=netinstall, volid=volid, signer=signer, dev=dev, nocheck=nocheck, only=only
-        )
-        dev = _modes(project, dev, nocheck=nocheck)[0]
-        name = iso_name(project, netinstall=netinstall, signer=signer, dev=dev, partial=only is not None)
-        if found := _existing_iso(project, key, output, name, signer=signer, fetch=not dev and only is None):
+        key, dev, partial = checkout_iso_key(project, request), _modes(project, request)[0], request.only is not None
+        name = iso_name(project, netinstall=request.netinstall, signer=request.signer, dev=dev, partial=partial)
+        if found := _existing_iso(project, key, output, name, signer=request.signer, fetch=not dev and not partial):
             return found
-        for ci in _published_signers(project, signer, dev=dev, published=published, only=only):
-            ci_key = iso_key(project, netinstall=netinstall, volid=volid, signer=ci)
-            ci_name = iso_name(project, netinstall=netinstall, signer=ci)
+        for ci in _published_signers(project, request, dev):
+            ci_key = iso_key(project, netinstall=request.netinstall, volid=request.volid, signer=ci)
+            ci_name = iso_name(project, netinstall=request.netinstall, signer=ci)
             if (public_key := _public_key(project, ci.key)) and (
                 found := _existing_iso(project, ci_key, output, ci_name, signer=ci, public_key=public_key)
             ):
@@ -745,18 +734,7 @@ def existing_checkout_iso(
     return None
 
 
-def checkout_iso(
-    project: Project,
-    output: Path | None = None,
-    *,
-    netinstall: bool = False,
-    volid: str | None = None,
-    signer: Signer | None = None,
-    dev: str | None = None,
-    nocheck: bool = False,
-    published: bool = False,
-    only: list[str] | None = None,
-) -> Path:
+def checkout_iso(project: Project, request: IsoRequest, output: Path | None = None) -> Path:
     """Return the ISO of the checkout: build or fetch its packages, assemble a local snapshot, and make its ISO.
 
     With the development builds `dev`, or final builds only without, and without the tests of the specs with `nocheck`.
@@ -765,32 +743,22 @@ def checkout_iso(
     packages are built, the others are their latest builds, with a key and a name of its own.
     """
     with project.exclusive():
-        if found := existing_checkout_iso(
-            project,
-            output,
-            netinstall=netinstall,
-            volid=volid,
-            signer=signer,
-            dev=dev,
-            nocheck=nocheck,
-            published=published,
-            only=only,
-        ):
+        if found := existing_checkout_iso(project, request, output):
             return found
-        dev, nocheck, keep = _modes(project, dev, nocheck=nocheck)
+        dev, nocheck, keep = _modes(project, request)
         check_iso_config(project)  # before the snapshot
         resolution.prepare(project)
         dest = (project.state / "publish").absolute()
         built, _, checkout = publish.snapshot(
             [project],
             dest,
-            signer=signer,
+            signer=request.signer,
             storage=None,
             build=False,
             dev=dev,
             nocheck=nocheck,
             keep=keep,
-            only=only,
+            only=request.only,
             sources=False,
         )
         return _snapshot_iso(
@@ -798,11 +766,11 @@ def checkout_iso(
             dest / publish.REPO / project.arch,
             checkout,
             output,
-            netinstall=netinstall,
-            volid=volid,
-            signer=signer,
+            netinstall=request.netinstall,
+            volid=request.volid,
+            signer=request.signer,
             dev=dev,
             nocheck=nocheck,
             keep=keep,
-            partial=None if only is None else built[0][1],
+            partial=None if request.only is None else built[0][1],
         )[0]

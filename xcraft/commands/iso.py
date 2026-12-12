@@ -22,7 +22,13 @@ from xcraft.commands import (
     sign_builds,
 )
 from xcraft.display import console
-from xcraft.distribution.iso import checkout_iso, checkout_iso_key, existing_checkout_iso, published_iso_keys
+from xcraft.distribution.iso import (
+    IsoRequest,
+    checkout_iso,
+    checkout_iso_key,
+    existing_checkout_iso,
+    published_iso_keys,
+)
 from xcraft.machines import builders
 from xcraft.project import Project
 from xcraft.signing import build_signer
@@ -46,30 +52,21 @@ def made_iso(
     existing_checkout_iso(); of the developer's key, like its builds. A partial one with `only`, of those packages
     built only, with a hint at building the packages built against these, see scheduler.hint_unbuilt_dependents().
     """
-    path = _made_iso(
-        project, ident, key, output, local=local, netinstall=netinstall, volid=volid, nocheck=nocheck, only=only
-    )
-    scheduler.hint_unbuilt_dependents(project, only or [], ident)
-    return path
-
-
-def _made_iso(
-    project: Project,
-    ident: str | None,
-    key: str | None,
-    output: Path | None,
-    *,
-    local: bool,
-    netinstall: bool,
-    volid: str | None,
-    nocheck: bool,
-    only: list[str] | None,
-) -> Path:
     if unknown := sorted(set(only or []) - project.package_dirs.keys()):
         msg = f"unknown package(s): {', '.join(unknown)}"
         raise typer.BadParameter(msg)
     signer = build_signer(project, key, final=False)
     sign_builds(project, key, final=ident is None, signer=signer)
+    request = IsoRequest(
+        netinstall=netinstall,
+        volid=volid,
+        signer=signer,
+        dev=ident,
+        nocheck=nocheck,
+        published=not key,  # CI's, without key
+        only=None if only is None else tuple(only),
+    )
+    found = None
     if not local and (host := builders.builders().get(project.arch)):
         if ident is None or key:
             msg = "remote builders sign with the developer key only. Add --local to use --final or --key."
@@ -78,41 +75,16 @@ def _made_iso(
         flags += [*(["--nocheck"] if nocheck else []), *(["--locked"] if project.frozen else [])]
         args = [*(only or []), *flags, "--dev", ident, "--arch", project.arch, "--local"]
 
-        if found := existing_checkout_iso(
-            project,
-            output,
-            netinstall=netinstall,
-            volid=volid,
-            signer=signer,
-            dev=ident,
-            nocheck=nocheck,
-            published=True,
-            only=only,
-        ):
-            return found
-
         def made() -> list[str]:
-            return [
-                checkout_iso_key(
-                    project, netinstall=netinstall, volid=volid, signer=signer, dev=ident, nocheck=nocheck, only=only
-                ),
-                *published_iso_keys(project, netinstall=netinstall, volid=volid, signer=signer, dev=ident, only=only),
-            ]
+            return [checkout_iso_key(project, request), *published_iso_keys(project, request)]
 
-        with project.exclusive():
-            if code := builders.iso(project, host, args, made, ident):
-                raise typer.Exit(code)
-    return checkout_iso(
-        project,
-        output,
-        netinstall=netinstall,
-        volid=volid,
-        signer=signer,
-        dev=ident,
-        nocheck=nocheck,
-        published=not key,  # CI's, rather than one made with the developer's key
-        only=only,
-    )
+        if not (found := existing_checkout_iso(project, request, output)):
+            with project.exclusive():
+                if code := builders.iso(project, host, args, made, ident):
+                    raise typer.Exit(code)
+    path = found or checkout_iso(project, request, output)
+    scheduler.hint_unbuilt_dependents(project, only or [], ident)
+    return path
 
 
 def iso(
