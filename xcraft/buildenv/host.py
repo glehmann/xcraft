@@ -1,8 +1,7 @@
 """The host: what xcraft needs on it, which xcraft doctor checks, and the commands fixing what it misses.
 
-The build roots of a platform the host cannot run are emulated by qemu-user, which the kernel runs through its
-binfmt_misc registrations, while the tools around them run natively. They need the F flag, which opens the emulator
-when registered: the build roots, chroots, do not have it.
+The build roots of a platform the host cannot run are emulated by qemu-user through binfmt_misc, with the F flag, which
+opens the emulator when registered: the build roots, chroots, do not have it.
 """
 
 from __future__ import annotations
@@ -101,7 +100,6 @@ def distribution() -> str:
 
 
 def _installers(family: str) -> list[tuple[str, dict[str, str]]]:
-    """Return the commands of _DISTROS installing packages on `family`, with the packages of the tools they install."""
     return [
         (
             cmd,
@@ -116,7 +114,7 @@ def _installers(family: str) -> list[tuple[str, dict[str, str]]]:
 
 
 def install_fixes(tools: list[str]) -> list[Fix]:
-    """Return the commands installing `tools`, like `qemu-<RPM arch>` for an emulator, on the host's distribution."""
+    """Return the commands installing `tools`, like qemu-<RPM arch>, on the host's distribution."""
     installers = _installers(distribution())
     commands: dict[str, list[str]] = {}
     for tool in tools if installers else []:
@@ -182,18 +180,14 @@ def emulation_problem(arch: str) -> str:
 
 
 def _flags(registration: str) -> str:
-    """Return the binfmt_misc `registration` with the flags FOC added to its own, the last field."""
     rest, flags = registration.rsplit(":", 1)
     return f"{rest}:{flags}{''.join(f for f in 'FOC' if f not in flags)}"
 
 
 def emulation_fix(arch: str) -> list[Fix]:
-    """Return the commands registering the emulation of `arch` with the flags FOC too, or nothing when it needs none.
-
-    F loads the emulator once, and O and C open the binary with its credentials; the distribution's other flags, like
-    P, are kept. The registration goes in
-    /etc/binfmt.d/, over the file of the distribution registering it, if any. systemd-binfmt registers it, or else the
-    commands do it directly, OpenRC's binfmt service reading /etc/binfmt.d/ at the next boot.
+    """Return the commands registering the emulation of `arch` with the flags FOC too, if needed: F loads the emulator
+    once, and O and C open the binary with its credentials. The registration goes in /etc/binfmt.d/, registered by
+    systemd-binfmt, or else by the commands, for OpenRC.
     """
     if not emulation_problem(arch) or not (path := emulator(arch)):
         return []

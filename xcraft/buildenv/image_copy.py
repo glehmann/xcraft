@@ -1,11 +1,8 @@
-"""Our copy of the base image, in the remote storage, for when its registry drops it, like the copy of the pinned
-upstream packages, see xcraft.buildenv.upstream_copy and docs/upstream-mirror-design.md.
+"""Our copy of the base image in the remote storage, for when its registry drops it, see docs/upstream-mirror-design.md.
 
-The blobs of the image as its registry serves them, by SHA-256, in ``.xcraft/upstream-images/blobs/sha256/``, like
-an OCI layout: its index, the manifest of each platform copied, their configurations and their layers, append-only, the
-layers shared by the images being stored once. As they are, each is checked against its digest, from the one
-`base_image` pins in xcraft.toml: a copy of other contents is refused. xcraft push image copies them from the
-registry; container.base_image() pulls the image from the copy when the registry cannot give it.
+The blobs of the image are stored as the registry serves them, like an OCI layout, append-only, each checked against its
+digest from the one `base_image` pins: a copy of other contents is refused. xcraft push image copies them;
+container.base_image() pulls the image from the copy when the registry cannot give it.
 """
 
 from __future__ import annotations
@@ -43,7 +40,7 @@ _ACCEPT = ", ".join(
         "docker.distribution.manifest.v2+json",
     )
 )
-"""The documents an image can be pinned by, an index of the manifests of its platforms, or the manifest of one."""
+"""The documents an image can be pinned by: an index of the manifests of its platforms, or one manifest."""
 
 type Get = Callable[[str, Path], bool]
 """Download the blob of a digest, like ``sha256:<hex>``, to a path, and return whether its source has it."""
@@ -60,8 +57,8 @@ class _Platform(BaseModel):
 
 
 class _Descriptor(BaseModel):
-    """A blob of an image, as its index or its manifest describes it: with the fields xcraft does not read, as the
-    OCI layout of the copy gives the descriptor of its manifest to podman.
+    """A blob of an image, as its index or manifest describes it, with the fields xcraft does not read: the OCI layout
+    gives the descriptor of its manifest to podman.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -90,8 +87,8 @@ class _Token(BaseModel):
 
 
 def _registry(ref: str) -> tuple[str, str, str]:
-    """Return the URL of the registry of the image reference `ref`, its repository and its digest: of Docker Hub
-    without a registry, and over http for one of this machine, like Docker.
+    """Return the URL of the registry of the image `ref`, its repository and its digest: of Docker Hub without a
+    registry, and over http for one of this machine, like Docker.
     """
     name, digest = ref.split("@", 1)
     host, _, path = name.partition("/")
@@ -121,7 +118,6 @@ def _token(challenge: str) -> str:
 
 
 def _from_registry(ref: str) -> Get:
-    """Return the downloads of the blobs of the image `ref` from its registry, with its anonymous token once asked."""
     url, repository, pinned = _registry(ref)
     token: list[str] = []
 
@@ -142,8 +138,8 @@ def _from_registry(ref: str) -> Get:
 
 
 def _checked(get: Get, digest: str, dest: Path) -> bool:
-    """Download the blob `digest` with `get` to `dest`, and return whether its source has it: an ImageError raised
-    when it has other contents.
+    """Download the blob `digest` with `get` to `dest`, and return whether its source has it, or raise an ImageError for
+    other contents.
     """
     if not get(digest, dest):
         return False
@@ -154,7 +150,6 @@ def _checked(get: Get, digest: str, dest: Path) -> bool:
 
 
 def _platform_manifest(document: _Document, platform: str) -> _Descriptor:
-    """Return the descriptor of the manifest of `platform`, like ``linux/amd64/v2``, in the index `document`."""
     os, architecture, *variant = platform.split("/")
     for descriptor in document.manifests:
         found = descriptor.platform
@@ -167,9 +162,8 @@ def _platform_manifest(document: _Document, platform: str) -> _Descriptor:
 
 
 def _manifests(ref: str, platform: str, get: Get, blobs: Path) -> tuple[list[str], _Descriptor] | None:
-    """Return the digests of the index of the image `ref` and of the manifest of `platform`, downloaded with `get` into
-    `blobs`, named after their digests, and the descriptor of that manifest, or None when the source of `get` misses
-    them. An image pinned by its manifest, of one platform, has no index.
+    """Return the digests of the index of `ref` and of the manifest of `platform`, downloaded into `blobs`, and the
+    descriptor of that manifest, or None when the source misses them. An image pinned by its manifest has no index.
     """
     pinned = ref.split("@", 1)[1]
     if not _checked(get, pinned, blobs / f"{pinned[7:]}.manifest"):
@@ -185,20 +179,17 @@ def _manifests(ref: str, platform: str, get: Get, blobs: Path) -> tuple[list[str
 
 
 def _layers(manifest: Path) -> list[str]:
-    """Return the digests of the configuration and the layers of the manifest `manifest`."""
     document = _Manifest.model_validate_json(manifest.read_bytes())
     return [document.config.digest, *(layer.digest for layer in document.layers)]
 
 
 def _from_storage(storage: Remote) -> Get:
-    """Return the downloads of the blobs of the copy of `storage`."""
     return lambda digest, dest: remote.download(storage, f"{PREFIX}/{digest[7:]}", dest)
 
 
 def push_image(project: Project, storage: Remote) -> bool:
-    """Copy to `storage` the blobs of the base image of the platform of `project` it misses, from its registry, the
-    manifests last, as they tell the copy is complete, and return whether it missed any. Raise an ImageError, or an
-    OSError, when the registry cannot give them.
+    """Copy to `storage` the blobs of the base image it misses from its registry, the manifests last, as they tell the
+    copy is complete, and return whether it missed any.
     """
     ref = project.config.base_image
     with project.tmp_dir("image-copy") as blobs:
@@ -224,8 +215,8 @@ def push_image(project: Project, storage: Remote) -> bool:
 
 
 def _pulled(project: Project, storage: Remote, layout: Path) -> str | None:
-    """Return the id of the base image of the platform of `project`, pulled from the copy of `storage`, through the
-    OCI layout `layout`, or None when the copy misses it, or the storage cannot be reached.
+    """Return the id of the base image pulled from the copy of `storage` through the OCI layout `layout`, or None when
+    the copy misses it, or the storage cannot be reached.
     """
     ref, stored = project.config.base_image, _from_storage(storage)
     (blobs := layout / "blobs/sha256").mkdir(parents=True)
@@ -252,9 +243,8 @@ def _pulled(project: Project, storage: Remote, layout: Path) -> str | None:
 
 
 def restored_image(project: Project) -> str | None:
-    """Return the id of the base image of the platform of `project`, pulled from the copy of the first storage of
-    main and dev having it, or None when none has it. Each blob is checked against its digest, from the pinned one:
-    a copy of other contents raises an ImageError.
+    """Return the id of the base image pulled from the copy of the first storage having it, or None. Each blob is
+    checked against its pinned digest.
     """
     for name in ("main", "dev"):
         if storage := project.config.remote.get(name):

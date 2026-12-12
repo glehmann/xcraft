@@ -1,19 +1,13 @@
-"""The build environment image, the build roots, and what the published repositories and the tools making the ISO
-need, of an architecture, resolved from the lock and the specs.
+"""The build environment image, the build roots, and what the published repositories and the tools making the ISO need,
+of an architecture, resolved from the lock and the specs.
 
-dnf resolves them without installing anything, in the base image of the host,
-natively, for any architecture (see buildenv/scripts/resolve.py): the image from the
-packages of the base image and those of the configuration, and the build root
-of each package of ours from its BuildRequires, against the upstream
-repositories, in the locked versions, and a repository of our binary packages,
-written from their specs and what their builds found. So the build keys are
-known before building, on every architecture, and what is published is locked
-and pinned before publishing.
+dnf resolves them without installing anything, natively in the base image of the host, for any architecture, see
+buildenv/scripts/resolve.py, against the upstream repositories in the locked versions, and a repository of our binary
+packages written from their specs and what their builds found. So the build keys are known before building, and what is
+published is pinned before publishing.
 
-Resolving does not change the lock: prepare() does, for the commands, and the
-builds once they recorded what they found, locking the upstream source packages
-needed but not locked yet, in the latest version all the architectures have.
-The results are cached by what they are resolved from.
+Resolving does not change the lock: prepare() does, locking the upstream source packages needed in the latest version
+all the architectures have. The results are cached by what they are resolved from.
 """
 
 from __future__ import annotations
@@ -69,10 +63,10 @@ RESOLVER = [
         "images.py",
     )
 ]
-"""The files of the resolver, resolve.py and the modules it imports, which what it resolves depends on."""
+"""The files of the resolver, resolve.py and the modules it imports."""
 ISO_TOOLS = ["dosfstools", "kmod", "mtools", "xorriso"]
-"""The packages of the tools making the ISO, which the image does not have, on all the architectures: kmod for the
-firmware of the modules of the installer, by modinfo, see buildenv/scripts/iso.py."""
+"""The packages of the tools making the ISO, which the image does not have: kmod for the firmware of the modules of the
+installer, by modinfo."""
 BIOS_TOOLS = ["memtest86+", "syslinux-nonlinux"]
 """The packages of the tools of the BIOS, on x86 only."""
 ISO_ARCHES = ("x86_64", "x86_64_v2", "aarch64")
@@ -92,19 +86,19 @@ class Resolved(BaseModel):
     """What dnf resolved for an architecture."""
 
     packages: dict[str, Locked] = {}
-    """The upstream binary packages of the locked source packages, in their locked versions: those chosen(), as dnf
-    chose them, and the latest of each other name."""
+    """The upstream binary packages of the locked source packages, in their locked versions: those dnf chose, and the
+    latest of each other name."""
     image: list[str] = []
     """The upstream packages of the build environment image."""
     root: list[str] = []
-    """The upstream packages of the root of the image, its chroot, where the builds run: the build roots on it."""
+    """The upstream packages of the root of the image, its chroot, where the builds run."""
     buildroots: dict[str, list[str]] = {}
     """The upstream packages of the build root of each of our packages, the root's included."""
     ours: dict[str, list[str]] = {}
-    """The binary packages of ours of the build root of each of our packages, and the extra upstream ones."""
+    """The binary packages of ours, and the extra upstream ones, of the build root of each package."""
     obsoleted: dict[str, list[str]] = {}
-    """The upstream packages of the root, or of the build root, of each of our packages, that ours obsolete, which
-    its build root does not have: like almalinux-release, which xcp-ng-release replaces."""
+    """The upstream packages of the root, or of the build root of each of our packages, that ours obsolete, like
+    almalinux-release, which xcp-ng-release replaces."""
     errors: dict[str, str] = {}
     """Why packages of ours, the image, or its root, cannot be resolved."""
     unlocked: list[str] = []
@@ -114,38 +108,30 @@ class Resolved(BaseModel):
     repos: dict[str, list[str]] = {}
     """The repositories of the binary packages of the upstream source packages of `versions`."""
     requires: dict[str, list[str]] = {}
-    """For the binary packages of ours recorded, the packages their generated requirements resolve to."""
+    """The packages the generated requirements of our recorded binary packages resolve to."""
     provides: dict[str, list[str]] = {}
-    """For the binary packages of ours recorded, their generated capabilities that our specs require."""
+    """The generated capabilities of our recorded binary packages that our specs require."""
     runtime: list[str] = []
-    """The upstream packages of the published repositories: what our packages, the extra ones, the installer's and
-    those of the repository of the ISO need."""
+    """The upstream packages of the published repositories: what our packages, the extra ones, the installer and the
+    repository of the ISO need."""
     tools: list[str] = []
-    """The upstream packages of the tools making the ISO, but the image's."""
     runtime_errors: dict[str, str] = {}
-    """Why packages of the published repositories cannot be installed, by package, or group, like install.img or
-    ISO."""
+    """Why packages of the published repositories cannot be installed, by package or group."""
     tools_error: str = ""
-    """Why the tools making the ISO cannot be installed."""
     sign: list[str] = []
-    """The upstream packages of the signing image, but the image's."""
     sign_error: str = ""
-    """Why the packages of the signing image cannot be installed."""
     lint: list[str] = []
-    """The upstream packages of the lint image, but the image's."""
     lint_error: str = ""
-    """Why the packages of the lint image cannot be installed."""
     unsigned: list[str] = []
-    """The locked binary packages of the repositories of gpgcheck = false, whose packages are not signed."""
+    """The locked binary packages of the repositories of gpgcheck = false."""
     republished: list[str] = []
     """The pinned packages the repositories have with other contents only, resolved from those: what it changes of the
-    lock cannot be resolved, see the errors."""
+    lock cannot be resolved."""
     sets: dict[str, list[str]] = {}
-    """The binary packages, ours and upstream, of the repository of the ISO, iso, and of install.img."""
+    """The binary packages of the repository of the ISO, iso, and of install.img."""
     why: dict[str, dict[str, list[str]]] = {}
-    """By set, base, build, iso and install.img, why each package is there, by name: its kind, ours, extra, installer,
-    iso or root for the roots, requires or recommends by the package of `by`, or buildrequires by the package of ours
-    of `by`, and the requirement, as [kind, by, requirement]; see xcraft.distribution.contents."""
+    """By set, base, build, iso and install.img, why each package is there, as [kind, by, requirement], see
+    xcraft.distribution.contents."""
 
     def image_packages(self) -> dict[str, Locked]:
         """Return the upstream packages of the image."""
@@ -162,8 +148,8 @@ class Resolved(BaseModel):
 
 
 def _root_pins(project: Project) -> dict[str, Pin] | None:
-    """Return the pins of the packages of the root of the build environment image, as resolved, by name, or None
-    when it cannot be: those of the lock may be of another root, until prepare() records it.
+    """Return the pins of the packages of the root of the image, as resolved, or None when it cannot be: those of the
+    lock may be of another root, until prepare() records it.
     """
     image = _image(project)
     if "root" in image.errors or not all(n in image.packages for n in image.root):
@@ -172,9 +158,8 @@ def _root_pins(project: Project) -> dict[str, Pin] | None:
 
 
 def _rpmdb_key(pins: dict[str, Pin], project: Project) -> str:
-    """Return the key of the rpmdb of the root of the build environment image of `pins`: with its architecture, the
-    base image, whose rpm writes it, and runs resolve.py, and how their RPMs are checked, see _rpmdb(): the packages
-    not signed, and the keys of the repositories.
+    """Return the key of the rpmdb of `pins`: its architecture, the base image, whose rpm writes it and runs resolve.py,
+    and how their RPMs are checked.
     """
     checked = [
         sorted(set(_image(project).unsigned) & pins.keys()),
@@ -185,10 +170,9 @@ def _rpmdb_key(pins: dict[str, Pin], project: Project) -> str:
 
 
 def _rpmdb(project: Project, pins: dict[str, Pin]) -> Path:
-    """Return the directory of the rpmdb of the root of the build environment image, of its `pins`, made with their
-    RPMs, signed but those the resolution of the image finds unsigned, see pinned.check_signed(), by the rpm of the
-    base image of the host, natively: their headers only, without running their scriptlets, for any architecture,
-    without its image.
+    """Return the directory of the rpmdb of the root of the image of `pins`, made from their checked RPMs by the rpm of
+    the base image of the host, natively: their headers only, without their scriptlets, for any architecture, without
+    its image.
     """
     rpmdb = project.state / "cache/rpmdb" / _rpmdb_key(pins, project)
     if rpmdb.exists():
@@ -221,8 +205,8 @@ def _rpmdb(project: Project, pins: dict[str, Pin]) -> Path:
 def _run(
     project: Project, data: dict[str, object], *, show: str, rpms: Sequence[Path] = (), quiet: bool = False
 ) -> Resolved:
-    """Return what resolve.py resolves from `data` for the platform of `project`, with the built `rpms`, in the cache,
-    and the extra upstream RPMs, showing `show` unless `quiet`. Those of the platforms can run at the same time.
+    """Return what resolve.py resolves from `data`, with the built `rpms` and the extra upstream RPMs, showing `show`
+    unless `quiet`. The platforms can run it at the same time.
     """
     cache = project.state / "cache"
     paths = sorted(f"/cache/{rpm.relative_to(cache)}" for rpm in [*rpms, *extra_rpms(project)])
@@ -270,13 +254,12 @@ def resolutions_read() -> set[Path]:
 
 
 def _extra(project: Project) -> dict[str, dict[str, str]]:
-    """Return the extra upstream RPMs of the project, which resolutions get, by name, as dicts."""
     return {name: extra.model_dump() for name, extra in project.config.extra_upstream.items()}
 
 
 def _pinned(project: Project) -> dict[str, str]:
-    """Return the pinned upstream packages of the architecture of the project: those of the source versions locked,
-    as the repositories had them when pinned, which may publish other contents of the same versions since.
+    """Return the pinned upstream packages of the architecture: as the repositories had them when pinned, which may
+    publish other contents of the same versions since.
     """
     return {name: pin.text() for name, pin in cached_lock(project).binaries.get(project.arch, {}).items()}
 
@@ -286,16 +269,14 @@ _repinned: dict[Path, frozenset[str]] = {}
 
 
 def _contents(project: Project) -> dict[str, list[str]]:
-    """Return the versions, architectures and SHA-256 of the pinned upstream packages of the architecture of the
-    project, for resolve.py, but those pinned again.
-    """
+    """Return the pinned upstream packages of the architecture for resolve.py, but those pinned again."""
     pins, repinned = cached_lock(project).binaries.get(project.arch, {}), _repinned.get(project.root, frozenset())
     return {name: [pin.evr, pin.arch, pin.sha256] for name, pin in pins.items() if pin.source not in repinned}
 
 
 def _recorded(project: Project) -> dict[str, object]:
-    """Return the upstream packages the lock records for the architecture of the project, for resolve.py: those of
-    what it resolves from pinned packages published again, see Resolved.republished.
+    """Return the upstream packages the lock records for the architecture, for what resolve.py resolves from pinned
+    packages published again.
     """
     lock, arch = cached_lock(project), project.arch
     recorded = {kind: getattr(lock, kind).get(arch, []) for kind in ("image", "root", "sign", "lint", "runtime")}
@@ -303,11 +284,9 @@ def _recorded(project: Project) -> dict[str, object]:
 
 
 def _cache(project: Project, data: dict[str, object]) -> Path:
-    """Return the cache of what resolve.py resolves from `data`, by its key: the resolver, the repositories, the
-    request, with the base image by reference rather than its packages, which _run() reads, the extra upstream
-    RPMs, which _run() gives it, like the build keys: by their URLs, and the pinned packages, whose contents _run()
-    gives it, but of those pinned again, see also _rekey(). The same on all the machines, for the remote storage, see
-    remote_tree().
+    """Return the cache of what resolve.py resolves from `data`, by its key: the resolver, the repositories, the request
+    with the base image by reference, the extra upstream RPMs by their URLs, and the pinned packages, see also _rekey().
+    The same on all the machines, for the remote storage.
     """
     inputs = [
         *(f.read_text() for f in RESOLVER),
@@ -323,13 +302,13 @@ def _cache(project: Project, data: dict[str, object]) -> Path:
 
 
 def remote_tree(cache: Path) -> str:
-    """Return the tree of the remote storage of the cached resolution `cache`, which has it as is."""
+    """Return the tree of the remote storage of the cached resolution `cache`."""
     return f"{remote.RESOLVED}/{cache.parent.name}/{cache.stem}"
 
 
 _unreachable: set[Path] = set()
-"""The projects whose remote storage failed, or which resolve from the repositories as they are, see _forget(): not
-asked again by this command."""
+"""The projects whose remote storage failed, or which resolve from the repositories as they are, not asked again by this
+command."""
 
 
 def forget() -> None:
@@ -340,8 +319,8 @@ def forget() -> None:
 
 
 def _fetched(project: Project, cache: Path) -> bool:
-    """Download the resolution `cache` from the remote storage, signed by a trusted key, and return whether it has it:
-    pushed by CI, see xcraft push. A storage failing is warned about once, and resolving goes on without it.
+    """Download the resolution `cache` from the remote storage, pushed by CI, and return whether it has it. A storage
+    failing is warned about once, and resolving goes on without it.
     """
     if not project.config.remote or project.root in _unreachable:
         return False
@@ -359,9 +338,8 @@ def _fetched(project: Project, cache: Path) -> bool:
 
 
 def push_resolutions(project: Project, storage: Remote, *, signer: Signer | None) -> None:
-    """Upload the resolutions this process read, those of the project as it is once loaded, which `storage` misses, or
-    has others of, like those resolved again here after a failure, see _stale(): in their place, a new generation of
-    their tree.
+    """Upload the resolutions this process read that `storage` misses or has others of, like those resolved again here
+    after a failure, see _stale().
     """
     caches = project.state / "cache/resolved"
     cache_files = {remote_tree(cache): cache for cache in sorted(resolutions_read()) if cache.is_relative_to(caches)}
@@ -387,9 +365,7 @@ def push_resolutions(project: Project, storage: Remote, *, signer: Signer | None
 
 
 def _cached(project: Project, data: dict[str, object], *, show: str, quiet: bool = False) -> Resolved:
-    """Return what resolve.py resolves from `data`, from the cache when it was resolved from the same before, here or
-    by CI.
-    """
+    """Return what resolve.py resolves from `data`, from the cache when it was resolved before, here or by CI."""
     cache = _cache(project, data)
     if (resolved := _resolved.get(cache)) is not None:
         return resolved
@@ -402,9 +378,8 @@ def _cached(project: Project, data: dict[str, object], *, show: str, quiet: bool
 
 
 def _rekey(project: Project) -> None:
-    """Keep the resolutions of `project` this process read under their keys with the pins of the lock as it is now,
-    which _record() changed, pinning what they chose: the same inputs resolve to the same, and a new process does not
-    resolve them again.
+    """Keep the resolutions this process read under their keys with the pins of the lock as it is now, which _record()
+    changed: the same inputs resolve the same, so a new process does not resolve them again.
     """
     for cache, (platform, key) in list(_keys.items()):
         if platform.root == project.root and (new := _cache(platform, key)) != cache and not new.exists():
@@ -413,16 +388,13 @@ def _rekey(project: Project) -> None:
 
 
 def _here(cache: Path) -> bool:
-    """Return whether the resolution `cache` is here, and did not fail: one not here may be in the remote storage, see
-    _cached().
-    """
+    """Return whether the resolution `cache` is here, and did not fail."""
     return cache in _resolved or (cache.exists() and not _stale(Resolved.model_validate_json(cache.read_text())))
 
 
 def _stale(resolved: Resolved) -> bool:
-    """Return whether the resolution `resolved`, read from a cache, failed, or is of other contents than pinned: the
-    repositories, or the upstream copies, which its key does not cover, may have what it missed since, like a version
-    added by xcraft push upstream. Not one this process resolved, from the same repositories.
+    """Return whether `resolved`, read from a cache, failed, or is of other contents than pinned: the repositories,
+    which its key does not cover, may have what it missed since. Not one this process resolved.
     """
     return bool(
         resolved.errors
@@ -449,8 +421,8 @@ def _image_data(project: Project) -> dict[str, object]:
 
 
 def available_versions(project: Project, sources: list[str]) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
-    """Return the available versions of the upstream source packages `sources` on the platform, oldest first, and the
-    repositories of their binary packages, under the activity of latest_versions().
+    """Return the available versions of the upstream source packages `sources`, oldest first, and the repositories of
+    their binary packages.
     """
     data = {**_image_data(project), "base": [], "image": [], "root": [], "versions": sources}
     resolved = _run(project, data, show="", quiet=True)
@@ -458,10 +430,8 @@ def available_versions(project: Project, sources: list[str]) -> tuple[dict[str, 
 
 
 def published_sources(project: Project, repos: dict[str, set[str]]) -> dict[str, set[str]]:
-    """Return the versions of the upstream source packages of `repos`, by the repositories of their binary packages,
-    their source repositories publish, or the copies of the storages have, as locked, by name, for those of
-    repositories with source repositories, under the activity of latest_versions(): natively, for all the
-    architectures.
+    """Return the versions of the upstream source packages of `repos` that their source repositories publish, or the
+    copies of the storages have, by name, natively, for all the architectures.
     """
     with_sources = {name for name, repo in project.config.repos.items() if repo.source_baseurl}
     if not (checked := {s: names & with_sources for s, names in repos.items() if names & with_sources}):
@@ -494,10 +464,9 @@ def published_sources(project: Project, repos: dict[str, set[str]]) -> dict[str,
 
 
 def latest_versions(project: Project, sources: list[str]) -> tuple[dict[str, str], dict[str, str]]:
-    """Return the versions to lock of the upstream source packages `sources`, see choose_versions(), looked for on all
-    the architectures at the same time, then on the host for those none has, and those held back: the latest versions
-    whose source packages their source repositories, if any, do not publish, which the published repositories could not
-    have.
+    """Return the versions to lock of `sources`, see choose_versions(), looked for on all the architectures at the same
+    time, then on the host, and those held back: the latest versions whose source packages their source repositories do
+    not publish.
     """
     platforms = project.all_platforms()
     show = f"looking for the versions of the upstream packages of {', '.join(p.arch for p in platforms)}"
@@ -530,10 +499,8 @@ def latest_versions(project: Project, sources: list[str]) -> tuple[dict[str, str
 
 
 def lock_sources(project: Project, sources: list[str]) -> None:
-    """Lock the upstream source packages `sources`, in the latest version all the architectures have.
-
-    It holds the project exclusively to change the lock file, which commands only reading the project, like xcraft
-    status, may need to do.
+    """Lock `sources` in the latest version all the architectures have, holding the project exclusively: commands only
+    reading the project, like xcraft status, may need to.
     """
     if project.frozen:
         msg = f"upstream packages aren't locked, but --locked forbids locking them: {', '.join(sorted(sources))}"
@@ -570,9 +537,8 @@ def _image(project: Project) -> Resolved:
 
 
 def resolve_image(project: Project) -> Resolved:
-    """Return the packages of the build environment image of the platform, and the locked upstream packages.
-
-    Raise when the lock misses some: prepare() it first.
+    """Return the packages of the build environment image and the locked upstream packages, or raise when the lock
+    misses some: prepare() it first.
     """
     resolved = _locked(_image(project))
     for what in ("image", "root"):
@@ -583,7 +549,6 @@ def resolve_image(project: Project) -> Resolved:
 
 
 def _ours(project: Project) -> list[dict[str, object]]:
-    """Return our binary packages, for the repository of resolve.py."""
     return [
         {**binary.model_dump(), "package": name}
         for name, package in sorted(project.packages.items())
@@ -622,9 +587,8 @@ def _roots(project: Project) -> Resolved:
 
 
 def _together(platforms: list[Project], data: dict[str, dict[str, object]], what: str) -> None:
-    """Resolve the `data` of the `platforms`, by architecture, not cached yet, at the same time, each in its own
-    container, under one activity showing `what` they are: they take as long as one of them, rather than as long as
-    all, see prepare(). A single one is left to its own activity.
+    """Resolve the `data` of the `platforms` not cached yet at the same time, each in its own container, under one
+    activity: they take as long as one of them. A single one is left to its own activity.
     """
     pending = [p for p in platforms if not _here(_cache(p, data[p.arch]))]
     if len(pending) < 2:  # noqa: PLR2004, a single one
@@ -645,16 +609,14 @@ def _roots_together(platforms: list[Project]) -> None:
 
 
 def resolve(project: Project) -> Resolved:
-    """Return the build environment image and the build roots of the platform.
-
-    Raise when the lock misses upstream source packages they need: prepare() it first.
+    """Return the build environment image and the build roots, or raise when the lock misses upstream source packages:
+    prepare() it first.
     """
     resolve_image(project)
     return _locked(_roots(project))
 
 
 def _locking(project: Project, resolve: Callable[[Project], Resolved]) -> None:
-    """Lock the upstream source packages what `resolve` resolves for `project` needs."""
     for _ in (1, 2, 3):
         if not (resolved := resolve(project)).unlocked:
             return
@@ -664,14 +626,11 @@ def _locking(project: Project, resolve: Callable[[Project], Resolved]) -> None:
 
 
 _expired: set[Path] = set()
-"""The projects whose metadata this process expired: what dnf downloaded since is that of the repositories as they
-are."""
+"""The projects whose metadata this process expired."""
 
 
 def expire_metadata(project: Project) -> None:
-    """Expire the metadata of the repositories of all the platforms, at the same time, which dnf downloads again when
-    it next reads it: once by process.
-    """
+    """Expire the metadata of the repositories of all the platforms at the same time, once by process."""
     if project.root in _expired:
         return
     platforms = project.all_platforms()
@@ -682,8 +641,8 @@ def expire_metadata(project: Project) -> None:
 
 
 def _forget(project: Project) -> None:
-    """Forget what was resolved, and the metadata of the repositories, to resolve from the repositories as they are,
-    rather than from the resolutions of the remote storage, until the end of the command.
+    """Forget what was resolved, and the metadata, to resolve from the repositories as they are rather than from the
+    remote storage, until the end of the command.
     """
     _resolved.clear()
     _keys.clear()
@@ -693,8 +652,8 @@ def _forget(project: Project) -> None:
 
 
 def _saved(project: Project, record: Callable[[Lock, Lock], None]) -> None:
-    """Change the lock as `record` does, from the lock as read, and to a copy of it, which is saved only when it did
-    not change meanwhile, by another command: changed again from the new one otherwise.
+    """Change the lock as `record` does, on a copy, saved only when no other command changed it meanwhile: changed again
+    from the new one otherwise.
     """
     for _ in range(3):
         recorded = load_lock(project)
@@ -713,10 +672,9 @@ def _saved(project: Project, record: Callable[[Lock, Lock], None]) -> None:
 def _pins(
     arch: str, recorded: Lock, resolutions: list[Resolved], names: set[str], repin: frozenset[str]
 ) -> dict[str, Pin]:
-    """Return the pinned binary packages `names` of `arch`, of the `resolutions`: those of the `recorded` lock, whatever
-    the repositories have now, but those of the source packages `repin`, which xcraft lock --update pins again, and
-    the new ones. Raise when a pinned package is resolved in another version or architecture: only an update pins it
-    again.
+    """Return the pinned binary packages `names` of `arch` in the `resolutions`: those of the `recorded` lock, whatever
+    the repositories have now, but those of `repin` and the new ones. Raise when a pinned package is resolved in another
+    version or architecture: only an update pins it again.
     """
     resolved: dict[str, Pin] = {}
     for resolution in resolutions:
@@ -749,7 +707,7 @@ def _pins(
 
 
 def _record_unsigned(arch: str, recorded: Lock, lock: Lock, resolutions: list[Resolved]) -> None:
-    """Record in the `lock` the pinned binary packages of `arch` of the repositories whose packages are not signed: as
+    """Record the pinned binary packages of `arch` of the repositories whose packages are not signed in the `lock`: as
     the `resolutions` find them, or else as `recorded`.
     """
     known = {name for r in resolutions for name in r.packages}
@@ -762,8 +720,8 @@ def _record_unsigned(arch: str, recorded: Lock, lock: Lock, resolutions: list[Re
 
 
 def _record_image(platform: Project, lock: Lock) -> Resolved:
-    """Record in the `lock` the upstream binary packages of the image of the `platform`, without build roots when it is
-    the host's, none of the project's, and return its resolution, to pin them from.
+    """Record the upstream binary packages of the image of the `platform` in the `lock`, and return its resolution:
+    without build roots for the host's.
     """
     image = resolve_image(platform)
     for kind in SIDE_IMAGES:
@@ -779,8 +737,8 @@ def _record_image(platform: Project, lock: Lock) -> Resolved:
 
 
 def _record_images(platforms: list[Project], recorded: Lock, lock: Lock, repin: frozenset[str]) -> None:
-    """Record in the `lock` the upstream binary packages of the images of the `platforms`, pinned, see _pins(), with
-    those the `recorded` lock pins for the build roots.
+    """Record the pinned upstream binary packages of the images of the `platforms` in the `lock`, with those the
+    `recorded` lock pins for the build roots.
     """
     for platform in platforms:
         image = _record_image(platform, lock)
@@ -790,8 +748,8 @@ def _record_images(platforms: list[Project], recorded: Lock, lock: Lock, repin: 
 
 
 def _record_published(recorded: Lock, lock: Lock, arch: str, roots: Resolved) -> None:
-    """Record in the `lock` the upstream binary packages of the published repositories and of the tools making the ISO
-    of `arch`, as resolved with the build `roots`, each as `recorded` until it can be resolved.
+    """Record the upstream binary packages of the published repositories and the tools making the ISO of `arch` in the
+    `lock`, each as `recorded` until it can be resolved.
     """
     for field, resolved, failed in (
         ("runtime", roots.runtime, roots.runtime_errors),
@@ -803,10 +761,8 @@ def _record_published(recorded: Lock, lock: Lock, arch: str, roots: Resolved) ->
 
 
 def _record(project: Project, repin: frozenset[str] = frozenset()) -> None:
-    """Record in the lock the upstream binary packages of the images, of the build roots, of the published
-    repositories and of the tools making the ISO, of all the architectures, with the image of the host, pinned, see
-    _pins(), with the versions of their source packages only, and keep in the lock of the builds what the builds
-    found for the packages of the project only.
+    """Record the pinned upstream binary packages of all the architectures in the lock, and what the builds found for
+    the packages of the project in the lock of the builds.
     """
     platforms = project.all_platforms()
 
@@ -845,7 +801,6 @@ def _record(project: Project, repin: frozenset[str] = frozenset()) -> None:
 
 
 def _prepare(project: Project, repinned: frozenset[str], *, roots: bool) -> None:
-    """Lock and record what prepare() does."""
     native = project.on_host()
     images = [native] if native == project else [native, project]
     _images_together(list({p.arch: p for p in [*images, *(project.all_platforms() if roots else [])]}.values()))
@@ -867,14 +822,12 @@ def _prepare(project: Project, repinned: frozenset[str], *, roots: bool) -> None
 
 
 def prepare(project: Project, *, roots: bool = True, repin: set[str] | None = None) -> None:
-    """Lock the upstream source packages needed by the build environment image, the one of the host too, for the
-    specs, and the build roots, unless not `roots`: what the commands resolving do first, and the builds once they
-    recorded what they found.
+    """Lock the upstream source packages that the build environment image, the host's, and the build roots, unless not
+    `roots`, need: what the commands resolving do first, and the builds once they recorded what they found.
 
-    With the build roots, those of all the architectures are recorded in the lock, with their images, and what is
-    published and the tools making the ISO: the build keys cover them, on any architecture, and publishing gets them
-    pinned. Their resolutions are cached, so only a change resolves them again. The binary
-    packages of the source packages `repin` are pinned again, from the repositories as they are now, see _pins().
+    With the build roots, those of all the architectures are recorded in the lock, with their images, what is published
+    and the tools making the ISO: the build keys cover them, on any architecture, and publishing gets them pinned. The
+    binary packages of `repin` are pinned again, from the repositories as they are now.
     """
     repinned = frozenset(repin or ())
     if repinned:
@@ -891,9 +844,8 @@ def prepare(project: Project, *, roots: bool = True, repin: set[str] | None = No
 
 
 def published(project: Project) -> list[str]:
-    """Return the upstream packages of the published repositories of the platform, which prepare() pinned in the lock.
-
-    Raise when some of the packages published cannot be installed.
+    """Return the upstream packages of the published repositories, which prepare() pinned, or raise when some cannot be
+    installed.
     """
     if errors := resolve(project).runtime_errors:
         for name, error in sorted(errors.items()):
@@ -904,17 +856,14 @@ def published(project: Project) -> list[str]:
 
 
 def _wanted(project: Project) -> list[str]:
-    """Return the capabilities our specs require, which the resolution of what rpm generated records the providers
-    of.
-    """
+    """Return the capabilities our specs require, whose providers the resolution of what rpm generated records."""
     return sorted({n for p in project.parsed.values() if not p.excluded for r in p.requirements for n in dep_names(r)})
 
 
 def resolve_rpm_deps(project: Project, names: dict[str, str], rpms: list[Path]) -> Resolved:
-    """Return the packages the requirements generated by rpm of the binary packages of ours `names` resolve to, and
-    their generated capabilities that our specs require, from the built `rpms`, theirs and those providing them. The
-    `names` are those of the binary packages as built, by their names in the specs, which differ when they include
-    the release; the result is by the names as built.
+    """Return the packages the requirements generated by rpm of our binary packages `names` resolve to, and their
+    generated capabilities that our specs require, from the built `rpms`. The `names` map the names in the specs to the
+    names as built, which differ when they include the release.
     """
     parsed = {b.name: b for package in project.parsed.values() for b in package.binaries}
     data = {
@@ -929,10 +878,9 @@ def resolve_rpm_deps(project: Project, names: dict[str, str], rpms: list[Path]) 
 
 
 def rpm_deps_context(project: Project, builds: dict[str, str]) -> str:
-    """Return the hash of what resolve_rpm_deps() resolves with, but the binary packages it records, which their
-    builds cover: the resolver, the repositories, the request of _image_data(), the pinned packages, with the base
-    image by digest rather than its packages, the capabilities our specs require, the extra upstream RPMs, and the
-    `builds` of ours it gets, by package and cache key.
+    """Return the hash of what resolve_rpm_deps() resolves with, but the binary packages it records: the resolver, the
+    repositories, the request, the pinned packages, the base image by digest, the capabilities our specs require, the
+    extra upstream RPMs, and the `builds` of ours it gets.
     """
     config = project.config
     inputs = [
@@ -944,7 +892,6 @@ def rpm_deps_context(project: Project, builds: dict[str, str]) -> str:
 
 
 def _pin_sources(lock: Lock) -> dict[str, set[str]]:
-    """Return the source packages of the pinned binary packages of `lock`, on all the architectures, by name."""
     sources: dict[str, set[str]] = {}
     for pins in lock.binaries.values():
         for name, pin in pins.items():
@@ -953,8 +900,8 @@ def _pin_sources(lock: Lock) -> dict[str, set[str]]:
 
 
 def upstream_sources(project: Project, names: list[str]) -> list[str]:
-    """Return the locked upstream source packages of `names`, binary or source names: the binary ones as pinned, or
-    else as the repositories have them, which the images of all the architectures are prepared for.
+    """Return the locked upstream source packages of `names`, binary or source: the binary ones as pinned, or else as
+    the repositories have them.
     """
     lock = load_lock(project)
     platforms = project.all_platforms() if set(names) - lock.sources.keys() - _pin_sources(lock).keys() else []

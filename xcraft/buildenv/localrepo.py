@@ -48,8 +48,8 @@ def repo_id(project: Project) -> str:
 
 
 def link(src: Path, dest: Path) -> None:
-    """Make `dest` a hard link to `src`, or a copy on another file system, replacing the file it was: never writing
-    into it, which may be hard linked to the cache, like a build of another key of the same file name.
+    """Make `dest` a hard link to `src`, or a copy on another file system, replacing the file: never writing into it,
+    which may be hard linked to the cache.
     """
     if dest.absolute() == src.absolute():
         msg = f"cannot link {src} to itself"
@@ -66,10 +66,8 @@ OUTPUT_MARKER = ".xcraft-output"
 
 
 def fresh_dir(project: Project, path: Path) -> None:
-    """Make `path` an empty directory, refusing to empty one with content xcraft did not make.
-
-    xcraft made the directories in .xcraft/, and those with its marker: not any repository, like a mirror given as
-    --output.
+    """Make `path` an empty directory, refusing to empty one with content xcraft did not make: those in .xcraft/ and
+    those with its marker, not a mirror given as --output.
     """
     ours = path.resolve().is_relative_to(project.state.resolve()) or (path / OUTPUT_MARKER).exists()
     if path.exists() and any(path.iterdir()) and not ours:
@@ -81,9 +79,7 @@ def fresh_dir(project: Project, path: Path) -> None:
 
 
 def extra_rpms(project: Project) -> list[Path]:
-    """Return the extra upstream RPMs, in their cache, by SHA-256, of the SHA-256 of their pins: downloaded when
-    missing, or of other contents.
-    """
+    """Return the extra upstream RPMs in their cache, by SHA-256, downloaded when missing or of other contents."""
     rpms = []
     for extra in project.config.extra_upstream.values():
         rpm = project.state / "cache/extra" / extra.sha256 / extra.url.rsplit("/", 1)[-1]
@@ -102,9 +98,7 @@ def extra_rpms(project: Project) -> list[Path]:
 
 
 def rpm_header(rpm: Path) -> dict[str, str]:
-    """Return the name, version, release, epoch, if any, architecture and source package of the RPM `rpm`, by tag
-    name, read from its header, natively.
-    """
+    """Return the name, version, release, epoch, architecture and source package of `rpm`, read natively."""
     with rpm.open("rb") as f:
         f.seek(_LEAD)
         for signature in (True, False):
@@ -126,9 +120,8 @@ def rpm_header(rpm: Path) -> dict[str, str]:
 
 @dataclass
 class LocalRepo:
-    """A repository of locally built packages, as seen by the containers: the repository of our builds of the project,
-    or, with a `name`, one of its own, for the build of that package, which builds at the same time as others have
-    theirs.
+    """A repository of locally built packages, as the containers see it: of the builds of the project, or, with a
+    `name`, of the build of that package, which builds at the same time as others.
     """
 
     project: Project
@@ -138,8 +131,8 @@ class LocalRepo:
 
     @property
     def id(self) -> str:
-        """Return its id in the containers: one of its own for a build, as they share the cache of dnf, whose
-        metadata of another one, refreshed by another build, would otherwise replace its own.
+        """Return its id in the containers: one of its own for a build, as they share the cache of dnf, whose metadata
+        of another one would replace its own.
         """
         return f"{repo_id(self.project)}-{self.name}" if self.name else repo_id(self.project)
 

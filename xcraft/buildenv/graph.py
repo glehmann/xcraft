@@ -21,18 +21,13 @@ class GraphError(RuntimeError):
 
 
 def dep_names(dep: str) -> list[str]:
-    """Return the capabilities of a dependency: its own, or all those a rich one, like ``(foo >= 1.0 or bar)``, names,
-    which dnf chooses from.
-    """
+    """Return the capabilities of a dependency: its own, or all those a rich one names, which dnf chooses from."""
     return versioned_names(dep) if dep.startswith("(") else [dep_name(dep)]
 
 
 def _build_root_binaries(packages: dict[str, Package], *, rich: bool = True) -> dict[str, list[Binary]]:
-    """Return, for each package, the binaries of the project its build installs, or may install, for those named by rich
-    dependencies, unless not `rich`.
-
-    Those provide its BuildRequires, or are required at runtime by those
-    binaries, since dnf installs them too in the build root.
+    """Return, for each package, the binaries of the project its build installs, or may install for those named by rich
+    dependencies, unless not `rich`: those providing its BuildRequires, and those they require.
     """
     providers: dict[str, list[Binary]] = {}
     for package in packages.values():
@@ -84,9 +79,8 @@ def waited_deps(
     deps: Mapping[str, AbstractSet[str]], packages: dict[str, Package], waits: Mapping[str, Iterable[str]]
 ) -> dict[str, set[str]]:
     """Return `deps` with the packages the builds wait for: those alone providing the capabilities `waits` gives as
-    missing for the binary packages each build installs, or may install, see _build_root_binaries(), but those that
-    would make a cycle. What several provide waits for one of them, which it is not up to the plan to choose, even when
-    the versions would: the capabilities are matched by name, see docs/dependencies.md.
+    missing, but those that would make a cycle. What several provide waits for one of them, which it is not up to the
+    plan to choose: the capabilities are matched by name, see docs/dependencies.md.
     """
     by_capability = providers(packages)
     owners = {
@@ -102,9 +96,7 @@ def waited_deps(
 
 
 def _replacing(packages: dict[str, Package]) -> dict[str, set[str]]:
-    """Return the `packages` replacing the upstream ones, by their names: those of their binaries, and those they
-    obsolete.
-    """
+    """Return the `packages` replacing the upstream ones, by the names of their binaries and obsoletes."""
     found: dict[str, set[str]] = {}
     for package in packages.values():
         for binary in package.binaries:
@@ -118,16 +110,10 @@ def build_deps(
 ) -> dict[str, set[str]]:
     """Return, for each package, the packages that must be built before it: those of the binaries its build installs.
 
-    Those include our binaries replacing the upstream ones of the `root` of
-    the build environment, of their names, like kernel-headers, or obsoleting
-    them, like xcp-ng-release almalinux-release, in all builds but those of the
-    packages they need, and those replacing the upstream ones of the build root
-    of a package, of `roots`, by package, like kernel-headers with gcc, but for
-    the packages they need. Those named by rich dependencies too, which dnf
-    chooses from, but for the packages they need, which get another alternative.
-    Dependencies on anything else are left to the build environment's
-    repositories. The obsoletes are matched by name: dnf decides with the
-    versions, see buildroots.py.
+    Those include our binaries replacing the upstream ones of the `root`, like kernel-headers, or obsoleting them, like
+    xcp-ng-release almalinux-release, and of the build root of a package, of `roots`, but in the builds of the packages
+    they need; and those named by rich dependencies, but for the packages they need, which get another alternative. The
+    obsoletes are matched by name: dnf decides with the versions.
     """
     owners = {binary.name: package.name for package in packages.values() for binary in package.binaries}
     replacing = _replacing(packages)
@@ -157,10 +143,8 @@ def build_deps(
 
 
 def upstream_deps(packages: dict[str, Package], upstream: UpstreamRequires) -> dict[str, set[str]]:
-    """Return the upstream binary packages each of our packages and each upstream package needs.
-
-    Ours need those providing their BuildRequires, or required by our binaries
-    their builds install. Upstream ones need those providing their Requires.
+    """Return the upstream binary packages each of our packages and each upstream package needs: those providing the
+    BuildRequires of ours and the Requires of their binaries, and the Requires of the upstream ones.
     """
     deps = {name: set(requires) for name, requires in upstream.requires.items()}
     for name, binaries in _build_root_binaries(packages).items():

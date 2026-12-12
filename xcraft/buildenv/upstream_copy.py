@@ -1,12 +1,10 @@
-"""Our copy of the pinned upstream packages, in the remote storage, for when their repositories drop them: see
+"""Our copy of the pinned upstream packages in the remote storage, for when their repositories drop them, see
 docs/upstream-mirror-design.md.
 
-A flat repository by architecture, in ``.xcraft/upstream/<arch>/``, and one of their source packages, in
-``.xcraft/upstream/Source/``, append-only: every package copied stays, the lock deciding which versions are used, as
-with the upstream repositories. Their metadata is updated with xcraft.buildenv.repodata, from its own entries and those
-of the packages copied, without downloading the packages it has. The commands getting the pins, the resolution and the
-pin downloads, have it as a repository, see container.run_natively(); xcraft.distribution.pushing.push_upstream()
-fills it, xcraft publish copies from it.
+A flat repository by architecture, and one of the source packages, append-only: the lock decides which versions are
+used, as with the upstream repositories. Its metadata is updated with xcraft.buildenv.repodata, without downloading the
+packages it has. The resolution and the pin downloads have it as a repository; pushing.push_upstream() fills it, and
+xcraft publish copies from it.
 """
 
 from __future__ import annotations
@@ -39,7 +37,7 @@ class UpstreamError(RuntimeError):
 
 
 def _copied(storage: Remote, directory: str) -> bool:
-    """Return whether `storage` has a copy `directory`: not when it cannot be reached, like offline."""
+    """Return whether `storage` has a copy `directory`: not when it cannot be reached."""
     try:
         return remote.exists(storage, f"{PREFIX}/{directory}/repodata/repomd.xml")
     except remote.RemoteError:
@@ -48,9 +46,8 @@ def _copied(storage: Remote, directory: str) -> bool:
 
 def repo_file(project: Project, directory: str = "") -> str:
     """Return the definition of the copies of the storages, for the architecture of `project`, or `directory`, like
-    SOURCE, whose repositories are xcraft-upstream-<storage>-source, disabled, those they have, which dnf would ignore
-    otherwise, saying so: skipped still when they cannot be reached then. The pins are checked against their SHA-256,
-    and the resolution installs nothing.
+    SOURCE, disabled, which dnf would ignore otherwise, saying so: skipped when they cannot be reached. The pins are
+    checked against their SHA-256, and the resolution installs nothing.
     """
     directory, source = directory or project.arch, directory == SOURCE
     return "".join(
@@ -65,10 +62,9 @@ def repo_file(project: Project, directory: str = "") -> str:
 def read(
     storage: Remote, directory: str, work: Path, prefix: str = PREFIX, signer: tuple[str, str] | None = None
 ) -> tuple[dict[str, Entry], list[str]]:
-    """Return the metadata entries of the packages of the copy `directory`, by SHA-256, read in `work`, and the paths
-    of its metadata files: nothing without metadata. Of another copy than the upstream one, under `prefix`, whose
-    metadata is signed by `signer`, if given, as its fingerprint and public key: none of its entries without a
-    signature, as made before they were, and an error with another one.
+    """Return the metadata entries of the packages of the copy `directory`, by SHA-256, and the paths of its metadata
+    files: nothing without metadata. Of another copy, under `prefix`, whose metadata `signer` signs, if given: none of
+    its entries without a signature, and an error with another one.
     """
     prefix = f"{prefix}/{directory}"
     repomd = work / "repodata/repomd.xml"
@@ -101,9 +97,8 @@ def read(
 
 
 def stored(project: Project, storage: Remote, arches: list[str]) -> tuple[dict[str, tuple[Entry, str]], dict[str, str]]:
-    """Return the packages of the copies of `arches` and of the source packages, by SHA-256, with their metadata and
-    their paths in `storage`, and the SHA-256 of the source packages, by file name, like publish.published_packages():
-    not those the storage lost, downloaded from their repositories instead.
+    """Return the packages of the copies of `arches` and the source packages, by SHA-256, with their metadata and paths
+    in `storage`, and the SHA-256 of the source packages by file name: not those the storage lost.
     """
     known: dict[str, tuple[Entry, str]] = {}
     sources: dict[str, str] = {}
@@ -132,9 +127,8 @@ def update(
     prefix: str = PREFIX,
     signer: Signer | None = None,
 ) -> dict[str, Entry]:
-    """Add the packages `copies` to the copy `directory`, of metadata `entries` and files `hrefs`, and return their
-    metadata entries, by path in it: the new metadata files first, then repomd.xml, signed by `signer`, if any, and the
-    metadata files of before the previous update deleted. Of another copy than the upstream one, under `prefix`.
+    """Add the packages `copies` to the copy `directory`, and return their metadata entries, by path in it: the new
+    metadata files first, then repomd.xml, signed by `signer`, if any, and those of before the previous update deleted.
     """
     if not copies:
         return {}
@@ -172,10 +166,9 @@ def update(
 
 
 def add(project: Project, storage: Remote, rpms: list[str]) -> list[str]:
-    """Add the RPMs `rpms`, by URL or path, to the copy of `storage`, and return those it has already: the source
-    packages to that of the source packages, the others to that of the architecture of `project`. For the versions
-    their repositories dropped before any copy, which the lock can then pin, like those of a vault. They must be signed
-    with the keys of the repositories, like the pinned ones.
+    """Add the RPMs `rpms`, by URL or path, to the copy of `storage`, and return those it has already: for the versions
+    their repositories dropped before any copy, like those of a vault. They must be signed with the keys of the
+    repositories.
     """
     names = {rpm: rpm.rsplit("/", 1)[-1] for rpm in rpms}
     dirs = {name: SOURCE if name.endswith(".src.rpm") else project.arch for name in names.values()}
@@ -213,7 +206,5 @@ def add(project: Project, storage: Remote, rpms: list[str]) -> list[str]:
 
 
 def _of(project: Project, nevra: str) -> bool:
-    """Return whether the binary package `nevra` is of the architecture of `project`: of its own, like x86_64 for
-    x86_64_v2, or noarch.
-    """
+    """Return whether the binary package `nevra` is of the architecture of `project`, or one it runs, or noarch."""
     return (arch := nevra.rsplit(".", 1)[-1]) == "noarch" or project.arch.startswith(arch)

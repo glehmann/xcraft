@@ -1,9 +1,8 @@
-"""The lock of the builds: ``xcraft.builds``, the build ID of each package of ours, and what its builds found that its
-spec does not say, which the resolution of the build roots needs before building, see docs/lock-design.md.
+"""The lock of the builds, xcraft.builds: the build ID of each package of ours, and what its builds found that its spec
+does not say, see docs/lock-design.md.
 
-One file, by package, for plain line-based merges: each line starts with the name of its package, after a comment line
-with it, and the lines of a package end with a blank line, so that the changes of different packages are never next to
-each other.
+Each line starts with the name of its package, after a comment line with it, and the lines of a package end with a blank
+line, so that line-based merges never put the changes of different packages next to each other.
 """
 
 from __future__ import annotations
@@ -26,8 +25,8 @@ if TYPE_CHECKING:
     from xcraft.project import Project
 
 FIELDS = ("buildrequires", "requires", "provides")
-"""What the builds record: by package, its dynamic BuildRequires; by binary package, the packages the requirements rpm
-generated for it resolve to, and the capabilities rpm generated for it that a spec of ours requires."""
+"""What the builds record: by package, its dynamic BuildRequires; by binary package, what its generated requirements
+resolve to, and its generated capabilities that a spec of ours requires."""
 _HEADER = "# written by xcraft: the builds of our packages, and what they found that the specs do not say\n"
 
 
@@ -42,25 +41,24 @@ class BuildId(BaseModel):
 
     number: int = Field(ge=0)
     sub: int = Field(default=0, ge=0)
-    """The number of a build of a maintenance branch, after the number of the release it forks from: +b<n>.<sub>,
-    between +b<n> and +b<n+1>. 0 for the other builds."""
+    """The number of a build of a maintenance branch, after the number of its release: +b<n>.<sub>, between +b<n> and
+    +b<n+1>. 0 for the other builds."""
     key: str = Field(pattern=r"^[0-9a-f]{64}$")
     """The build key, the same on all the architectures."""
     accepts: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    """The build key a reused build is accepted for, the current one: an equivalence, chosen with xcraft reuse, or found
-    by a build making it again, see `reused`."""
+    """The current build key a reused build is accepted for: an equivalence, chosen with xcraft reuse, or found by a
+    build making it again."""
     reused: Reused | None = None
-    """How a reused build is accepted, with `accepts`: ``identical``, made again the same by a build of the current
-    inputs, see xcraft.builds.scheduler; ``manual``, chosen with xcraft reuse, a human decision, or of before it was
-    recorded."""
+    """How a reused build is accepted: identical, made again the same by a build of the current inputs, or manual,
+    chosen with xcraft reuse, a human decision, or recorded before how it was."""
     evr: str | None = None
     """The epoch-version-release of the package, without %dist: the numbers start again at 1 when it goes up. None for
     the build IDs given before it was recorded."""
     preview: str | None = Field(default=None, pattern=branches.PREVIEW_NAME)
-    """The name of the preview line of a build of a preview, numbered +b<n>.0.<preview>.<counter> after the main
-    branch's build +b<n>, or +b<n>.<sub>, see docs/preview-design.md. None for the other builds."""
+    """The preview line of a build of a preview, numbered +b<n>.0.<preview>.<counter> after the main branch's build, see
+    docs/preview-design.md."""
     counter: int = Field(default=0, ge=0)
-    """The counter of the build of a preview, from 1 on each build of the main branch; 0 for the other builds."""
+    """The counter of the build of a preview, from 1 on each build of the main branch."""
 
     @model_validator(mode="after")
     def _numbered(self) -> BuildId:
@@ -79,9 +77,7 @@ class BuildId(BaseModel):
 
     @property
     def build(self) -> int | str:
-        """Return its number, as in the release suffix, +b<build>, and in xcraft.builds: ``42``, ``"42.1"``, or
-        ``"42.0.qcow2.3"`` for a preview's.
-        """
+        """Return its number, as in +b<build> and xcraft.builds: 42, "42.1", or "42.0.qcow2.3"."""
         number = f"{self.number}.{self.sub}" if self.sub else self.number
         return f"{number}.0.{self.preview}.{self.counter}" if self.preview else number
 
@@ -91,7 +87,7 @@ class BuildId(BaseModel):
         return self.number, self.sub, self.counter
 
     def text(self) -> str:
-        """Return it on one line: ``<number> <key>``, and ``accepts <key> (<reused>)`` for a reused build."""
+        """Return it on one line: <number> <key>, and accepts <key> (<reused>) for a reused build."""
         return f"{self.build} {self.key}" + (f" accepts {self.accepts} ({self.reused})" if self.accepts else "")
 
     def matches(self, key: str) -> bool:
@@ -99,7 +95,7 @@ class BuildId(BaseModel):
         return key in (self.key, self.accepts)
 
     def same(self, other: BuildId | None) -> bool:
-        """Return whether `other` is the same build: of the same number and key."""
+        """Return whether `other` is the same build, of the same number and key."""
         return other is not None and (self.order, self.preview, self.key) == (other.order, other.preview, other.key)
 
 
@@ -112,10 +108,10 @@ class Builds(BaseModel):
     buildrequires: Recorded = Recorded()
     """For each package of ours with dynamic BuildRequires, those requirements."""
     requires: Recorded = Recorded()
-    """For each binary package of ours, the packages its requirements generated by rpm resolve to."""
+    """For each binary package of ours, the packages its generated requirements resolve to."""
     provides: Recorded = Recorded()
-    """For each binary package of ours, the capabilities generated by rpm that a spec of ours requires, but those its
-    spec declares, with its EVR, or its version, as %{evr}, or %{version}."""
+    """For each binary package of ours, its generated capabilities that a spec of ours requires, but those its spec
+    declares, with its EVR or version as %{evr} or %{version}."""
 
 
 def builds_path(project: Project) -> Path:
@@ -124,7 +120,6 @@ def builds_path(project: Project) -> Path:
 
 
 def _package(line: str) -> str:
-    """Return the package of a line of the file, or of its comment line."""
     if line.startswith("# "):
         return line[2:]
     return (
@@ -135,7 +130,7 @@ def _package(line: str) -> str:
 
 
 def _conflicts(text: str) -> tuple[list[str], set[str]]:
-    """Return the lines of `text` out of its merge conflicts, git's or jj's, and the packages of the lines in them."""
+    """Return the lines of `text` out of its merge conflicts, git's or jj's, and the packages in them."""
     kept: list[str] = []
     conflicted: set[str] = set()
     inside = False
@@ -158,8 +153,8 @@ def _unconflicted(text: str) -> str:
 
 
 def parse_builds(text: str) -> Builds:
-    """Return the lock of the builds of the content of its file, without the packages of its merge conflicts: update()
-    of xcraft.builds.buildid gives their build IDs again, and their builds what they record.
+    """Return the lock of the builds of `text`, without the packages of its merge conflicts: the build IDs and the
+    builds give them again.
     """
     builds = Builds()
     for package, entries in tomllib.loads(_unconflicted(text)).items():
@@ -195,7 +190,6 @@ def load_builds(project: Project) -> Builds:
 
 
 def _parsed(project: Project) -> dict[str, dict[str, Package]]:
-    """Return the packages of the project as parsed for each architecture, with those it parsed already."""
     return {p.arch: (project if p.platform == project.platform else p).parsed for p in project.all_platforms()}
 
 
@@ -205,9 +199,7 @@ def toml_key(name: str) -> str:
 
 
 def render(project: Project, builds: Builds) -> str:
-    """Return the content of the file of `builds`, with the records of the binary packages and packages the specs of
-    the project have only.
-    """
+    """Return the text of `builds`, with the records of the packages the specs of the project have only."""
     # the specs parsed only for records of binary packages
     records = any(r.shared or r.arches for r in (builds.requires, builds.provides))
     owners = {
@@ -245,12 +237,12 @@ def render(project: Project, builds: Builds) -> str:
 
 
 _MANUAL = re.compile(r'^\S+\.reused = "manual"\n', re.MULTILINE)
-"""The line of a reuse chosen, which those recorded before how it was have not: the same."""
+"""The line of a chosen reuse, which those recorded before how it was have not: the same."""
 
 
 def save_builds(project: Project, builds: Builds) -> None:
-    """Write the lock of the builds of the project, when it changes. When the project is `frozen`, fail instead, but
-    for the lines of the reuses chosen that those recorded before how it was have not, which mean the same.
+    """Write the lock of the builds when it changes, or fail when the project is frozen, but for the lines of chosen
+    reuses that those recorded before how it was have not, which mean the same.
     """
     path = builds_path(project)
     current = project.read(path) or ""
@@ -266,15 +258,12 @@ def save_builds(project: Project, builds: Builds) -> None:
 
 
 def _recorded_names(project: Project, name: str) -> dict[str, set[str]]:
-    """Return the names the records of the package `name` have, by field: its own, and those of its binary packages."""
     binaries = {b.name for parsed in _parsed(project).values() for b in getattr(parsed.get(name), "binaries", [])}
     return {"buildrequires": {name}, "requires": binaries, "provides": binaries}
 
 
 def unrecorded(project: Project, builds: Builds, names: set[str]) -> set[str]:
-    """Return those of the packages `names` `builds` has nothing recorded of: never, or lost with a merge conflict,
-    which drops their lines.
-    """
+    """Return the packages of `names` that `builds` has nothing recorded of, like after a merge conflict."""
     return {
         name
         for name in names
@@ -290,8 +279,8 @@ def take_records(project: Project, builds: Builds, forked: Builds, names: set[st
 
 
 def _without_gone(project: Project) -> tuple[Builds | None, set[str]]:
-    """Return the lock of the builds without what drop_gone() drops, None when it has nothing to drop, and the packages
-    of its merge conflicts.
+    """Return the lock of the builds without what drop_gone() drops, None without anything to drop, and the packages of
+    its merge conflicts.
     """
     current = project.read(builds_path(project)) or ""
     builds, conflicted = parse_builds(current), _conflicts(current)[1]
@@ -302,14 +291,12 @@ def _without_gone(project: Project) -> tuple[Builds | None, set[str]]:
 
 
 def drop_gone(project: Project) -> None:
-    """Drop from the lock of the builds what the builds of packages and binary packages gone recorded, and its merge
-    conflicts, whose packages go in `conflicted` of the project, holding the project exclusively only then, for the
-    commands only reading the project, like xcraft status during a build.
+    """Drop from the lock of the builds the records of the packages gone, and its merge conflicts, whose packages go in
+    `conflicted`, holding the project exclusively only then: for the commands only reading it, like xcraft status during
+    a build.
 
-    The packages of the conflicts left with nothing recorded get what the builds of the main branch recorded, where the
-    current branch forks from it: the builds of the main branch they keep, or reuse, have it; the others, numbered
-    again, record their own when built. Without it, the build roots would miss what they require, and the keys of the
-    packages built against them would change.
+    The packages of the conflicts left with nothing recorded get what the builds of the main branch recorded: without
+    it, the build roots would miss what they require, and the keys of the packages built against them would change.
     """
     builds, conflicted = _without_gone(project)
     if builds:
@@ -325,9 +312,9 @@ def _version(evr: str) -> str:
 
 
 def recordable(binary: Binary, provides: list[str]) -> list[str]:
-    """Return the `provides` rpm generated for `binary` to record: but those its spec declares, like its own name, and
-    with its EVR, or its version, as %{evr}, or %{version}, so that they only change when what it generates does. An
-    epoch 0 is the same as none, which rpm leaves out of what it generates.
+    """Return the `provides` rpm generated for `binary` to record: but those its spec declares, and with its EVR or
+    version as %{evr} or %{version}, so that they only change when what it generates does. An epoch 0 is none, which rpm
+    leaves out.
     """
     evr = binary.evr.removeprefix("0:")
     declared = {p.replace(" = 0:", " = ") for p in binary.provides}
@@ -340,10 +327,7 @@ def recordable(binary: Binary, provides: list[str]) -> list[str]:
 
 
 def locked_packages(parsed: dict[str, Package], builds: Builds, arch: str) -> dict[str, Package]:
-    """Return the `parsed` packages of `arch`, but those it excludes, with what their builds found in `builds`: the
-    requirements and capabilities rpm generated for their binary packages, with their versions, and their dynamic
-    BuildRequires.
-    """
+    """Return the `parsed` packages of `arch`, but those it excludes, with what their builds found in `builds`."""
     requires, provides, buildrequires = (getattr(builds, f).of(arch) for f in ("requires", "provides", "buildrequires"))
     packages = {name: package.model_copy(deep=True) for name, package in parsed.items() if not package.excluded}
     for name, package in packages.items():

@@ -1,7 +1,5 @@
-"""Repository metadata made of the entries of other repositories' metadata, without the packages they list.
-
-createrepo_c writes an entry for each package in each of primary, filelists and other, all keyed by the SHA-256 of
-the package, its pkgid: the entries of a package are the same in any repository, but for its location.
+"""Repository metadata made of the entries of other repositories' metadata, without the packages they list: createrepo_c
+keys the entries of each package by its SHA-256, the same in any repository but for its location.
 """
 
 from __future__ import annotations
@@ -47,9 +45,7 @@ type Entry = tuple[str, str, str]
 
 
 def _decompressed(path: Path) -> str | None:
-    """Return the content of `path`, or None when it is damaged, or when Python cannot decompress it: zstd before
-    Python 3.14.
-    """
+    """Return the content of `path`, or None when it is damaged, or zstd before Python 3.14."""
     data = path.read_bytes()
     try:
         match path.suffix:
@@ -76,8 +72,8 @@ def location(entry: Entry) -> str:
 
 
 def nevra(entry: Entry) -> tuple[str, str, str]:
-    """Return the name, the epoch-version-release, without a zero epoch, like the lock, and the architecture of a
-    package, from its primary entry: the first of each, its own, before those of its dependencies.
+    """Return the name, the epoch-version-release without a zero epoch, like the lock, and the architecture of a
+    package, from the first of each in its primary entry.
     """
     name, arch, version = _NAME.search(entry[0]), _ARCH.search(entry[0]), _VERSION.search(entry[0])
     if not (name and arch and version):
@@ -98,8 +94,8 @@ def checksums(repomd: bytes) -> dict[str, str]:
 
 
 def files(repomd: bytes) -> dict[str, str]:
-    """Return the locations of the metadata of the packages in a repomd.xml, by kind, and raise ValueError for those
-    out of its repodata/ directory: it may come unsigned, from the upstream copy.
+    """Return the locations of the metadata of the packages in a repomd.xml, by kind, or raise ValueError for those out
+    of its repodata/: it may come unsigned, from the upstream copy.
     """
     found = {
         d.get("type", ""): location.get("href", "")
@@ -114,7 +110,7 @@ def files(repomd: bytes) -> dict[str, str]:
 
 def read(repo: Path, hrefs: dict[str, str] | None = None) -> dict[str, Entry] | None:
     """Return the entries of the packages of the metadata of `repo`, by pkgid, or None when it cannot be read: of the
-    metadata files `hrefs` by kind, if given, rather than those of its repomd.xml.
+    files `hrefs`, if given, rather than those of its repomd.xml.
     """
     found: dict[str, list[str]] = {}
     hrefs = hrefs or files((repo / "repodata/repomd.xml").read_bytes())
@@ -130,8 +126,8 @@ def read(repo: Path, hrefs: dict[str, str] | None = None) -> dict[str, Entry] | 
 
 
 def named(paths: list[str]) -> dict[str, str]:
-    """Return those of `paths` that are metadata files named after their checksums, by kind, when there is one of each
-    kind: their repomd.xml may have been replaced since, by a publication interrupted.
+    """Return the metadata files of `paths` named after their checksums, by kind, when there is one of each: their
+    repomd.xml may have been replaced since, by an interrupted publication.
     """
     found = [(m[1], path) for path in paths if (m := _NAMED.fullmatch(path)) and m[1] in KINDS]
     return dict(found) if len(found) == len(KINDS) == len(dict(found)) else {}

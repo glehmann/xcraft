@@ -1,19 +1,12 @@
 """The lock of upstream packages: the versions the builds use, for all the architectures.
 
-``xcraft.lock`` has one version of each upstream source package installed in
-the build environment image, in a build root, with the tools making the ISO, or
-signing, or linting, or published, for the whole tree: on each architecture, the build environment only
-sees the binary packages of that version, but the suffixes of the releases of
-the rebuilds for an architecture, like AlmaLinux's .alma_altarch. Packages not
-locked yet are added to the lock, in the latest version all the architectures
-have.
+xcraft.lock has one version of each upstream source package the images, the build roots, the tools and the published
+repositories need: on each architecture, the build environment only sees the binary packages of that version, but the
+release suffixes of the rebuilds for an architecture, like .alma_altarch. What only the builds know is in the lock of
+the builds, see xcraft.buildenv.buildlock.
 
-What only builds know, which the build roots computed from the specs need (see
-xcraft.buildenv.resolution), is in the lock of the builds, see xcraft.buildenv.buildlock.
-
-An update of upstream packages in the build root of one of our packages changes
-its build key, and so its build ID: it is built again, unless it reuses its
-build of the main branch, see xcraft.builds.buildid.
+An update of upstream packages in the build root of a package changes its build key, and so its build ID: it is built
+again, unless it reuses its build of the main branch.
 """
 
 from __future__ import annotations
@@ -40,7 +33,6 @@ class Locked(BaseModel):
     evr: str
     arch: str
     source: str
-    """Name of its source package."""
     repo: str
     sha256: str
 
@@ -52,8 +44,8 @@ class Locked(BaseModel):
 FORMAT = 4
 """The version of the format of the lock."""
 _READ = {1, 2, 3, FORMAT}
-"""The versions of the formats this xcraft reads: 1, without the tables sign and unsigned, 2, without lint, and 3,
-without root, written in the current one."""
+"""The formats this xcraft reads: 1, without the tables sign and unsigned, 2, without lint, and 3, without root, written
+in the current one."""
 
 
 class LockFormatError(RuntimeError):
@@ -61,9 +53,9 @@ class LockFormatError(RuntimeError):
 
 
 class Pin(BaseModel):
-    """An upstream binary package, on an architecture: its RPM, by its SHA-256, which the builds, the published
-    repositories and the tools making the ISO get, and the builds keys cover. A table by architecture has one for each
-    name: another one of the same name, like another architecture of a multilib package, needs another format.
+    """An upstream binary package on an architecture, its RPM by its SHA-256, which the build keys cover. A table by
+    architecture has one for each name: another of the same name, like another architecture of a multilib package, needs
+    another format.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -77,7 +69,7 @@ class Pin(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _parsed(cls, value: object) -> object:
-        """Return the fields of the text of a pin in the lock, ``<evr> <arch> <sha256> <source>``, as given."""
+        """Return the fields of the text of a pin in the lock, <evr> <arch> <sha256> <source>."""
         if not isinstance(value, str):
             return value
         match value.split(" "):
@@ -87,7 +79,7 @@ class Pin(BaseModel):
         raise ValueError(msg)
 
     def __deepcopy__(self, memo: dict[int, object] | None = None) -> Pin:
-        """Return the pin itself, frozen: the copies of the lock, which has hundreds of them, are 10 times quicker."""
+        """Return the pin itself, frozen: the copies of the lock, which has hundreds, are 10 times quicker."""
         return self
 
     def text(self) -> str:
@@ -110,8 +102,8 @@ class Recorded(BaseModel):
 
     def record(self, arch: str, first: str, name: str, values: list[str]) -> None:
         """Record the `values` of `name` found on `arch`: in the shared entries for `first`, the first architecture of
-        the project, and in those of `arch` otherwise, when they differ, so that the first architecture never gets
-        what another one found. The others without their own entries have the shared ones.
+        the project, and in those of `arch` when they differ, so that the first architecture never gets what another one
+        found.
         """
         values = sorted(values)
         if arch == first:
@@ -130,7 +122,7 @@ class Recorded(BaseModel):
         self.arches = {a: entries for a, entries in self.arches.items() if entries}
 
     def record_none(self, arch: str) -> None:
-        """Record that nothing is found on `arch`, rather than the shared entries: no package is built on it."""
+        """Record that nothing is found on `arch` rather than the shared entries: nothing builds there."""
         self.arches[arch] = {name: [] for name in self.shared}
         self.arches = {a: entries for a, entries in self.arches.items() if entries}
 
@@ -164,34 +156,30 @@ class Lock(BaseModel):
     sources: dict[str, str] = {}
     """The version-release of each upstream source package, without the suffixes of an architecture."""
     binaries: dict[str, dict[str, Pin]] = {}
-    """The upstream binary packages of the images, of the build roots, of the published repositories, of the tools
-    making the ISO and of the side images, by architecture, then by name."""
+    """The pinned upstream binary packages, by architecture, then by name."""
     image: dict[str, list[str]] = {}
-    """The upstream binary packages of the build environment image, by architecture, pinned in binaries."""
+    """The upstream binary packages of the build environment image, by architecture."""
     root: dict[str, list[str]] = {}
-    """The upstream binary packages of the root of the image, its chroot, where the builds run, by architecture,
-    pinned in binaries."""
+    """The upstream binary packages of the root of the image, its chroot, where the builds run, by architecture."""
     roots: Recorded = Recorded()
-    """For each package of ours, the upstream binary packages of its build root, but those of the root, pinned in
-    binaries: with those ours replace in its build, like the root, see graph.build_deps()."""
+    """For each package of ours, the upstream binary packages of its build root, but those of the root: with those ours
+    replace in its build, see graph.build_deps()."""
     runtime: dict[str, list[str]] = {}
-    """Upstream packages of the published repositories, by architecture: what our packages need at runtime, the extra
-    ones, and the installer's, pinned in binaries."""
+    """The upstream packages of the published repositories, by architecture: what our packages, the extra ones, and the
+    installer need."""
     iso: dict[str, list[str]] = {}
-    """Upstream packages of the tools making the ISO, besides the image's, by architecture, pinned in binaries."""
+    """The upstream packages of the tools making the ISO, besides the image's, by architecture."""
     sign: dict[str, list[str]] = {}
-    """Upstream packages of the signing image, besides the image's, by architecture, pinned in binaries."""
+    """The upstream packages of the signing image, besides the image's, by architecture."""
     lint: dict[str, list[str]] = {}
-    """Upstream packages of the lint image, besides the image's, by architecture, pinned in binaries."""
+    """The upstream packages of the lint image, besides the image's, by architecture."""
     unsigned: dict[str, list[str]] = {}
-    """Upstream packages of the repositories whose packages are not signed, of gpgcheck = false, by architecture,
-    pinned in binaries: their signatures are not checked."""
+    """The upstream packages of the repositories of gpgcheck = false, by architecture, whose signatures are not
+    checked."""
 
     @model_validator(mode="after")
     def _pinned(self) -> Lock:
-        """Check that the images, the build roots, the published repositories and the tools making the ISO have
-        pinned binary packages only, of locked sources.
-        """
+        """Check that the lists of packages have pinned binary packages only, of locked sources."""
         arches = {
             *self.image, *self.root, *self.roots.arches, *self.runtime, *self.iso, *self.sign, *self.lint,
             *self.unsigned,
@@ -218,8 +206,8 @@ class Lock(BaseModel):
 
 
 def choose_versions(available: dict[str, dict[str, list[str]]]) -> dict[str, str]:
-    """Return the versions to lock of the source packages of `available`, by architecture, with their versions oldest
-    first: the latest one all the architectures having them have, or else the latest one of the first of them.
+    """Return the versions to lock of the source packages of `available`, by architecture, oldest first: the latest one
+    all the architectures having them have, or else the latest one of the first.
     """
     chosen = {}
     for source in sorted({source for versions in available.values() for source in versions}):
@@ -237,11 +225,10 @@ def lock_path(project: Project) -> Path:
 
 
 _parsed: dict[Path, tuple[str, Lock]] = {}
-"""The last lock parsed of each file, with its content: the commands read it many times, and parsing it is slow."""
+"""The last lock parsed of each file, with its content: the commands read it many times, and parsing is slow."""
 
 
 def _recorded(entries: dict[str, object]) -> dict[str, dict[str, object]]:
-    """Return the data of a table of the lock by package, for all the architectures or for some."""
     return {
         "shared": {name: values for name, values in entries.items() if isinstance(values, list)},
         "arches": {arch: values for arch, values in entries.items() if isinstance(values, dict)},
@@ -249,7 +236,6 @@ def _recorded(entries: dict[str, object]) -> dict[str, dict[str, object]]:
 
 
 def _validate(data: dict[str, object]) -> Lock:
-    """Return the lock of the `data` of a lock file."""
     if isinstance(roots := data.get("roots"), dict):
         data = data | {"roots": _recorded(roots)}
     return Lock.model_validate(data)
@@ -268,9 +254,7 @@ def parse_lock(text: str) -> Lock:
 
 
 def cached_lock(project: Project) -> Lock:
-    """Return the lock of the project, empty when there is none yet, shared by the callers: not to change, see
-    load_lock().
-    """
+    """Return the lock of the project, empty without one, shared by the callers: not to change."""
     if (text := project.read(path := lock_path(project))) is None:
         return Lock()
     if (cached := _parsed.get(path)) is None or cached[0] != text:
@@ -279,7 +263,7 @@ def cached_lock(project: Project) -> Lock:
 
 
 def load_lock(project: Project) -> Lock:
-    """Return the lock of the project, empty when there is none yet: a copy of their own, which they may change."""
+    """Return a copy of the lock of the project, empty without one, which the callers may change."""
     return cached_lock(project).model_copy(deep=True)
 
 
@@ -288,7 +272,7 @@ def _array(items: list[str]) -> str:
 
 
 def _entries(lock: Lock) -> set[str]:
-    """Return the entries of `lock`, like ``roots.qemu pixman``, to show what changes."""
+    """Return the entries of `lock`, like roots.qemu pixman, to show what changes."""
     return {
         *(f"sources {name}-{version}" for name, version in lock.sources.items()),
         *(f"binaries.{arch} {name}-{pin.text()}" for arch, pins in lock.binaries.items() for name, pin in pins.items()),
@@ -312,9 +296,8 @@ def _tables(name: str, entries: dict[str, list[str]], comment: str = "") -> list
 
 
 def save_lock(project: Project, lock: Lock) -> None:
-    """Write the lock of the project, with one line per package for readable diffs.
-
-    When the project is `frozen`, fail instead if that changes the lock.
+    """Write the lock of the project, with one line per package for readable diffs, or fail when the project is frozen
+    and it changes.
     """
     if project.frozen:
         if differences := changes(_entries(load_lock(project)), _entries(lock)):

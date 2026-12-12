@@ -27,11 +27,8 @@ if TYPE_CHECKING:
 
 
 def sign_rpms(signer: Signer, project: Project, *roots: Path) -> None:
-    """Sign the RPMs under the `roots`, in place, with rpmsign in a container, and the key of `signer` through the
-    host's gpg, replacing their signatures, if any.
-
-    The container uses the restricted socket of the host's gpg agent, made for that: the secret key, in a keyring or
-    an HSM, stays out of it.
+    """Sign the RPMs under `roots` in place, with rpmsign in a container, and the key of `signer` through the restricted
+    socket of the host's gpg agent: the secret key stays out of the container.
     """
     rpms = {i: sorted(f.relative_to(root).as_posix() for f in root.rglob("*.rpm")) for i, root in enumerate(roots)}
     if not (rpms := {i: files for i, files in rpms.items() if files}):
@@ -74,9 +71,9 @@ def check_signatures(
     public_key: str | None = None,
     digests: dict[str, str] | None = None,
 ) -> None:
-    """Check the packages `files`, relative to `root`, are signed with `public_key`, or the keys of the repositories
-    of xcraft.toml, in the base image, rather than the build image, which installs the pinned packages without them,
-    and is made of them. The SHA-256 of the files known already, `digests`, are not computed again.
+    """Check the packages `files` under `root` are signed with `public_key`, or the keys of the repositories, in the
+    base image rather than the build image, which is made of the pinned packages. The SHA-256 of `digests` are not
+    computed again.
     """
     if not files:
         return

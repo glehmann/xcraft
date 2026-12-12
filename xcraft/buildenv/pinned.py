@@ -1,12 +1,10 @@
 """The pinned upstream binary packages of an architecture, in the repository the build environment installs from.
 
-Their RPMs are in a store of the machine, a podman volume the projects share, by their SHA-256: each one downloaded
-once, and kept only with the SHA-256 of its pin, from a copy of the remote storages, with its metadata, when one has
-them all, see xcraft.buildenv.upstream_copy, or else from the upstream repositories, see buildenv/scripts/pin.py. The
-repository of the pins of an architecture is made once, in the store too, of those RPMs, checked against the pins before
-it is used, and mounted read-only on /pinned in the containers installing from it: the build of the image, see
-container.built_image(), and the builds, see buildenv/scripts/build.sh, which install nothing else upstream. The
-packages of the base image, of the same versions, are not installed again: they are those of its digest.
+Their RPMs are in a store of the machine, a podman volume the projects share, by SHA-256: downloaded once, from a copy
+of the remote storages that has them all, see xcraft.buildenv.upstream_copy, or else from the upstream repositories, see
+buildenv/scripts/pin.py. The repository of the pins of an architecture is made in the store too, checked before it is
+used, and mounted read-only on /pinned in the containers installing from it. The packages of the base image are not
+installed again: they are those of its digest.
 """
 
 from __future__ import annotations
@@ -38,8 +36,8 @@ VOLUME = "xcraft-pinned"
 REPO_ID = "xcraft-pinned"
 URL = "file:///pinned"
 REPO_FILE = f"[{REPO_ID}]\nname={REPO_ID}\nbaseurl={URL}\ngpgcheck=0\nmetadata_expire=0\n"
-"""The definition of the repository in the image, its only upstream one: its metadata is read again each time, as
-/pinned is the repository of other pins then."""
+"""The definition of the only upstream repository of the image: its metadata is read again each time, as /pinned may
+have other pins then."""
 
 
 class PinnedError(RuntimeError):
@@ -64,12 +62,11 @@ def forget() -> None:
 
 
 def _intact(path: Path, pin: Pin) -> bool:
-    """Return whether the RPM `path` is there, with the SHA-256 of its `pin`."""
     return path.exists() and sha256_of(path) == pin.sha256
 
 
 def file_name(name: str, pin: Pin) -> str:
-    """Return the file name of the RPM of the pinned package `name`, in the store and the repositories, as pin.py."""
+    """Return the file name of the RPM of the pinned package `name`, as pin.py names it."""
     return f"{name}-{pin.evr.split(':')[-1]}.{pin.arch}.rpm"
 
 
@@ -84,16 +81,14 @@ def volume(name: str) -> Path:
 
 
 def _store() -> Path:
-    """Return the store, made if needed."""
     return volume(VOLUME)
 
 
 def _from_copies(project: Project, pinned: dict[str, Pin], directory: Path) -> bool:
-    """Make in `directory` the repository of the `pinned` packages from a copy of the remote storages, see
-    xcraft.buildenv.upstream_copy, and return whether one has them all: the RPMs the store misses downloaded from it,
-    checked against their pins, and the entries of its metadata, without the metadata of the upstream repositories, nor
-    a container. A copy failing is skipped, like one missing some. Its metadata is only as trusted as the copy: the
-    image and the builds check what they installed against the pins.
+    """Make in `directory` the repository of the `pinned` packages from a copy of the remote storages, and return
+    whether one has them all: the RPMs the store misses downloaded and checked against their pins, without a container.
+    A copy failing is skipped. Its metadata is only as trusted as the copy: the image and the builds check what they
+    installed against the pins.
     """
     from xcraft.buildenv import repodata, upstream_copy  # noqa: PLC0415, which import it, through xcraft.buildenv.container
     from xcraft.storage import remote  # noqa: PLC0415
@@ -135,7 +130,6 @@ def _from_copies(project: Project, pinned: dict[str, Pin], directory: Path) -> b
 
 
 def _run_pin(project: Project, pinned: dict[str, Pin], *directory: str) -> None:
-    """Run pin.py on the `pinned` packages, making their `directory` in the store, if given."""
     from xcraft.buildenv.container import run_natively  # noqa: PLC0415, which builds the image of the pins
 
     with project.tmp_dir("pin") as work:
@@ -151,9 +145,7 @@ def _run_pin(project: Project, pinned: dict[str, Pin], *directory: str) -> None:
 
 
 def _make_repository(project: Project, pinned: dict[str, Pin], store: Path, ident: str) -> None:
-    """Make the repository `ident` of the `pinned` packages, of their RPMs downloaded and checked: from a copy of the
-    remote storages, or else see pin.py.
-    """
+    """Make the repository `ident` of the `pinned` packages, of their RPMs downloaded and checked."""
     from xcraft.buildenv.container import run_natively  # noqa: PLC0415, which builds the image of the pins
 
     part = f"repos/.{ident}.{os.getpid()}"
@@ -186,11 +178,9 @@ def repository(
     pinned: dict[str, Pin] | None = None,
     unchecked: Iterable[str] = (),
 ) -> Path:
-    """Return the repository of the pinned binary packages `names` of the architecture of `project`, all of them by
-    default, of its lock, or of `pinned`, of a resolution, of which only those `unchecked` are not signed, made if
-    needed, with RPMs of the SHA-256 of their pins, signed, see check_signed(): those missing, or of other contents,
-    in the store are downloaded again, and the repository made again, one command at a time; another one using it
-    then fails, as it would with what was damaged. The RPMs are shared by the repositories, downloaded once.
+    """Return the repository of the pinned binary packages `names`, all by default, of the lock, or of `pinned`, of
+    which only those `unchecked` are not signed, made if needed with checked RPMs: those missing or of other contents
+    are downloaded again, and the repository made again, one command at a time. The RPMs are shared by the repositories.
     """
     skipped = unsigned(project) if pinned is None else set(unchecked)
     pinned = pins(project) if pinned is None else pinned
@@ -224,17 +214,14 @@ def repository(
 
 
 def unsigned(project: Project) -> set[str]:
-    """Return the pinned binary packages of the architecture of `project` whose signatures are not checked: those of
-    the repositories of gpgcheck = false, see resolve.py.
-    """
+    """Return the pinned binary packages of the repositories of gpgcheck = false, whose signatures are unchecked."""
     return set(cached_lock(project).unsigned.get(project.arch, []))
 
 
 def check_signed(project: Project, pinned: dict[str, Pin], skipped: Iterable[str] | None = None) -> None:
-    """Check the RPMs of the `pinned` packages in the store are signed with the keys of the repositories, see
-    rpmsign.check_signatures(): the lock does not tell which repository each one is from, and its SHA-256 may come from
-    metadata no key signs, like that of the upstream copies. Not those `skipped`, of the repositories of
-    gpgcheck = false, those of the lock by default, see unsigned().
+    """Check the RPMs of the `pinned` packages are signed with the keys of the repositories, but those `skipped`: the
+    lock does not tell which repository each one is from, and their SHA-256 may come from metadata no key signs, like
+    that of the upstream copies.
     """
     from xcraft.buildenv.rpmsign import check_signatures  # noqa: PLC0415, which runs containers
 
@@ -244,8 +231,8 @@ def check_signed(project: Project, pinned: dict[str, Pin], skipped: Iterable[str
 
 
 def other_repositories(kept: set[str], used_since: float = math.inf) -> list[str]:
-    """Return the repositories of the store but those of `kept`, and those used since the time `used_since`, with those
-    interrupted commands made in part, .<ident>.<pid>.
+    """Return the repositories of the store but those of `kept` and those used since `used_since`, with those
+    interrupted commands left, .<ident>.<pid>.
     """
     repos = (_store() / "repos").glob("*")
     return [repo.name for repo in repos if repo.name not in kept and repo.stat().st_mtime < used_since]
@@ -266,12 +253,10 @@ def remove_repositories(names: list[str]) -> None:
 
 
 def pinned_rpm(name: str, pin: Pin) -> Path | None:
-    """Return the RPM of the pinned package `name` in the store, if it has it, of the SHA-256 of its `pin`."""
+    """Return the RPM of the pinned package `name` in the store, if it has it."""
     return path if _intact(path := _store() / "rpms" / pin.sha256 / file_name(name, pin), pin) else None
 
 
 def download(project: Project, pinned: dict[str, Pin]) -> None:
-    """Download into the store the `pinned` packages, which it misses, or has damaged, that the repositories still have,
-    see pin.py.
-    """
+    """Download into the store the `pinned` packages it misses, or has damaged, that the repositories still have."""
     _run_pin(project, pinned)
