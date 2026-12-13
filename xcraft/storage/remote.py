@@ -13,6 +13,7 @@ import functools
 import hashlib
 import os
 import secrets
+import threading
 import urllib.error
 import urllib.request
 from http import HTTPStatus
@@ -169,6 +170,10 @@ REQUESTS = 16
 """The requests at once to the storage: the time of small ones is in their round trips."""
 
 
+UPLOAD_PARTS = 4
+"""The parts of a large file uploaded at once: REQUESTS files uploaded at once use the connections of a client, MANY."""
+
+
 SINGLE = 8 * 2**20
 """The size of the files uploaded in one request rather than in parts: those smaller than boto3's parts."""
 
@@ -231,22 +236,27 @@ def download(
     return True
 
 
+_making = threading.Lock()
+"""Held while a client is made: the default session of boto3 is not thread-safe then, unlike its clients."""
+
+
 @functools.cache
 def _s3(endpoint: str, region: str, access_key: str, secret_key: str, session_token: str) -> S3Client:
     """Return the client of the storage, made once: a new one opens new connections."""
     import boto3  # noqa: PLC0415, only for the writes, and slow to import
     from botocore.config import Config  # noqa: PLC0415
 
-    return boto3.client(
-        "s3",
-        endpoint_url=endpoint,
-        region_name=region,
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-        aws_session_token=session_token or None,
-        # the concurrent requests, and the parts of the uploads of large files
-        config=Config(max_pool_connections=MANY),
-    )
+    with _making:
+        return boto3.client(
+            "s3",
+            endpoint_url=endpoint,
+            region_name=region,
+            aws_access_key_id=access_key,
+            aws_secret_access_key=secret_key,
+            aws_session_token=session_token or None,
+            # the concurrent requests, and the parts of the uploads of large files
+            config=Config(max_pool_connections=MANY),
+        )
 
 
 KEYRING = "xcraft"
@@ -357,18 +367,21 @@ def transfer(
     files: Mapping[str, str | Path | Located],
     on_line: Callable[[str], None] = lambda _: None,
     *,
-    requests: int = REQUESTS,
+    requests: int | None = None,
     moved: Callable[[int], None] | None = None,
 ) -> None:
     """Write the paths of `files`, `requests` at once: copies of files of the storage or of another bucket of the same
     service, or uploads of local files with their SHA-256, which the storage checks, refusing the data altered on the
-    way. The bytes uploaded are given to `moved` as they go.
+    way. The bytes uploaded are given to `moved` as they go. By default, MANY at once for copies only, whose time is in
+    the storage, and REQUESTS with uploads, whose large files go in parts, UPLOAD_PARTS at once.
 
     A copy from a storage of another endpoint is of the ETag read through that storage's service: another service would
     read its own bucket of the same name.
     """
+    from boto3.s3.transfer import TransferConfig  # noqa: PLC0415
     from botocore.exceptions import ClientError  # noqa: PLC0415
 
+    uploads = any(isinstance(src, Path) for src in files.values())
     for hook in on_write:
         hook(storage, list(files))
     with writing(storage, f"write {len(files)} files") as s3:
@@ -382,7 +395,12 @@ def transfer(
                         moved(size)
                 else:
                     s3.upload_file(
-                        str(src), storage.bucket, dest, ExtraArgs={"ChecksumAlgorithm": "SHA256"}, Callback=moved
+                        str(src),
+                        storage.bucket,
+                        dest,
+                        ExtraArgs={"ChecksumAlgorithm": "SHA256"},
+                        Callback=moved,
+                        Config=TransferConfig(max_concurrency=UPLOAD_PARTS),
                     )
             else:
                 source = src if isinstance(src, Located) else Located(storage, src)
@@ -406,7 +424,7 @@ def transfer(
                     raise RemoteError(msg) from e
             return dest
 
-        with thread_pool(requests) as pool:
+        with thread_pool(requests or (REQUESTS if uploads else MANY)) as pool:
             for dest in pool.map(write, files, files.values()):
                 on_line(dest)
 

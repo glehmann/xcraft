@@ -254,8 +254,10 @@ def tree_complete(storage: Remote, prefix: str, *, trusted: Signer | None = None
     """Return whether the storage has the tree `prefix`, signed by `signer`, if given, and all its files, whose contents
     are not checked.
     """
-    found = _manifest(storage, prefix, trusted, signer)
-    return found is not None and all(remote.exists(storage, f"{found[0]}/{name}") for name in found[1])
+    if (found := _manifest(storage, prefix, trusted, signer)) is None:
+        return False
+    paths = [f"{found[0]}/{name}" for name in found[1]]
+    return len(remote.existing(storage, paths)) == len(paths)
 
 
 def _own(project: Project) -> Signer | None:
