@@ -217,19 +217,14 @@ def _run(
     with project.tmp_dir(f"resolve-{project.arch}") as work:
         (work / "input.json").write_text(json.dumps(data))
         started = time.monotonic()
+        volumes = [f"{work}:/work", f"{cache}:/cache:ro"]
+        if data.get("rpmdb") and (pins := _root_pins(project)):
+            volumes.append(f"{_rpmdb(project, pins)}:/rpmdb:ro")
         run_natively(
             project,
             f"resolve-{project.arch}",
             ["python3", "/xcraft/resolve.py", "/work/input.json", "/work/output.json"],
-            volumes=[
-                f"{work}:/work",
-                f"{cache}:/cache:ro",
-                *(
-                    [f"{_rpmdb(project, pins)}:/rpmdb:ro"]
-                    if data.get("rpmdb") and (pins := _root_pins(project))
-                    else []
-                ),
-            ],
+            volumes=volumes,
             show=show,
             quiet=quiet,
         )
@@ -370,11 +365,14 @@ def _cached(project: Project, data: dict[str, object], *, show: str, quiet: bool
     if (resolved := _resolved.get(cache)) is not None:
         return resolved
     cache.parent.mkdir(parents=True, exist_ok=True)
-    if not (cache.exists() or _fetched(project, cache)) or _stale(Resolved.model_validate_json(cache.read_text())):
-        write_atomically(cache, _run(project, data, show=show, quiet=quiet).model_dump_json())  # for the commands too
-    _resolved[cache], _keys[cache] = Resolved.model_validate_json(cache.read_text()), (project, data)
+    if cache.exists() or _fetched(project, cache):
+        resolved = Resolved.model_validate_json(cache.read_text())
+    if resolved is None or _stale(resolved):
+        resolved = _run(project, data, show=show, quiet=quiet)
+        write_atomically(cache, resolved.model_dump_json())
+    _resolved[cache], _keys[cache] = resolved, (project, data)
     os.utime(cache)  # used, see xcraft clean --keep-days
-    return _resolved[cache]
+    return resolved
 
 
 def _rekey(project: Project) -> None:
@@ -738,19 +736,6 @@ def _record_images(platforms: list[Project], recorded: Lock, lock: Lock, repin: 
         _record_unsigned(platform.arch, recorded, lock, [image])
 
 
-def _record_published(recorded: Lock, lock: Lock, arch: str, roots: Resolved) -> None:
-    """Record the upstream binary packages of the published repositories and the tools making the ISO of `arch` in the
-    `lock`, each as `recorded` until it can be resolved.
-    """
-    for field, resolved, failed in (
-        ("runtime", roots.runtime, roots.runtime_errors),
-        ("iso", roots.tools, roots.tools_error),
-    ):
-        values = getattr(recorded, field).get(arch, []) if failed else resolved
-        if values:
-            getattr(lock, field)[arch] = values
-
-
 def _record(project: Project, repin: frozenset[str] = frozenset()) -> None:
     """Record the pinned upstream binary packages of all the architectures in the lock, and what the builds found for
     the packages of the project in the lock of the builds.
@@ -764,22 +749,27 @@ def _record(project: Project, repin: frozenset[str] = frozenset()) -> None:
         lock.roots.keep({*project.package_dirs})
         lock.roots.arches = {}
         for platform in platforms:
+            arch = platform.arch
             image, roots = _record_image(platform, lock), _locked(_roots(platform))
+            base = set(image.root)
             for name in sorted(project.package_dirs):
                 # what the lock has for those that cannot be resolved, until they can
-                values = (
-                    recorded.roots.of(platform.arch).get(name, [])
-                    if name in roots.errors
-                    else sorted(set(roots.buildroots.get(name, [])) - {*image.root})
-                )
-                lock.roots.record(platform.arch, project.first, name, values)
-            _record_published(recorded, lock, platform.arch, roots)
-            names = {
-                *image.images(), *(n for values in lock.roots.of(platform.arch).values() for n in values),
-                *lock.runtime.get(platform.arch, []), *lock.iso.get(platform.arch, []),
-            }  # fmt: skip
-            lock.binaries[platform.arch] = _pins(platform.arch, recorded, [image, roots], names, repin)
-            _record_unsigned(platform.arch, recorded, lock, [image, roots])
+                if name in roots.errors:
+                    values = recorded.roots.of(arch).get(name, [])
+                else:
+                    values = sorted(set(roots.buildroots.get(name, [])) - base)
+                lock.roots.record(arch, project.first, name, values)
+            names = image.images().union(*lock.roots.of(arch).values())
+            runtime = recorded.runtime.get(arch) if roots.runtime_errors else roots.runtime
+            tools = recorded.iso.get(arch) if roots.tools_error else roots.tools
+            if runtime:
+                lock.runtime[arch] = runtime
+                names.update(runtime)
+            if tools:
+                lock.iso[arch] = tools
+                names.update(tools)
+            lock.binaries[arch] = _pins(arch, recorded, [image, roots], names, repin)
+            _record_unsigned(arch, recorded, lock, [image, roots])
         if (native := project.on_host()).arch not in lock.image:  # the image parsing the specs, see prepare()
             image = _record_image(native, lock)
             lock.binaries[native.arch] = _pins(native.arch, recorded, [image], image.images(), repin)
