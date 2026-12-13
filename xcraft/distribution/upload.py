@@ -273,12 +273,12 @@ def _batches(files: list[str]) -> list[list[str]]:
 
 def _manifest(src: Path, stored: dict[str, StoredFile]) -> dict[str, str]:
     """Return the SHA-256 of the files of `src`, but the ISOs, and of those of `stored` not there, by path."""
-    files = {
-        f.relative_to(src).as_posix(): f
+    local = {
+        f.relative_to(src).as_posix(): sha256_of(f)
         for f in sorted(src.rglob("*"))
         if f.is_file() and f.name != OUTPUT_MARKER and not f.is_relative_to(src / ISO_DIR)
     }
-    return {f: sha256_of(path) for f, path in files.items()} | {f: d for f, (_, d) in stored.items() if f not in files}
+    return local | {f: file.digest for f, file in stored.items() if f not in local}
 
 
 @dataclass
@@ -753,11 +753,10 @@ class Uploader:
             for package, key in keys.items():
                 tree = build_path(platform, package, key, signer.key)
                 root, found = trees.read_tree(self.storage, tree, trusted=self._trusted, signer=signer.key)
-                stored = {
-                    f"{repo}/{Path(path).name}": StoredFile(f"{root}/{path}", digest)
-                    for path, digest in found.items()
-                    if (repo := repos.get(path.split("/")[0]))
-                } | stored
+                # First build wins; within a build the last entry for a basename wins.
+                for path, digest in reversed(found.items()):
+                    if repo := repos.get(path.partition("/")[0]):
+                        stored.setdefault(f"{repo}/{Path(path).name}", StoredFile(f"{root}/{path}", digest))
         return stored
 
     def upload_isos(

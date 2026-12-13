@@ -364,39 +364,39 @@ def fetch_tree(
     shown_as: str | None = None,
     keep: bool = False,
 ) -> bool:
-    """Download the trusted tree `prefix` from main, dev, or the private storage as `dest`, its manifest checked before
-    its files, and return whether one has it.
-    """
+    """Fetch the first trusted tree into `dest`, checking the manifest before downloading its files."""
     trusted = _own(project)
-    return bool(
-        _first(
-            project,
-            lambda s: download_tree(
-                s,
-                prefix,
-                dest,
-                on_line,
-                trusted=trusted,
-                signer=fingerprint,
-                transfer=transfer,
-                shown_as=shown_as,
-                keep=keep,
-            ),
+
+    def fetch(storage: Remote) -> bool:
+        return download_tree(
+            storage,
+            prefix,
+            dest,
+            on_line,
+            trusted=trusted,
+            signer=fingerprint,
+            transfer=transfer,
+            shown_as=shown_as,
+            keep=keep,
         )
-    )
+
+    return bool(_first(project, fetch))
+
+
+def _located(project: Project, prefix: str, signer: str | None = None) -> tuple[Remote, str, dict[str, str]] | None:
+    def locate(storage: Remote) -> tuple[Remote, str, dict[str, str]] | None:
+        manifest = _manifest(storage, prefix, _own(project), signer)
+        return (storage, *manifest) if manifest is not None else None
+
+    return _first(project, locate)
 
 
 def tree_size(project: Project, prefix: str, fingerprint: str | None = None) -> int | None:
-    """Return the size of the files of the trusted tree `prefix` from its manifest, or None when no storage has it: 0
-    when its manifest has not their sizes.
-    """
-
-    def found(storage: Remote) -> tuple[int] | None:  # a tuple, true with a size of 0 too, for _first()
-        if (manifest := _manifest(storage, prefix, _own(project), fingerprint)) is None:
-            return None
-        return (_total(storage, prefix, list(manifest[1])) or 0,)
-
-    return size[0] if (size := _first(project, found)) else None
+    """Return the trusted tree's size, zero for a manifest without sizes, or None for a missing tree."""
+    if not (found := _located(project, prefix, fingerprint)):
+        return None
+    storage, _, manifest = found
+    return _total(storage, prefix, list(manifest)) or 0
 
 
 def update_tree(
@@ -409,10 +409,9 @@ def update_tree(
     """Download the files of the trusted tree `prefix` that `wanted` takes into `dest`, remote.MANY at once, each
     checked then renamed, and return how many were skipped, or None when no storage has it.
     """
-    found = _first(project, lambda s: (s, m) if (m := _manifest(s, prefix, _own(project))) is not None else None)
-    if found is None:
+    if not (found := _located(project, prefix)):
         return None
-    storage, (root, manifest) = found
+    storage, root, manifest = found
     dest.mkdir(parents=True, exist_ok=True)
     # next to it, to rename them there
     with tempfile.TemporaryDirectory(dir=dest.parent, prefix=f".{dest.name}-") as tmp:
