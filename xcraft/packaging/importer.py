@@ -11,6 +11,7 @@ than the API of a forge.
 from __future__ import annotations
 
 import contextlib
+import io
 import os
 import re
 import shlex
@@ -103,24 +104,18 @@ def _unquote(path: bytes) -> bytes:
 def _parse(stream: bytes) -> list[_Commit]:
     """Return the commits of a stream of git fast-export --no-data --full-tree --show-original-ids, parents first."""
     commits: list[_Commit] = []
-    pos = 0
-
-    def line() -> bytes:
-        nonlocal pos
-        end = stream.find(b"\n", pos)
-        start, pos = pos, len(stream) if end < 0 else end + 1
-        return stream[start : pos - 1] if end >= 0 else stream[start:]
-
-    while pos < len(stream):
-        if not (command := line()).startswith(b"commit "):
+    data = io.BytesIO(stream)
+    for command in data:
+        if not command.startswith(b"commit "):
             continue  # reset, from of a reset, blank
-        mark, oid, header = line()[5:], line()[13:], b""
-        while not (command := line()).startswith(b"data "):
-            header += command + b"\n"
-        size = int(command[5:])
-        commit, pos = _Commit(mark, oid, header, stream[pos : pos + size], []), pos + size
-        pos += stream[pos : pos + 1] == b"\n"  # the optional LF after the data, before deleteall
-        while pos < len(stream) and (command := line()):
+        mark, oid = next(data)[5:-1], next(data)[13:-1]
+        header = b""
+        while not (command := next(data)).startswith(b"data "):
+            header += command
+        commit = _Commit(mark, oid, header, data.read(int(command[5:])), [])
+        if stream.startswith(b"\n", data.tell()):  # optional LF before deleteall
+            data.read(1)
+        while command := data.readline().removesuffix(b"\n"):
             if command.startswith((b"from ", b"merge ")):
                 commit.parents.append(command.split()[1])
             elif command.startswith(b"M "):

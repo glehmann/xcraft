@@ -190,11 +190,11 @@ def _place(
             "--adopt replaces them, as exports of these commits"
         )
         raise PatchsetError(msg)
-    matching = {i: name for i, (name, _) in found.items()}
-    if matching:
-        start = min(matching)
-        lines = [line for i, line in enumerate(lines) if i == start or i not in matching]
-        return lines, start, start + 1, list(matching.values()), list(matching.values())
+    if found:
+        start = min(found)
+        lines = [line for i, line in enumerate(lines) if i == start or i not in found]
+        matching: list[str] = [name for name, _ in found.values()]
+        return lines, start, start + 1, matching, matching.copy()
     # after the last patch, or the last source, out of the %if of those of some targets only
     start, depth, pending = 0, 0, False
     for i, line in enumerate(lines):
