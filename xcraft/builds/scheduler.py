@@ -261,17 +261,18 @@ def _record_cached(project: Project, dev: str | None, hashes: dict[str, str]) ->
     """
     for _ in range(5):
         keys, autorev = dev_keys(project, dev, hashes)
-        if not record_rpm_deps(
-            project,
-            [n for n, k in keys.items() if usable_build(project, n, k)],
-            keys,
-            quiet=True,
-            loose=True,
-        ):
+        cached = [n for n, k in keys.items() if usable_build(project, n, k)]
+        if not record_rpm_deps(project, cached, keys, quiet=True, loose=True):
             return keys, autorev
         resolution.prepare(project)  # for what they recorded
     msg = "the build keys keep changing with what the cached builds recorded. Run again."
     raise BuildError(msg)
+
+
+def _availability(project: Project, names: list[str], keys: dict[str, str]) -> dict[str, bool]:
+    with thread_pool(remote.REQUESTS) as pool:
+        found = pool.map(lambda name: _stored_build(project, name, keys[name]), names)
+        return dict(zip(names, found, strict=True))
 
 
 def planned(
@@ -298,9 +299,7 @@ def planned(
         # the development builds are made, never fetched, as by build()
         names = [n for n in to_build if n not in autorev]
         try:
-            with thread_pool(remote.REQUESTS) as pool:
-                found = pool.map(lambda name: _stored_build(project, name, keys[name]), names)
-                stored = {name for name, has in zip(names, found, strict=True) if has}
+            stored = {name for name, found in _availability(project, names, keys).items() if found}
         except remote.RemoteError as e:
             warn(
                 "the builds of the remote storage can't be checked, so the missing builds are planned as local "
@@ -312,13 +311,11 @@ def planned(
 
 
 def stored(project: Project, names: list[str], keys: dict[str, str]) -> dict[str, bool]:
-    """Return whether the remote storage has the builds of `names`, by `<name>/<key>`: nothing when it cannot be asked,
-    as each one is asked again then.
+    """Return remote availability by package name. On failure return an empty dict so the scheduler can ask again
+    for each build when it needs it.
     """
     try:
-        with thread_pool(remote.REQUESTS) as pool:
-            found = pool.map(lambda name: _stored_build(project, name, keys[name]), names)
-            return {f"{name}/{keys[name]}": stored for name, stored in zip(names, found, strict=True)}
+        return _availability(project, names, keys)
     except remote.RemoteError:
         return {}
 
@@ -333,7 +330,7 @@ def hint_unbuilt_dependents(project: Project, names: list[str], dev: str | None)
     unbuilt = [n for n in sorted(built_against) if not cached_build(project, n, keys[n]).exists()]
     if (final := [n for n in unbuilt if not is_dev_build(keys[n])]) and project.config.remote:
         found = stored(project, final, keys)
-        unbuilt = [n for n in unbuilt if not found.get(f"{n}/{keys[n]}")]
+        unbuilt = [n for n in unbuilt if not found.get(n)]
     if unbuilt:
         hint(
             f"{', '.join(unbuilt)} {'is' if len(unbuilt) == 1 else 'are'} built against {', '.join(sorted(names))} "
@@ -358,7 +355,7 @@ def missing_builds(project: Project, names: list[str]) -> dict[str, list[str]]:
         ]
         found = stored(platform, wanted, keys) if wanted and project.config.remote else {}
         for name in wanted:
-            if not found.get(f"{name}/{keys[name]}"):
+            if not found.get(name):
                 missing.setdefault(name, []).append(platform.arch)
     return missing
 
@@ -401,20 +398,6 @@ class _Started:
     """Its turn, see progress.turn(), closed once recorded."""
     wall_start: float = field(default_factory=time.time)
     """The wall clock time of `start`, for ccache.note_build()."""
-
-
-def _priorities(project: Project, plan: list[str]) -> dict[str, float]:
-    """Return the priority of each package of `plan`: the expected duration of the longest chain it starts."""
-    durations = {n: previous_duration(project, n) or 60 for n in plan}
-    built_against: dict[str, set[str]] = {n: set() for n in plan}
-    for name in plan:
-        for dep in project.planned_deps[name]:
-            if dep in built_against:
-                built_against[dep].add(name)
-    priorities: dict[str, float] = {}
-    for name in reversed(plan):
-        priorities[name] = durations[name] + max((priorities.get(d, 0) for d in built_against[name]), default=0)
-    return priorities
 
 
 def _default_jobs() -> int:
@@ -487,6 +470,23 @@ class _Run:
     requeued: set[str] = field(default_factory=set, init=False)
     """The packages put back in the queue once, to wait for packages of the plan."""
 
+    def _schedule(self, plan: list[str]) -> None:
+        """Set expected durations, initial dependencies (`needs`) and all reachable packages (`known`). Order
+        `pending` by the duration of the longest chain each package starts, longest first.
+        """
+        durations = {n: previous_duration(self.project, n) or 0 for n in plan}
+        self.expected = {n: durations[n] for n in self.counted}
+        deps = self.project.planned_deps
+        self.needs = {n: deps[n] & durations.keys() for n in plan}
+        self.known = reachable(deps, plan)
+        # Walk backwards in build order, passing the longest chain to each of its dependencies.
+        priorities = dict.fromkeys(plan, 0.0)
+        for name in reversed(plan):
+            priorities[name] += durations[name] or 60
+            for dep in self.needs[name]:
+                priorities[dep] = max(priorities[dep], priorities[name])
+        self.pending = sorted(plan, key=priorities.__getitem__, reverse=True)
+
     def build(self, plan: list[str]) -> list[Result]:
         """Build the packages of `plan`, `jobs` at once, and return how it went, see scheduler.build().
 
@@ -497,25 +497,20 @@ class _Run:
         self.use_remote = self.fetch != "none" and bool(project.config.remote)
         self._ask_storage(plan)
         self.recorded = _lock_state(project)
-        self.step = 0
         self.counted = {name: self.keys[name] for name in plan if self._to_build(name)}
         self.steps = len(self.counted)
         # those surely built, before their builds; the others at their turn, unless fetched
         self.tag = max([self.width, *map(len, plan)])  # before the lines of the linting of the specs
-        self._lint_specs([n for n in plan if self._to_build(n) and (n in self.autorev or not self.use_remote)])
-        priorities = _priorities(project, plan)
-        pending = self.pending = sorted(plan, key=lambda n: -priorities[n])
-        running = self.running
-        self.needs = {n: project.planned_deps[n] & set(plan) for n in plan}
-        self.known = reachable(project.planned_deps, plan)
-        self.expected = {n: previous_duration(project, n) or 0 for n in plan if self._to_build(n)}
+        self._lint_specs([n for n in self.counted if n in self.autorev or not self.use_remote])
+        self._schedule(plan)
+        pending, running = self.pending, self.running
         with (
             ThreadPoolExecutor(self.jobs) as pool,
             board("Building", sum(self.expected.values()), self.jobs, left=self._left) as self.board,
         ):
             try:
                 while pending or running:
-                    while len(running) < self.jobs and (name := self._startable(pending, set(plan), running)):
+                    while len(running) < self.jobs and (name := self._startable()):
                         pending.remove(name)
                         progress.write_queue(project, pending)
                         started = self._start(name)
@@ -549,39 +544,38 @@ class _Run:
             return
         missing = [name for name in plan if not cached_build(self.project, name, self.keys[name]).exists()]
         if self.fetch == "needed":
-            self.stored = stored(self.project, missing, self.keys)
+            found = stored(self.project, missing, self.keys)
+            self.stored = {f"{n}/{self.keys[n]}": available for n, available in found.items()}
         elif missing := [name for name in missing if name not in self.autorev and not self._cached(name)]:
             self.prefetched = _fetched_builds(self.project, missing, self.keys)
 
-    def _startable(self, pending: list[str], plan: set[str], running: dict[Future[None], _Started]) -> str | None:
-        """Return the first package of `pending` whose dependencies in `plan` are done, or the first if none runs."""
-        if ready := next(
-            (n for n in pending if all(d in self.results for d in self.project.planned_deps[n] & plan)), None
-        ):
-            return ready
-        return pending[0] if pending and not running else None
+    def _startable(self) -> str | None:
+        """Return the first pending package whose current dependencies in the plan are done, or None if waiting.
+        If none is ready and nothing runs, take the first pending package so the scheduler can make progress.
+        """
+        for name in self.pending:
+            if self.project.planned_deps[name] & self.needs.keys() <= self.results.keys():
+                return name
+        return self.pending[0] if self.pending and not self.running else None
 
     def _left(self) -> float:
         """Return the expected time left, running the pending builds `jobs` at once from their last durations. Called by
         the board, in its thread: on copies of what the main thread changes.
         """
         now, clock, done = time.monotonic(), 0.0, set(self.results)
-        running = {s.name: max(self.expected.get(s.name, 0) - (now - s.start), 0) for s in list(self.running.values())}
+        running: dict[str, float] = {
+            s.name: max(self.expected.get(s.name, 0) - (now - s.start), 0) for s in list(self.running.values())
+        }
         pending = list(self.pending)
         while pending or running:
             for name in [n for n in pending if self.needs[n] <= done][: self.jobs - len(running)]:
                 pending.remove(name)
-                running[name] = self.expected.get(name, 0)
+                running[name] = clock + self.expected.get(name, 0)
             if not running:  # what is pending waits for what nothing runs, as the builds would not
                 break
-            step = min(running.values())
-            clock += step
-            for name, left in list(running.items()):
-                if left <= step:
-                    del running[name]
-                    done.add(name)
-                else:
-                    running[name] = left - step
+            clock = min(running.values())
+            done.update(n for n, end in running.items() if end == clock)
+            running = {n: end for n, end in running.items() if end > clock}
         return clock
 
     def _done_with(self, result: Result) -> None:
@@ -607,9 +601,8 @@ class _Run:
         build of the main branch it reuses. None, once, when it now needs packages of the plan not done yet.
         """
         project = self.project
-        turn = ExitStack()
-        turn.enter_context(progress.turn(project, name))
-        try:
+        with ExitStack() as turn:
+            turn.enter_context(progress.turn(project, name))
             while True:
                 self._refresh()
                 if result := self._done(name) or self._from_storage(name) or self._not_built(name):
@@ -642,8 +635,6 @@ class _Run:
             if isinstance(launched := self._launch(name), _Started):
                 launched.turn = turn.pop_all()
             return launched
-        finally:
-            turn.close()
 
     def _waited(self, name: str) -> list[str]:
         """Return the packages of the plan `name` now needs, not done yet, as what was fetched recorded more."""

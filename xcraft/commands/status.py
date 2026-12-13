@@ -123,7 +123,7 @@ def _stored(
     if not asked or not project.config.remote:
         return set()
     found = scheduler.stored(project, asked, keys)
-    return {n for n in asked if found.get(f"{n}/{keys[n]}")}
+    return {n for n, available in found.items() if available}
 
 
 def _state(
