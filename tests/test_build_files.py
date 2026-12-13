@@ -17,6 +17,7 @@ import pytest
 from tests import TOML, cache_build, config, ours
 from xcraft.buildenv import localrepo, resolution
 from xcraft.buildenv.buildlock import load_builds, save_builds
+from xcraft.buildenv.graph import GraphError
 from xcraft.buildenv.localrepo import OUTPUT_MARKER, RepoError, extra_rpms, fresh_dir
 from xcraft.buildenv.lock import Lock, Pin, save_lock
 from xcraft.buildenv.resolution import Resolved
@@ -566,7 +567,7 @@ def should_fail_what_is_still_to_build_after_planning_again(
     project: Project, monkeypatch: pytest.MonkeyPatch, signer: Signer
 ) -> None:
     ours_cached(project, monkeypatch, {"a": set()}, [], signer)
-    # builds finding what changes their build roots each time, which the real ones settle in two plans
+    # builds to make again each time, without finding anything new: no more plans
     monkeypatch.setattr(scheduler._Run, "build", lambda *_: [scheduler.Result("a", "again")])
     assert scheduler.build(project, ["a"])[0] == [scheduler.Result("a", "failed")]
 
@@ -642,6 +643,20 @@ def should_build_again_when_stored_builds_have_former_keys(project: Project, mon
     # b in the storage with the key it had then, not with the final one: fetched or built again
     run = scheduler._Run(project, hashes={}, keys=keys, autorev={}, results=results, stored=stored)
     assert run._recorded_again() == [scheduler.Result("a", "stored"), scheduler.Result("b", "again")]
+
+
+def should_fail_on_a_dependency_cycle_found_during_the_builds(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scheduler, "record_rpm_deps", lambda *_, **__: False)
+    # a and b, skipped after each other, as the builds found that they need each other
+    project.__dict__["planned_deps"] = {"a": {"b"}, "b": {"a"}}
+    results = {name: scheduler.Result(name, "skipped") for name in "ab"}
+    run = scheduler._Run(project, hashes={}, keys={"a": "1" * 64, "b": "2" * 64}, autorev={}, results=results)
+    assert run._recorded_again() == [scheduler.Result("a", "again"), scheduler.Result("b", "again")]
+    run.targets = ["a"]
+    with pytest.raises(GraphError, match="dependency cycle: "):
+        run._recorded_again()
 
 
 def should_fail_when_the_recordings_keep_changing_the_keys(

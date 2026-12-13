@@ -437,6 +437,9 @@ class _Run:
     width: int = 0
     """The least width of `tag`."""
     jobs: int = 1
+    targets: list[str] = field(default_factory=list)
+    with_deps: bool = True
+    """Whether the plan has what the `targets` need, which _recorded_again() checks again at the end."""
     results: dict[str, Result] = field(default_factory=dict)
     stored: dict[str, bool] = field(default_factory=dict)
     """Whether the remote storage has the builds, by `<name>/<key>`."""
@@ -469,6 +472,8 @@ class _Run:
     """The packages of the plan and those they need at the start, see _unplanned()."""
     requeued: set[str] = field(default_factory=set, init=False)
     """The packages put back in the queue once, to wait for packages of the plan."""
+    failed_with: dict[str, str] = field(default_factory=dict, init=False)
+    """The keys the packages failed with: a failure holds only while their key stays the same, see _holds()."""
 
     def _schedule(self, plan: list[str]) -> None:
         """Set expected durations, initial dependencies (`needs`) and all reachable packages (`known`). Order
@@ -596,9 +601,10 @@ class _Run:
             )
 
     def _start(self, name: str) -> Result | _Started | None:
-        """Return the result of `name` when it is not to build, or else start its build, see _finish(). Its key is
-        looked for again when what the builds fetched for its dependencies recorded changes it, like to the key of the
-        build of the main branch it reuses. None, once, when it now needs packages of the plan not done yet.
+        """Return the result of `name` when it is not to build, or else start its build, see _finish(). Its key and
+        dependencies are looked for again when what the builds fetched for its dependencies recorded changes them, like
+        to the key of the build of the main branch it reuses, or to a package of ours one of them waits for, to fetch
+        too. None, once, when it now needs packages of the plan not done yet.
         """
         project = self.project
         with ExitStack() as turn:
@@ -612,7 +618,7 @@ class _Run:
                 if result := self._lint_failed(name):
                     self.steps -= name in self.counted
                     return result
-                key = self.keys[name]
+                inputs = self._inputs(name)
                 if self.use_remote:
                     with for_package(name, self.tag):
                         self._fetch_for(name)
@@ -620,7 +626,7 @@ class _Run:
                     self.steps -= name in self.counted
                     return result
                 self._record_fetched()  # for its build root, with what the builds of its dependencies generated
-                if self.keys[name] == key:
+                if self._inputs(name) == inputs:
                     break
             if unplanned := self._unplanned(name):
                 console.print(f"[yellow]↻[/] {name}: it now needs {', '.join(unplanned)}, not planned: replanning")
@@ -635,6 +641,11 @@ class _Run:
             if isinstance(launched := self._launch(name), _Started):
                 launched.turn = turn.pop_all()
             return launched
+
+    def _inputs(self, name: str) -> tuple[str, set[str]]:
+        """Return the key of `name`, and the packages it needs, with those their builds wait for."""
+        deps = self.project.planned_deps
+        return self.keys[name], reachable(deps, deps[name])
 
     def _waited(self, name: str) -> list[str]:
         """Return the packages of the plan `name` now needs, not done yet, as what was fetched recorded more."""
@@ -657,8 +668,10 @@ class _Run:
             console.print(f"[green]=[/] {name} [green]keeps its build +b{i.build}[/]")
             log.debug("%s not built, as %s reused", name, ", ".join(reused))
 
-    def _failed(self, name: str, error: Exception) -> Result:
+    def _failed(self, name: str, error: Exception, key: str | None = None) -> Result:
+        """Show why `name` failed, and return its failure, with its current key, or `key` it was built with."""
         _show_failure(self.project, name, error, verbose=self.verbose, tag=self.tag)
+        self.failed_with[name] = key or self.keys[name]
         return Result(name, "failed")
 
     def _launch(self, name: str) -> Result | _Started:
@@ -896,7 +909,7 @@ class _Run:
             console.print(f"[yellow]↻[/] {name}: {escape(str(e))}")
             return Result(name, "again")
         except (OSError, RuntimeError, ValueError) as e:  # ValueError: like invalid JSON the build wrote
-            return self._failed(name, e)
+            return self._failed(name, e, started.key)
         finally:
             started.turn.close()
         took = duration(time.monotonic() - started.start)
@@ -1058,22 +1071,51 @@ class _Run:
 
     def _recorded_again(self) -> list[Result]:
         """Record what rpm generated for the cached builds again, and return the results: the packages built or fetched
-        may provide what was unresolved before, so those built against them are built or fetched again.
+        may provide what was unresolved before, so those built against them are built or fetched again. So are the
+        packages the plan now needs without a result, and those that failed with other inputs, see _holds().
         """
         self.unrecorded.clear()  # recorded with all the others
         cached = [n for n, k in self.keys.items() if cached_build(self.project, n, k).exists()]
         if record_rpm_deps(self.project, cached, self.keys):
             self._refresh()
-        return [r if self._holds(r) else Result(r.name, "again") for r in self.results.values()]
+        # first, to fail on a dependency cycle found during the builds, rather than follow it below
+        plan = build_order(self.project.planned_deps, self.targets, with_deps=self.with_deps) if self.targets else []
+        held: dict[str, bool] = {}
 
-    def _holds(self, result: Result) -> bool:
-        key = self.keys[result.name]
-        if result.status == "stored":
-            return bool(self.stored.get(f"{result.name}/{key}"))
-        return (
-            result.status not in ("built", "reused", "fetched", "cached")
-            or cached_build(self.project, result.name, key).exists()
-        )
+        def holds(name: str) -> bool:
+            if name not in held:
+                held[name] = False  # while it is checked: a skip in a cycle does not hold
+                held[name] = self._holds(self.results[name], holds)
+            return held[name]
+
+        results = [r if holds(r.name) else Result(r.name, "again") for r in self.results.values()]
+        if missing := [n for n in plan if n not in self.results]:
+            console.print(f"[yellow]↻[/] {', '.join(missing)}: now needed by the packages of the plan")
+        return results + [Result(n, "again") for n in missing]
+
+    def _holds(self, result: Result, holds: Callable[[str], bool]) -> bool:
+        """Return whether `result` still holds with the current keys: its build is cached, or stored; its failure was
+        with the same key; it was skipped after a failure of a dependency that `holds`.
+        """
+        name, key = result.name, self.keys[result.name]
+        match result.status:
+            case "stored":
+                return bool(self.stored.get(f"{name}/{key}"))
+            case "failed":
+                if self.failed_with.get(name, key) == key:
+                    return True
+                console.print(f"[yellow]↻[/] {name}: its inputs changed since it failed")
+                return False
+            case "skipped":
+                deps = self.project.planned_deps.get(name, set())
+                return any(self.results[d].failed and holds(d) for d in sorted(deps) if d in self.results)
+            case "again":
+                return False
+        return cached_build(self.project, name, key).exists()
+
+
+REPLANS = 10
+"""The plans a build makes at most, each one finding more of the dependencies the builds discover."""
 
 
 def build(
@@ -1095,9 +1137,9 @@ def build(
 ) -> tuple[list[Result], dict[str, str], dict[str, str]]:
     """Build targets against a prepared lock. Return results, all cache keys and development suffixes.
 
-    Build IDs are updated or checked before and after the run. New dependencies can trigger one replan;
-    edits to a package or its dependencies during the run fail that build. See Fetch for download policies.
-    Without `build_missing`, a cache and storage miss fails instead of starting a build.
+    Build IDs are updated or checked before and after the run. New dependencies trigger a replan, as long as each one
+    finds more of them, up to REPLANS; edits to a package or its dependencies during the run fail that build. See
+    Fetch for download policies. Without `build_missing`, a cache and storage miss fails instead of starting a build.
 
     Final builds can be published, so they always run %check and fail on lint errors. Development builds may skip
     %check and only report lint errors. The Dune cache precludes identical rebuilds. `again` rebuilds even reused
@@ -1107,7 +1149,8 @@ def build(
         links.check_none(project, "final builds")
     update_build_ids(project)
     hashes = buildkey.directories(project)  # of the start, edits made since failing the builds, see _Run._done()
-    for attempt in (0, 1):
+    seen = set[tuple[bytes, frozenset[str]]]()
+    for _ in range(REPLANS):
         keys, autorev = _record_cached(project, dev, hashes)
         plan = build_order(project.planned_deps, targets, with_deps=with_deps)
         run = _Run(
@@ -1126,13 +1169,18 @@ def build(
             again=again,
             width=width,
             jobs=jobs or _default_jobs(),
+            targets=targets,
+            with_deps=with_deps,
         )
         with progress.queue(project):
             results = run.build(plan)
         keys, autorev = run.keys, run.autorev
-        if attempt or all(r.status != "again" for r in results):
+        # another plan only while the last one found more: the lock, or what is to build again, changed
+        redo = frozenset(r.name for r in results if r.status == "again")
+        if not redo or (state := (_lock_state(project), redo)) in seen:
             break
+        seen.add(state)
         console.print("build inputs changed during this run; replanning the remaining builds")
     update_build_ids(project)  # with what the builds found
-    # those to build again still, after the second attempt
+    # those to build again still, after the last plan
     return [Result(r.name, "failed") if r.status == "again" else r for r in results], keys, autorev

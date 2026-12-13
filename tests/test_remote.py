@@ -1755,6 +1755,8 @@ def should_fetch_what_the_builds_a_build_needs_wait_for(root: Path) -> None:
     assert xcraft("push", "builds", "xtool", "--to", "main")[0] == 0
     shutil.rmtree(root / ".xcraft/cache/builds")
     assert xcraft("build", "trivial", "--fetch=none")[0] == 0
+    assert xcraft("push", "builds", "trivial", "--to", "main")[0] == 0
+    locks = {name: (root / name).read_text() for name in ["xcraft.lock", "xcraft.builds"]}
     # even when trivial is not built with it
     code, output = xcraft("build", "with-deps", "--fetch=needed", "--no-deps")
     assert code == 0, output
@@ -1762,6 +1764,18 @@ def should_fetch_what_the_builds_a_build_needs_wait_for(root: Path) -> None:
         "↓ xtool fetched",
         "✓ with-deps built",
         "1 built, 1 fetched",
+    ]
+    # or when trivial is in the storage too, not cached: found to wait for xtool once fetched
+    shutil.rmtree(root / ".xcraft/cache/builds")
+    for name, text in locks.items():
+        (root / name).write_text(text)
+    code, output = xcraft("build", "xtool", "with-deps", "--fetch=needed", "--jobs", "1")
+    assert code == 0, output
+    assert [line.split(" in ")[0] for line in results(output)] == [
+        "↓ trivial fetched",
+        "↓ xtool fetched",
+        "✓ with-deps built",
+        "1 built, 2 fetched",
     ]
 
 

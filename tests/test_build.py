@@ -393,18 +393,25 @@ def should_build_again_after_dynamic_buildrequires_on_ours(root: Path) -> None:
         "mkdir %{name}-%{version}\n", "mkdir %{name}-%{version}\n%if 0%{?dynamic}\n%include %{SOURCE0}\n%endif\n"
     ))  # fmt: skip
     write_spec(root, "user", "with-deps")
-    # not known to need trivial: built alone, then again after it, and what needs it skipped meanwhile
+    # and trivial, once planned, comes to need leaf too
+    write_spec(root, "leaf")
+    trivial = root / "base/trivial/trivial.spec"
+    trivial.write_text(trivial.read_text().replace("%prep", "%generate_buildrequires\necho leaf\n\n%prep"))
+    # not known to need trivial: built alone, then again after it, and what needs it skipped meanwhile; as many times
+    # as the builds find more
     code, output = xcraft("build", "user")
     assert code == 0, output
     assert "↻ with-deps: " in output
+    assert "↻ trivial: " in output
     assert "- user skipped: required builds did not complete: with-deps" in output
     assert [line.split(" built")[0] for line in results(output) if line[0] == "✓"] == [
         "✓ macros",
+        "✓ leaf",
         "✓ trivial",
         "✓ with-deps",
         "✓ user",
     ]
-    assert load_builds(Project.find()).buildrequires.of(ARCH) == {"with-deps": ["trivial"]}
+    assert load_builds(Project.find()).buildrequires.of(ARCH) == {"trivial": ["leaf"], "with-deps": ["trivial"]}
 
 
 def should_record_the_files_our_builds_provide(root: Path) -> None:
@@ -414,11 +421,14 @@ def should_record_the_files_our_builds_provide(root: Path) -> None:
     code, output = xcraft("build", "tool-user")
     assert code == 1
     assert "its build root cannot be resolved: nothing provides /usr/bin/xcraft-test-tool" in output
-    # then the build of tool records it
-    code, output = xcraft("build", "tool")
+    # then the build of tool records it, even when tool-user failed meanwhile, in parallel: built again after it
+    code, output = xcraft("build", "tool", "tool-user", "--jobs", "2")
     assert code == 0, output
-    code, output = xcraft("build", "tool-user")
-    assert code == 0, output
+    assert "↻ tool-user: its inputs changed since it failed" in output
+    assert [line.split(" in ")[0] for line in results(output) if line[0] == "✓"] == [
+        "✓ tool built",
+        "✓ tool-user built",
+    ]
     assert load_builds(Project.find()).provides.of(ARCH) == {"tool": ["/usr/bin/xcraft-test-tool"]}
 
 
@@ -1042,6 +1052,7 @@ def should_plan_again_the_packages_of_ours_a_build_comes_to_need(root: Path) -> 
     # upstream by toyrun-bin, a name of ours too, which with-deps is built against once it is recorded
     write_spec(root, "toyrun-bin", files="/usr/bin/toyrun")
     needs_toyrun(root)
+    lock = (root / "xcraft.lock").read_text()
     assert Project.find().deps["with-deps"] == {"trivial"}
     code, output = xcraft("build", "with-deps")
     assert code == 0, output
@@ -1050,6 +1061,19 @@ def should_plan_again_the_packages_of_ours_a_build_comes_to_need(root: Path) -> 
         "✓ trivial built",
         "✓ toyrun-bin built",
         "✓ with-deps built",
+    ]
+    # or when with-deps is cached already, with the key it has once trivial is recorded
+    for name in ["trivial", "toyrun-bin"]:
+        shutil.rmtree(next(root.glob(f".xcraft/cache/builds/*/*/{name}")))
+    (root / "xcraft.builds").unlink()
+    (root / "xcraft.lock").write_text(lock)
+    code, output = xcraft("build", "with-deps")
+    assert code == 0, output
+    assert "toyrun-bin: now needed by the packages of the plan" in output
+    assert [line.split(" in ")[0] for line in results(output)] == [
+        "✓ trivial built",
+        "✓ toyrun-bin built",
+        "1 built, 2 cached",
     ]
 
 
