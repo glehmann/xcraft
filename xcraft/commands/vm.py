@@ -36,18 +36,15 @@ def options(ctx: typer.Context, arch: Arch = None, vm_dir: VmDir = None) -> None
     subcommand_defaults(ctx)
 
 
-def directory(arch: str | None, vm_dir: Path | None) -> Path:
-    """Return the session directory `vm_dir`, or else that of `arch` in the project, checking that a launch has been
-    recorded.
-    """
+def _session(arch: str | None, vm_dir: Path | None) -> tuple[Path, vm.Session]:
     if vm_dir is None:
         project = Project.find(arch)
         vm_dir = project.state / "vm" / project.arch
-    if not (vm_dir := vm_dir.resolve()).joinpath("session.json").is_file():
+    vm_dir = vm_dir.resolve()
+    if not (path := vm_dir / "session.json").is_file():
         msg = f"no VM session in {vm_dir}: run xcraft boot first"
         raise RuntimeError(msg)
-    vm.Session.model_validate_json((vm_dir / "session.json").read_text())
-    return vm_dir
+    return vm_dir, vm.Session.model_validate_json(path.read_text())
 
 
 def check_port(port: int | None) -> None:
@@ -114,8 +111,7 @@ def start(
     options of xcraft boot, but those given.
     """
     check_port(ssh_port)
-    root = directory(arch, vm_dir)
-    session = vm.Session.model_validate_json((root / "session.json").read_text())
+    root, session = _session(arch, vm_dir)
     if not session.launch:
         msg = f"the VM of {root} was launched by an older xcraft, without its options: run xcraft boot again"
         raise RuntimeError(msg)
@@ -156,7 +152,8 @@ def ssh(
     """Log in as root in the running VM, or run a command in it, with ssh, exiting with its code: without checking its
     host key, as each installation changes it. See xcraft vm ssh-copy-id, not to type its password each time.
     """
-    port = vm.ssh_port(directory(arch, vm_dir))
+    root, _ = _session(arch, vm_dir)
+    port = vm.ssh_port(root)
     result = process.run(["ssh", *vm.ssh_options(port), vm.SSH_DESTINATION, *(command or []), *ctx.args], check=False)
     raise typer.Exit(result.returncode)
 
@@ -188,10 +185,10 @@ def ssh_copy_id(
     ssh-copy-id does by default: sshd penalizes the address of failed logins, 127.0.0.1, and would then close the
     connection asking for the password. Installing them again adds them again.
     """
-    session = directory(arch, vm_dir)
+    root, _ = _session(arch, vm_dir)
     keys = ["-i", str(identity)] if identity else []
-    command = ["ssh-copy-id", "-f", *keys, *vm.ssh_options(vm.ssh_port(session)), vm.SSH_DESTINATION]
-    if (password := None if ask_password else vm.root_password(session)) is None:
+    command = ["ssh-copy-id", "-f", *keys, *vm.ssh_options(vm.ssh_port(root)), vm.SSH_DESTINATION]
+    if (password := None if ask_password else vm.root_password(root)) is None:
         # ssh asks on the controlling terminal, which sshpass gives it, rather than on stdin
         try:
             Path("/dev/tty").open().close()
@@ -253,8 +250,7 @@ def status(
     """Show whether the VM runs, what it boots, its machine and how to log in, or its launch details and QEMU status
     as JSON.
     """
-    root = directory(arch, vm_dir)
-    session = vm.Session.model_validate_json((root / "session.json").read_text())
+    root, session = _session(arch, vm_dir)
     qemu: JsonValue = None
     if vm.running(root):
         with vm.Monitor(root) as monitor:
@@ -273,7 +269,8 @@ def status(
 @app.command()
 def stop(arch: Arch = None, vm_dir: VmDir = None) -> None:
     """Stop QEMU immediately, retaining its disk, firmware variables, and logs."""
-    _stopped(directory(arch, vm_dir))
+    root, _ = _session(arch, vm_dir)
+    _stopped(root)
     typer.echo("stopped")
 
 
@@ -299,8 +296,8 @@ def destroy(
     """Stop the VM, and delete its session directory, with its disk, firmware variables, and logs: the next xcraft boot
     installs on a new disk. A disk given with --disk, out of the directory, is kept.
     """
-    root = directory(arch, vm_dir)
-    disk = vm.Session.model_validate_json((root / "session.json").read_text()).disk
+    root, session = _session(arch, vm_dir)
+    disk = session.disk
     if not yes:
         typer.confirm(f"Delete the VM of {root}{', with its disk' if disk.is_relative_to(root) else ''}?", abort=True)
     with vm.held(root):  # no launch between the VM stopping and its directory going
@@ -318,7 +315,7 @@ def screenshot(
     vm_dir: VmDir = None,
 ) -> None:
     """Save the VM's graphical display as a PNG."""
-    root = directory(arch, vm_dir)
+    root, _ = _session(arch, vm_dir)
     output = (output or root / "screen.png").absolute()
     with vm.Monitor(root) as monitor:
         monitor.execute("screendump", {"filename": str(output), "format": "png"})
@@ -337,7 +334,7 @@ def text(
     vm_dir: VmDir = None,
 ) -> None:
     """Send serial input, or type into a graphical diagnostic terminal with --physical."""
-    root = directory(arch, vm_dir)
+    root, _ = _session(arch, vm_dir)
     if escape:
         value = codecs.escape_decode(value.encode())[0].decode()
     if physical:
@@ -354,7 +351,8 @@ def key(
     vm_dir: VmDir = None,
 ) -> None:
     """Send a physical keyboard chord through QMP."""
-    with vm.Monitor(directory(arch, vm_dir)) as monitor:
+    root, _ = _session(arch, vm_dir)
+    with vm.Monitor(root) as monitor:
         vm.press(monitor, keys)
 
 
@@ -373,7 +371,7 @@ def console(
     stream = pyte.ByteStream(screen)
     deadline = time.monotonic() + timeout
     changed = time.monotonic()
-    root = directory(arch, vm_dir)
+    root, _ = _session(arch, vm_dir)
     with (root / "serial.log").open("rb") as log:
         while True:
             if data := log.read():
@@ -399,5 +397,7 @@ def logs(
     vm_dir: VmDir = None,
 ) -> None:
     """Collect serial/QEMU logs, launch details, and a screenshot. Guest files require guest access."""
-    vm.collect(directory(arch, vm_dir), output.absolute())
-    typer.echo(output.absolute())
+    root, _ = _session(arch, vm_dir)
+    output = output.absolute()
+    vm.collect(root, output)
+    typer.echo(output)

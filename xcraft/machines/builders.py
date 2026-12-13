@@ -394,14 +394,9 @@ def _copy_checkout(project: Project, host: Host, remote: str, work: Path) -> dic
 
 @contextmanager
 def _copied(project: Project, name: str, *, space: bool = True, sync: bool = True) -> Generator[_Copy]:
-    """Yield a copy of the checkout on the builder `name`, with the counters of its development builds and the
-    developer's key, once checked that it runs an xcraft of the same recipe of the builds: another one would make builds
-    of other keys. It is held meanwhile.
-
-    The copy has the files git does not ignore, and .git for the build IDs, but not .xcraft/, which the builder keeps,
-    with its caches. Its builds are numbered against the branch of this checkout, when one is named, which the copy may
-    not tell, like a bookmark of jj. A builder short of space is warned about, unless not `space`. Unless `sync`, the
-    copy is yielded unchanged, for a dry run, without checking its recipe.
+    """Hold the builder checkout while the command runs. Sync .git, development counters and the developer's key,
+    keeping the builder's caches. Pass the branch explicitly: the copy may lack the local jj bookmark. A different
+    recipe would give different build keys. A clean dry run skips both sync and the recipe check.
     """
     remote = f"{ROOT}/{project.id}"
     env = {"XCRAFT_MAINTENANCE": branches.named(project), "XCRAFT_DEV_COUNTER": dev_counter()}
@@ -612,32 +607,30 @@ def _marker() -> str:
     return f".xcraft/logs/.run-{uuid.uuid4().hex}"
 
 
-def build(project: Project, name: str, args: list[str], keys: list[str], dev: str) -> tuple[int, dict[str, str]]:
-    """Run xcraft build with `args` on the builder `name` from a copy of the checkout, with the development builds of
-    `dev` here, and copy back what it made: return its exit code and, once built, the cache keys of the packages `keys`
-    there. Nothing comes back without `keys`, for a dry run.
-    """
+@contextmanager
+def _built(
+    project: Project, name: str, dev: str, command: str, args: list[str], *, dry_run: bool = False
+) -> Generator[tuple[_Copy, int]]:
+    """Copy back even failed builds before looking up keys, while the builder checkout is held."""
     with _copied(project, name) as copy:
         _send_sources(project, name, copy)
         _send_builds(project, name, copy, dev)
-        if not keys:
-            return copy.run("build", *args), {}
-        code = copy.run("build", *args, marker=(marker := _marker()))
-        _copy_back(project, name, copy, marker)
-        built = copy.keys(*keys).keys if code == 0 else {}
-    return code, built
+        marker = None if dry_run else _marker()
+        code = copy.run(command, *args, marker=marker)
+        if marker:
+            _copy_back(project, name, copy, marker)
+        yield copy, code
+
+
+def build(project: Project, name: str, args: list[str], keys: list[str], dev: str) -> tuple[int, dict[str, str]]:
+    """Run xcraft build and return its exit code and cache keys. A dry run requests no keys and copies nothing back."""
+    with _built(project, name, dev, "build", args, dry_run=not keys) as (copy, code):
+        return code, copy.keys(*keys).keys if keys and code == 0 else {}
 
 
 def iso(project: Project, name: str, args: list[str], keys: Callable[[], list[str]], dev: str) -> int:
-    """Run xcraft iso with `args` on the builder `name` from a copy of the checkout, natively rather than emulated here,
-    and return its exit code: copy back the builds it made, with its lock, then the cached ISO it gave, the first there
-    of the `keys` computed with them.
-    """
-    with _copied(project, name) as copy:
-        _send_sources(project, name, copy)
-        _send_builds(project, name, copy, dev)
-        code = copy.run("iso", *args, marker=(marker := _marker()))
-        _copy_back(project, name, copy, marker)
+    """Run xcraft iso natively and retrieve the first image matching the keys computed with the returned locks."""
+    with _built(project, name, dev, "iso", args) as (copy, code):
         if code == 0:
             isos, made = f"{copy.remote}/.xcraft/cache/isos/{project.arch}", keys()
             found = f"for k in {shlex.join(made)}; do test -f {isos}/$k/image.json && echo $k && break; done"
@@ -657,15 +650,9 @@ def iso(project: Project, name: str, args: list[str], keys: Callable[[], list[st
 
 
 def reproduce(project: Project, name: str, args: list[str], dev: str) -> int:
-    """Run xcraft reproduce with `args` on the builder `name` from a copy of the checkout, and return its exit code:
-    copy back the builds it made first, not the rebuilds, which stay there.
-    """
-    with _copied(project, name) as copy:
-        _send_sources(project, name, copy)
-        _send_builds(project, name, copy, dev)
-        code = copy.run("reproduce", *args, marker=(marker := _marker()))
-        _copy_back(project, name, copy, marker)
-    return code
+    """Return the exit code of xcraft reproduce. Copy back the original builds and leave the rebuilds there."""
+    with _built(project, name, dev, "reproduce", args) as (_, code):
+        return code
 
 
 def clean(project: Project, name: str, args: list[str]) -> int:
