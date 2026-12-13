@@ -1,8 +1,5 @@
-"""Our copy of the base image in the remote storage, for when its registry drops it, see docs/upstream-mirror-design.md.
-
-The blobs of the image are stored as the registry serves them, like an OCI layout, append-only, each checked against its
-digest from the one `base_image` pins: a copy of other contents is refused. xcraft push image copies them;
-container.base_image() pulls the image from the copy when the registry cannot give it.
+"""Keep an append-only copy of the base image for when its registry drops it. Verify every blob against the digest
+chain rooted at `base_image`. See docs/upstream-mirror-design.md.
 """
 
 from __future__ import annotations

@@ -1,10 +1,6 @@
-"""The pinned upstream binary packages of an architecture, in the repository the build environment installs from.
-
-Their RPMs are in a store of the machine, a podman volume the projects share, by SHA-256: downloaded once, from a copy
-of the remote storages that has them all, see xcraft.buildenv.upstream_copy, or else from the upstream repositories, see
-buildenv/scripts/pin.py. The repository of the pins of an architecture is made in the store too, checked before it is
-used, and mounted read-only on /pinned in the containers installing from it. The packages of the base image are not
-installed again: they are those of its digest.
+"""Share pinned RPMs by SHA-256 in a host podman volume. Prefer a complete remote copy, falling back to upstream.
+Check each architecture's repository before mounting it read-only at /pinned. The base image digest already pins
+its installed packages, so they need no reinstall.
 """
 
 from __future__ import annotations

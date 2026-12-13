@@ -1,9 +1,6 @@
-"""The shared storage: public reads over http(s), authenticated writes with S3.
-
-It has the published repositories and ISOs, in repos/ and isos/, and in .xcraft/ what xcraft keeps for itself: the
-source archives, the builds, the compiler caches, the resolutions, the public keys, the ISOs of the checkouts, and the
-copy of the pinned upstream packages. Garage stores identical files once, so the builds are stored as their files, which
-the published repositories copy at no cost.
+"""Read public objects over HTTP(S) and use authenticated S3 for writes and private reads.
+Keep internal objects under .xcraft/, apart from repos/ and isos/. Store builds as individual files so Garage
+can copy them into published repositories without duplicating their data.
 """
 
 from __future__ import annotations

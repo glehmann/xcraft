@@ -1,9 +1,5 @@
-"""Branches: the official branches of the checkout, by git or jj, and where the current one forks from them, see
-docs/embargo-design.md and docs/preview-design.md.
-
-The official branches are the main one, the maintenance ones and their release tags, and the previews; the embargo
-branches are maintenance ones whose builds go to the private remote storage only. The current branch is numbered against
-its fork point with them.
+"""Find the official fork point for build numbering in git or jj: main, maintenance, release tags or previews.
+Embargo branches use private storage only. See docs/embargo-design.md and docs/preview-design.md.
 """
 
 from __future__ import annotations

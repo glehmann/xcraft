@@ -1,8 +1,5 @@
-"""The compiler caches of the packages, shared through the remote storage, see docs/ccache-sync-design.md.
-
-Each package whose build root has ccache has its own cache directory, which the builds of CI fill. It is shared by
-release, and by preview, as a signed tree with an object by entry, rather than read by ccache from the storage, as the
-builds run without the network: a build without a local cache gets it first.
+"""Share CI's compiler caches per package, release and preview as signed trees, one object per entry.
+Fetch missing caches before building because builds run offline. See docs/ccache-sync-design.md.
 """
 
 from __future__ import annotations

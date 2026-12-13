@@ -1,8 +1,5 @@
-"""Packages built from their source trees, as they are, for the development builds: see xcraft link, and docs/builds.md.
-
-A linked package keeps its spec, but its main archive is the tree, and its %prep keeps the directory of its sources from
-one build to the next, synchronized with the tree: the builds of a tree are incremental, like a build in it. The links
-are a setting of the checkout, in .xcraft/, never in git: the final builds, publish and push refuse them.
+"""Substitute a linked source tree for the main archive. For incremental builds %prep syncs the existing directory.
+Links live in .xcraft/, outside git. Final builds, publish and push refuse them. See docs/builds.md.
 """
 
 from __future__ import annotations

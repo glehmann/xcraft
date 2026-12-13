@@ -1,12 +1,5 @@
-"""The lock of upstream packages: the versions the builds use, for all the architectures.
-
-xcraft.lock has one version of each upstream source package the images, the build roots, the tools and the published
-repositories need: on each architecture, the build environment only sees the binary packages of that version, but the
-release suffixes of the rebuilds for an architecture, like .alma_altarch. What only the builds know is in the lock of
-the builds, see xcraft.buildenv.buildlock.
-
-An update of upstream packages in the build root of a package changes its build key, and so its build ID: it is built
-again, unless it reuses its build of the main branch.
+"""Pin one upstream source version across architectures in xcraft.lock, allowing rebuild suffixes like .alma_altarch.
+Changing a pin in a build root changes the package's build key. See buildlock for facts known only after building.
 """
 
 from __future__ import annotations

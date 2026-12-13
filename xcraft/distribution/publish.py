@@ -1,9 +1,5 @@
-"""Publishing: snapshots of the distribution, made of our builds and the upstream packages they need.
-
-A snapshot covers all the architectures: its repository base/ has the binaries of each, self-contained, in base/<arch>/,
-and the sources of all in base/Source/. It is published as repos/<release>/<stage>/<name>/, see
-xcraft.distribution.upload. All snapshots are kept: the storage stores identical files once, and copies those it has
-rather than upload them.
+"""Assemble self-contained snapshot repositories in base/<arch>/ with shared sources in base/Source/.
+See distribution.upload for publication at repos/<release>/<stage>/<name>/ and server-side copies.
 """
 
 from __future__ import annotations

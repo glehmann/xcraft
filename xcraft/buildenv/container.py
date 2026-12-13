@@ -1,8 +1,5 @@
-"""The build environment: a container image made only of the configured repositories, run with podman.
-
-The image is built from the configured base image, without its repositories, with the packages resolved from the lock,
-and tagged with a hash of its definition. Its builder user is mapped to the user running xcraft. In the containers, dnf
-only sees the pinned upstream packages, see xcraft.buildenv.pinned, and ours.
+"""Build and run podman images tagged by the hash of their definition. The builder maps to the user running xcraft.
+Replace the base image's repositories so dnf sees only the pinned upstream packages and ours.
 """
 
 from __future__ import annotations
@@ -385,13 +382,9 @@ def run_container(
     install: bool = False,
     options: Sequence[str] = (),
 ) -> None:
-    """Run a bash `script` in the container `container`, of the build environment image, or `image`, without the
-    network, but with `network`: the code of the builds, the specs and the hooks runs with nothing to reach.
-
-    The scripts of the build environment are mounted in /xcraft, the repository of the pinned packages with `install`,
-    and a volume keeping the dnf cache, but the metadata of that repository, see _own_metadata(). The output goes to
-    `log`, calling `on_line` with each line, or else to xcraft's, through a terminal when it is one. The container is
-    stopped when interrupted, or when its log gets larger than MAX_LOG_SIZE.
+    """Run a bash script with the build environment mounted at /xcraft and, with `install`, the pins at /pinned.
+    Specs and hooks run offline by default. Without a log, inherit the terminal. Stop the container on interruption
+    or when the log exceeds MAX_LOG_SIZE. See _own_metadata() for the exception to sharing the dnf cache.
     """
     image = image or built_image(project)
     volumes = [*volumes, f"{BUILDENV}:/xcraft:ro", *([f"{pinned.repository(project)}:/pinned:ro"] if install else [])]

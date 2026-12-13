@@ -1,9 +1,6 @@
-"""The copy of the latest snapshots of a stage, for the mirrors to sync from, see docs/publishing-layout-design.md.
-
-Each latest snapshot is a symlink to a version of its own, made from the public endpoint of the storage, its signed
-manifest checked first, then switched at once: an rsync session sees one complete tree. A file has the date of the
-storage and fixed modes, so a copy made again from scratch is the same for rsync, and the mirrors transfer nothing
-again. A file of the previous version, the same, is hard linked rather than downloaded.
+"""Mirror the latest snapshots of a stage. Verify the signed manifest and switch the symlink atomically so rsync
+sees a complete tree. Hard-link unchanged files and preserve storage dates and fixed modes to avoid retransfers.
+See docs/publishing-layout-design.md.
 """
 
 from __future__ import annotations

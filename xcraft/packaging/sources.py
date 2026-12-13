@@ -1,7 +1,5 @@
-"""Source archives: the sources manifest of a package, the local source cache, and their downloads.
-
-A package's sources file lists them as <sha256> <filename> lines, and the cache stores them as <sha256>/<filename>.
-Missing ones come from the remote storage, or else from the URLs of the spec.
+"""Map <sha256> <filename> manifest entries to <sha256>/<filename> in the source cache.
+Fetch missing archives from remote storage, falling back to the spec's URLs.
 """
 
 from __future__ import annotations

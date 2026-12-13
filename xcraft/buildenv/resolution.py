@@ -1,13 +1,6 @@
-"""The build environment image, the build roots, and what the published repositories and the tools making the ISO need,
-of an architecture, resolved from the lock and the specs.
-
-dnf resolves them without installing anything, natively in the base image of the host, for any architecture, see
-buildenv/scripts/resolve.py, against the upstream repositories in the locked versions, and a repository of our binary
-packages written from their specs and what their builds found. So the build keys are known before building, and what is
-published is pinned before publishing.
-
-Resolving does not change the lock: prepare() does, locking the upstream source packages needed in the latest version
-all the architectures have. The results are cached by what they are resolved from.
+"""Resolve images, build roots, published repositories and ISO tools before building. For every architecture dnf
+runs natively on the host's base image without installing packages. It sees locked upstream versions and a repository
+derived from our specs and build records. Only prepare() updates the lock, choosing the latest common source versions.
 """
 
 from __future__ import annotations
@@ -804,12 +797,8 @@ def _prepare(project: Project, repinned: frozenset[str], *, roots: bool) -> None
 
 
 def prepare(project: Project, *, roots: bool = True, repin: set[str] | None = None) -> None:
-    """Lock the upstream source packages that the build environment image, the host's, and the build roots, unless not
-    `roots`, need: what the commands resolving do first, and the builds once they recorded what they found.
-
-    With the build roots, those of all the architectures are recorded in the lock, with their images, what is published
-    and the tools making the ISO: the build keys cover them, on any architecture, and publishing gets them pinned. The
-    binary packages of `repin` are pinned again, from the repositories as they are now.
+    """Lock the target and host images. With `roots`, record all architectures, including publication and ISO inputs:
+    the build keys cover them all. Refresh binary pins for `repin` from the current repositories.
     """
     repinned = frozenset(repin or ())
     if repinned:

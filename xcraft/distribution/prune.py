@@ -1,10 +1,6 @@
-"""Pruning the remote storage of the builds no publication has, see docs/publishing-layout-design.md.
-
-The builds whose packages a snapshot of a stage has, dated or latest, are kept, so that any published state is a
-starting point for a fix, and so are those pushed during the grace period, for a failed publication. The latest snapshot
-of a cumulative stage without its manifest has the packages of what it was made from. The ISOs pushed are kept the same
-way, by the snapshots of the ISOs. The copies of Garage share their blocks, so removing the builds of a snapshot would
-free nothing. It must not run during a publication, which may copy a build it removes.
+"""Keep builds and ISOs in any snapshot or within the grace period for failed publications. Garage shares their
+blocks, so pruning published builds would free nothing. Use the recorded inputs if a cumulative manifest is missing.
+Never prune during publication: it may need a build being deleted. See docs/publishing-layout-design.md.
 """
 
 from __future__ import annotations

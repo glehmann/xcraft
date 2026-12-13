@@ -1,9 +1,5 @@
-"""Our copies of the pinned upstream packages signed again, once by key, for the snapshots of final mode, which the
-hosts install with our keys only, see docs/publishing-layout-design.md.
-
-A copy is <sha256 of the original>/<file>: found by the SHA-256 the lock pins, whatever its signature, which has a date.
-It is cached, and stored in a repository by key and architecture, append-only like the originals, whose metadata is
-updated like theirs.
+"""Sign pinned upstream RPMs once per key for final snapshots. Index each copy by the original SHA-256 because
+signatures include a date. Keep append-only repositories per key and architecture. See docs/publishing-layout-design.md.
 """
 
 from __future__ import annotations

@@ -1,7 +1,5 @@
-"""The host: what xcraft needs on it, which xcraft doctor checks, and the commands fixing what it misses.
-
-The build roots of a platform the host cannot run are emulated by qemu-user through binfmt_misc, with the F flag, which
-opens the emulator when registered: the build roots, chroots, do not have it.
+"""Host checks and fixes for xcraft doctor. Register qemu-user with binfmt_misc's F flag so the host opens the
+emulator before entering a foreign build root, where it isn't installed.
 """
 
 from __future__ import annotations

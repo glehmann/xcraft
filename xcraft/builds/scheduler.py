@@ -1093,27 +1093,15 @@ def build(
     width: int = 0,
     jobs: int | None = None,
 ) -> tuple[list[Result], dict[str, str], dict[str, str]]:
-    """Build `targets` and, with `with_deps`, what they need, skipping what is cached, and return the results, the keys
-    of all the packages, and the suffixes of the development builds.
+    """Build targets against a prepared lock. Return results, all cache keys and development suffixes.
 
-    `dev` names the development builds, see xcraft.builds.devbuilds; none for final builds. With `nocheck`, the
-    development builds skip the tests of their specs; the final builds always run them, as they may be pushed and
-    published.
+    Build IDs are updated or checked before and after the run. New dependencies can trigger one replan;
+    edits to a package or its dependencies during the run fail that build. See Fetch for download policies.
+    Without `build_missing`, a cache and storage miss fails instead of starting a build.
 
-    What is not cached is fetched from the remote storage: all of it, only the dependencies of the packages to build
-    with `fetch` needed, or nothing. Without `build_missing`, what is neither cached nor stored fails rather than being
-    built. When builds find what changes the build roots of others, the builds are planned again, once. A package fails
-    when its directory, or a dependency's, changed since the start.
-
-    The build IDs are updated before and after the builds, or checked with --locked. The lock must be prepared: see
-    resolution.prepare().
-
-    rpmlint lints the specs to build, and the binary packages of the final builds, or of all with `lint_dev`: its errors
-    fail the final builds only.
-
-    A rebuild the same as the build of the main branch reuses it, unless not `reuse`. `dune_cache` makes the development
-    builds faster, but never the same. `again` makes the reused builds again, to compare them, see
-    xcraft.builds.reproduce. `width` is the least padding of the package names, and `jobs` defaults to _default_jobs().
+    Final builds can be published, so they always run %check and fail on lint errors. Development builds may skip
+    %check and only report lint errors. The Dune cache precludes identical rebuilds. `again` rebuilds even reused
+    packages for comparison by xcraft reproduce.
     """
     if dev is None:
         links.check_none(project, "final builds")

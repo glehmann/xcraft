@@ -1,8 +1,5 @@
-"""The lock of the builds, xcraft.builds: the build ID of each package of ours, and what its builds found that its spec
-does not say, see docs/lock-design.md.
-
-Each line starts with the name of its package, after a comment line with it, and the lines of a package end with a blank
-line, so that line-based merges never put the changes of different packages next to each other.
+"""Build IDs and dependencies discovered during builds, in xcraft.builds. See docs/lock-design.md.
+Package names on each line and blank lines between packages keep unrelated changes apart in line-based merges.
 """
 
 from __future__ import annotations

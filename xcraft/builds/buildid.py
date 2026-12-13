@@ -1,9 +1,5 @@
-"""Build IDs: the numbers of the builds of our packages, with the build keys they are built from, in the lock of the
-builds, see xcraft.buildenv.buildlock.
-
-The build key is the same on all the architectures, and covers the build IDs of the packages of ours a package is built
-against, but not its own number. The rules of the numbers are in docs/builds.md: on the main branch, a maintenance
-branch, see docs/embargo-design.md, and a preview, see docs/preview-design.md.
+"""Assign build numbers in xcraft.builds. A package's key covers its dependencies' build IDs across architectures,
+but excludes its own number. See docs/builds.md, docs/embargo-design.md and docs/preview-design.md.
 """
 
 from __future__ import annotations

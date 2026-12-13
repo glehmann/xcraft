@@ -1,15 +1,9 @@
-"""Checking that the files xcraft stored are intact, see xcraft verify.
+"""Check downloads against digests in archive and blob names, upstream metadata or signed manifests.
+Published trees are mostly copies, checked on request. Local checks cover source archives, ISOs and builds.
 
-In a remote storage, each file is downloaded and compared with its checksum: in its name for the source archives and the
-blobs of the base images, in the metadata for the copies of the upstream packages, and in the signed manifest of its
-tree for the others. That finds what the storage lost or altered, like a block Garage lost when its disk filled up. The
-published trees are checked on demand: they are mostly copies. In the local caches, the source archives, the ISOs and
-the builds are checked.
-
-A broken file of a remote storage is uploaded again from the local caches when they have an identical copy, which
-repairs the copies sharing its data too; otherwise its tree is deleted, its manifest first, for the next push to upload
-it again, once S3 confirms a file of it lost: not for a read that failed, unless asked to. In the local caches, it is
-deleted, to build or download it again.
+Reuploading a matching cached file repairs all copies sharing its blocks. Otherwise, wait for S3 to confirm loss
+before removing a tree, manifest first, for the next push. A failed read alone requires explicit permission.
+Remove corrupt local files so the next run fetches or builds them again.
 """
 
 from __future__ import annotations

@@ -1,8 +1,5 @@
-"""Signing our packages with the host's gpg, which rpmsign uses from a container.
-
-The key never gets near the builds, which run the specs' code: only the host's gpg uses it, so it can be in an HSM. In
-dev mode, the key is the developer's own, which xcraft makes without passphrase: it is only for test hosts, and trusted
-by nobody.
+"""Containerized rpmsign uses the host's gpg so keys can stay in an HSM and out of reach of spec code.
+The developer key has no passphrase and is for test hosts only.
 """
 
 from __future__ import annotations

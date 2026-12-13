@@ -1,8 +1,5 @@
-"""The metalinks of the repositories: where dnf finds their repomd.xml, on our server and the mirrors.
-
-A metalink lists the URL of the repomd.xml on each server, with its size, SHA-256 and timestamp, and those of the
-previous ones, its alternates: dnf takes the repository from the first server matching one, skipping the stale or broken
-mirrors. It is the format of MirrorManager.
+"""Write MirrorManager metalinks. Dnf takes the first server whose repomd.xml matches the current digest or
+an allowed previous one, skipping stale or broken mirrors.
 """
 
 from __future__ import annotations

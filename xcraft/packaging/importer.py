@@ -1,11 +1,7 @@
-"""Imports of packages into the project, as git branches the project merges: import/<pkg>/<branch>, see docs/import.md.
-
-The history of the branches of a packaging repository, with SPECS/ and SOURCES/ or the files at its top, and the
-archives in git LFS, is rewritten for the project: the files go in the directory of the package, and the archives in its
-sources manifest. Each commit gets an Imported-from trailer. The rewrite depends only on the imported commits and the
-empty first commit of the project, so importing again gives the same commits, and the branches share their commits.
-Source RPMs, like XenServer's, are imported as new commits of these branches too. Only git and git-lfs are used, rather
-than the API of a forge.
+"""Import git histories and source RPMs into import/<pkg>/<branch>. See docs/import.md.
+Move files under the package, record LFS archives in its sources manifest and add Imported-from trailers.
+Only the original commits and the project's empty first commit determine the rewrite, so branches and repeated
+imports share identical commits.
 """
 
 from __future__ import annotations

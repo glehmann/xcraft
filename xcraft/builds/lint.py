@@ -1,8 +1,5 @@
-"""rpmlint, with Fedora's rules, on the specs of our packages and their binary packages, in the lint image.
-
-The configuration is in lint/, out of the package directories, which stay as imported: rpmlint.toml for all the
-packages, and <package>.rpmlintrc for the filters of one, after those of its upstream rpmlintrc files. rpmlint runs once
-per package, for its filters to be its own, all in one container, natively: its findings are the same on all.
+"""Run Fedora's rpmlint in one native container, once per package to isolate filters. Keep imported specs intact:
+lint/rpmlint.toml applies to all packages and lint/<package>.rpmlintrc follows the upstream filters.
 """
 
 from __future__ import annotations

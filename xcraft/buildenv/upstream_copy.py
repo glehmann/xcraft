@@ -1,10 +1,6 @@
-"""Our copy of the pinned upstream packages in the remote storage, for when their repositories drop them, see
-docs/upstream-mirror-design.md.
-
-A flat repository by architecture, and one of the source packages, append-only: the lock decides which versions are
-used, as with the upstream repositories. Its metadata is updated with xcraft.buildenv.repodata, without downloading the
-packages it has. The resolution and the pin downloads have it as a repository; pushing.push_upstream() fills it, and
-xcraft publish copies from it.
+"""Keep pinned upstream packages available after upstream removes them. The lock selects versions from append-only
+repositories, one per architecture and one for sources. Update metadata without downloading existing RPMs.
+See docs/upstream-mirror-design.md.
 """
 
 from __future__ import annotations
