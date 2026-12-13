@@ -11,13 +11,7 @@ from xcraft import commands as cli
 from xcraft.builds import scheduler
 from xcraft.commands import package_argument
 from xcraft.display import console
-from xcraft.distribution.iso import (
-    IsoRequest,
-    checkout_iso,
-    checkout_iso_key,
-    existing_checkout_iso,
-    published_iso_keys,
-)
+from xcraft.distribution.iso import IsoRequest, builder_iso_keys, checkout_iso, existing_checkout_iso
 from xcraft.machines import builders
 from xcraft.project import Project
 from xcraft.signing import build_signer
@@ -63,7 +57,7 @@ def made_iso(
         args = [*(only or []), *flags, "--dev", ident, "--arch", project.arch, "--local"]
 
         def made() -> list[str]:
-            return [checkout_iso_key(project, request), *published_iso_keys(project, request)]
+            return builder_iso_keys(project, request)
 
         if not (found := existing_checkout_iso(project, request, output)):
             with project.exclusive():
