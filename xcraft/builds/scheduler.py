@@ -40,6 +40,7 @@ from xcraft.builds.cache import (
     untested,
     usable_build,
     write_build_manifest,
+    write_build_repodata,
 )
 from xcraft.builds.checks import BuildRootChangedError, record_build, record_dynamic, record_rpm_deps, resolved_root
 from xcraft.builds.devbuilds import dev_keys, keep_built
@@ -1052,6 +1053,7 @@ class _Run:
         for output in ("RPMS", "SRPMS"):
             (tree / output).rename(new / output)
         (new / KEY_FILE).write_text(signer.public_key())
+        write_build_repodata(project, new)
         write_build_manifest(project, name, key, new, signer)
         if name in self.autorev:
             # the suffixes of all the development builds of the run, its own and those of the dependencies built with it

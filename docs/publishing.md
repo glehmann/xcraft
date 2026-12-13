@@ -154,10 +154,13 @@ publication failing then leaves it incomplete, and the next one copies all its f
 
 A snapshot published to the storage is assembled without the packages the storage has: the latest snapshot's, whose
 metadata entries are reused by SHA-256 (the lock's for the upstream binaries, its trusted manifest's for the others),
-and our builds signed by the snapshot's key, in `builds/<fingerprint>/`, of which only those missing there are
-signed again from those of another key, and pushed. Only the other
-packages are downloaded, have their signatures checked and are indexed: those of the storage were when they entered
-it. The checks of what our packages need at runtime, and of self-contained repositories, use their metadata only. Our
+and our builds in the storage: those signed by the snapshot's key, in `builds/<fingerprint>/`, of which only those
+missing there are signed again from those of another key, and pushed, or, in dev mode, the final builds of the main
+bucket and the development builds of the storage. A build has the metadata entries of its packages, made by
+createrepo_c once it is signed, in `repodata.json.gz`, which its signed manifest lists: a publication lists its
+packages with them, and copies them without downloading them. Only the other packages are downloaded, at once, have
+their signatures checked and are indexed, like those of the builds of an older xcraft, without that file: those of the
+storage were when they entered it. The checks of what our packages need at runtime, and of self-contained repositories, use their metadata only. Our
 snapshots' metadata is compressed with gzip; an older snapshot's zstd one is only read from Python 3.14, so the first
 publication after it may download everything once. The packages of an ISO's architecture are downloaded only when the
 ISO must be made, neither cached nor in the storage.

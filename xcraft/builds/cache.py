@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import glob
+import gzip
 import json
 import os
 import re
@@ -11,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from rich.markup import escape
 
+from xcraft.buildenv import container, repodata
 from xcraft.buildenv.graph import components, reachable
 from xcraft.buildenv.localrepo import LocalRepo
 from xcraft.buildenv.rpmsign import check_signatures, sign_rpms
@@ -114,6 +116,7 @@ def signed_build(project: Project, name: str, key: str, signer: Signer) -> Path:
         shutil.copytree(build, work)  # a copy: signing changes the packages
         sign_rpms(signer, project, work / "RPMS", work / "SRPMS")
         (work / KEY_FILE).write_text(signer.public_key())
+        write_build_repodata(project, work)
         write_build_manifest(project, name, key, work, signer)
         work.rename(signed)
     os.utime(signed)  # used, see xcraft clean --keep-days
@@ -129,11 +132,35 @@ _trusted: dict[Path, tuple[tuple[object, ...], dict[str, str]]] = {}
 again when it changes."""
 
 
+REPODATA = "repodata.json.gz"
+"""The repository metadata of the packages of a build: the entries of createrepo_c, by SHA-256, which a publication
+lists them with, copying them in the storage without downloading them, see repodata.Entry."""
+
+
+def write_build_repodata(project: Project, build: Path) -> None:
+    """Write the REPODATA of the packages of the cached `build`, once signed: a signature changes their metadata."""
+    with project.tmp_dir("repodata") as out:
+        container.run(
+            project.on_host(),  # natively: the metadata does not depend on the architecture
+            "repodata",
+            "createrepo_c -q --general-compress-type=gz --no-database -o /out /build",
+            volumes=[f"{build}:/build:ro", f"{out}:/out"],
+        )
+        entries = repodata.read(out) or {}
+    (build / REPODATA).write_bytes(gzip.compress(json.dumps(entries, sort_keys=True).encode(), mtime=0))
+
+
+def build_repodata(data: bytes) -> dict[str, repodata.Entry]:
+    """Return the entries of the REPODATA `data` of a build, by SHA-256, located in the build, like RPMS/foo.rpm."""
+    return {digest: (p, f, o) for digest, (p, f, o) in json.loads(gzip.decompress(data)).items()}
+
+
 def write_build_manifest(project: Project, name: str, key: str, build: Path, signer: Signer) -> None:
-    """Write in the cached `build` of `name` with `key` the MANIFEST of its packages, signed by `signer`, which
-    build_packages() checks.
+    """Write in the cached `build` of `name` with `key` the MANIFEST of its packages and of their REPODATA, if any,
+    signed by `signer`, which build_packages() checks.
     """
-    files = {p.relative_to(build).as_posix(): sha256_of(p) for p in _package_files(build)}
+    metadata = [build / REPODATA] if (build / REPODATA).exists() else []
+    files = {p.relative_to(build).as_posix(): sha256_of(p) for p in [*_package_files(build), *metadata]}
     (build / trees.MANIFEST).write_bytes(
         trees.signed_manifest(build_path(project, name, key, signer.key), files, signer)
     )
@@ -301,9 +328,9 @@ def build_signers(project: Project) -> list[str]:
     return [own.key, *(k for k in trusted if k != own.key)] if own else trusted
 
 
-BUILD_FILES = ["RPMS", "SRPMS", "build.log", "rpm-deps.json", KEY_FILE]
-"""What a build is made of, in the cache and the remote storage, with what rpm generated for its binary packages, which
-a machine with the same builds of ours does not resolve again."""
+BUILD_FILES = ["RPMS", "SRPMS", REPODATA, "build.log", "rpm-deps.json", KEY_FILE]
+"""What a build is made of, in the cache and the remote storage, with the metadata of its packages and what rpm
+generated for its binary packages, which a machine with the same builds of ours does not resolve again."""
 
 
 def previous_duration(project: Project, name: str) -> float | None:

@@ -24,9 +24,11 @@ from xcraft.buildenv.rpmsign import check_signatures
 from xcraft.builds import buildid, buildkey, devbuilds, scheduler
 from xcraft.builds.cache import (
     BUILD_FILES,
+    REPODATA,
     BuildError,
     build_packages,
     build_path,
+    build_repodata,
     build_signers,
     cached_build,
     check_signed_build,
@@ -420,6 +422,10 @@ def _put(storage: Remote | None, source: Path | str | remote.Located, dest: Path
         raise BuildError(msg)
 
 
+type _Stored = dict[str, tuple[Entry, str | remote.Located]]
+"""The metadata of packages in the storage, by SHA-256, with their paths there."""
+
+
 @dataclass
 class _Assembler:
     """A snapshot, signed by `signer`, if any, copying the packages `storage` has, if any, and putting the others in its
@@ -447,10 +453,13 @@ class _Assembler:
     """The packages the storage has, by repository and file name."""
     copies: dict[str, StoredFile] = field(default_factory=dict)
     """Our packages of the main bucket, by path in the snapshot, put in its directory too for their metadata."""
+    downloads: dict[Path, tuple[str | remote.Located, str]] = field(default_factory=dict)
+    """Our packages to put in the directory of the snapshot, from the storage, with their SHA-256, by destination:
+    downloaded at once, see add_ours()."""
 
     def has(self, repo: str, name: str) -> bool:
-        """Return whether the repository `repo` of the snapshot has the package `name`."""
-        return name in self.stored.get(repo, {}) or (self.dest / repo / name).exists()
+        """Return whether the repository `repo` of the snapshot has the package `name`, or will have it."""
+        return name in self.stored.get(repo, {}) or (path := self.dest / repo / name) in self.downloads or path.exists()
 
     def copy_stored(self, repo: str, name: str, digest: str) -> bool:
         """Add the package `name` with `digest` to `repo`, and return whether the storage has it, with its metadata, in
@@ -497,26 +506,65 @@ class _Assembler:
         with activity(
             f"signing our packages for {project.arch}" if signing else "getting our packages", log=True
         ) as on_line:
-            if (storage := self.storage) and (signer := self.signer) and signing:  # their manifests, checked once
-                trusted = trusted_key(project, signer)
-                builds = [build_path(project, n, k, signer.key) for n, k in keys.items()]
-                with thread_pool(remote.REQUESTS) as pool:
-                    list(pool.map(lambda tree: trees.read_manifest(storage, tree, trusted=trusted), builds))
-            for name in sorted(keys):
+
+            def found(name: str) -> tuple[tuple[Path | str | remote.Located, dict[str, str], str | None], _Stored]:
                 on_line(name)
-                public_key, files = self._add_build(project, name, keys[name])
+                build = self._build_files(project, name, keys[name])
+                return build, self._stored_repodata(*build[:2])
+
+            # their manifests and metadata, read at once
+            with thread_pool(remote.REQUESTS) as pool:
+                built = dict(zip(sorted(keys), pool.map(found, sorted(keys)), strict=True))
+            for _, stored in built.values():  # after those of the latest snapshot, whose files were checked
+                for digest, known in stored.items():
+                    self.known.setdefault(digest, known)
+            for name in sorted(keys):  # in order: the first build of a source package gives it
+                public_key, files = self._add_build(project, *built[name][0])
                 local.setdefault(public_key, []).extend(files)
+
+            def download(dest: Path) -> None:
+                source, digest = self.downloads[dest]
+                _put(self.storage, source, dest, digest)
+                on_line(dest.name)
+
+            with thread_pool(remote.REQUESTS) as pool:
+                list(pool.map(download, self.downloads))
+            self.downloads.clear()
         # those of the storage are in trees it trusts: checked when signed
         for public_key, files in local.items():
             if public_key:
                 check_signatures(project, self.dest, files, what="packages of ours", public_key=public_key)
 
-    def _add_build(self, project: Project, name: str, key: str) -> tuple[str | None, list[str]]:
-        """Add the build of `name` with `key`, and return the public key of its signer, if any, with the files the
-        storage misses put in the directory of the snapshot.
+    def _stored_repodata(self, tree: Path | str | remote.Located, files: dict[str, str]) -> _Stored:
+        """Return the metadata of the packages of the build in the storage at `tree`, of its `files`, by SHA-256, with
+        their paths there, from its REPODATA: none for a local build, or one without it, like those of older xcraft
+        versions, whose packages are downloaded to index them.
+        """
+        if isinstance(tree, Path) or not (digest := files.get(REPODATA)):
+            return {}
+        storage, root = (tree.storage, tree.path) if isinstance(tree, remote.Located) else (self.storage, tree)
+        if not storage or not (data := remote.contents(storage, f"{root}/{REPODATA}")):
+            return {}
+        if hashlib.sha256(data).hexdigest() != digest:
+            msg = f"{root}/{REPODATA} is corrupted in the storage"
+            raise BuildError(msg)
+        return {
+            sha256: (
+                entry,
+                remote.Located(storage, f"{root}/{href}") if isinstance(tree, remote.Located) else f"{root}/{href}",
+            )
+            for sha256, entry in build_repodata(data).items()
+            if files.get(href := repodata.location(entry)) == sha256  # as the signed manifest lists them
+        }
+
+    def _add_build(
+        self, project: Project, tree: Path | str | remote.Located, files: dict[str, str], fingerprint: str | None
+    ) -> tuple[str | None, list[str]]:
+        """Add the build of `project` with its `files` at `tree`, signed by `fingerprint`, see _build_files(), and
+        return the public key of its signer, if any, with the files the storage misses put in the directory of the
+        snapshot.
         """
         repos = {"RPMS": f"{REPO}/{project.arch}"} | ({"SRPMS": f"{REPO}/Source"} if self.with_sources else {})
-        tree, files, fingerprint = self._build_files(project, name, key)
         local = []
         for path, digest in sorted(files.items()):
             repo, file = repos.get(path.split("/")[0]), Path(path).name
@@ -530,7 +578,10 @@ class _Assembler:
                 else f"{tree}/{path}"
             )
             if not self.copy_stored(repo, file, digest):
-                _put(self.storage, at, self.dest / repo / file, digest)
+                if isinstance(at, Path):
+                    _put(self.storage, at, self.dest / repo / file, digest)
+                else:
+                    self.downloads[self.dest / repo / file] = at, digest
                 local.append(f"{repo}/{file}")
                 if isinstance(at, remote.Located):
                     self.copies[f"{repo}/{file}"] = StoredFile(at, digest)

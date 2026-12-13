@@ -331,9 +331,13 @@ def should_sign_published_packages_and_metadata(root: Path) -> None:
         for repo in (ARCH, "Source"):
             assert (snapshot / "base" / repo / "repodata/repomd.xml.asc").exists()
         ours = [f"base/{ARCH}/trivial-1.0-1+b1.xcpng8.99.noarch.rpm", "base/Source/trivial-1.0-1+b1.xcpng8.99.src.rpm"]
-        check_signatures(Project.find(), snapshot, ours, what="packages of ours", public_key=signer.public_key())
         storage = Project.find().config.remote.get("main")
         assert storage
+        # copied from its signed build in the storage, listed with the metadata of the build
+        for rpm in ours:
+            assert not (snapshot / rpm).exists()
+            assert remote.download(storage, f"repos/9.0/{STAGE}/latest/{rpm}", snapshot / rpm)
+        check_signatures(Project.find(), snapshot, ours, what="packages of ours", public_key=signer.public_key())
         assert remote.exists(storage, f"repos/9.0/{STAGE}/latest/base/{ARCH}/repodata/repomd.xml.asc")
         signed = list((root / ".xcraft/cache/builds" / signer.key / ARCH / "trivial").iterdir())
         assert trees.tree_exists(storage, f".xcraft/builds/{signer.key}/{ARCH}/trivial/{signed[0].name}")
@@ -1515,12 +1519,19 @@ def should_publish_pull_requests_to_a_stage_of_their_own(
         f"base/{ARCH}/trivial-1.0-1+b1.xcpng8.99.noarch.rpm",
         f"base/{ARCH}/with-deps-1.0-1+b2~7.pr7.xcpng8.99.noarch.rpm",
     ]
-    # master's build copied from the main bucket, server-side, keeping CI's signature, whose key the stage has
+    # master's build copied from the main bucket, server-side, keeping CI's signature, whose key the stage has: listed
+    # with the metadata of its build, without downloading it
     assert any(
         m.startswith(f"copying s3://xcraft/.xcraft/builds/{ci.key}/") and f"s3://xcraft-dev/repos/9.0/{stage}/" in m
         for m in caplog.messages
     )
     snapshot = root / ".xcraft/publish"
+    assert not (snapshot / ours[0]).exists()
+    listed = repodata.read(snapshot / f"base/{ARCH}") or {}
+    assert sorted(repodata.location(e) for e in listed.values() if "trivial" in repodata.location(e)) == [
+        Path(ours[0]).name
+    ]
+    assert remote.download(dev, f"{latest}/{ours[0]}", snapshot / ours[0])
     check_signatures(Project.find(), snapshot, [ours[0]], what="master's", public_key=ci.public_key())
     check_signatures(Project.find(), snapshot, [ours[1]], what="the pull request's", public_key=developer.public_key())
     assert {"RPM-GPG-KEY", f"RPM-GPG-KEY-{ci.key}"} <= set(manifest)
