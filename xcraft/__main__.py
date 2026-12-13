@@ -63,7 +63,6 @@ from xcraft.project import Project
 from xcraft.storage import trees
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from pathlib import Path
 
     from rich.console import RenderableType
@@ -253,19 +252,24 @@ def _reflowed(doc: str | None) -> str | None:
     return doc and "\n\n".join(" ".join(p.split("\n")) for p in inspect.cleandoc(doc).split("\n\n"))
 
 
-def _reflow(typer_app: typer.Typer) -> None:
-    """Reflow the help of the commands of `typer_app`, at all depths, see _reflowed(), and fold it, see _Command."""
-    for command in typer_app.registered_commands:
-        command.cls = _Command
-    infos = [*typer_app.registered_commands, *filter(None, [typer_app.registered_callback])]
-    for info in infos:
+def _configure(typer_app: typer.Typer) -> list[str]:
+    """Set up help and collect command names from the registrations, without building the Click tree twice."""
+    names = []
+    if callback := typer_app.registered_callback:
+        callback.help = callback.help or _reflowed(getattr(callback.callback, "__doc__", None))
+    for info in typer_app.registered_commands:
+        info.cls = _Command
         info.help = info.help or _reflowed(getattr(info.callback, "__doc__", None))
+        names.append(info.name or typer.main.get_command_name(getattr(info.callback, "__name__", "")))
     for group in typer_app.registered_groups:
-        if group.typer_instance:
-            _reflow(group.typer_instance)
+        if child := group.typer_instance:
+            if name := group.name or child.info.name:
+                names.append(name)
+            names.extend(_configure(child))
+    return names
 
 
-_reflow(app)
+known_commands(_configure(app))
 
 
 class _Handler(logging.Handler):
@@ -278,21 +282,6 @@ class _Handler(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         level = Text(f"{record.levelname.lower()}:", self._COLORS.get(record.levelno, ""))
         messages.print(Text.assemble(level, " ", self.format(record)))
-
-
-def _names(typer_app: typer.Typer) -> Iterator[str]:
-    """Return the names of the subcommands of `typer_app`, at all depths, from what typer registered rather than from
-    its commands, which it makes at each start.
-    """
-    for info in typer_app.registered_commands:
-        yield info.name or typer.main.get_command_name(getattr(info.callback, "__name__", ""))
-    for group in typer_app.registered_groups:
-        if group.typer_instance:  # named by add_typer(), or by its Typer
-            yield from filter(None, [group.name or group.typer_instance.info.name])
-            yield from _names(group.typer_instance)
-
-
-known_commands(_names(app))
 
 
 _interrupted: list[int] = []

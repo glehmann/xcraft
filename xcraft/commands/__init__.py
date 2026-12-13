@@ -62,6 +62,8 @@ def subcommand_defaults(ctx: typer.Context) -> None:
 
 
 Packages = Annotated[list[str] | None, package_argument("Packages, all by default.")]
+Dependents = Annotated[bool, typer.Option("--dependents", help="Also build the packages built against these ones.")]
+Verbose = Annotated[bool, typer.Option("--verbose", "-v", help="Show the build logs.")]
 
 
 Key = Annotated[
@@ -268,6 +270,14 @@ BuiltAgainst = Annotated[
         show_default=False,
     ),
 ]
+
+
+def builder_ident(ident: str | None, key: str | None) -> str:
+    """Require development builds signed with the developer key on a builder."""
+    if ident is None or key:
+        msg = "remote builders sign with the developer key only. Add --local to use --final or --key."
+        raise typer.BadParameter(msg)
+    return ident
 
 
 def sign_builds(project: Project, key: str | None, *, final: bool, signer: Signer | None = None) -> None:

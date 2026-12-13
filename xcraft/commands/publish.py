@@ -283,6 +283,9 @@ def _publish(  # noqa: C901, PLR0912
 
 
 @app.callback(invoke_without_command=True)
+@app.command(
+    "repos", help="Publish repositories as repos/<release>/<stage>/<date>/, and as the stage's latest snapshot."
+)
 def everything(
     ctx: typer.Context,
     locked: Locked = False,
@@ -309,28 +312,7 @@ def everything(
     if ctx.invoked_subcommand:
         subcommand_defaults(ctx)
         return
-    _publish(None, **ctx.params)
-
-
-@app.command()
-def repos(
-    ctx: typer.Context,
-    locked: Locked = False,
-    local: Local = False,
-    output: Output = None,
-    dev_key: DevKey = False,
-    key: Key = None,
-    to: To = "dev",
-    stage: Stage = None,
-    arch: Arch = None,
-    dev: PublishDev = None,
-    summary: Summary = None,
-    fetch_only: FetchOnly = False,
-    withdraw: Withdraw = False,
-    _maintenance: Maintenance = None,
-) -> None:
-    """Publish repositories as repos/<release>/<stage>/<date>/, and as the stage's latest snapshot."""
-    _publish("repos", **ctx.params)
+    _publish("repos" if ctx.command.name == "repos" else None, **ctx.params)
 
 
 @app.command()

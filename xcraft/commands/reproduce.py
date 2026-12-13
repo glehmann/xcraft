@@ -7,23 +7,10 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
+from xcraft import commands as cli
 from xcraft.builds.reproduce import DIR
 from xcraft.builds.reproduce import reproduce as reproduced
-from xcraft.commands import (
-    Arch,
-    Dev,
-    Final,
-    Key,
-    Local,
-    Locked,
-    Maintenance,
-    NoCheck,
-    dev_ident,
-    package_argument,
-    prepared_project,
-    sign_builds,
-    unprepared_project,
-)
+from xcraft.commands import package_argument, prepared_project, sign_builds, unprepared_project
 from xcraft.display import console
 from xcraft.machines import builders
 
@@ -34,11 +21,11 @@ _SHOWN = 20
 def reproduce(
     ctx: typer.Context,
     packages: Annotated[list[str] | None, package_argument("Packages to build again, all by default.")] = None,
-    verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Show the build logs.")] = False,
-    locked: Locked = False,
-    dev: Dev = None,
-    final: Final = False,
-    nocheck: NoCheck = False,
+    verbose: cli.Verbose = False,
+    locked: cli.Locked = False,
+    dev: cli.Dev = None,
+    final: cli.Final = False,
+    nocheck: cli.NoCheck = False,
     with_caches: Annotated[
         bool,
         typer.Option(
@@ -54,10 +41,10 @@ def reproduce(
             help="How many times to build each package again, until it differs: a difference may come only sometimes.",
         ),
     ] = 1,
-    arch: Arch = None,
-    key: Key = None,
-    local: Local = False,
-    _maintenance: Maintenance = None,
+    arch: cli.Arch = None,
+    key: cli.Key = None,
+    local: cli.Local = False,
+    _maintenance: cli.Maintenance = None,
 ) -> None:
     """Build the given packages again, all by default, and check that they are the same as their builds: reproducible.
 
@@ -72,11 +59,9 @@ def reproduce(
 
     On the builder of the architecture, if any, unless --local, like xcraft build, which --final and --key need then.
     """
-    ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
+    ident = cli.dev_ident(ctx, dev, final=final, nocheck=nocheck)
     if not local and (host := builders.builders().get((project := unprepared_project(packages, arch=arch)).arch)):
-        if ident is None or key:
-            msg = "remote builders sign with the developer key only. Add --local to use --final or --key."
-            raise typer.BadParameter(msg)
+        ident = cli.builder_ident(ident, key)
         flags = [*(["--verbose"] if verbose else []), *(["--locked"] if locked else [])]
         flags += [*(["--nocheck"] if nocheck else []), "--dev", ident]
         flags += [*(["--with-caches"] if with_caches else []), "--times", str(times)]

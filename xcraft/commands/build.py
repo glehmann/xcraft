@@ -9,27 +9,12 @@ from typing import Annotated
 
 import typer
 
+from xcraft import commands as cli
 from xcraft.buildenv.graph import dependents
 from xcraft.builds import buildid, buildkey, scheduler
 from xcraft.builds.cache import cached_build, previous_duration
 from xcraft.builds.devbuilds import dev_keys
-from xcraft.commands import (
-    Arch,
-    Dev,
-    Final,
-    Jobs,
-    Key,
-    Local,
-    Locked,
-    Maintenance,
-    NoCheck,
-    Packages,
-    dev_ident,
-    package_argument,
-    prepared_project,
-    sign_builds,
-    unprepared_project,
-)
+from xcraft.commands import package_argument, prepared_project, sign_builds, unprepared_project
 from xcraft.display import console, duration, hint
 from xcraft.machines import builders
 from xcraft.project import Project
@@ -46,20 +31,17 @@ def _update_ids(packages: list[str] | None, *, dry_run: bool, locked: bool, arch
             console.print("the build IDs are up to date")
 
 
-def _estimate(project: Project, name: str) -> str:
-    previous = previous_duration(project, name)
-    return f" [dim](~{duration(previous)})[/]" if previous else ""
-
-
 def _show_plan(project: Project, plan: scheduler.Plan) -> None:
     """Show what `plan` builds or fetches, how long it took last time, and how many are cached or stored."""
+    estimates = {name: previous_duration(project, name) for name in plan.to_build}
     for name in plan.order:
-        if name in plan.to_build:
-            console.print(f"[bold]build[/]    {name}{_estimate(project, name)}")
+        if name in estimates:
+            estimate = f" [dim](~{duration(d)})[/]" if (d := estimates[name]) else ""
+            console.print(f"[bold]build[/]    {name}{estimate}")
         elif name in plan.fetched:
             console.print(f"[dim]fetch[/]    {name}")
     summary = [f"{len(plan.to_build)} to build"]
-    if durations := [d for name in plan.to_build if (d := previous_duration(project, name))]:
+    if durations := list(filter(None, estimates.values())):
         summary.append(
             f"~{duration(sum(durations))}"
             + (" for the ones built before" if len(durations) < len(plan.to_build) else "")
@@ -73,14 +55,11 @@ def _show_plan(project: Project, plan: scheduler.Plan) -> None:
 
 
 def _build_remotely(
-    project: Project, host: str, packages: list[str] | None, options: dict[str, bool | str], ident: str | None
+    project: Project, host: str, packages: list[str] | None, options: dict[str, bool | str], ident: str
 ) -> None:
     """Build `packages` on the builder `host` with the `options` given, and check that their builds came back under the
     keys the builder gives: without preparing the project here, which a builder spares a slow machine.
     """
-    if ident is None or options.get("--key"):
-        msg = "remote builders sign with the developer key only. Add --local to use --final or --key."
-        raise typer.BadParameter(msg)
     flags = [o if v is True else f"{o}={v}" for o, v in options.items() if v]
     # --local: on the builder, rather than on a builder of its own, if any
     args = [*(packages or []), *flags, "--dev", ident, "--arch", project.arch, "--local"]
@@ -98,9 +77,9 @@ def _build_remotely(
 
 
 def keys(
-    packages: Packages = None,
-    dev: Dev = None,
-    arch: Arch = None,
+    packages: cli.Packages = None,
+    dev: cli.Dev = None,
+    arch: cli.Arch = None,
     recipe: Annotated[bool, typer.Option("--recipe", help="Only the hash of the recipe, without the keys.")] = False,
 ) -> None:
     """Print, as JSON, the hash of the recipe of the builds, and the cache keys of the builds of the packages, all by
@@ -120,9 +99,7 @@ def build(
     no_deps: Annotated[
         bool, typer.Option("--no-deps", help="Build only the given packages, not what they need.")
     ] = False,
-    with_dependents: Annotated[
-        bool, typer.Option("--dependents", help="Also build the packages built against these ones.")
-    ] = False,
+    with_dependents: cli.Dependents = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", "-n", help="Only show what would be built.")] = False,
     ids: Annotated[
         bool,
@@ -139,7 +116,7 @@ def build(
             "those the packages to build need, like CI, or none.",
         ),
     ] = "all",
-    verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Show the build logs.")] = False,
+    verbose: cli.Verbose = False,
     lint_dev: Annotated[
         bool,
         typer.Option(
@@ -148,7 +125,7 @@ def build(
             "xcraft lint.",
         ),
     ] = False,
-    locked: Locked = False,
+    locked: cli.Locked = False,
     no_reuse: Annotated[
         bool,
         typer.Option(
@@ -165,14 +142,14 @@ def build(
             "never the same as the builds of the main branch, so never reusing them.",
         ),
     ] = False,
-    dev: Dev = None,
-    final: Final = False,
-    nocheck: NoCheck = False,
-    arch: Arch = None,
-    key: Key = None,
-    jobs: Jobs = None,
-    local: Local = False,
-    _maintenance: Maintenance = None,
+    dev: cli.Dev = None,
+    final: cli.Final = False,
+    nocheck: cli.NoCheck = False,
+    arch: cli.Arch = None,
+    key: cli.Key = None,
+    jobs: cli.Jobs = None,
+    local: cli.Local = False,
+    _maintenance: cli.Maintenance = None,
 ) -> None:
     r"""Build the given packages, all by default, and what they need, in the build environment.
 
@@ -186,7 +163,7 @@ def build(
     The builds of an architecture with a builder, see $XCRAFT_BUILDERS, are made on it, natively, from a copy of the
     checkout, and copied back, unless --local, which --final and --key need then.
     """
-    ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
+    ident = cli.dev_ident(ctx, dev, final=final, nocheck=nocheck)
     if ids:
         _update_ids(packages, dry_run=dry_run, locked=locked, arch=arch)
         return
@@ -200,10 +177,9 @@ def build(
             "--dune-cache": dune_cache,
             "--nocheck": nocheck,
             "--fetch": fetch,
-            "--key": key or "",
             "--jobs": str(jobs or ""),
         }
-        _build_remotely(project, host, packages, options, ident)
+        _build_remotely(project, host, packages, options, cli.builder_ident(ident, key))
         return
     project = prepared_project(packages, locked=locked, arch=arch, readonly=dry_run)
     names = list(packages or sorted(project.packages))

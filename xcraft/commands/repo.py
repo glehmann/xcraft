@@ -8,22 +8,11 @@ from typing import Annotated
 import typer
 from rich.text import Text
 
+from xcraft import commands as cli
 from xcraft.buildenv.graph import dependents
 from xcraft.builds import devbuilds, scheduler
 from xcraft.builds.cache import release_suffix
-from xcraft.commands import (
-    Arch,
-    Dev,
-    Final,
-    Jobs,
-    Key,
-    Maintenance,
-    NoCheck,
-    dev_ident,
-    package_argument,
-    prepared_project,
-    sign_builds,
-)
+from xcraft.commands import package_argument, prepared_project, sign_builds
 from xcraft.display import COMMAND, activity, console, warn
 from xcraft.machines import vm
 from xcraft.machines.hosts import REMOTE, Host, connected, copy_repo, ssh_host, upgrade_packages
@@ -64,9 +53,7 @@ def repo(
     packages: Annotated[
         list[str] | None, package_argument("Packages to build into the repository, all by default.")
     ] = None,
-    with_dependents: Annotated[
-        bool, typer.Option("--dependents", help="Also build the packages built against these ones.")
-    ] = False,
+    with_dependents: cli.Dependents = False,
     output: Annotated[
         Path | None,
         typer.Option(
@@ -106,13 +93,13 @@ def repo(
             "Needs --host or --vm.",
         ),
     ] = False,
-    dev: Dev = None,
-    final: Final = False,
-    nocheck: NoCheck = False,
-    arch: Arch = None,
-    key: Key = None,
-    jobs: Jobs = None,
-    _maintenance: Maintenance = None,
+    dev: cli.Dev = None,
+    final: cli.Final = False,
+    nocheck: cli.NoCheck = False,
+    arch: cli.Arch = None,
+    key: cli.Key = None,
+    jobs: cli.Jobs = None,
+    _maintenance: cli.Maintenance = None,
 ) -> None:
     """Build packages, all by default, with what they need, into a repository, and check that what they require is
     available.
@@ -121,7 +108,7 @@ def repo(
     over their packages, with a .repo file. The packages built against them are not built, unless --dependents: a hint
     names those to build before committing.
     """
-    ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
+    ident = cli.dev_ident(ctx, dev, final=final, nocheck=nocheck)
     if (hosts or to_vm or upgrade) and not (packages and ident):
         msg = "--host, --vm and --upgrade are for the development builds of the given packages"
         raise typer.BadParameter(msg)

@@ -7,20 +7,9 @@ from typing import Annotated
 
 import typer
 
+from xcraft import commands as cli
 from xcraft.builds import scheduler
-from xcraft.commands import (
-    Arch,
-    Dev,
-    Final,
-    Key,
-    Local,
-    Locked,
-    Maintenance,
-    NoCheck,
-    dev_ident,
-    package_argument,
-    sign_builds,
-)
+from xcraft.commands import package_argument
 from xcraft.display import console
 from xcraft.distribution.iso import (
     IsoRequest,
@@ -56,7 +45,7 @@ def made_iso(
         msg = f"unknown package(s): {', '.join(unknown)}"
         raise typer.BadParameter(msg)
     signer = build_signer(project, key, final=False)
-    sign_builds(project, key, final=ident is None, signer=signer)
+    cli.sign_builds(project, key, final=ident is None, signer=signer)
     request = IsoRequest(
         netinstall=netinstall,
         volid=volid,
@@ -68,9 +57,7 @@ def made_iso(
     )
     found = None
     if not local and (host := builders.builders().get(project.arch)):
-        if ident is None or key:
-            msg = "remote builders sign with the developer key only. Add --local to use --final or --key."
-            raise typer.BadParameter(msg)
+        ident = cli.builder_ident(ident, key)
         flags = [*(["--netinstall"] if netinstall else []), *(["--volume-id", volid] if volid else [])]
         flags += [*(["--nocheck"] if nocheck else []), *(["--locked"] if project.frozen else [])]
         args = [*(only or []), *flags, "--dev", ident, "--arch", project.arch, "--local"]
@@ -104,14 +91,14 @@ def iso(
     volid: Annotated[
         str | None, typer.Option("--volume-id", "-V", help="Volume id. \\[iso] volid of xcraft.toml by default.")
     ] = None,
-    locked: Locked = False,
-    arch: Arch = None,
-    key: Key = None,
-    dev: Dev = None,
-    final: Final = False,
-    nocheck: NoCheck = False,
-    local: Local = False,
-    _maintenance: Maintenance = None,
+    locked: cli.Locked = False,
+    arch: cli.Arch = None,
+    key: cli.Key = None,
+    dev: cli.Dev = None,
+    final: cli.Final = False,
+    nocheck: cli.NoCheck = False,
+    local: cli.Local = False,
+    _maintenance: cli.Maintenance = None,
 ) -> None:
     r"""Make the installation ISO from a local snapshot, the one xcraft publish --local makes.
 
@@ -127,7 +114,7 @@ def iso(
     It is made on the builder of the architecture, if any, unless --local, which --final and --key need then: natively,
     rather than with the programs of its packages emulated here, then copied back.
     """
-    ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
+    ident = cli.dev_ident(ctx, dev, final=final, nocheck=nocheck)
     project = Project.find(arch)
     project.frozen = locked
     path = made_iso(
