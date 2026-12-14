@@ -567,6 +567,12 @@ def should_destroy_the_vm_but_keep_a_given_disk(unprepared_root: Path, tmp_path:
         kept = subprocess.run(destroy, input="n\n", capture_output=True, text=True, check=False, timeout=20)
         assert kept.returncode == 1, kept.stdout + kept.stderr
         assert vm.running(directory)
+        # and failing clearly with nothing to answer, rather than aborting
+        unanswered = subprocess.run(destroy, input="", capture_output=True, text=True, check=False, timeout=20)
+        assert unanswered.returncode == 1, unanswered.stdout + unanswered.stderr
+        assert "nothing answered whether to delete the VM" in unanswered.stdout + unanswered.stderr
+        assert "xcraft vm destroy --yes" in unanswered.stdout + unanswered.stderr
+        assert vm.running(directory)
         # nor while another command launches it
         with (directory / "launch.lock").open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)

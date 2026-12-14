@@ -6,6 +6,7 @@ import codecs
 import json
 import os
 import shutil
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -299,7 +300,19 @@ def destroy(
     root, session = _session(arch, vm_dir)
     disk = session.disk
     if not yes:
-        typer.confirm(f"Delete the VM of {root}{', with its disk' if disk.is_relative_to(root) else ''}?", abort=True)
+        try:
+            confirmed = typer.confirm(
+                f"Delete the VM of {root}{', with its disk' if disk.is_relative_to(root) else ''}?"
+            )
+        except typer.Abort:
+            if sys.stdin.isatty():  # interrupted
+                raise
+            # at the end of stdin, with no terminal to answer
+            display.hint("delete it without confirmation with ", "xcraft vm destroy --yes")
+            msg = f"nothing answered whether to delete the VM of {root}: it is kept"
+            raise RuntimeError(msg) from None
+        if not confirmed:
+            raise typer.Abort
     with vm.held(root):  # no launch between the VM stopping and its directory going
         _stopped(root)
         shutil.rmtree(root)
