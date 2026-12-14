@@ -95,7 +95,8 @@ build: python3-dnf-plugins-core, in the build environment image
 ## Comparing: `--diff`
 
 `--diff <ref>` compares the sets of the checkout with those of a git revision, like `master`, or `HEAD^1` in the CI
-of a pull request, whose checkout is the merge commit: by set, the packages added, removed, and those whose version
+of a pull request, whose checkout is the merge commit, or of a jj revision, like a change id, in a checkout of jj: by
+set, the packages added, removed, and those whose version
 changed, grouped by source package, ours first, with a count of each:
 
 ```

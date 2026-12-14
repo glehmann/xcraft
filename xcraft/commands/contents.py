@@ -10,6 +10,7 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
+from xcraft import branches
 from xcraft.buildenv import resolution
 from xcraft.commands import Arch, Maintenance, prepared_project
 from xcraft.display import console, print_wide
@@ -126,7 +127,10 @@ def contents_(
     ] = None,
     diff: Annotated[
         str | None,
-        typer.Option(help="Show what changed since this git revision, like master.", show_default=False),
+        typer.Option(
+            help="Show what changed since this revision of git, like master, or of jj, like a change id.",
+            show_default=False,
+        ),
     ] = None,
     diff_stage: Annotated[
         str | None,
@@ -157,7 +161,10 @@ def contents_(
     current = contents.contents(project)
     if diff or diff_stage:
         if diff:
-            with contents.worktree(project, diff) as other:
+            if not (commit := branches.revision_commit(project, diff)):
+                msg = f"{diff} is no revision of git, nor one revision of jj"
+                raise typer.BadParameter(msg, param_hint="--diff")
+            with contents.worktree(project, commit) as other:
                 resolution.prepare(other)
                 old = contents.contents(other)
         else:

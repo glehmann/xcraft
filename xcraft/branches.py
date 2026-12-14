@@ -50,6 +50,16 @@ def git(project: Project, *args: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+def revision_commit(project: Project, revision: str) -> str | None:
+    """Return the commit of `revision`, or None: a revision of git, like master or a commit id, or else, in a checkout
+    of jj colocated with git, a revset of jj of one revision, like a change id or @-.
+    """
+    if found := git(project, "rev-parse", "-q", "--verify", f"{revision}^{{commit}}"):
+        return found
+    commits = (_jj(project, revision, 'commit_id ++ "\\n"') or "").split()
+    return commits[0] if len(commits) == 1 else None
+
+
 def _jj(project: Project, revset: str, template: str) -> str | None:
     """Return what jj prints of `revset` with `template`, when the checkout is one of jj colocated with git, or None. jj
     snapshots its working copy first.

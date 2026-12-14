@@ -166,7 +166,7 @@ def changes(old: Contents, new: Contents) -> dict[str, list[Change]]:
 
 @contextlib.contextmanager
 def worktree(project: Project, ref: str) -> Generator[Project]:
-    """Return the project at the git revision `ref`, in a temporary worktree sharing the caches of `project` keyed by
+    """Return the project at the git commit `ref`, in a temporary worktree sharing the caches of `project` keyed by
     their inputs: what is resolved once is resolved for both.
     """
     with project.tmp_dir("contents") as work:

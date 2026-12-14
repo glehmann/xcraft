@@ -447,6 +447,28 @@ def should_identify_the_commit_of_the_working_copy_of_jj(
 
 
 @pytest.mark.skipif(not shutil.which("jj"), reason="needs jj")
+def should_find_the_commits_of_revisions_of_git_and_jj(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = Project.find()
+    (settings := tmp_path / "jj.toml").write_text('user.name = "test"\nuser.email = "test@example.com"\n')
+    monkeypatch.setenv("JJ_CONFIG", str(settings))
+    (root / ".gitignore").write_text(".xcraft/\n")
+    commit_base(root)
+    head = git(root, "rev-parse", "HEAD")
+    assert branches.revision_commit(project, "HEAD") == head
+    assert branches.revision_commit(project, head[:12]) == head
+    subprocess.run(["jj", "git", "init", "--colocate"], cwd=root, capture_output=True, check=True)
+    log = ["jj", "log", "-r", "@-", "--no-graph", "-T", "change_id"]
+    change = subprocess.run(log, cwd=root, capture_output=True, text=True, check=True).stdout
+    assert branches.revision_commit(project, change) == head
+    assert branches.revision_commit(project, "@-") == head
+    # but none for revsets of several revisions, nor unknown ones
+    assert branches.revision_commit(project, "all()") is None
+    assert branches.revision_commit(project, "unknown") is None
+
+
+@pytest.mark.skipif(not shutil.which("jj"), reason="needs jj")
 def should_number_jj_maintenance_bookmarks_like_branches(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
