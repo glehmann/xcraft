@@ -84,8 +84,8 @@ def resolved(data: Request) -> tuple[dict[str, list[str] | str], Answer]:
     candidates = Candidates(data)
     pinning = Pinning(candidates, data["sources"])
     result: Answer = {
-        "image": [], "root": [], "buildroots": {}, "ours": {}, "obsoleted": {}, "errors": {}, "requires": {},
-        "provides": {}, "runtime_errors": {}, "why": {},
+        "image": [], "root": [], "buildroots": {}, "ours": {}, "obsoleted": {}, "shadows": {}, "errors": {},
+        "requires": {}, "provides": {}, "runtime_errors": {}, "why": {},
     }  # fmt: skip
     root = images.resolved(candidates, pinning, data, "root", result)
     roots = buildroots.resolved(candidates, pinning, data, root, result)

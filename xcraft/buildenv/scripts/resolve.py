@@ -24,8 +24,9 @@ The input, a Request of request.py, has:
 - ``sign`` and ``lint``, the packages of the side images, the signing and lint images, installed on the image.
 
 The output, an Answer of request.py, has the locked binary ``packages``, those of them the ``unchecked`` repositories
-have, ``unsigned``, the ``image``, the ``root``, the upstream ``buildroots``, on the root, and the ``ours`` binary
-packages of each build root, the ``requires`` and ``provides`` of the recorded binary packages, the ``errors``, by
+have, ``unsigned``, the ``image``, the ``root``, the upstream ``buildroots``, on the root, the ``ours`` binary
+packages of each build root, and its ``shadows``, its upstream packages of the names of ours, with the requirements
+they meet and ours do not, the ``requires`` and ``provides`` of the recorded binary packages, the ``errors``, by
 package, ``image`` for the image, the upstream packages of the ``runtime``, with its ``runtime_errors``, and of the
 ``tools``, besides the image's, with their ``tools_error``, those of ``sign`` and ``lint`` likewise, with their
 ``sign_error`` and ``lint_error``, the ``unlocked`` source packages needed, the ``versions`` of those and of the given
@@ -70,8 +71,8 @@ def main() -> None:
     pinning = Pinning(candidates, data["sources"])
     lap("loading the repositories")
     result: Answer = {
-        "image": [], "root": [], "buildroots": {}, "ours": {}, "obsoleted": {}, "errors": {}, "requires": {},
-        "provides": {}, "runtime_errors": {}, "why": {},
+        "image": [], "root": [], "buildroots": {}, "ours": {}, "obsoleted": {}, "shadows": {}, "errors": {},
+        "requires": {}, "provides": {}, "runtime_errors": {}, "why": {},
     }  # fmt: skip
     image = images.resolved(candidates, pinning, data, "image", result)
     if "image" not in result["errors"]:

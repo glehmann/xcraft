@@ -83,6 +83,25 @@ def buildroot(
         obsoleted |= {p.name for p in replaced if p.name not in tried}
 
 
+def _shadows(candidates: Candidates, installed: list[Package]) -> dict[str, list[str]]:
+    """Return the upstream packages of the build root `installed` of the names of ours, with the requirements of the
+    build root they meet and ours do not, by package, like ``device-mapper-multipath requires
+    libdevmapper.so.1.02()(64bit)``: why ours cannot replace them.
+    """
+    query = candidates.base.sack.query().filterm(pkg=installed)
+    shadows = {}
+    for upstream in installed:
+        if upstream.reponame in OURS or not (ours := candidates.ours.get(upstream.name)):
+            continue
+        theirs, mine = (candidates.base.sack.query().filterm(pkg=[p]) for p in (upstream, ours))
+        unmet = {
+            p.name: sorted({str(r) for r in p.requires if theirs.filter(provides=r) and not mine.filter(provides=r)})
+            for p in query.filter(requires=upstream.provides, name__neq=upstream.name)
+        }
+        shadows[upstream.name] = [f"{p} requires {', '.join(rs)}" for p, rs in sorted(unmet.items()) if rs]
+    return shadows
+
+
 def resolved(
     candidates: Candidates, pinning: Pinning, data: Request, root: list[Package], result: Answer
 ) -> dict[str, list[Package]]:
@@ -128,4 +147,6 @@ def resolved(
         result["ours"][name] = sorted(p.name for p in installed if p.reponame in OURS)
         if obsoleted:
             result["obsoleted"][name] = sorted(obsoleted)
+        if shadows := _shadows(candidates, installed):
+            result["shadows"][name] = shadows
     return roots

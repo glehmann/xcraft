@@ -487,6 +487,18 @@ def should_put_ours_in_build_roots_for_the_capabilities_rpm_generates(root: Path
     assert re.search(r"^ toypc .* xcraft-[0-9a-f]{8}-toypc-consumer\s", log, re.MULTILINE), log
 
 
+def should_say_what_ours_does_not_provide_that_upstream_packages_require(root: Path) -> None:
+    # toypc-user requires pkgconfig(toypc), which ours does not provide: a BuildRequires on toypc would not help
+    write_spec(root, "toypc")
+    write_spec(root, "toypc-consumer", "toypc-user")
+    code, output = xcraft("build", "toypc", "toypc-consumer")
+    assert code == 1, output
+    assert (
+        "its build root has the upstream toypc, as ours, from toypc, does not meet what toypc-user requires "
+        "pkgconfig(toypc): make ours provide it"
+    ) in " ".join(output.split())
+
+
 def should_replace_image_packages_by_ours_in_build_roots(root: Path) -> None:
     # openblas-srpm-macros is in the image, and harmless to replace, by one requiring a pinned package it does not have
     write_spec(root, "openblas-srpm-macros", files="/usr/share/xcraft-test/openblas-srpm-macros")

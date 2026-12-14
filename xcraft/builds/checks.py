@@ -63,12 +63,19 @@ def resolved_root(project: Project, name: str) -> Resolved:
         msg = f"its build root cannot be resolved: {_unresolved(project, error)}"
         raise BuildError(msg)
     owners = {binary.name: package.name for package in project.packages.values() for binary in package.binaries}
-    if shadowed := sorted(
-        f"{n} (ours from {owners[n]})"
+    shadowed = sorted(
+        n
         for n in resolved.buildroots[name]
         if n in owners and n not in resolved.ours[name] and name not in reachable(project.spec_deps, [owners[n]])
-    ):
-        msg = f"its build root has the upstream {', '.join(shadowed)}: add a BuildRequires on their name to its spec"
+    )
+    # ours cannot replace those meeting requirements it does not: a BuildRequires would only make them conflict
+    if unmet := [(n, shadows) for n in shadowed if (shadows := resolved.shadows.get(name, {}).get(n))]:
+        listed = "; ".join(f"{n}, as ours, from {owners[n]}, does not meet what {'; '.join(s)}" for n, s in unmet)
+        msg = f"its build root has the upstream {listed}: make ours provide it"
+        raise BuildError(msg)
+    if shadowed:
+        listed = ", ".join(f"{n} (ours from {owners[n]})" for n in shadowed)
+        msg = f"its build root has the upstream {listed}: add a BuildRequires on their name to its spec"
         raise BuildError(msg)
     return resolved
 

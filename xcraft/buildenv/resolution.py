@@ -92,6 +92,10 @@ class Resolved(BaseModel):
     obsoleted: dict[str, list[str]] = {}
     """The upstream packages of the root, or of the build root of each of our packages, that ours obsolete, like
     almalinux-release, which xcp-ng-release replaces."""
+    shadows: dict[str, dict[str, list[str]]] = {}
+    """For the build root of each of our packages, its upstream packages of the names of ours, with the requirements of
+    the build root they meet, and ours do not, like ``device-mapper-multipath requires libdevmapper.so.1.02()(64bit)``.
+    """
     errors: dict[str, str] = {}
     """Why packages of ours, the image, or its root, cannot be resolved."""
     unlocked: list[str] = []
