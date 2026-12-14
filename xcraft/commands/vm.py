@@ -155,8 +155,32 @@ def ssh(
     """
     root, _ = _session(arch, vm_dir)
     port = vm.ssh_port(root)
-    result = process.run(["ssh", *vm.ssh_options(port), vm.SSH_DESTINATION, *(command or []), *ctx.args], check=False)
+    # Without a terminal, ssh cannot ask for the password: it then tries only the keys, rather than failing to ask
+    # until sshd closes the connection, for too many authentication failures.
+    batch = [] if _terminal() else ["-o", "BatchMode=yes"]
+    result = process.run(
+        ["ssh", *vm.ssh_options(port), *batch, vm.SSH_DESTINATION, *(command or []), *ctx.args], check=False
+    )
+    if batch and result.returncode == SSH_FAILED:
+        display.hint(
+            "with no terminal, ssh cannot ask for the root password of the VM: give it with ",
+            "sshpass -p PASSWORD xcraft vm ssh",
+            ", or install your key with xcraft vm ssh-copy-id",
+        )
     raise typer.Exit(result.returncode)
+
+
+SSH_FAILED = 255
+"""The exit code of ssh when it fails, rather than the command it runs."""
+
+
+def _terminal() -> bool:
+    """Return whether ssh can ask for a password: on the controlling terminal, which sshpass gives it, not on stdin."""
+    try:
+        Path("/dev/tty").open().close()
+    except OSError:
+        return False
+    return True
 
 
 @app.command("ssh-copy-id")
@@ -190,10 +214,7 @@ def ssh_copy_id(
     keys = ["-i", str(identity)] if identity else []
     command = ["ssh-copy-id", "-f", *keys, *vm.ssh_options(vm.ssh_port(root)), vm.SSH_DESTINATION]
     if (password := None if ask_password else vm.root_password(root)) is None:
-        # ssh asks on the controlling terminal, which sshpass gives it, rather than on stdin
-        try:
-            Path("/dev/tty").open().close()
-        except OSError:
+        if not _terminal():
             msg = "there is no terminal to ask for the root password of the VM"
             display.hint("give it with ", "sshpass -p PASSWORD xcraft vm ssh-copy-id --ask-password")
             raise RuntimeError(msg) from None

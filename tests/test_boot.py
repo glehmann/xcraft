@@ -18,7 +18,8 @@ import pytest
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter
 
 from tests import xcraft
-from xcraft import display
+from xcraft import display, process
+from xcraft.commands import vm as commands_vm
 from xcraft.commands.vm import show
 from xcraft.machines import vm
 
@@ -187,6 +188,22 @@ def should_refuse_ssh_to_a_vm_not_running(unprepared_root: Path) -> None:
         code, output = xcraft("vm", "--arch", "x86_64_v2", command)
         assert code == 1, output
         assert "no VM running in" in " ".join(output.split())
+
+
+def should_log_in_by_keys_only_without_a_terminal(unprepared_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # ssh cannot ask for the password then: it would fail to ask until sshd closes the connection
+    old_session(unprepared_root)
+    commands = []
+    monkeypatch.setattr(vm, "ssh_port", lambda _: 2222)
+    monkeypatch.setattr(
+        process, "run", lambda command, **_: commands.append(command) or subprocess.CompletedProcess(command, 255)
+    )
+    for terminal, batch in ((True, False), (False, True)):
+        monkeypatch.setattr(commands_vm, "_terminal", lambda terminal=terminal: terminal)
+        code, output = xcraft("vm", "--arch", "x86_64_v2", "ssh", "true")
+        assert code == 255, output
+        assert ("BatchMode=yes" in commands[-1]) == batch
+        assert ("sshpass -p PASSWORD xcraft vm ssh" in output) == batch
 
 
 @pytest.mark.usefixtures("unprepared_root")
