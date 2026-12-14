@@ -195,15 +195,29 @@ def toml_key(name: str) -> str:
     return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else json.dumps(name)
 
 
+def _broken_owners(project: Project, broken: set[str]) -> dict[str, str]:
+    """Return the packages of the binary packages the lock of the builds of the project has records of, for the
+    `broken` packages only.
+    """
+    keys = {toml_key(name): name for name in broken}
+    return {
+        json.loads(m[2]): keys[m[1]]
+        for line in ((project.read(builds_path(project)) or "").splitlines() if broken else [])
+        if (m := _RECORD.match(line)) and m[1] in keys
+    }
+
+
 def render(project: Project, builds: Builds) -> str:
-    """Return the text of `builds`, with the records of the packages the specs of the project have only."""
+    """Return the text of `builds`, with the records of the packages the specs of the project have only. Those of the
+    specs that cannot be parsed, whose binary packages are unknown, are kept as the lock has them: a spec broken for a
+    while, like during a merge, would lose what the builds of the other architectures recorded.
+    """
     # the specs parsed only for records of binary packages
     records = any(r.shared or r.arches for r in (builds.requires, builds.provides))
-    owners = {
-        b.name: name
-        for parsed in (_parsed(project) if records else {}).values()
-        for name, p in parsed.items()
-        for b in p.binaries
+    parsed = _parsed(project) if records else {}
+    broken = {name for packages in parsed.values() for name, p in packages.items() if p.error}
+    owners = _broken_owners(project, broken) | {
+        b.name: name for packages in parsed.values() for name, p in packages.items() for b in p.binaries
     }
     lines: dict[str, list[str]] = {}
 
@@ -232,6 +246,10 @@ def render(project: Project, builds: Builds) -> str:
         f"\n# {package}\n" + "".join(f"{line}\n" for line in lines[package]) for package in sorted(lines)
     )
 
+
+_RECORD = re.compile(r'^("[^"]+"|[A-Za-z0-9_-]+)\.(?:[A-Za-z0-9_]+\.)?(?:requires|provides)\.("[^"]+") = ')
+"""A line of what the build of a package recorded for one of its binary packages: the key of the package, and the
+name of the binary package, quoted."""
 
 _MANUAL = re.compile(r'^\S+\.reused = "manual"\n', re.MULTILINE)
 """The line of a chosen reuse, which those recorded before how it was have not: the same."""

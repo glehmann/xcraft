@@ -97,6 +97,22 @@ def should_drop_the_records_of_packages_gone(project: Project) -> None:
     )
 
 
+def should_keep_the_records_of_specs_that_cannot_be_parsed(project: Project) -> None:
+    # like during a merge: what the builds of the other architectures recorded would be lost
+    builds = BUILDS.model_copy(
+        update={"requires": Recorded(shared=BUILDS.requires.shared, arches={"aarch64": {"xen-dom0-libs": ["libfdt"]}})}
+    )
+    save_builds(project, builds)
+    text = builds_path(project).read_text()
+    project.parsed["xen"] = Package(name="xen", error="patch 1004 defined multiple times")
+    save_builds(project, load_builds(project))
+    assert builds_path(project).read_text() == text
+    # but not those of the packages gone
+    del project.parsed["xen"]
+    save_builds(project, load_builds(project))
+    assert "xen-dom0-libs" not in builds_path(project).read_text()
+
+
 def should_refuse_to_change_the_builds_when_locked(project: Project) -> None:
     save_builds(project, BUILDS)
     project.frozen = True
