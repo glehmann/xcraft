@@ -462,6 +462,31 @@ def should_put_ours_in_build_roots_instead_of_upstream_ones(root: Path) -> None:
     assert "ccache" in roots.shared["compiled"]
 
 
+def should_put_ours_in_build_roots_for_the_capabilities_rpm_generates(root: Path) -> None:
+    # toypc-user requires pkgconfig(toypc), which rpm generates for our toypc, from its pkg-config file: unknown to the
+    # metadata of ours, from the specs, the build root of toypc-consumer has the upstream toypc, until the build of ours
+    # records it, as an upstream package requires it
+    write_spec(root, "toypc", "pkgconf-pkg-config", files="/usr/share/pkgconfig/toypc.pc")
+    spec = root / "base/toypc/toypc.spec"
+    pc = "%{buildroot}/usr/share/pkgconfig/toypc.pc"
+    spec.write_text(
+        spec.read_text().replace(
+            f"touch {pc}", f"printf 'Name: toypc\\nDescription: test\\nVersion: %{{version}}\\n' > {pc}"
+        )
+    )
+    write_spec(root, "toypc-consumer", "toypc-user")
+    code, output = xcraft("build", "toypc", "toypc-consumer")
+    assert code == 0, output
+    assert [line.split(" in ")[0] for line in results(output) if line[0] == "✓"] == [
+        "✓ toypc built",
+        "✓ toypc-consumer built",
+    ]
+    project = Project.find()
+    assert load_builds(project).provides.of(ARCH)["toypc"] == ["pkgconfig(toypc) = %{version}"]
+    log = project.log("toypc-consumer").read_text()
+    assert re.search(r"^ toypc .* xcraft-[0-9a-f]{8}-toypc-consumer\s", log, re.MULTILINE), log
+
+
 def should_replace_image_packages_by_ours_in_build_roots(root: Path) -> None:
     # openblas-srpm-macros is in the image, and harmless to replace, by one requiring a pinned package it does not have
     write_spec(root, "openblas-srpm-macros", files="/usr/share/xcraft-test/openblas-srpm-macros")

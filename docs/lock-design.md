@@ -129,8 +129,9 @@ In the lock of the builds, see [`xcraft.builds`](#the-lock-of-the-builds-xcraftb
 - the packages the requirements rpm generates resolve to, like `lzo` for `xen-dom0-libs`, which links against it: a
   package built against `xen-dom0-libs` gets `lzo`. By name, not by capability: many have hashes, like `ocaml(Stdlib)
   = <hash>`, which change on rebuilds;
-- the capabilities rpm generates that our specs require, like `pkgconfig(xenctrl)`: the metadata of ours, from the
-  specs, does not have them;
+- the capabilities rpm generates that our specs require, like `pkgconfig(xenctrl)`, or the upstream packages, like
+  the sonames of `device-mapper-libs`, which `device-mapper-multipath` requires: the metadata of ours, from the specs,
+  does not have them, and the build roots would take the upstream packages of the same names instead;
 - the dynamic BuildRequires: rpm only knows them by running the script of the spec, in a build.
 
 The builds record them, from the headers of what they made and the source packages `rpmbuild -br` made, without the
