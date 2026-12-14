@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import config, copy_project
+from tests import config, copy_project, git
+from xcraft.packaging import release
 from xcraft.packaging.release import (
     add_changelog_entry,
     bump_release,
@@ -164,6 +165,39 @@ def should_bump_the_file_of_a_linked_spec(tmp_path: Path, build_environment: Pat
     _bump(project, ["a"])
     assert link.is_symlink()
     assert "Release: 2%{?dist}" in file.read_text()
+
+
+def should_extend_the_release_of_upstream_on_the_first_bump_after_an_import(
+    tmp_path: Path, build_environment: Path
+) -> None:
+    # like 3.5.1 after upstream's 3.5, rather than 3.6, which upstream would take next
+    project = _project(tmp_path, build_environment, {"a": _spec("a", "")})
+    root, spec = project.root, project.root / "base/a/a.spec"
+    git(root, "init", "-q", "-b", "master")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "base")
+    git(root, "checkout", "-qb", "import/a/master")
+    spec.write_text(_spec("a", "", "Release: 3.5%{?dist}\n"))
+    git(root, "commit", "-qam", "Update\n\nImported-from: xcp-ng-rpms/a@0123456789abcdef")
+    git(root, "checkout", "-q", "master")
+    git(root, "merge", "-q", "--no-ff", "-m", "Merge a", "import/a/master")
+    _bump(project, ["a"])
+    assert "Release: 3.5.1%{?dist}" in spec.read_text()
+    # then like any of ours
+    _bump(project, ["a"])
+    assert "Release: 3.5.2%{?dist}" in spec.read_text()
+
+
+def should_put_a_preview_under_the_extended_release_of_master(
+    tmp_path: Path, build_environment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # master's next would be 3.5.1, after upstream's 3.5: the preview's first, 3.5.0.1, is under it
+    project = _project(tmp_path, build_environment, {"a": _spec("a", "", "Release: 3.5%{?dist}\n")})
+    spec = project.root / "base/a/a.spec"
+    monkeypatch.setattr(release.branches, "in_official", lambda *_, **__: True)
+    for upstream, bumped in (("3.5%{?dist}", "3.5.0.1%{?dist}"), ("3%{?dist}", "3.5.1%{?dist}")):
+        monkeypatch.setattr(release, "upstream_release", lambda *_, upstream=upstream: upstream)
+        assert f"Release: {bumped}" in release.bumped_text(project, spec, spec.read_text(), preview=True)
 
 
 def should_change_nothing_when_a_bump_fails(tmp_path: Path, build_environment: Path) -> None:

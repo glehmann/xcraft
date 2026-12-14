@@ -57,15 +57,21 @@ def _suffix(release: str) -> str:
     return m.group() if (m := re.search(rf"(?:{_MACRO_RE.pattern})*$", release)) else ""
 
 
-def sub_release(spec: str) -> str:
-    """Return `spec` with .1 at the end of its Release, before the macros it ends with: the first release of a preview,
-    under master's, like 1.1.12.1%{?dist} under 1.1.12%{?dist}, which its next bumps increment.
+def _unsuffixed(release: str) -> str:
+    """Return `release` without the macros it ends with."""
+    return release.removesuffix(_suffix(release))
+
+
+def sub_release(spec: str, number: str = "1") -> str:
+    """Return `spec` with .`number` at the end of its Release, before the macros it ends with: the first release of a
+    preview, under master's, like 1.1.12.1%{?dist} under 1.1.12%{?dist}, which its next bumps increment, or the first of
+    ours after an upstream one, see bumped_text().
     """
     m = _release(spec)
     if not (release := m.group(1).removesuffix(suffix := _suffix(m.group(1)))):
         msg = f"no release to add a sub-number to in Release: {m.group(1)}"
         raise ValueError(msg)
-    return f"{spec[: m.start(1)]}{release}.1{suffix}{spec[m.end(1) :]}"
+    return f"{spec[: m.start(1)]}{release}.{number}{suffix}{spec[m.end(1) :]}"
 
 
 def reset_release(spec: str) -> str:
@@ -415,6 +421,32 @@ def _download_archives(
         write_manifest(manifest, {**entries, archive_name(url): digests[url]})
 
 
+def upstream_release(project: Project, spec: Path) -> str | None:
+    """Return the Release of `spec` in the latest import of its upstream that the checkout merged, see xcraft import:
+    in the latest commit changing it with an Imported-from trailer, or None without one.
+    """
+    path = _path(project, spec)
+    log = ["log", "-1", "--full-history", "--format=%H", "--grep=^Imported-from: ", *branches.heads(project)]
+    if not (commit := branches.git(project, *log, "--", path)):
+        return None
+    text = branches.git(project, "show", f"{commit}:./{path}") or ""
+    return str(m[1]) if (m := _RELEASE_RE.search(text)) else None
+
+
+def bumped_text(project: Project, spec: Path, text: str, *, preview: bool) -> str:
+    """Return `text`, the content of `spec`, with its release bumped: its last number incremented, or else, when it is
+    still the release of the latest import of its upstream, with .1 at its end, so that ours never take the next
+    releases of upstream, like 3.5.1 after 3.5 rather than 3.6. On a `preview`, the first bump of a spec whose latest
+    entry is master's gets a release under master's next one instead, see sub_release(): 3.5.0.1 under 3.5.1.
+    """
+    release = _release(text).group(1)
+    upstream = upstream_release(project, spec)
+    imported = upstream is not None and _unsuffixed(release) == _unsuffixed(upstream)
+    if preview and branches.in_official(project, latest_entry(text), _path(project, spec)):
+        return sub_release(text, "0.1" if imported else "1")
+    return sub_release(text) if imported else bump_release(text)
+
+
 def update_specs(
     project: Project,
     before: dict[str, Package],
@@ -426,8 +458,7 @@ def update_specs(
     day: date,
 ) -> dict[str, Package]:
     """Bump the specs of `names`, or set their `version`, with a changelog entry of `day`, and return the packages
-    after. On a preview, a spec whose latest entry is master's gets a release under master's, see sub_release(). The
-    specs and sources manifests are written back as they were on errors.
+    after, see bumped_text(). The specs and sources manifests are written back as they were on errors.
     """
     # the files of links, which stay links
     specs = {package: main_spec(project.package_dirs[package]).resolve() for package in names}
@@ -436,9 +467,7 @@ def update_specs(
     bumped = {
         package: reset_release(set_version(text, version))
         if version
-        else sub_release(text)
-        if preview and branches.in_official(project, latest_entry(text), _path(project, specs[package]))
-        else bump_release(text)
+        else bumped_text(project, specs[package], text, preview=bool(preview))
         for package, text in texts.items()
     }
     # and those to remove, which a new version would create

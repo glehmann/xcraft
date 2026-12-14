@@ -138,7 +138,9 @@ A preview is developed as master is. A change bumps the Release with `xcraft bum
 lands by a pull request to the preview. The first bump of a package on the preview, whose latest changelog entry is
 master's, adds a sub-number to master's Release: `1.1.12` becomes `1.1.12.1`. The next bumps increment it, `1.1.12.2`,
 as on master. The sub-number goes at the end of the Release, before its macros, like `%{?dist}`, so that rpm sorts it
-after master's release and before master's next one, also after a hash, like `2.219ab5b.1`.
+after master's release and before master's next one, also after a hash, like `2.219ab5b.1`. When master's Release is
+still the one of the latest import of upstream, its next one is `3.5.1` after `3.5`: the preview takes `3.5.0.1`,
+under it.
 
 Under master's release, a release of the preview is never one of master's: a changelog line names one content only,
 and the builds of the preview stay below master's next bump. The build ID, kept out of the spec, tells the builds of

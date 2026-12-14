@@ -49,6 +49,10 @@ during it wait for it, but `log`.
 
 **Releases.** `xcraft bump` increments the last number of the `Release` outside of macros, which is the XCP-ng part
 of releases like `1%{?xsrel}.3%{?dist}`, and adds a changelog entry for the resulting version, as rpm evaluates it.
+A `Release` still equal to the one of the latest import of upstream merged, see [import.md](import.md), gets `.1` at
+its end instead, before its macros: `3.5` becomes `3.5.1`, rather than `3.6`, which upstream would take next. The
+import is the latest commit with an `Imported-from` trailer changing the spec, in the history of the checkout, or of
+the parents of the working copy of jj.
 With `--version`, it sets the `Version`, or the macro it is made of, like `%{usver}`, sets the `Release` to 1, with
 the macros it ends with, like `%{?dist}`, downloads the archive of the new `Source0`, which must be its URL, and
 replaces the old one in `sources`. The packages of the same archive, listed together in `same_version` in

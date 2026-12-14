@@ -315,6 +315,14 @@ def embargoed(project: Project) -> bool | None:
     return any(tip != main and tip in forks and all(_ancestor(project, f, tip) for f in forks) for tip in tips)
 
 
+def heads(project: Project) -> list[str]:
+    """Return the commits the checkout descends from: HEAD, and the other parents of a merge in progress, git's, or of
+    the working copy of jj, which git does not have.
+    """
+    jj = (_jj(project, "@", 'parents.map(|c| c.commit_id()).join(" ")') or "").split()[1:]
+    return ["HEAD", *filter(None, [git(project, "rev-parse", "-q", "--verify", "MERGE_HEAD"), *jj])]
+
+
 def merged(project: Project) -> list[str]:
     """Return the commits of official branches the checkout merges: the other parents of a merge in progress, git's, or
     of the working copy of jj, which git does not have.
