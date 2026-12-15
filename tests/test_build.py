@@ -1195,9 +1195,12 @@ def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: p
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
         code, output = xcraft("build", "trivial", "other")
     assert code == 0, output
-    # only in the debug log: recorded once xtool is built, by whatever builds it, with nothing to do
+    # recorded once xtool is built, by whatever builds it, and the lock unchecked until then
     assert "the dependencies rpm generated for trivial are recorded once xtool, which it needs, is built" in caplog.text
-    assert "recorded once" not in output
+    assert "can't check the requirements rpm generated for trivial, without the builds of xtool" in " ".join(
+        output.split()
+    )
+    assert "xcraft fetch builds xtool" in output
     assert "cannot record" not in output
     # not resolved again by the new builds of other packages, while xtool has no build
     (recorded,) = (root / ".xcraft/cache/builds").glob("*/*/trivial/*/rpm-deps.json")
@@ -1209,11 +1212,17 @@ def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: p
     assert code == 0, output
     assert "recorded once xtool" in caplog.text
     assert recorded.stat().st_mtime_ns == resolved
+    assert "can't check" not in output  # trivial, not built nor fetched by this run
+    # xtool built alone, as fetched, then trivial, cached, resolved again: what the hint says
+    assert xcraft("build", "xtool")[0] == 0
     caplog.clear()
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
-        code, output = xcraft("build", "trivial", "xtool")
+        code, output = xcraft("build", "trivial")
     assert code == 0, output
+    assert "1 cached" in output
     assert "recorded once" not in caplog.text
+    assert "can't check" not in output
+    assert recorded.stat().st_mtime_ns != resolved
     assert load_builds(Project.find()).requires.of(ARCH).get("trivial") is None  # what it requires, declared
 
 

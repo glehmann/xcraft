@@ -20,7 +20,7 @@ from xcraft import branches
 from xcraft.buildenv import container, pinned, resolution
 from xcraft.buildenv.buildlock import load_builds
 from xcraft.buildenv.container import ContainerError, built_image
-from xcraft.buildenv.graph import build_order, dependents, providers, reachable
+from xcraft.buildenv.graph import build_order, dep_names, dependents, providers, reachable
 from xcraft.buildenv.lock import lock_path
 from xcraft.buildenv.rpmsign import sign_rpms
 from xcraft.builds import buildid, buildkey, ccache, checks, lint, progress
@@ -66,6 +66,7 @@ from xcraft.display import (
 from xcraft.packaging import links, release
 from xcraft.packaging.specs import hash_dir, main_spec
 from xcraft.process import log, read_tail, thread_pool
+from xcraft.project import Project
 from xcraft.signing import KEY_FILE, run_signer
 from xcraft.storage import remote, trees
 
@@ -75,7 +76,6 @@ if TYPE_CHECKING:
 
     from xcraft.buildenv.buildlock import BuildId
     from xcraft.buildenv.localrepo import LocalRepo
-    from xcraft.project import Project
 
 Status = Literal["cached", "stored", "fetched", "built", "reused", "failed", "skipped", "again"]
 """What became of a package in a build: stored, in the remote storage only, see Fetch; again, to build again."""
@@ -258,6 +258,38 @@ def update_build_ids(project: Project) -> list[str]:
         _hint_ended_reuses(project, before, ids)
         _warn_unbumped(project, changed, ids)
     return changed
+
+
+def _warn_waiting(project: Project, names: list[str], keys: dict[str, str]) -> None:
+    """Warn about the packages of `names` whose requirements, which rpm generated, wait for builds of ours that are
+    missing: the lock keeps what they were before, which CI, with all the builds, finds out of date when it changed.
+    The hint names the builds missing among the packages of ours that they require, directly or not, through the
+    builds there too, for the resolution to wait for none of them after.
+    """
+    owners = {b.name: n for n in names if n in project.parsed for b in project.parsed[n].binaries}
+    if not (waits := {b: missing for b, missing in project.waits.items() if b in owners}):
+        return
+    by_capability = providers(project.packages)
+    waiting = sorted({owners[b] for b in waits})
+    waited = sorted({p for missing in waits.values() for c in missing for p in by_capability.get(c, ())})
+    requires = {
+        n: {p for b in package.binaries for r in b.requires for d in dep_names(r) for p in by_capability.get(d, ())}
+        for n, package in project.packages.items()
+    }
+    missing = sorted(
+        n for n in reachable(requires, [*waiting, *waited]) if n in keys and not usable_build(project, n, keys[n])
+    )
+    warn(
+        f"the lock of the builds can't check the requirements rpm generated for {', '.join(waiting)}, without the "
+        f"builds of {', '.join(waited)}: CI fails if they changed"
+    )
+    command = f"xcraft fetch builds{_arch_option(project)} {' '.join(missing or waited)}"
+    hint("fetch them with ", command, ", or build them, then build again")
+
+
+def _arch_option(project: Project) -> str:
+    """Return the option of the commands for the architecture of `project`, when it is not the default one."""
+    return "" if project.arch == Project.find().arch else f" --arch {project.arch}"
 
 
 def _record_cached(project: Project, dev: str | None, hashes: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
@@ -1244,6 +1276,7 @@ def build(
         seen.add(state)
         console.print("build inputs changed during this run; replanning the remaining builds")
     update_build_ids(project)  # with what the builds found
+    _warn_waiting(project, [r.name for r in results], keys)
     if lint_errors:
         names = sorted(lint_errors)
         warn(f"rpmlint found errors in {', '.join(names)}, which fail their final builds, like those of CI")

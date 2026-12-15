@@ -246,6 +246,10 @@ them all again after. But the packages unresolved only for capabilities of packa
 record keeps, are resolved again only once one of those is built, or the record no longer holds: resolving them
 before fails the same way.
 
+Until then, the lock keeps what they recorded before, which may be out of date: CI has all the builds, and fails when
+it changed. So `xcraft build` warns about the packages of its run that wait, and names the builds to fetch: those
+missing among the packages of ours they require, directly or not. Once these are there, the next build resolves them.
+
 ## Checking a key
 
 `xcraft status --inputs <package>...` shows, as JSON, for each package, its key, its build ID, and the `<inputs>` of
