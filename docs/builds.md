@@ -97,7 +97,10 @@ resolved by keeping one side, or by a rebase keeping a stale `xcraft.builds`. CI
 numbers are not kept by the next commits: they are numbered after the highest of those parents, so that
 `xcraft build --ids` fixes them, to commit, and `xcraft status` names them, in its hint. A merge in progress is
 numbered after the official commits it merges already. Official builds are
-only made by CI on the main branch, so the history of its build IDs is the record of the official numbers.
+only made by CI on the main branch, so the history of its build IDs is the record of the official numbers. A push of
+several commits builds only the last one, though: `$XCRAFT_PREVIOUS`, which CI sets to the branch before the push,
+replaces the first parent of HEAD, so the numbers of the commits in between, never built, may be given again. It is
+ignored when it is zeros, for a new branch, and HEAD's first parent is used, with a warning, when it isn't fetched.
 
 ## Merging the specs
 

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from xcraft import process
+from xcraft.display import warn
 
 if TYPE_CHECKING:
     from xcraft.project import Project
@@ -48,6 +49,21 @@ def git(project: Project, *args: str) -> str | None:
     """Return the stripped output of git in the project, None when it fails."""
     result = process.run(["git", "-C", str(project.root), *args], check=False, capture=True)
     return result.stdout.strip() if result.returncode == 0 else None
+
+
+def parents(project: Project, commit: str) -> list[str]:
+    """Return the parents of `commit`. For HEAD, $XCRAFT_PREVIOUS replaces the first one when it names a commit: CI
+    gives it the branch before the push, whose builds it made, while those of the commits pushed with HEAD were not.
+    """
+    found = str(git(project, "rev-parse", f"{commit}^@") or "").split()
+    if not found or not (previous := os.environ.get("XCRAFT_PREVIOUS", "")).strip("0"):
+        return found
+    if git(project, "rev-parse", commit) != git(project, "rev-parse", "HEAD"):
+        return found
+    if not (built := git(project, "rev-parse", "-q", "--verify", f"{previous}^{{commit}}")):
+        warn(f"the commit {previous} of $XCRAFT_PREVIOUS isn't fetched, so the build IDs are checked against HEAD^")
+        return found
+    return [built, *found[1:]]
 
 
 def revision_commit(project: Project, revision: str) -> str | None:

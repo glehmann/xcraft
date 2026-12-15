@@ -106,7 +106,7 @@ def base(project: Project) -> Base | None:
     """
     if not (fork := branches.fork_point(project)):
         return None
-    parents = (branches.git(project, "rev-parse", f"{fork.commit}^@") or "").split()
+    parents = branches.parents(project, fork.commit)
     parents = [*parents[:1], *(c for c in parents[1:] if branches.owner(project, c)), *branches.merged(project)]
     return Base(
         _at(project, fork.commit),
@@ -128,7 +128,7 @@ def _check_parents(project: Project, ids: dict[str, BuildId]) -> None:
     head = branches.git(project, "rev-parse", "-q", "--verify", "HEAD")
     if not head or not (owner := branches.owner(project, head)):
         return
-    if not (parents := (branches.git(project, "rev-parse", "HEAD^@") or "").split()):
+    if not (parents := branches.parents(project, "HEAD")):
         warn("the previous commit isn't fetched, so the build IDs can't be checked against it")
         return
     main = project.config.main_branch

@@ -892,6 +892,32 @@ def should_refuse_numbers_given_again_on_the_main_branch(root: Path) -> None:
     locked()
 
 
+def should_check_against_the_commit_built_before_when_given(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    commit_base(root)
+    base = git(root, "rev-parse", "HEAD").strip()
+    git(root, "checkout", "-qb", "feature")
+    edit(root, "first")
+    assert update() == {"trivial": 2, "with-deps": 2}
+    git(root, "commit", "-qam", "first")
+    first = git(root, "rev-parse", "HEAD").strip()
+    edit(root, "second")
+    assert update() == {"trivial": 2, "with-deps": 2}
+    git(root, "commit", "-qam", "second")
+    locked()
+    # both pushed at once on master: CI built none of the numbers of the first
+    git(root, "checkout", "-q", "master")
+    git(root, "merge", "-q", "--ff-only", "feature")
+    with pytest.raises(buildid.BuildIdError, match=r"the build numbers of trivial, with-deps are given again"):
+        locked()
+    monkeypatch.setenv("XCRAFT_PREVIOUS", base)
+    locked()
+    # the first built, or a new branch, whose previous commit is zeros, or one not fetched: against the first parent
+    for previous in (first, "0" * 40, "1" * 40):
+        monkeypatch.setenv("XCRAFT_PREVIOUS", previous)
+        with pytest.raises(buildid.BuildIdError, match=r"the build numbers of trivial, with-deps are given again"):
+            locked()
+
+
 def should_number_a_revert_after_the_reverted_builds(root: Path) -> None:
     def evrs() -> dict[str, str]:
         return {n: f"{i.evr}+b{i.build}" for n, i in buildid.read(Project.find()).items()}
