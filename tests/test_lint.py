@@ -307,6 +307,7 @@ class _Editor:
         return self.send("workspace/executeCommand", action.command, request=True)
 
 
+@pytest.mark.usefixtures("me")
 def should_serve_the_findings_and_the_changes_of_the_specs_to_the_editors(root: Path) -> None:
     spec = _spec_error(root)
     editor = _Editor(root, spec)
@@ -329,7 +330,7 @@ def should_serve_the_findings_and_the_changes_of_the_specs_to_the_editors(root: 
     assert bump.title == "Bump the release of trivial", bump
     assert editor.execute(bump).error is None
     assert "Release: 2%{?dist}" in editor.texts[editor.uri]
-    assert "> - 1.0-2\n-\n\n* Mon Jul 10 2026" in editor.texts[editor.uri]
+    assert "Me <me@example.com> - 1.0-2\n-\n\n* Mon Jul 10 2026" in editor.texts[editor.uri]
     # updated to the version typed, with the archive of its Source0, which the editor added
     (root.parent / "trivial-1.1.tar.gz").write_text("archive")
     source = f"Source0: file://{root.parent}/%{{name}}-%{{version}}.tar.gz\n"
