@@ -47,6 +47,20 @@ def should_report_the_errors_of_the_specs(root: Path) -> None:
     assert code == 1, output
     assert f"{spec}:16: E: use-of-RPM_SOURCE_DIR" in output
     assert all(line.startswith(str(spec)) for line in output.splitlines()), output
+    # several, like those a push changes, for the hooks of git
+    other = root / "base/with-deps/with-deps.spec"
+    code, output = xcraft("lint", "--spec", str(spec), "--spec", str(other))
+    assert code == 1, output
+    assert f"{spec}:16: E: use-of-RPM_SOURCE_DIR" in output
+    assert all(line.startswith((str(spec), str(other))) for line in output.splitlines()), output
+    code, output = xcraft("lint", "--spec", str(other))
+    assert code == 0, output
+    # all those of a package directory, whatever their order
+    (extra := spec.with_name("extra.spec")).write_text(other.read_text())
+    code, output = xcraft("lint", "--spec", str(spec), "--spec", str(extra))
+    assert code == 1, output
+    assert f"{spec}:16: E: use-of-RPM_SOURCE_DIR" in output
+    extra.unlink()
     code, output = xcraft("lint", "--spec", str(root / "xcraft.toml"))
     assert code == 2, output
     assert "not in the directory of a package" in " ".join(output.replace("│", "").split())

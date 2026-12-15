@@ -24,23 +24,28 @@ from xcraft.commands import (
 from xcraft.display import console
 
 Spec = Annotated[
-    Path | None,
+    list[Path] | None,
     typer.Option(
         "--spec",
         help="Lint only this spec, of a package, as it is on disk, without the builds, nor resolving the packages: "
-        "for the scripts, see docs/builds.md.",
+        "for the scripts and the hooks, see docs/builds.md. Repeat it for several specs.",
         show_default=False,
     ),
 ]
 
 
-def _lint_spec(spec: Path, arch: str | None) -> None:
-    """Show what rpmlint finds in `spec` only, the spec of a package, and fail on errors."""
+def _lint_specs(specs: list[Path], arch: str | None) -> None:
+    """Show what rpmlint finds in `specs` only, the specs of packages, and fail on errors."""
     project = unprepared_project(arch=arch)
-    if not (names := [n for n, d in project.package_dirs.items() if d.resolve() == spec.resolve().parent]):
-        msg = f"{spec} is not in the directory of a package"
+    dirs = {d.resolve(): n for n, d in project.package_dirs.items()}
+    if outside := [str(s) for s in specs if s.resolve().parent not in dirs]:
+        msg = f"{', '.join(outside)} {'is' if len(outside) == 1 else 'are'} not in the directory of a package"
         raise typer.BadParameter(msg)
-    if linter.findings(project, {names[0]: [spec.resolve()]}, show=f"linting {spec.name}", tag=False)[names[0]]:
+    files: dict[str, list[Path]] = {}
+    for s in dict.fromkeys(s.resolve() for s in specs):
+        files.setdefault(dirs[s.parent], []).append(s)
+    show = f"linting {specs[0].name}" if len(specs) == 1 else "linting the specs"
+    if any(linter.findings(project, files, show=show, tag=False).values()):
         raise typer.Exit(1)
 
 
@@ -63,9 +68,9 @@ def lint(
     """
     if spec:
         if packages or final:  # not --dev, which the environment may set
-            msg = "--spec lints a single RPM spec. Remove the package arguments and --final."
+            msg = "--spec lints RPM specs only. Remove the package arguments and --final."
             raise typer.BadParameter(msg)
-        _lint_spec(spec, arch)
+        _lint_specs(spec, arch)
         return
     ident = dev_ident(ctx, dev, final=final)
     project = prepared_project(packages, arch=arch)
