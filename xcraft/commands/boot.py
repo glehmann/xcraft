@@ -4,18 +4,21 @@ from __future__ import annotations
 
 import contextlib
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 from rich.markup import escape
 
 from xcraft import process
 from xcraft.commands import Arch, Dev, Final, Key, Local, Locked, Maintenance, NoCheck, dev_ident, package_argument
-from xcraft.commands.iso import made_iso
+from xcraft.commands.iso import made_iso, made_netinstall
 from xcraft.commands.vm import check_port, show
 from xcraft.display import console
 from xcraft.machines import vm
 from xcraft.project import Project
+
+if TYPE_CHECKING:
+    from http.server import ThreadingHTTPServer
 
 _VM, _FIRMWARE, _INSTALLATION = "Virtual machine", "Firmware", "Installation"
 """The panels of the options."""
@@ -37,9 +40,20 @@ def _check_host(arch: str, accel: str, *, new_disk: bool, bios: bool, disk_bus: 
     vm.check_tools(accel, new_disk=new_disk, arch=arch)
 
 
-def _check_edits(
-    *, bios: bool, kernel_args: str | None, unattended: bool, answer: list[str] | None, fast: bool
+def _check_options(
+    *,
+    bios: bool,
+    kernel_args: str | None,
+    unattended: bool,
+    answer: list[str] | None,
+    fast: bool,
+    netinstall: bool,
+    iso: Path | None,
+    background: bool,
 ) -> None:
+    if netinstall and (iso or background):
+        msg = "--netinstall makes its ISO, and serves its repository while xcraft boot runs, so not with --iso nor "
+        raise typer.BadParameter(msg + "--background")
     if bios and (kernel_args or unattended):
         msg = "--kernel-args and --unattended edit the GRUB menu of the ISO, so they can't be used with --bios"
         raise typer.BadParameter(msg)
@@ -58,6 +72,41 @@ def _answer_file(project: Project, answers: list[str]) -> str:
         raise typer.BadParameter(str(e), param_hint="--unattended") from e
     except ValueError as e:
         raise typer.BadParameter(str(e), param_hint="--answer") from e
+
+
+def _url(server: ThreadingHTTPServer) -> str:
+    """Return the URL of the repository `server` for the VM."""
+    return f"http://{vm.HOST}:{server.server_address[1]}/"
+
+
+def _booted_iso(
+    project: Project,
+    ident: str | None,
+    key: str | None,
+    iso: Path | None,
+    *,
+    netinstall: bool,
+    local: bool,
+    locked: bool,
+    nocheck: bool,
+    only: list[str] | None,
+) -> tuple[Path, ThreadingHTTPServer | None]:
+    """Return the ISO to boot, `iso` or the one of the checkout, made or found, and with `netinstall`, the server of its
+    repository, see vm.served_directory().
+    """
+    if iso:
+        return iso, None
+    project.frozen = locked
+    if netinstall:
+        iso, repository = made_netinstall(project, ident, key, nocheck=nocheck, only=only)
+    else:
+        iso = made_iso(project, ident, key, local=local, nocheck=nocheck, only=only)
+    console.print(f"[bold green]✓[/] {iso}")
+    if not netinstall:
+        return iso, None
+    server = vm.served_directory(repository)
+    console.print(f"the repository of the installer, for the VM: {_url(server)}")
+    return iso, server
 
 
 _STOPS = {
@@ -93,6 +142,15 @@ def boot(
     iso: Annotated[
         Path | None, typer.Option(exists=True, dir_okay=False, help="Boot an existing ISO instead of generating one.")
     ] = None,
+    netinstall: Annotated[
+        bool,
+        typer.Option(
+            "--netinstall",
+            help="Boot the netinstall ISO, made here, and serve its repository to the VM over HTTP, at the URL shown, "
+            "for as long as xcraft boot runs: the local snapshot it is made of. Not with --iso nor --background.",
+            rich_help_panel=_INSTALLATION,
+        ),
+    ] = False,
     disk: Annotated[
         Path | None, typer.Option(help="Virtual disk. .xcraft/vm/<arch>/disk.qcow2 by default.", rich_help_panel=_VM)
     ] = None,
@@ -219,13 +277,16 @@ def boot(
     by the pvpanic driver; with --unattended, unless the installer's log, in install.log of the session, says it
     succeeded, as it asks to reboot after a failure too.
     """
-    _check_edits(bios=bios, kernel_args=kernel_args, unattended=unattended, answer=answer, fast=fast)
+    _check_options(
+        bios=bios, kernel_args=kernel_args, unattended=unattended, answer=answer, fast=fast, netinstall=netinstall,
+        iso=iso, background=background,
+    )  # fmt: skip
     check_port(ssh_port)
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
     project = Project.find(arch)
     nvme = ["primary-disk=nvme0n1"] if disk_bus == "nvme" else []
     quick = project.config.iso.fast if fast else []
-    answers = _answer_file(project, nvme + quick + (answer or [])) if unattended else None
+    answers = _answer_file(project, edits := nvme + quick + (answer or [])) if unattended else None
     # its log on a virtio console, as the installer runs on the screen, see vm.qemu_command()
     unattended_args = f"rt_answerfile={vm.ANSWER_URL} log_console={vm.LOG_CONSOLE}"
     kernel_args = " ".join(filter(None, [unattended_args if unattended else "", kernel_args])) or None
@@ -249,10 +310,13 @@ def boot(
         raise typer.BadParameter(msg)
     ovmf = None if bios else vm.firmware(firmware_code, firmware_vars, project.arch)
     vm.check_stopped(vm_dir)
-    if not iso:
-        project.frozen = locked
-        iso = made_iso(project, ident, key, local=local, nocheck=nocheck, only=packages)
-        console.print(f"[bold green]✓[/] {iso}")
+    iso, server = _booted_iso(
+        project, ident, key, iso, netinstall=netinstall, local=local, locked=locked, nocheck=nocheck, only=packages
+    )
+    # with the repository of the netinstall ISO for its source
+    answers = (
+        _answer_file(project, [*edits, f"source={_url(server)}", "source.type=url"]) if server and answers else answers
+    )
     with project.exclusive():
         vm.check_stopped(vm_dir)
         ssh_port = vm.free_port() if ssh_port is None else ssh_port
@@ -285,6 +349,8 @@ def boot(
         )
         proc, events = vm.launch(vm_dir, session)
     with contextlib.ExitStack() as stack:
+        if server:
+            stack.callback(server.shutdown)
         if events:
             stack.enter_context(events)
         show(vm_dir, session)

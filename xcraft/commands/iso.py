@@ -11,10 +11,45 @@ from xcraft import commands as cli
 from xcraft.builds import scheduler
 from xcraft.commands import package_argument
 from xcraft.display import console
-from xcraft.distribution.iso import IsoRequest, builder_iso_keys, checkout_iso, existing_checkout_iso
+from xcraft.distribution.iso import (
+    IsoRequest,
+    builder_iso_keys,
+    checkout_iso,
+    checkout_netinstall,
+    existing_checkout_iso,
+)
 from xcraft.machines import builders
 from xcraft.project import Project
 from xcraft.signing import build_signer
+
+
+def _request(
+    project: Project,
+    ident: str | None,
+    key: str | None,
+    *,
+    netinstall: bool,
+    volid: str | None,
+    nocheck: bool,
+    only: list[str] | None,
+) -> IsoRequest:
+    """Return the request of the ISO of the checkout, see made_iso(), checking the packages `only`, and signing the
+    builds as it needs.
+    """
+    if unknown := sorted(set(only or []) - project.package_dirs.keys()):
+        msg = f"unknown package(s): {', '.join(unknown)}"
+        raise typer.BadParameter(msg)
+    signer = build_signer(project, key, final=False)
+    cli.sign_builds(project, key, final=ident is None, signer=signer)
+    return IsoRequest(
+        netinstall=netinstall,
+        volid=volid,
+        signer=signer,
+        dev=ident,
+        nocheck=nocheck,
+        published=not key,  # CI's, without key
+        only=None if only is None else tuple(only),
+    )
 
 
 def made_iso(
@@ -35,20 +70,7 @@ def made_iso(
     existing_checkout_iso(); of the developer's key, like its builds. A partial one with `only`, of those packages
     built only, with a hint at building the packages built against these, see scheduler.hint_unbuilt_dependents().
     """
-    if unknown := sorted(set(only or []) - project.package_dirs.keys()):
-        msg = f"unknown package(s): {', '.join(unknown)}"
-        raise typer.BadParameter(msg)
-    signer = build_signer(project, key, final=False)
-    cli.sign_builds(project, key, final=ident is None, signer=signer)
-    request = IsoRequest(
-        netinstall=netinstall,
-        volid=volid,
-        signer=signer,
-        dev=ident,
-        nocheck=nocheck,
-        published=not key,  # CI's, without key
-        only=None if only is None else tuple(only),
-    )
+    request = _request(project, ident, key, netinstall=netinstall, volid=volid, nocheck=nocheck, only=only)
     found = None
     if not local and (host := builders.builders().get(project.arch)):
         ident = cli.builder_ident(ident, key)
@@ -66,6 +88,18 @@ def made_iso(
     path = found or checkout_iso(project, request, output)
     scheduler.hint_unbuilt_dependents(project, only or [], ident)
     return path
+
+
+def made_netinstall(
+    project: Project, ident: str | None, key: str | None, *, nocheck: bool = False, only: list[str] | None = None
+) -> tuple[Path, Path]:
+    """Return the netinstall ISO of the checkout and its network repository, see checkout_netinstall(): made here, as
+    the repository is the local snapshot it is made of. Otherwise like made_iso().
+    """
+    request = _request(project, ident, key, netinstall=True, volid=None, nocheck=nocheck, only=only)
+    found = checkout_netinstall(project, request)
+    scheduler.hint_unbuilt_dependents(project, only or [], ident)
+    return found
 
 
 def iso(

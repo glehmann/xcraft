@@ -764,6 +764,30 @@ def existing_checkout_iso(project: Project, request: IsoRequest, output: Path | 
     return None
 
 
+def _checkout_snapshot(
+    project: Project, request: IsoRequest, effective: str | None
+) -> tuple[Path, publish.CheckoutState, dict[str, str] | None]:
+    """Return the repository of the architecture of a local snapshot of the checkout for the ISOs of `request`, without
+    the source packages, what it was made of, and the keys of the packages of a partial one.
+    """
+    check_iso_config(project)  # before the snapshot
+    resolution.prepare(project)
+    dest = (project.state / "publish").absolute()
+    built, _, checkout = publish.snapshot(
+        [project],
+        dest,
+        signer=request.signer,
+        storage=None,
+        build=False,
+        dev=effective,
+        nocheck=request.skip_tests(effective),
+        keep=request.keep,
+        only=request.only,
+        sources=False,
+    )
+    return dest / publish.REPO / project.arch, checkout, None if request.only is None else built[0][1]
+
+
 def checkout_iso(project: Project, request: IsoRequest, output: Path | None = None) -> Path:
     """Return the ISO of the checkout: build or fetch its packages, assemble a local snapshot, and make its ISO.
 
@@ -776,22 +800,26 @@ def checkout_iso(project: Project, request: IsoRequest, output: Path | None = No
         if found := existing_checkout_iso(project, request, output):
             return found
         effective = request.effective_dev(project)
-        check_iso_config(project)  # before the snapshot
-        resolution.prepare(project)
-        dest = (project.state / "publish").absolute()
-        built, _, checkout = publish.snapshot(
-            [project],
-            dest,
-            signer=request.signer,
-            storage=None,
-            build=False,
-            dev=effective,
-            nocheck=request.skip_tests(effective),
-            keep=request.keep,
-            only=request.only,
-            sources=False,
-        )
-        partial = None if request.only is None else built[0][1]
-        return _snapshot_iso(
-            project, dest / publish.REPO / project.arch, checkout, request, effective, output, partial
-        )[0]
+        repo, checkout, partial = _checkout_snapshot(project, request, effective)
+        return _snapshot_iso(project, repo, checkout, request, effective, output, partial)[0]
+
+
+def checkout_netinstall(project: Project, request: IsoRequest) -> tuple[Path, Path]:
+    """Return the netinstall ISO of the checkout, see checkout_iso(), and its network repository: the repository of the
+    local snapshot it is made of, with the files of the root of the full ISO that the installer reads there, see
+    _copy_repository_files(). The full ISO is made too, unless cached.
+    """
+    with project.exclusive():
+        effective = request.effective_dev(project)
+        repo, checkout, partial = _checkout_snapshot(project, request, effective)
+        full = replace(request, netinstall=False)
+        _, key = _snapshot_iso(project, repo, checkout, full, effective, partial=partial)
+        if not (files := cached_iso(project, key) / REPOSITORY).is_dir():
+            msg = (
+                f"the full ISO {cached_iso(project, key)} has none of the files the installer reads in a network "
+                "repository, as it was made before xcraft kept them: remove it, to make it again"
+            )
+            raise RuntimeError(msg)
+        shutil.copytree(files, repo, dirs_exist_ok=True)
+        netinstall = replace(request, netinstall=True)
+        return _snapshot_iso(project, repo, checkout, netinstall, effective, partial=partial)[0], repo

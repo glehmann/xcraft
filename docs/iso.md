@@ -92,6 +92,13 @@ dom0, nor of Xen, which would reboot like the installer. `xcraft vm start` then 
 and its SSH port, if still free; `--memory`, `--cpus` and `--ssh-port` change them. The project lock covers startup, then is released so packages
 can be edited and rebuilt while the VM runs.
 
+`--netinstall` boots the netinstall ISO, always made here, as its repository is the local snapshot it is made of:
+`base/<arch>/` of `.xcraft/publish/`, with the files of the full ISO that the installer reads there, `.treeinfo` and
+the key file it names, the full ISO made too unless cached. `xcraft boot` serves it over HTTP, on a free port of the
+loopback, which the VM reaches at `http://10.0.2.2:<port>/` on the user network of QEMU: it shows that URL, to type in
+the installer, or gives it as the `source` of the answer file with `--unattended`. It serves it for as long as it runs,
+so not with `--background`.
+
 `--kernel-args` adds arguments to the kernel command line of the default entry of the ISO's GRUB menu, in GRUB's
 editor, then waits for the kernel booted with them. `--unattended` installs with the answer file of `unattended` in the
 `[iso]` section of `xcraft.toml`, relative to the project, which does not change the ISO:

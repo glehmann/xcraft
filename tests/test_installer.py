@@ -4,16 +4,20 @@ QEMU.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
+import urllib.request
 from pathlib import Path
 
 import pytest
 
 from tests import ARCH, TOML, commit_base, git, xcraft
+from xcraft.buildenv import repodata
+from xcraft.commands.iso import made_netinstall
 from xcraft.machines import vm
 from xcraft.project import Project
 from xcraft.signing import dev_signer, signed_by
@@ -136,3 +140,31 @@ def should_have_the_builds_of_the_main_branch_and_the_development_ones_of_the_ch
     assert packages(next((root / ".xcraft/iso").glob("*-partial.iso"))) == [
         "trivial-1.0-1+b2~1.dev.xcpng8.99.noarch.rpm", "with-deps-1.0-1+b2~1.dev.xcpng8.99.noarch.rpm",
     ]  # fmt: skip
+
+
+def should_serve_the_repository_of_the_netinstall_iso_to_the_vm(root: Path) -> None:
+    iso, repository = made_netinstall(Project.find(), "dev", None)
+    assert iso.name.endswith("-netinstall.iso"), iso
+    assert packages(iso) == []
+    server = vm.served_directory(repository)
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+
+        def served(path: str) -> bytes:
+            with urllib.request.urlopen(f"{url}/{path}") as response:  # noqa: S310, of the test
+                return bytes(response.read())
+
+        # what the installer reads: .treeinfo, the keys it names, the signed metadata and the packages
+        assert b"key1 = RPM-GPG-KEY-toy" in served(".treeinfo")
+        assert served("RPM-GPG-KEY-toy").startswith(b"-----BEGIN PGP PUBLIC KEY BLOCK-----")
+        assert served("repodata/repomd.xml.asc")
+        entries = repodata.read(repository)
+        assert entries
+        for pkgid, entry in entries.items():
+            assert hashlib.sha256(served(repodata.location(entry))).hexdigest() == pkgid
+    finally:
+        server.shutdown()
+    # nor without the session of xcraft boot, which serves it while the VM runs
+    code, output = xcraft("boot", "--netinstall", "--background")
+    assert code == 2
+    assert "not with --iso nor --background" in output

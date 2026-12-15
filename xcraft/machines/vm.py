@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import functools
 import json
 import os
 import re
@@ -15,11 +16,13 @@ import subprocess
 import threading
 import time
 import xml.etree.ElementTree as ET
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import BaseModel, Field, JsonValue
 
+from xcraft import process
 from xcraft.project import write_atomically
 
 if TYPE_CHECKING:
@@ -462,6 +465,26 @@ def root_password(directory: Path) -> str | None:
     if (element := root.find("root-password")) is None or element.get("type", "plaintext") != "plaintext":
         return None
     return element.text or None
+
+
+HOST = "10.0.2.2"
+"""The address of the host in the user network of QEMU, where the guests reach its loopback."""
+
+
+class _Handler(SimpleHTTPRequestHandler):
+    """The files of a directory, its requests logged as debug messages rather than on stderr."""
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002, like the base class
+        process.log.debug(f"served to the VM: {format}", *args)
+
+
+def served_directory(directory: Path) -> ThreadingHTTPServer:
+    """Return the HTTP server of the files of `directory`, on a free port of the loopback, in a thread until shut down:
+    for the guests, at http://10.0.2.2:<port>/, see HOST.
+    """
+    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_Handler, directory=str(directory)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
 
 
 _EVENTS = "unix:events.sock,server=on,wait=on"
