@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import typer
 
-from xcraft.builds import lint as linter
+from xcraft.builds import editors
 from xcraft.project import Project
 
 
 def lsp() -> None:
     """Run the language server of the specs for editors, on stdin and stdout: diagnostics as you type, macros,
-    completion and fixes. See docs/builds.md.
+    completion, fixes, and xcraft bump and xcraft resolve. See docs/builds.md.
 
     It is rpmls, with the diagnostics of xcraft lint --spec, filtered in lint/<package>.rpmlintrc, the definitions of
-    the macros and their documentation, completion, and the fixes of the findings.
+    the macros and their documentation, completion, and the fixes of the findings; and the code actions bumping the
+    release, updating to the version typed in the spec, and resolving the conflicts of the release and changelog.
     """
     # not using the project while the editor runs, which would hold xcraft clean off: rpmls copies the macro files
     # again, when removed
-    raise typer.Exit(linter.serve(Project.find(use=False)))
+    raise typer.Exit(editors.serve(Project.find(use=False)))

@@ -48,9 +48,15 @@ STAGED_TIME = 315532800
 """The modification time of the files of the build trees: 1980-01-01, the earliest zip archives have."""
 
 
-def hash_dir(path: Path, root: Path | None = None, stage: Callable[[str, bytes, bool], None] | None = None) -> str:
+def hash_dir(
+    path: Path,
+    root: Path | None = None,
+    stage: Callable[[str, bytes, bool], None] | None = None,
+    texts: dict[Path, str] | None = None,
+) -> str:
     """Return a hash of the files in `path`, but its origin, giving each one to `stage` with its content and whether it
-    is executable: what the build trees get, from the same reads.
+    is executable: what the build trees get, from the same reads. The files of `texts`, by resolved path, have their
+    text there rather than on disk, like the specs an editor changes.
 
     Like git, it covers their paths, contents, and whether their owners may run them: the rest of their modes depends on
     the umask and the mounts. A symbolic link is the file it points to in `root`, and the empty directories are left
@@ -62,7 +68,8 @@ def hash_dir(path: Path, root: Path | None = None, stage: Callable[[str, bytes, 
         if file.is_symlink() and not (target.is_file() and target.is_relative_to((root or path).resolve())):
             msg = f"{file} is a link to {target}, but links may only point to files of {root or path}"
             raise ValueError(msg)
-        data, executable = target.read_bytes(), bool(target.stat().st_mode & stat.S_IXUSR)
+        data = texts[target].encode() if texts and target in texts else target.read_bytes()
+        executable = bool(target.stat().st_mode & stat.S_IXUSR)
         h.update(f"{file.relative_to(path)}\0{executable}\0".encode())
         h.update(hashlib.sha256(data).digest())
         if stage:
@@ -78,12 +85,13 @@ _read: set[Path] = set()
 """The cached metadata of the specs read by this process, by file."""
 
 
-def parse(project: Project, dirs: list[Path]) -> dict[str, Package]:
+def parse(project: Project, dirs: list[Path], texts: dict[Path, str] | None = None) -> dict[str, Package]:
     """Return the metadata of the packages of `dirs`, by name, for the architecture of `project`: those of the other
-    platforms are parsed in the same container, as they are needed next.
+    platforms are parsed in the same container, as they are needed next. The files of `texts` have their text there,
+    see hash_dir().
     """
     # where they are too: their specs may expand their paths, like %{_sourcedir}
-    hashes = [(d.relative_to(project.root).as_posix(), hash_dir(d, project.root)) for d in dirs]
+    hashes = [(d.relative_to(project.root).as_posix(), hash_dir(d, project.root, texts=texts)) for d in dirs]
     native = project.on_host()
 
     def cached(arch: str) -> Path:
@@ -105,7 +113,9 @@ def parse(project: Project, dirs: list[Path]) -> dict[str, Package]:
 
                 return stage
 
-            hashes = [(d.relative_to(project.root).as_posix(), hash_dir(d, project.root, staging(d))) for d in dirs]
+            hashes = [
+                (d.relative_to(project.root).as_posix(), hash_dir(d, project.root, staging(d), texts)) for d in dirs
+            ]
             arches = [
                 a
                 for a in dict.fromkeys([project.arch, *(p.arch for p in project.all_platforms())])
@@ -133,11 +143,11 @@ def parse(project: Project, dirs: list[Path]) -> dict[str, Package]:
     return packages
 
 
-def load_packages(project: Project) -> dict[str, Package]:
-    """Return the metadata of all the packages, by name, or raise when two have a binary package of the same name, which
-    would make their records ambiguous.
+def load_packages(project: Project, texts: dict[Path, str] | None = None) -> dict[str, Package]:
+    """Return the metadata of all the packages, by name, with the files of `texts`, see parse(), or raise when two have
+    a binary package of the same name, which would make their records ambiguous.
     """
-    packages = parse(project, list(project.package_dirs.values()))
+    packages = parse(project, list(project.package_dirs.values()), texts)
     owners: dict[str, list[str]] = {}
     for name, package in packages.items():
         for b in package.binaries:

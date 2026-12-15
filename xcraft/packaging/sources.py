@@ -70,9 +70,14 @@ def read_manifest(path: Path) -> dict[str, str]:
     return parse_manifest(path.read_text())
 
 
+def manifest_text(entries: dict[str, str]) -> str:
+    """Return the text of a ``sources`` manifest from a filename to SHA-256 mapping."""
+    return "".join(f"{digest}  {name}\n" for name, digest in sorted(entries.items()))
+
+
 def write_manifest(path: Path, entries: dict[str, str]) -> None:
     """Write a ``sources`` manifest from a filename to SHA-256 mapping."""
-    write_atomically(path, "".join(f"{digest}  {name}\n" for name, digest in sorted(entries.items())))
+    write_atomically(path, manifest_text(entries))
 
 
 def cache_source(cache_dir: Path, path: Path) -> str:

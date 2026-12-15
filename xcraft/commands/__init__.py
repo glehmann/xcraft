@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import re
+import sys
 from dataclasses import replace
+from pathlib import Path
 from typing import Annotated
 
 import typer
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 from typer.core import TyperGroup
 from typer.models import ArgumentInfo
 
@@ -75,6 +77,31 @@ Key = Annotated[
         help="GPG key to sign with, instead of \\[sign] in xcraft.toml, or else the developer's key.",
     ),
 ]
+
+
+Buffers = Annotated[
+    bool,
+    typer.Option(
+        "--buffers",
+        hidden=True,
+        help="Read the specs as an editor has them, a JSON object of their texts by path, on stdin, and write the "
+        "files changed in the same form on stdout, rather than to the disk: for xcraft lsp. The messages go to stderr.",
+    ),
+]
+
+
+_BUFFERS = TypeAdapter(dict[str, str])
+
+
+def read_buffers() -> dict[Path, str]:
+    """Return the texts of the specs an editor has, by resolved path, from stdin, see Buffers."""
+    return {Path(p).resolve(): text for p, text in _BUFFERS.validate_json(sys.stdin.buffer.read()).items()}
+
+
+def write_buffers(files: dict[Path, str]) -> None:
+    """Write the texts of the `files` changed for an editor to stdout, see Buffers."""
+    sys.stdout.buffer.write(_BUFFERS.dump_json({str(path): text for path, text in files.items()}))
+    sys.stdout.flush()
 
 
 To = Annotated[StorageName, typer.Option("--to", help="Remote storage, by its name in xcraft.toml, \\[remote.<name>].")]

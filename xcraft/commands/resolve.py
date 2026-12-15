@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -10,7 +12,7 @@ from typing import Annotated
 import typer
 
 from xcraft import branches, process
-from xcraft.commands import package_argument
+from xcraft.commands import Buffers, package_argument, read_buffers, write_buffers
 from xcraft.display import console, hint
 from xcraft.packaging import release
 from xcraft.packaging.specs import main_spec
@@ -83,6 +85,7 @@ def _sides(text: str, base: str | None = None) -> tuple[str, str, str] | None:
 
 def resolve(
     packages: Annotated[list[str] | None, package_argument("Packages whose specs to resolve, all by default.")] = None,
+    buffers: Buffers = False,
 ) -> None:
     """Resolve the conflicts of the release and the changelog of the specs, left by a merge, a rebase or a cherry-pick.
 
@@ -91,30 +94,48 @@ def resolve(
     a branch bumped as its official line, like master, takes the release after it, and its changelog entry the first
     place, of today, see xcraft merge-spec. The other conflicts are left marked in the specs. Exits with 1 then.
     """
+    texts = read_buffers() if buffers else {}
+    with contextlib.redirect_stdout(sys.stderr) if buffers else contextlib.nullcontext():
+        files, left = _resolved_files(packages, texts, write=not buffers)
+    if buffers:
+        write_buffers(files)
+    if left:
+        raise typer.Exit(1)
+
+
+def _merge_base(project: Project, path: str) -> str:
+    """Return the base of the spec `path` in the git merge in progress, empty without a common ancestor."""
+    # not stripped, as branches.git() does
+    shown = process.run(["git", "-C", str(project.root), "show", f":1:{path}"], check=False, capture=True)
+    return shown.stdout if shown.returncode == 0 else ""
+
+
+def _resolved_files(packages: list[str] | None, texts: dict[Path, str], *, write: bool) -> tuple[dict[Path, str], bool]:
+    """Return the specs of `packages`, or all, with their conflicts resolved, by file, and whether some are left, from
+    `texts` or the disk, showing them; with `write`, write them, and add those resolved to the index of a git merge.
+    """
     project = Project.find()
     dirs = project.package_dirs
     if unknown := sorted(set(packages or []) - dirs.keys()):
         msg = f"unknown packages: {', '.join(unknown)}"
         raise typer.BadParameter(msg)
     unmerged = set((branches.git(project, "diff", "--name-only", "--relative", "--diff-filter=U") or "").splitlines())
+    files: dict[Path, str] = {}
     left, resolved = [], []
     for name in packages or sorted(dirs):
-        spec = main_spec(dirs[name])
-        path = spec.resolve().relative_to(project.root.resolve()).as_posix()  # the file of a link
-        base = None
-        if path in unmerged:
-            # not stripped, as branches.git() does; none without a common ancestor
-            shown = process.run(["git", "-C", str(project.root), "show", f":1:{path}"], check=False, capture=True)
-            base = shown.stdout if shown.returncode == 0 else ""
-        if not (sides := _sides(spec.read_text(), base)):
+        file = main_spec(dirs[name]).resolve()  # the file of a link
+        path = file.relative_to(project.root.resolve()).as_posix()
+        base = _merge_base(project, path) if path in unmerged else None
+        if not (sides := _sides(texts[file] if file in texts else file.read_text(), base)):
             continue
-        text, conflicted = _merged(project, *sides, path)
-        (project.root / path).write_text(text)
+        files[file], conflicted = _merged(project, *sides, path)
+        if write:
+            file.write_text(files[file])
         if conflicted:
             left.append(f"{name}: conflicts left in {path}")
             continue
         resolved.append(name)
-        if path in unmerged:
+        if write and path in unmerged:
             branches.git(project, "add", "--", path)
             unmerged.discard(path)
     for line in [*(f"{n}: resolved" for n in resolved), *left]:
@@ -123,7 +144,7 @@ def resolve(
         console.print("no conflict in the specs")
     if left:
         hint("resolve the conflicts left in the specs, then build with ", "xcraft build --ids")
-        raise typer.Exit(1)
+    return files, bool(left)
 
 
 def merge_spec(

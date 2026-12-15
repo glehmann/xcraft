@@ -12,7 +12,7 @@ from rpm_version import evr_compare
 
 from xcraft import branches, process
 from xcraft.display import activity, download_progress
-from xcraft.packaging.sources import archive_name, cache_source, read_manifest, write_manifest
+from xcraft.packaging.sources import archive_name, cache_source, manifest_text, parse_manifest
 from xcraft.packaging.specs import load_packages, main_spec
 from xcraft.project import write_atomically
 
@@ -80,8 +80,8 @@ def reset_release(spec: str) -> str:
     return f"{spec[: m.start(1)]}1{_suffix(m.group(1))}{spec[m.end(1) :]}"
 
 
-def set_version(spec: str, version: str) -> str:
-    """Return `spec` with `version` as its Version, or as the macro its Version is, like %{usver}."""
+def _version_span(spec: str) -> tuple[int, int]:
+    """Return the span of the Version of `spec`, or of the definition of the macro its Version is, like %{usver}."""
     if not (m := _VERSION_RE.search(spec)):
         msg = "no Version in the spec"
         raise ValueError(msg)
@@ -89,12 +89,24 @@ def set_version(spec: str, version: str) -> str:
         if "%" in m.group(1):
             msg = f"the Version is made of macros, {m.group(1)}, so it can't be set"
             raise ValueError(msg)
-        return f"{spec[: m.start(1)]}{version}{spec[m.end(1) :]}"
+        return m.span(1)
     definition = re.compile(rf"^%(?:global|define)[ \t]+{macro.group(1)}[ \t]+(\S+)[ \t]*$", re.MULTILINE)
     if len(found := list(definition.finditer(spec))) != 1:
         msg = f"the macro of the Version, {m.group(1)}, must be defined once in the spec"
         raise ValueError(msg)
-    return f"{spec[: found[0].start(1)]}{version}{spec[found[0].end(1) :]}"
+    return found[0].span(1)
+
+
+def spec_version(spec: str) -> str:
+    """Return the Version of `spec`, or the value of the macro its Version is, raising as set_version() does."""
+    start, end = _version_span(spec)
+    return spec[start:end]
+
+
+def set_version(spec: str, version: str) -> str:
+    """Return `spec` with `version` as its Version, or as the macro its Version is, like %{usver}."""
+    start, end = _version_span(spec)
+    return f"{spec[:start]}{version}{spec[end:]}"
 
 
 def _path(project: Project, spec: Path) -> str:
@@ -102,14 +114,18 @@ def _path(project: Project, spec: Path) -> str:
     return spec.resolve().relative_to(project.root.resolve()).as_posix()
 
 
-def bumped(project: Project, spec: Path) -> bool:
-    """Return whether the branch of the checkout bumped the release of `spec` already: its latest changelog entry is not
-    the one of the branch it forks from, if any.
+def bumped(project: Project, spec: Path, text: str | None = None) -> bool:
+    """Return whether the branch of the checkout bumped the release of `spec` already: its latest changelog entry, or
+    the one of its content `text`, is not the one of the branch it forks from, if any.
     """
     if not (fork := branches.fork_point(project)):
         return False
     forked = branches.git(project, "show", f"{fork.commit}:./{_path(project, spec)}") or ""
-    return bool((was := _ENTRY_RE.search(forked)) and (now := _ENTRY_RE.search(spec.read_text())) and was[1] != now[1])
+    return bool(
+        (was := _ENTRY_RE.search(forked))
+        and (now := _ENTRY_RE.search(spec.read_text() if text is None else text))
+        and was[1] != now[1]
+    )
 
 
 def changelog_changed(project: Project, spec: Path) -> bool:
@@ -126,6 +142,11 @@ def changelog_changed(project: Project, spec: Path) -> bool:
 def latest_entry(spec: str) -> str:
     """Return the latest changelog entry of `spec`, stripped, empty without one."""
     return cut.entries[0].strip() if (cut := _cut(spec)) and cut.entries else ""
+
+
+def entry_version(spec: str) -> str | None:
+    """Return the version of the latest changelog entry of `spec`, without its epoch, or None when it names none."""
+    return named[0].split(":")[-1] if (cut := _cut(spec)) and (named := _first_evr(cut.entries)) else None
 
 
 def author(project: Project) -> str:
@@ -395,10 +416,14 @@ def check_version(packages: dict[str, Package], names: list[str], version: str) 
             raise ValueError(msg)
 
 
-def _download_archives(
-    project: Project, before: dict[str, Package], after: dict[str, Package], names: list[str]
-) -> None:
+def _manifests(
+    project: Project, before: dict[str, Package], after: dict[str, Package], names: list[str], texts: dict[Path, str]
+) -> dict[Path, str]:
+    """Return the sources manifests of `names` with the archives of their new Source0, downloaded, by file, from `texts`
+    or the disk.
+    """
     digests: dict[str, str] = {}
+    manifests: dict[Path, dict[str, str]] = {}
 
     def manifest_of(name: str) -> Path:
         # the file of a link, like the sources of kernel-headers, which are the kernel's
@@ -412,13 +437,16 @@ def _download_archives(
             with project.tmp_dir("archive") as work, activity(f"downloading {url}") as on_line:
                 process.download(url, work / archive_name(url), download_progress(on_line))
                 digests[url] = cache_source(project.source_cache, work / archive_name(url))
-        manifest = manifest_of(name)
-        entries = read_manifest(manifest) if manifest.exists() else {}
+        if (manifest := manifest_of(name)) not in manifests:
+            text = texts[manifest] if manifest in texts else manifest.read_text() if manifest.exists() else ""
+            manifests[manifest] = parse_manifest(text)
+        entries = manifests[manifest]
         # but one its package, or another of the same manifest, has still, like as another source
         kept = {archive_name(s) for n in after if manifest_of(n) == manifest for s in after[n].sources}
         if (old := archive_name(before[name].source0)) not in kept:
             entries.pop(old, None)
-        write_manifest(manifest, {**entries, archive_name(url): digests[url]})
+        entries[archive_name(url)] = digests[url]
+    return {path: manifest_text(entries) for path, entries in manifests.items()}
 
 
 def upstream_release(project: Project, spec: Path) -> str | None:
@@ -447,6 +475,43 @@ def bumped_text(project: Project, spec: Path, text: str, *, preview: bool) -> st
     return sub_release(text) if imported else bump_release(text)
 
 
+def updated_files(
+    project: Project,
+    before: dict[str, Package],
+    names: list[str],
+    *,
+    version: str,
+    author: str,
+    message: str,
+    day: date,
+    texts: dict[Path, str] | None = None,
+) -> tuple[dict[Path, str], dict[str, Package]]:
+    """Return the specs of `names` bumped, or set to their `version`, with a changelog entry of `day`, and their sources
+    manifests with the archives of a new version, by file, and the packages after, see bumped_text(). The files of
+    `texts`, by resolved path, have their text there rather than on disk, like the specs an editor changes.
+    """
+    texts = texts or {}
+    # the files of links, which stay links
+    specs = {package: main_spec(project.package_dirs[package]).resolve() for package in names}
+    preview = not version and branches.preview(project)
+    current = {package: texts[spec] if spec in texts else spec.read_text() for package, spec in specs.items()}
+    bumped = {
+        package: reset_release(set_version(current[package], version))
+        if version
+        else bumped_text(project, spec, current[package], preview=bool(preview))
+        for package, spec in specs.items()
+    }
+    # parsed again, for their new releases with their macros expanded
+    after = load_packages(project, texts | {spec: bumped[package] for package, spec in specs.items()})
+    _check_parsed(after, names)
+    _check_increased(before, after, names)
+    entries = {
+        spec: add_changelog_entry(bumped[package], evr=evr(after[package]), author=author, message=message, day=day)
+        for package, spec in specs.items()
+    }
+    return entries | (_manifests(project, before, after, names, texts) if version else {}), after
+
+
 def update_specs(
     project: Project,
     before: dict[str, Package],
@@ -458,45 +523,9 @@ def update_specs(
     day: date,
 ) -> dict[str, Package]:
     """Bump the specs of `names`, or set their `version`, with a changelog entry of `day`, and return the packages
-    after, see bumped_text(). The specs and sources manifests are written back as they were on errors.
+    after, see updated_files(). Nothing is written on errors.
     """
-    # the files of links, which stay links
-    specs = {package: main_spec(project.package_dirs[package]).resolve() for package in names}
-    texts = {package: spec.read_text() for package, spec in specs.items()}
-    preview = not version and branches.preview(project)
-    bumped = {
-        package: reset_release(set_version(text, version))
-        if version
-        else bumped_text(project, specs[package], text, preview=bool(preview))
-        for package, text in texts.items()
-    }
-    # and those to remove, which a new version would create
-    manifests = {
-        path: path.read_text() if path.exists() else None
-        for name in names
-        if (path := (project.package_dirs[name] / "sources").resolve())
-    }
-    try:
-        for package, spec in specs.items():
-            write_atomically(spec, bumped[package])
-        # parse them again, for their new releases with their macros expanded
-        after = load_packages(project)
-        _check_parsed(after, names)
-        _check_increased(before, after, names)
-        if version:
-            _download_archives(project, before, after, names)
-        for package, spec in specs.items():
-            write_atomically(
-                spec,
-                add_changelog_entry(bumped[package], evr=evr(after[package]), author=author, message=message, day=day),
-            )
-    except BaseException:
-        for package, spec in specs.items():
-            write_atomically(spec, texts[package])
-        for path, text in manifests.items():
-            if text is None:
-                path.unlink(missing_ok=True)
-            else:
-                write_atomically(path, text)
-        raise
+    files, after = updated_files(project, before, names, version=version, author=author, message=message, day=day)
+    for path, text in files.items():
+        write_atomically(path, text)
     return after

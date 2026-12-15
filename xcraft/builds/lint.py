@@ -4,10 +4,8 @@ lint/rpmlint.toml applies to all packages and lint/<package>.rpmlintrc follows t
 
 from __future__ import annotations
 
-import contextlib
 import re
 import shlex
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -144,16 +142,15 @@ SPEC_DOC = Path("/usr/share/doc/rpm/spec.md")
 """rpm's manual of the specs, for rpmls's hovers: on the host, as the images are installed without documentation."""
 
 
-def serve(project: Project) -> int:
-    """Run rpmls, the language server of the specs, on stdin and stdout, in the lint image, and return its exit status.
+def rpmls_command(project: Project) -> list[str]:
+    """Return the command running rpmls, the language server of the specs, on stdin and stdout, in the lint image.
 
     The project is mounted read-only at its path, for the paths of the editor to be those of the container, but lint/,
     where rpmls adds the filters of suppressed findings, and the copies of the macro files of the image, in
     .xcraft/lsp/macros/, for the editor to open their definitions. The changelog entries are those of git's user.
     """
     native = project.on_host()
-    with contextlib.redirect_stdout(sys.stderr):  # the protocol's: the progress of building the image goes to stderr
-        image = side_image(native, "lint")
+    image = side_image(native, "lint")
     _config_dir(project, (lsp := project.state / "lsp") / "config", linked=True)
     (macros := lsp / "macros").mkdir(parents=True, exist_ok=True)
     (lint := project.root / LINT_DIR).mkdir(exist_ok=True)
@@ -167,12 +164,11 @@ def serve(project: Project) -> int:
     )
     packager = f"%packager {name} <{email}>\n" if name and email else ""
     script = f"printf %s {shlex.quote(packager)} > ~/.rpmmacros && exec {shlex.join(['rpmls', *args])}"
-    cmd = [
+    return [
         "podman", "run", "--rm", "--interactive", "--platform", native.platform, "--userns=keep-id:uid=1000,gid=1000",
         "--security-opt", "label=disable", "--network", "none", *(a for v in volumes for a in ("--volume", v)),
         image, "bash", "-c", script,
     ]  # fmt: skip
-    return process.run(cmd, check=False).returncode
 
 
 def _out() -> Console:

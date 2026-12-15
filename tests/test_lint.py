@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import IO
 
 import pytest
 from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter
@@ -183,6 +183,8 @@ class _Diagnostic(BaseModel):
 
 class _Params(BaseModel):
     diagnostics: list[_Diagnostic] = []
+    edit: dict[str, JsonValue] = {}
+    message: str = ""
 
 
 class _Action(BaseModel):
@@ -194,63 +196,170 @@ class _Action(BaseModel):
 class _Message(BaseModel):
     """A message of a language server: what the test reads of it."""
 
-    id: int | None = None
+    id: int | str | None = None
     method: str | None = None
     params: _Params = _Params()
     result: JsonValue = None
+    error: dict[str, JsonValue] | None = None
 
 
-def _message(out: IO[bytes]) -> _Message:
-    """Return the next message of a language server on `out`."""
-    headers = dict(line.decode().strip().split(": ", 1) for line in iter(out.readline, b"\r\n"))
-    return _Message.model_validate_json(out.read(int(headers["Content-Length"])))
+class _Edit(BaseModel):
+    range: dict[str, dict[str, int]] | None = None
+    newText: str = ""  # noqa: N815, LSP's
+    text: str = ""
+    """The text of a change of the editor."""
 
 
-def should_serve_the_findings_of_the_specs_to_the_editors(root: Path) -> None:
-    spec = _spec_error(root)
-    cmd = [sys.executable, "-m", "xcraft", "lsp"]
-    server = subprocess.Popen(cmd, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-    stdin, stdout = server.stdin, server.stdout
-    assert stdin
-    assert stdout
+class _FileChange(BaseModel):
+    kind: str = ""
+    uri: str = ""
+    textDocument: dict[str, JsonValue] = {}  # noqa: N815
+    edits: list[_Edit] = []
 
-    def send(method: str, params: object, id_: int = 0) -> _Message:
-        """Send a notification, or a request of `id_`, and return its response."""
-        body = json.dumps({"jsonrpc": "2.0", "method": method, "params": params} | ({"id": id_} if id_ else {}))
-        stdin.write(f"Content-Length: {len(body)}\r\n\r\n{body}".encode())
-        stdin.flush()
-        if not id_:
-            return _Message()
-        while (message := _message(stdout)).id != id_:
+
+def _edited(text: str, edit: _Edit) -> str:
+    """Return `text` with `edit`, a range of it replaced or the whole of it, of ASCII characters."""
+    if edit.range is None:
+        return edit.text
+    lines = text.splitlines(keepends=True)
+    start, end = (sum(map(len, lines[: p["line"]])) + p["character"] for p in (edit.range["start"], edit.range["end"]))
+    return f"{text[:start]}{edit.newText or edit.text}{text[end:]}"
+
+
+class _Editor:
+    """An editor running xcraft lsp in a project, with one spec open, taking the changes the server makes to it."""
+
+    def __init__(self, root: Path, spec: Path) -> None:
+        cmd = [sys.executable, "-m", "xcraft", "lsp"]
+        self.server = subprocess.Popen(cmd, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        assert self.server.stdin
+        assert self.server.stdout
+        self.stdin, self.stdout = self.server.stdin, self.server.stdout
+        self.spec, self.uri, self.ids, self.version = spec, spec.as_uri(), itertools.count(1), 1
+        self.texts = {self.uri: spec.read_text()}
+        """The texts of the files the server changed, by URI, and of the spec."""
+        self.send("initialize", {"capabilities": {}}, request=True)
+        self.send("initialized", {})
+        document = {"uri": self.uri, "languageId": "spec", "version": self.version, "text": spec.read_text()}
+        self.send("textDocument/didOpen", {"textDocument": document})
+
+    def write(self, message: dict[str, object]) -> None:
+        body = json.dumps({"jsonrpc": "2.0", **message})
+        self.stdin.write(f"Content-Length: {len(body)}\r\n\r\n{body}".encode())
+        self.stdin.flush()
+
+    def read(self) -> _Message:
+        """Return the next message of the server."""
+        headers = dict(line.decode().strip().split(": ", 1) for line in iter(self.stdout.readline, b"\r\n"))
+        return _Message.model_validate_json(self.stdout.read(int(headers["Content-Length"])))
+
+    def send(self, method: str, params: object, *, request: bool = False) -> _Message:
+        """Send a notification, or a request, and return its response, taking the changes of the server meanwhile."""
+        self.write({"method": method, "params": params} | ({"id": (id_ := next(self.ids))} if request else {}))
+        while request and (message := self.read()).id != id_:
+            if message.method == "workspace/applyEdit":
+                self.apply(TypeAdapter(list[_FileChange]).validate_python(message.params.edit["documentChanges"]))
+                self.write({"id": message.id, "result": {"applied": True}})
+        return message if request else _Message()
+
+    def diagnostics(self) -> list[_Diagnostic]:
+        """Return the next diagnostics of the spec."""
+        while (message := self.read()).method != "textDocument/publishDiagnostics":
             pass
-        return message
+        return message.params.diagnostics
 
-    send("initialize", {"capabilities": {}}, 1)
-    send("initialized", {})
-    document = {"uri": spec.as_uri(), "languageId": "spec", "version": 1, "text": spec.read_text()}
-    send("textDocument/didOpen", {"textDocument": document})
+    def apply(self, changes: list[_FileChange]) -> None:
+        """Take the `changes` of the server: create files, or edit them, the spec as the editor has it."""
+        for change in changes:
+            if change.kind == "create":
+                self.texts[change.uri] = ""
+                continue
+            uri = str(change.textDocument["uri"])
+            assert change.textDocument["version"] == (self.version if uri == self.uri else None), change
+            text = self.texts[uri] if uri in self.texts else Path(uri.removeprefix("file://")).read_text()
+            for edit in change.edits:
+                text = _edited(text, edit)
+            if uri == self.uri:
+                self.change({"text": text})
+            self.texts[uri] = text
+
+    def change(self, *changes: dict[str, JsonValue]) -> None:
+        """Change the spec, its whole text or a part of it."""
+        for change in changes:
+            self.texts[self.uri] = _edited(self.texts[self.uri], _Edit.model_validate(change))
+        self.version += 1
+        document = {"uri": self.uri, "version": self.version}
+        self.send("textDocument/didChange", {"textDocument": document, "contentChanges": changes})
+
+    def code_actions(self, *diagnostics: _Diagnostic) -> list[_Action]:
+        """Return the code actions on the first line of the spec, for `diagnostics`."""
+        context = {"diagnostics": [d.model_dump(mode="json", exclude_unset=True) for d in diagnostics]}
+        point = {"line": 0, "character": 0}
+        params = {"textDocument": {"uri": self.uri}, "range": {"start": point, "end": point}, "context": context}
+        return TypeAdapter(list[_Action]).validate_python(
+            self.send("textDocument/codeAction", params, request=True).result
+        )
+
+    def xcraft_actions(self) -> list[_Action]:
+        return [a for a in self.code_actions() if str(a.command.get("command")).startswith("xcraft.")]
+
+    def execute(self, action: _Action) -> _Message:
+        return self.send("workspace/executeCommand", action.command, request=True)
+
+
+def should_serve_the_findings_and_the_changes_of_the_specs_to_the_editors(root: Path) -> None:
+    spec = _spec_error(root)
+    editor = _Editor(root, spec)
     # the findings of xcraft lint --spec, as the spec is typed
-    while (message := _message(stdout)).method != "textDocument/publishDiagnostics":
-        pass
-    [diagnostic] = [d for d in message.params.diagnostics if d.severity == 1]  # the errors
+    [diagnostic] = [d for d in editor.diagnostics() if d.severity == 1]  # the errors
     assert (diagnostic.code, diagnostic.range["start"]) == ("use-of-RPM_SOURCE_DIR", {"line": 15, "character": 0}), (
         diagnostic
     )
     # filtered in lint/<package>.rpmlintrc
-    context = {"diagnostics": [diagnostic.model_dump(mode="json", exclude_unset=True)]}
-    params = {"textDocument": {"uri": spec.as_uri()}, "range": diagnostic.range, "context": context}
-    actions = TypeAdapter(list[_Action]).validate_python(send("textDocument/codeAction", params, 2).result)
-    fix = next(a for a in actions if a.kind == "quickfix")
+    fix = next(a for a in editor.code_actions(diagnostic) if a.kind == "quickfix")
     assert fix.title == "Suppress use-of-RPM_SOURCE_DIR in trivial.rpmlintrc", fix
-    send("workspace/executeCommand", fix.command, 3)
+    editor.execute(fix)
     assert 'addFilter("use-of-RPM_SOURCE_DIR")' in (root / "lint/trivial.rpmlintrc").read_text()
     # linted again, without it
-    while (message := _message(stdout)).method != "textDocument/publishDiagnostics":
-        pass
-    assert all(d.severity != 1 for d in message.params.diagnostics), message
-    send("shutdown", None, 4)
-    send("exit", None)
-    assert server.wait(timeout=30) == 0
+    assert all(d.severity != 1 for d in editor.diagnostics())
+    manifest = root / "base/trivial/sources"
+    on_disk = spec.read_text(), manifest.read_text()
+    # the release bumped
+    [bump] = editor.xcraft_actions()
+    assert bump.title == "Bump the release of trivial", bump
+    assert editor.execute(bump).error is None
+    assert "Release: 2%{?dist}" in editor.texts[editor.uri]
+    assert "> - 1.0-2\n-\n\n* Mon Jul 10 2026" in editor.texts[editor.uri]
+    # updated to the version typed, with the archive of its Source0, which the editor added
+    (root.parent / "trivial-1.1.tar.gz").write_text("archive")
+    source = f"Source0: file://{root.parent}/%{{name}}-%{{version}}.tar.gz\n"
+    editor.change({"range": {"start": {"line": 3, "character": 0}, "end": {"line": 3, "character": 0}}, "text": source})
+    editor.change({"range": {"start": {"line": 1, "character": 9}, "end": {"line": 1, "character": 12}}, "text": "1.1"})
+    [update] = editor.xcraft_actions()
+    assert update.title == "Update trivial to 1.1", update
+    assert editor.execute(update).error is None
+    assert f"Version: 1.1\nRelease: 1%{{?dist}}\n{source}" in editor.texts[editor.uri]
+    assert "- 1.1-1\n- Update to 1.1\n" in editor.texts[editor.uri]
+    assert "trivial-1.1.tar.gz" in editor.texts[manifest.as_uri()]
+    # the conflicts of two bumps resolved
+    base = editor.texts[editor.uri]
+
+    def bumped(who: str) -> str:
+        entry = f"* Tue Dec 15 2026 {who} <{who.lower()}@example.com> - 1.1-2\n- {who}\n\n"
+        return base.replace("Release: 1%", "Release: 2%").replace("%changelog\n", f"%changelog\n{entry}")
+
+    conflict = f"<<<<<<< ours\n{bumped('Ours')}||||||| base\n{base}=======\n{bumped('Theirs')}>>>>>>> theirs\n"
+    editor.change({"text": conflict})
+    [resolve] = editor.xcraft_actions()
+    assert resolve.title == "Resolve the conflicts of the release and changelog of trivial", resolve
+    assert editor.execute(resolve).error is None
+    assert "<<<<<<<" not in editor.texts[editor.uri]
+    assert "Release: 3%{?dist}" in editor.texts[editor.uri]
+    # all in the editor, for it to save them
+    assert (spec.read_text(), manifest.read_text()) == on_disk
+    editor.send("shutdown", None, request=True)
+    editor.send("exit", None)
+    assert editor.server.wait(timeout=30) == 0
 
 
 def should_fail_to_lint_specs_that_cannot_be_parsed(root: Path) -> None:

@@ -488,6 +488,20 @@ stdin and stdout, for the editors speaking LSP, from the directory of the projec
   editor to open them, like the project's, in `/etc/rpm/macros.xcraft`;
 - the outline, folding, completion, links to the sources and patches, rpm's manual on hover, from the host's
   `/usr/share/doc/rpm/spec.md`, if any, and a new changelog entry of git's `user.name` and `user.email`.
+- the code actions of xcraft's commands on the specs, as they are in the editor:
+  - "Bump the release of <package>", see `xcraft bump`, for you to fill in its changelog entry, with its warning when
+    the branch bumped it already;
+  - "Update <package> to <version>", once you typed a newer version in its `Version`, or the macro it is, than the one
+    of its latest changelog entry: `xcraft bump --version`, which resets the release, adds the changelog entry, updates
+    the packages of the same version, and downloads the archive of their `Source0`;
+  - "Resolve the conflicts of the release and changelog of <package>", when it has conflict markers, see
+    `xcraft resolve`.
+
+  The editor takes the files they change as an edit, which you save, or which its undo reverts, and shows the
+  messages of the command: the files on disk stay as they are. The commands are `xcraft.bump` and `xcraft.resolve`
+  too, for the editors running the commands of a language server: they take the URI of the spec, or change the latest
+  one opened or changed, and `xcraft.bump` takes the new version, like `:lsp-workspace-command xcraft.bump "2.3.1"`
+  in Helix.
 
 With Helix, in `.helix/languages.toml`:
 
