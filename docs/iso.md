@@ -79,7 +79,17 @@ xcraft patchset /path/to/host-installer --package host-installer --base <ref>
 xcraft boot                            # reuse, fetch or build the matching ISO, then run the installer
 xcraft vm start                        # boot the resulting installation, without the ISO
 xcraft boot --iso /path/to/image.iso   # boot an existing ISO
+xcraft boot --iso https://host/x.iso   # boot an ISO downloaded for this boot only
+xcraft boot --stage pr-123             # boot the ISO published in a stage of the main storage
 ```
+
+`--iso` takes a URL too, like the one of an ISO of another source, downloaded to a temporary directory of
+`.xcraft/tmp/`, which is removed when `xcraft boot` exits: QEMU keeps reading it then, after `--background`. Nothing
+checks it, as with a file. `--stage` boots the ISO of the architecture that `SHA256SUMS` lists in
+`isos/<release>/<stage>/latest/` of the storage of `--from`, `main` by default, through its public URL, downloaded like
+the one of a URL. With `--netinstall`, it boots the netinstall ISO of the stage, whose installer installs from the
+repository of the same stage, `repos/<release>/<stage>/latest/base/<arch>/`: nothing is served then, so it allows
+`--background`.
 
 The disk persists between runs and is never resized or recreated automatically. `xcraft boot` boots the ISO even when
 the disk has an installed system, whose boot entry the UEFI firmware variables would put first: the ISO is first in
@@ -92,7 +102,7 @@ dom0, nor of Xen, which would reboot like the installer. `xcraft vm start` then 
 and its SSH port, if still free; `--memory`, `--cpus` and `--ssh-port` change them. The project lock covers startup, then is released so packages
 can be edited and rebuilt while the VM runs.
 
-`--netinstall` boots the netinstall ISO, always made here, as its repository is the local snapshot it is made of:
+`--netinstall`, without `--stage`, boots the netinstall ISO, always made here, as its repository is the local snapshot it is made of:
 `base/<arch>/` of `.xcraft/publish/`, with the files of the full ISO that the installer reads there, `.treeinfo` and
 the key file it names, the full ISO made too unless cached. `xcraft boot` serves it over HTTP, on a free port of the
 loopback, which the VM reaches at `http://10.0.2.2:<port>/` on the user network of QEMU: it shows that URL, to type in

@@ -21,6 +21,7 @@ from tests import xcraft
 from xcraft import display, process
 from xcraft.commands import vm as commands_vm
 from xcraft.commands.vm import show
+from xcraft.distribution import upload
 from xcraft.machines import vm
 
 
@@ -109,11 +110,29 @@ def should_start_again_from_the_disk_it_created(unprepared_root: Path, tmp_path:
         code, _ = vm.firmware(None, None)
     except RuntimeError as exc:
         pytest.skip(str(exc))
-    # Blank CD media is enough to inspect attachment: -S keeps the CPUs paused throughout the test.
-    iso = tmp_path / "installer.iso"
-    iso.write_bytes(bytes(2048))
+    # Blank CD media is enough to inspect attachment: -S keeps the CPUs paused throughout the test. Published in a stage
+    # of a storage, which serves it like the website of a bucket.
+    isos = tmp_path / "storage/isos/9.0/testing/latest"
+    isos.mkdir(parents=True)
+    (isos / "toy-1.0-a1-x86_64_v2.iso").write_bytes(bytes(2048))
+    (isos / "toy-1.0-a1-x86_64_v2-netinstall.iso").write_bytes(bytes(2048))
+    (isos / upload.SUMS).write_text(
+        f"{'0' * 64}  toy-1.0-a1-x86_64_v2-netinstall.iso\n{'0' * 64}  toy-1.0-a1-x86_64_v2.iso\n"
+    )
+    server = vm.served_directory(tmp_path / "storage")
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    with (unprepared_root / "xcraft.toml").open("a") as config:
+        config.write(f'[publish]\nrelease = "9.0"\n[remote.local]\nurl = "{url}"\n')
     disk = unprepared_root / ".xcraft/vm/x86_64_v2/disk.qcow2"
-    images = boot_vm(tmp_path / "qmp", "--iso", str(iso), "--disk-size", "16M")
+    try:
+        images = boot_vm(tmp_path / "qmp", "--stage", "testing", "--from", "local", "--disk-size", "16M")
+    finally:
+        server.shutdown()
+    # downloaded for the session of xcraft boot only
+    iso = next(Path(image.filename) for image in images if image.filename.endswith(".iso"))
+    assert iso.name == "toy-1.0-a1-x86_64_v2.iso"
+    assert iso.parent.parent == unprepared_root / ".xcraft/tmp"
+    assert not iso.exists()
     assert {image.filename for image in images} == {str(disk), str(iso), str(code), "OVMF_VARS.fd"}
     assert next(image for image in images if image.format == "qcow2").size == 16 * 2**20
     inode = disk.stat().st_ino

@@ -2,23 +2,38 @@
 
 from __future__ import annotations
 
+import atexit
 import contextlib
+import shutil
+import tempfile
+import urllib.parse
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated
+from typing import Annotated
 
 import typer
 from rich.markup import escape
 
 from xcraft import process
-from xcraft.commands import Arch, Dev, Final, Key, Local, Locked, Maintenance, NoCheck, dev_ident, package_argument
+from xcraft.commands import (
+    Arch,
+    Dev,
+    Final,
+    Key,
+    Local,
+    Locked,
+    Maintenance,
+    NoCheck,
+    dev_ident,
+    package_argument,
+    staged,
+)
 from xcraft.commands.iso import made_iso, made_netinstall
 from xcraft.commands.vm import check_port, show
-from xcraft.display import console
+from xcraft.display import activity, console, download_progress
+from xcraft.distribution.publish import REPO, snapshot_tree
+from xcraft.distribution.upload import SUMS
 from xcraft.machines import vm
-from xcraft.project import Project
-
-if TYPE_CHECKING:
-    from http.server import ThreadingHTTPServer
+from xcraft.project import Project, StorageName
 
 _VM, _FIRMWARE, _INSTALLATION = "Virtual machine", "Firmware", "Installation"
 """The panels of the options."""
@@ -48,12 +63,24 @@ def _check_options(
     answer: list[str] | None,
     fast: bool,
     netinstall: bool,
-    iso: Path | None,
+    iso: str | None,
+    stage: str | None,
     background: bool,
 ) -> None:
-    if netinstall and (iso or background):
-        msg = "--netinstall makes its ISO, and serves its repository while xcraft boot runs, so not with --iso nor "
-        raise typer.BadParameter(msg + "--background")
+    if iso and stage:
+        msg = "--iso and --stage both give the ISO to boot"
+        raise typer.BadParameter(msg)
+    if netinstall and iso:
+        msg = (
+            "--netinstall boots the netinstall ISO of the checkout, or of --stage, with its repository: not with --iso"
+        )
+        raise typer.BadParameter(msg)
+    if netinstall and background and not stage:
+        msg = "--netinstall serves the repository of the checkout while xcraft boot runs, so not with --background"
+        raise typer.BadParameter(msg)
+    if iso and "://" not in iso and not Path(iso).is_file():
+        msg = f"no ISO file {iso}"
+        raise typer.BadParameter(msg, param_hint="--iso")
     if bios and (kernel_args or unattended):
         msg = "--kernel-args and --unattended edit the GRUB menu of the ISO, so they can't be used with --bios"
         raise typer.BadParameter(msg)
@@ -74,39 +101,76 @@ def _answer_file(project: Project, answers: list[str]) -> str:
         raise typer.BadParameter(str(e), param_hint="--answer") from e
 
 
-def _url(server: ThreadingHTTPServer) -> str:
-    """Return the URL of the repository `server` for the VM."""
-    return f"http://{vm.HOST}:{server.server_address[1]}/"
+def _downloaded_iso(project: Project, url: str) -> Path:
+    """Return the ISO of `url`, downloaded to a temporary directory of .xcraft/tmp/, removed when xcraft boot exits:
+    QEMU keeps reading it then, after --background.
+    """
+    (tmp := project.state / "tmp").mkdir(parents=True, exist_ok=True)
+    atexit.register(shutil.rmtree, work := Path(tempfile.mkdtemp(prefix="boot-", dir=tmp)), ignore_errors=True)
+    iso = work / (Path(urllib.parse.urlparse(url).path).name or "image.iso")
+    with activity(f"downloading {url}") as on_line:
+        process.download(url, iso, download_progress(on_line))
+    return iso
+
+
+def _published(project: Project, stage: str, source: StorageName, *, netinstall: bool) -> tuple[str, str]:
+    """Return the URLs of the ISO of the architecture published in `stage` of the storage `source`, the netinstall one
+    with `netinstall`, and of the repository of the stage, by their public URLs: the ISO is the one of its SHA256SUMS.
+    """
+    if not (storage := project.config.remote.get(source)) or not storage.url:
+        msg = f"the remote storage {source} has no public URL in xcraft.toml"
+        raise typer.BadParameter(msg, param_hint="--from")
+    published, base = staged(project, stage), storage.url.rstrip("/")
+    isos = f"{base}/{snapshot_tree(published, 'isos', 'latest')}"
+    with project.tmp_dir("sums") as work:
+        try:
+            process.download(f"{isos}/{SUMS}", work / SUMS)
+        except OSError as e:
+            msg = f"{isos}/{SUMS} can't be downloaded, so the stage has no ISO to boot: {e}"
+            raise typer.BadParameter(msg, param_hint="--stage") from e
+        names = [line.split()[-1] for line in (work / SUMS).read_text().splitlines() if line.strip()]
+    suffix = f"-{project.arch}{'-netinstall' if netinstall else ''}.iso"
+    if len(found := [name for name in names if name.endswith(suffix)]) != 1:
+        msg = f"{isos}/{SUMS} lists no ISO ending with {suffix}, but {', '.join(names) or 'nothing'}"
+        raise typer.BadParameter(msg, param_hint="--stage")
+    return f"{isos}/{found[0]}", f"{base}/{snapshot_tree(published, 'repos', 'latest')}/{REPO}/{project.arch}/"
 
 
 def _booted_iso(
     project: Project,
     ident: str | None,
     key: str | None,
-    iso: Path | None,
+    iso: str | None,
     *,
+    stage: str | None,
+    source: StorageName,
     netinstall: bool,
     local: bool,
     locked: bool,
     nocheck: bool,
     only: list[str] | None,
-) -> tuple[Path, ThreadingHTTPServer | None]:
-    """Return the ISO to boot, `iso` or the one of the checkout, made or found, and with `netinstall`, the server of its
-    repository, see vm.served_directory().
+) -> tuple[Path, str | None]:
+    """Return the ISO to boot: `iso`, a file or downloaded, or the one published in `stage`, downloaded, or else the
+    one of the checkout, made or found; with `netinstall`, the URL of its repository for the VM, of the stage, or of
+    the checkout, served while xcraft boot runs, see vm.served_directory().
     """
-    if iso:
-        return iso, None
-    project.frozen = locked
-    if netinstall:
-        iso, repository = made_netinstall(project, ident, key, nocheck=nocheck, only=only)
+    repository = None
+    if stage:
+        url, repository = _published(project, stage, source, netinstall=netinstall)
+        found = _downloaded_iso(project, url)
+    elif iso:
+        return (_downloaded_iso(project, iso) if "://" in iso else Path(iso)), None
+    elif netinstall:
+        project.frozen = locked
+        found, snapshot = made_netinstall(project, ident, key, nocheck=nocheck, only=only)
+        repository = f"http://{vm.HOST}:{vm.served_directory(snapshot).server_address[1]}/"
     else:
-        iso = made_iso(project, ident, key, local=local, nocheck=nocheck, only=only)
-    console.print(f"[bold green]✓[/] {iso}")
-    if not netinstall:
-        return iso, None
-    server = vm.served_directory(repository)
-    console.print(f"the repository of the installer, for the VM: {_url(server)}")
-    return iso, server
+        project.frozen = locked
+        found = made_iso(project, ident, key, local=local, nocheck=nocheck, only=only)
+    console.print(f"[bold green]✓[/] {found}")
+    if netinstall:
+        console.print(f"the repository of the installer, for the VM: {repository}")
+    return found, repository if netinstall else None
 
 
 _STOPS = {
@@ -140,8 +204,26 @@ def boot(
     ctx: typer.Context,
     packages: Annotated[list[str] | None, package_argument("Packages to build, for a partial ISO of them.")] = None,
     iso: Annotated[
-        Path | None, typer.Option(exists=True, dir_okay=False, help="Boot an existing ISO instead of generating one.")
+        str | None,
+        typer.Option(
+            help="Boot an existing ISO instead of making one: a file, or an http(s) URL, downloaded to a temporary "
+            "directory removed when xcraft boot exits.",
+            show_default=False,
+        ),
     ] = None,
+    stage: Annotated[
+        str | None,
+        typer.Option(
+            help="Boot the ISO published in this stage, in isos/<release>/<stage>/latest/ of --from, downloaded like "
+            "a URL of --iso: with --netinstall, the netinstall one, whose installer installs from the repository of "
+            "the stage.",
+            show_default=False,
+        ),
+    ] = None,
+    source: Annotated[
+        StorageName,
+        typer.Option("--from", help="Remote storage of --stage, by its name in xcraft.toml, \\[remote.<name>]."),
+    ] = "main",
     netinstall: Annotated[
         bool,
         typer.Option(
@@ -279,7 +361,7 @@ def boot(
     """
     _check_options(
         bios=bios, kernel_args=kernel_args, unattended=unattended, answer=answer, fast=fast, netinstall=netinstall,
-        iso=iso, background=background,
+        iso=iso, stage=stage, background=background,
     )  # fmt: skip
     check_port(ssh_port)
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
@@ -310,12 +392,15 @@ def boot(
         raise typer.BadParameter(msg)
     ovmf = None if bios else vm.firmware(firmware_code, firmware_vars, project.arch)
     vm.check_stopped(vm_dir)
-    iso, server = _booted_iso(
-        project, ident, key, iso, netinstall=netinstall, local=local, locked=locked, nocheck=nocheck, only=packages
-    )
+    image, repository = _booted_iso(
+        project, ident, key, iso, stage=stage, source=source, netinstall=netinstall, local=local, locked=locked,
+        nocheck=nocheck, only=packages,
+    )  # fmt: skip
     # with the repository of the netinstall ISO for its source
     answers = (
-        _answer_file(project, [*edits, f"source={_url(server)}", "source.type=url"]) if server and answers else answers
+        _answer_file(project, [*edits, f"source={repository}", "source.type=url"])
+        if repository and answers
+        else answers
     )
     with project.exclusive():
         vm.check_stopped(vm_dir)
@@ -338,19 +423,17 @@ def boot(
             vm_dir,
             launch,
             disk=disk,
-            iso=iso,
+            iso=image,
             ssh_port=ssh_port,
             headless=headless or background,
             events=not background,
             answer=vm.answer_response(vm_dir, answers) if answers else None,
         )
         session = vm.Session(
-            pid=0, arch=project.arch, disk=disk, iso=iso.absolute(), ssh_port=ssh_port, command=cmd, launch=launch
+            pid=0, arch=project.arch, disk=disk, iso=image.absolute(), ssh_port=ssh_port, command=cmd, launch=launch
         )
         proc, events = vm.launch(vm_dir, session)
     with contextlib.ExitStack() as stack:
-        if server:
-            stack.callback(server.shutdown)
         if events:
             stack.enter_context(events)
         show(vm_dir, session)

@@ -167,4 +167,4 @@ def should_serve_the_repository_of_the_netinstall_iso_to_the_vm(root: Path) -> N
     # nor without the session of xcraft boot, which serves it while the VM runs
     code, output = xcraft("boot", "--netinstall", "--background")
     assert code == 2
-    assert "not with --iso nor --background" in output
+    assert "not with --background" in " ".join(output.replace("│", "").split())
