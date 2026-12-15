@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import time
 from collections import Counter
@@ -367,19 +368,36 @@ def _lock_state(project: Project) -> bytes:
     return (path.read_bytes() if (path := lock_path(project)).exists() else b"") + records
 
 
+# It matches a command of the trace of a scriptlet that starts with a macro rpm left as it is. Such a command is never
+# one of the shell, so the macro is undefined. Bash quotes the braced macros in its trace, like '%{name}'.
+_UNDEFINED_MACRO = re.compile(r"^\++ '?%\{?([A-Za-z_]\w*)")
+
+
+def _hint_undefined_macros(lines: list[str]) -> None:
+    """Hint at the macros the scriptlets in the log `lines` run as commands, which the build root doesn't define."""
+    if macros := sorted({m[1] for line in lines if (m := _UNDEFINED_MACRO.match(line))}):
+        hint(
+            f"{', '.join('%' + m for m in macros)} {'is' if len(macros) == 1 else 'are'} not defined in the build "
+            "root: a BuildRequires is missing, or under a %if that is false"
+        )
+
+
 def _show_failure(project: Project, name: str, error: Exception, *, verbose: bool, tag: int) -> None:
-    """Show why the build of `name` failed, with the end of its log, and the whole log in CI, folded on GitHub Actions.
-    Both go among the messages: the CI runner reads stdout and stderr apart, and would put the next messages in the
-    middle of a log on stdout.
+    """Show why the build of `name` failed, with the end of its log, and the whole log in CI, folded on GitHub Actions,
+    and the macros it runs undefined. Both go among the messages: the CI runner reads stdout and stderr apart, and would
+    put the next messages in the middle of a log on stdout.
     """
     console.print(f"[bold red]✗[/] {name}: {escape(str(error))}")
-    if isinstance(error, ContainerError) and not verbose:
-        lines = read_tail(project.log(name), 16 * 2**20)
+    if not isinstance(error, ContainerError) or not project.log(name).exists():
+        return
+    lines = read_tail(project.log(name), 16 * 2**20)
+    if not verbose:
         if in_ci():
             fold = os.environ.get("GITHUB_ACTIONS") == "true"
             messages.file.write(f"::group::full {name} build log\n" if fold else f"full {name} build log:\n")
             messages.file.write("".join(f"{line}\n" for line in lines) + ("::endgroup::\n" if fold else ""))
         print_log_lines([*log_step(lines)[-40:], Text(f"full log: xcraft log {name}", style="dim")], name, tag)
+    _hint_undefined_macros(lines)
 
 
 @dataclass

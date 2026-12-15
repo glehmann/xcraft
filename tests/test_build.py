@@ -1613,6 +1613,20 @@ def should_show_the_dependencies_and_dependents(root: Path) -> None:
     assert xcraft("graph", "trivial", "--dependents", "--flat") == (0, "with-deps\n")
 
 
+def should_hint_at_the_macros_the_build_root_does_not_define(root: Path) -> None:
+    spec = root / "base/trivial/trivial.spec"
+    spec.write_text(spec.read_text().replace("%install\n", "%install\n%py3_shebang_fix some/script\n", 1))
+    code, output = xcraft("build", "trivial")
+    assert code == 1, output
+    hint = "hint: %py3_shebang_fix is not defined in the build root: a BuildRequires is missing, or under a %if"
+    assert hint in " ".join(output.split())
+    # braced, which bash quotes in its trace
+    spec.write_text(spec.read_text().replace("%py3_shebang_fix", "%{py3_shebang_fix}", 1))
+    code, output = xcraft("build", "trivial")
+    assert code == 1, output
+    assert hint in " ".join(output.split())
+
+
 def should_show_the_end_of_the_log_when_a_step_fails(root: Path) -> None:
     # like in CI, where the log is out of reach
     with pytest.raises(container.ContainerError, match=r"_failing\.log, which ends with:\n  first\n  boom$"):

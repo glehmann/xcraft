@@ -38,7 +38,9 @@ another key, or the one of its tree when it is fetched. The builds use a cached 
 it, its packages and their SHA-256, or else remove it, to fetch or build it again, but in a dry run, which takes it as
 missing; a publication or a push checks them too, and refuses it. `xcraft verify` tells those which
 are not, like the builds cached by older xcraft versions, without, which `xcraft verify --fix` removes. A build whose log gets larger than 256 MiB,
-like a test suite looping forever, is stopped. After the install, the static archives of the build root are
+like a test suite looping forever, is stopped. A failed build shows the end of its log. When the trace of a scriptlet
+runs a macro as a command, like `+ %py3_shebang_fix script`, a hint tells that the build root doesn't define it: a
+`BuildRequires` is missing, or is under a `%if` that is false. After the install, the static archives of the build root are
 made as `ar`'s deterministic mode makes them, without the times and owners of their files, which `strip` writes
 again: the same objects make the same archives.
 
