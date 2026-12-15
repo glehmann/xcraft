@@ -116,10 +116,16 @@ def should_warn_about_literal_build_ids(root: Path) -> None:
 
 def should_fail_final_builds_when_the_spec_has_errors(root: Path) -> None:
     _spec_error(root)
-    # shown before the development builds, which go on
+    # failing the development builds with --lint
+    code, output = xcraft("build", "--lint", "trivial")
+    assert code == 1, output
+    assert "✗ trivial: rpmlint found errors in its spec" in output
+    # or else shown before them, which go on, and named at the end
     code, output = xcraft("build", "trivial")
     assert code == 0, output
     assert output.index("E: use-of-RPM_SOURCE_DIR") < output.index("✓ trivial built")
+    assert "warning: rpmlint found errors in trivial, which fail their final builds, like those of CI" in output
+    assert "hint: see them with xcraft lint trivial, or fail on them with --lint" in output
     # but fail the final builds
     code, output = xcraft("build", "--final", "trivial")
     assert code == 1, output
@@ -149,21 +155,28 @@ def should_fail_final_builds_when_the_packages_have_errors(root: Path) -> None:
     local = "mkdir -p %{buildroot}/usr/local/share\necho x > %{buildroot}/usr/local/share/x\n"
     replace(spec, "%install\n", f"%install\n{local}")
     replace(spec, "%files\n", "%files\n/usr/local/share/x\n")
-    # not in the spec: the development builds, without --lint, never see it
+    # not in the spec: the development builds show it, and name the package at the end
     code, output = xcraft("build", "trivial")
     assert code == 0, output
-    assert "dir-or-file-in-usr-local" not in output
+    assert "trivial.noarch: E: dir-or-file-in-usr-local /usr/local/share/x" in output
+    assert "warning: rpmlint found errors in trivial, which fail their final builds" in output
     code, output = xcraft("lint", "trivial")
     assert code == 1, output
     assert "trivial.noarch: E: dir-or-file-in-usr-local /usr/local/share/x" in output
     # the changelog, 1.0-1, compared without the release suffix, +b1.xcpng8.99
     assert "incoherent-version-in-changelog" not in output
-    # with --lint, shown when built, without failing them, a release without its changelog entry too
+    # the cached development build too, with --lint
+    code, output = xcraft("build", "--lint", "trivial")
+    assert code == 1, output
+    assert "trivial.noarch: E: dir-or-file-in-usr-local /usr/local/share/x" in output
+    assert "✗ trivial: rpmlint found errors in its spec or its packages" in output
+    # with --lint, failing them, a release without its changelog entry shown too
     replace(spec, "Release: 1%", "Release: 2%")
     code, output = xcraft("build", "--lint", "trivial")
-    assert code == 0, output
+    assert code == 1, output
     assert "E: dir-or-file-in-usr-local" in output
     assert "W: incoherent-version-in-changelog 1.0-1" in output
+    assert "✗ trivial: rpmlint found errors in its packages" in output
     # the final builds fail, not cached
     code, output = xcraft("build", "--final", "trivial")
     assert code == 1, output

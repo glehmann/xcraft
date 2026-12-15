@@ -458,6 +458,8 @@ class _Run:
     counted: dict[str, str] = field(default_factory=dict, init=False)
     """The keys of the packages to build, as known at the start."""
     linted: dict[str, bool] = field(default_factory=dict, init=False)
+    lint_errors: set[str] = field(default_factory=set, init=False)
+    """The development builds with errors of rpmlint, in their specs or their packages, which fail final builds."""
     """Whether rpmlint found errors in the specs."""
     board: Board | None = field(default=None, init=False)
     tag: int = field(default=0, init=False)
@@ -613,6 +615,7 @@ class _Run:
             while True:
                 self._refresh()
                 if result := self._done(name) or self._from_storage(name) or self._not_built(name):
+                    result = self._lint_cached(result)
                     self._show_kept(result)
                     self.steps -= name in self.counted
                     return result
@@ -723,23 +726,46 @@ class _Run:
             self.linted |= lint.findings(project, specs, show=f"linting the spec of {names[0]}", width=self.tag)
 
     def _lint_failed(self, name: str) -> Result | None:
-        """Return the failure of `name` when rpmlint found errors in its spec: a development build only shows them."""
+        """Return the failure of `name` when rpmlint found errors in its spec: a development build only shows them,
+        unless `lint_dev`, and notes them in `lint_errors`.
+        """
         self._lint_specs([name])
-        if name in self.autorev or not self.linted.get(name):
+        if not self.linted.get(name):
+            return None
+        if name in self.autorev and not self.lint_dev:
+            self.lint_errors.add(name)
             return None
         return self._failed(name, BuildError("rpmlint found errors in its spec"))
 
-    def _lint_binaries(self, name: str, tree: Path) -> None:
-        """Lint the binary packages of `name` in `tree`, those of the final builds, or of all with `lint_dev`: raise for
-        the errors of a final build, not to cache it.
+    def _lint_cached(self, result: Result) -> Result:
+        """Return `result`, or the failure of its cached development build on the errors of rpmlint, in its spec or its
+        packages, with `lint_dev`: a development build is cached even with errors, which --lint fails on.
         """
-        if name in self.autorev and not self.lint_dev:
-            return
+        name = result.name
+        if result.status != "cached" or name not in self.autorev or not self.lint_dev:
+            return result
+        files = {
+            name: [
+                lint.spec(self.project, name),
+                *lint.binaries(cached_build(self.project, name, self.keys[name]) / "RPMS"),
+            ]
+        }
+        if lint.findings(self.project, files, show=f"linting the cached build of {name}", width=self.tag)[name]:
+            return self._failed(name, BuildError("rpmlint found errors in its spec or its packages"))
+        return result
+
+    def _lint_binaries(self, name: str, tree: Path) -> None:
+        """Lint the binary packages of `name` in `tree`: raise for the errors of a final build, not to cache it, or of a
+        development build with `lint_dev`; note those of the other development builds in `lint_errors`.
+        """
         files = {name: lint.binaries(tree / "RPMS")}
-        failed = lint.findings(self.project, files, show=f"linting the packages of {name}", width=self.tag)[name]
-        if name not in self.autorev and failed:
-            msg = "rpmlint found errors in its packages"
-            raise BuildError(msg)
+        if not lint.findings(self.project, files, show=f"linting the packages of {name}", width=self.tag)[name]:
+            return
+        if name in self.autorev and not self.lint_dev:
+            self.lint_errors.add(name)
+            return
+        msg = "rpmlint found errors in its packages"
+        raise BuildError(msg)
 
     def _nocheck(self, name: str) -> bool:
         return self.nocheck and name in self.autorev
@@ -1144,14 +1170,15 @@ def build(
     Fetch for download policies. Without `build_missing`, a cache and storage miss fails instead of starting a build.
 
     Final builds can be published, so they always run %check and fail on lint errors. Development builds may skip
-    %check and only report lint errors. The Dune cache precludes identical rebuilds. `again` rebuilds even reused
-    packages for comparison by xcraft reproduce.
+    %check, and only report lint errors, unless `lint_dev`: a warning names their packages at the end. The Dune cache
+    precludes identical rebuilds. `again` rebuilds even reused packages for comparison by xcraft reproduce.
     """
     if dev is None:
         links.check_none(project, "final builds")
     update_build_ids(project)
     hashes = buildkey.directories(project)  # of the start, edits made since failing the builds, see _Run._done()
     seen = set[tuple[bytes, frozenset[str]]]()
+    lint_errors = set[str]()
     for _ in range(REPLANS):
         keys, autorev = _record_cached(project, dev, hashes)
         plan = build_order(project.planned_deps, targets, with_deps=with_deps)
@@ -1177,6 +1204,7 @@ def build(
         with progress.queue(project):
             results = run.build(plan)
         keys, autorev = run.keys, run.autorev
+        lint_errors |= run.lint_errors
         # another plan only while the last one found more: the lock, or what is to build again, changed
         redo = frozenset(r.name for r in results if r.status == "again")
         if not redo or (state := (_lock_state(project), redo)) in seen:
@@ -1184,5 +1212,9 @@ def build(
         seen.add(state)
         console.print("build inputs changed during this run; replanning the remaining builds")
     update_build_ids(project)  # with what the builds found
+    if lint_errors:
+        names = sorted(lint_errors)
+        warn(f"rpmlint found errors in {', '.join(names)}, which fail their final builds, like those of CI")
+        hint("see them with ", f"xcraft lint {' '.join(names)}", ", or fail on them with --lint")
     # those to build again still, after the last plan
     return [Result(r.name, "failed") if r.status == "again" else r for r in results], keys, autorev

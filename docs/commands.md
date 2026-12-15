@@ -46,7 +46,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft build --ids [--locked]` | Only update the build IDs in `xcraft.builds`, without building, or check them |
 | `xcraft build [<pkg>...] --maintenance <branch>` | Number the builds against the branch, the main one, a maintenance one or a preview, like the target of a pull request, in CI, rather than by where the current branch forks; `$XCRAFT_MAINTENANCE` too; like `--dev` and `--final`, an option of all the commands handling builds |
 | `xcraft build [<pkg>...] --dev NAME` / `--final` | Development builds with another name than `dev`, or `$XCRAFT_DEV`; or final builds, without development suffixes (see [Development builds](builds.md#development-builds)) |
-| `xcraft build [<pkg>...] --lint` | Also lint the binary packages of the development builds, as those of the final builds are (see [Lint](builds.md#lint)) |
+| `xcraft build [<pkg>...] --lint` | Fail the development builds on the errors of rpmlint, as the final builds do, rather than only showing them (see [Lint](builds.md#lint)) |
 | `xcraft build [<pkg>...] --nocheck` | Without running the tests of the specs, their `%check`, for faster iterations; also for `repo`, `iso` and `boot`, not with `--final` (see [Builds without their tests](builds.md#builds-without-their-tests)) |
 | `xcraft log <pkg> [--step build] [--grep regex] [--last/-n n]` | Show the log of the build of a package ready for its inputs, built here or fetched, or else of its last build here, like a failed one, in `$PAGER` on a terminal |
 | `xcraft log <pkg> -f` | Follow the log of a running build, until it ends |

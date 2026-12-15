@@ -121,8 +121,8 @@ def build(
         bool,
         typer.Option(
             "--lint",
-            help="Also lint the binary packages of the development builds, as those of the final builds are: see "
-            "xcraft lint.",
+            help="Fail the development builds on the errors of rpmlint, as the final builds do, rather than only "
+            "showing them: see xcraft lint.",
         ),
     ] = False,
     locked: cli.Locked = False,
