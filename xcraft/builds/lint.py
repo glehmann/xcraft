@@ -55,7 +55,7 @@ def binaries(rpms: Path) -> list[Path]:
 
 
 _CONFIG = r"""ReleaseExtension = '\+b\d.*$'
-Checks = ["BuildDirectoryCheck", "BuildIdCheck"]
+Checks = ["BuildDirectoryCheck", "BuildIdCheck", "KernelModulesCheck"]
 """
 """The configuration of all the projects: the changelog compared with the version-release without %{autorev}, which the
 changelogs do not have, and xcraft's checks, see container.RPMLINT_CHECKS."""

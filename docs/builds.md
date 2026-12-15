@@ -469,6 +469,10 @@ xcraft adds its own checks to rpmlint's, in `xcraft/rpmlint/`, installed in the 
   and a development build does not satisfy the dependencies its final build does. Compare the versions without the build
   IDs, or check a capability both builds provide.
 
+The BinariesCheck of rpmlint analyzes the ELF files of the programs and libraries, but not those of the kernel modules.
+Its checks of the dependencies, rpaths, PIE and calls to libc do not apply to the modules, and their analysis took most
+of the lint of the kernel. The other checks still look at the modules, like their permissions.
+
 Its configuration is in `lint/`, out of the package directories, which stay as imported:
 
 - `lint/rpmlint.toml`, for all the packages, over Fedora's, like the checks to disable, or other filters, but
