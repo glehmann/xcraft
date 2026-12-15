@@ -31,6 +31,14 @@ def _update_ids(packages: list[str] | None, *, dry_run: bool, locked: bool, arch
             console.print("the build IDs are up to date")
 
 
+def _lint(*, lint_fail: bool, no_lint: bool, final: bool) -> scheduler.Lint:
+    """Return what rpmlint does for the development builds, with --lint, or --no-lint, which final builds refuse."""
+    if no_lint and (lint_fail or final):
+        msg = "--no-lint skips the lint of development builds only. Remove --lint and --final."
+        raise typer.BadParameter(msg)
+    return "fail" if lint_fail else "off" if no_lint else "warn"
+
+
 def _show_plan(project: Project, plan: scheduler.Plan) -> None:
     """Show what `plan` builds or fetches, how long it took last time, and how many are cached or stored."""
     estimates = {name: previous_duration(project, name) for name in plan.to_build}
@@ -117,12 +125,19 @@ def build(
         ),
     ] = "all",
     verbose: cli.Verbose = False,
-    lint_dev: Annotated[
+    lint_fail: Annotated[
         bool,
         typer.Option(
             "--lint",
             help="Fail the development builds on the errors of rpmlint, as the final builds do, rather than only "
             "showing them: see xcraft lint.",
+        ),
+    ] = False,
+    no_lint: Annotated[
+        bool,
+        typer.Option(
+            "--no-lint",
+            help="Do not lint the development builds, to build faster while iterating: the final builds always are.",
         ),
     ] = False,
     locked: cli.Locked = False,
@@ -157,13 +172,14 @@ def build(
     are signed by --key, or the default key: \[sign], or else the developer's, which xcraft makes for the development
     builds when there is none, but not for --final.
 
-    rpmlint lints the specs of the packages to build first, and the binary packages of the final builds: its errors
-    fail the final builds, and only show for the development builds.
+    rpmlint lints the specs of the packages to build first, and their binary packages: its errors fail the final
+    builds, and only show for the development builds, unless --lint, or --no-lint, which skips it.
 
     The builds of an architecture with a builder, see $XCRAFT_BUILDERS, are made on it, natively, from a copy of the
     checkout, and copied back, unless --local, which --final and --key need then.
     """
     ident = cli.dev_ident(ctx, dev, final=final, nocheck=nocheck)
+    lint = _lint(lint_fail=lint_fail, no_lint=no_lint, final=final)
     if ids:
         _update_ids(packages, dry_run=dry_run, locked=locked, arch=arch)
         return
@@ -171,7 +187,8 @@ def build(
         options: dict[str, bool | str] = {"--no-deps": no_deps, "--dependents": with_dependents, "--dry-run": dry_run}
         options |= {
             "--verbose": verbose,
-            "--lint": lint_dev,
+            "--lint": lint_fail,
+            "--no-lint": no_lint,
             "--locked": locked,
             "--no-reuse": no_reuse,
             "--dune-cache": dune_cache,
@@ -200,7 +217,7 @@ def build(
             dev=ident,
             nocheck=nocheck,
             fetch=fetch,
-            lint_dev=lint_dev,
+            lint=lint,
             reuse=not no_reuse,
             dune_cache=dune_cache,
             jobs=jobs,

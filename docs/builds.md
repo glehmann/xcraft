@@ -447,7 +447,8 @@ their tests. It cannot be used with `--final`.
 rpmlint, with Fedora's rules, lints the specs of the packages to build, before their builds, and their binary
 packages, but the debug ones, before they are cached: its errors fail the final builds, its warnings only show. The
 development builds only show what it finds, so that a developer can iterate, and a warning names those with errors
-at the end, which would fail their final builds, like those of CI; `--lint` fails them too.
+at the end, which would fail their final builds, like those of CI; `--lint` fails them too, and `--no-lint` skips the
+lint, to build faster while iterating: it takes nearly a minute on a large package like the kernel.
 `xcraft lint` lints the specs of packages, and the binary packages of their builds, when they are built, without
 building: the development builds, or the final ones with `--final`.
 

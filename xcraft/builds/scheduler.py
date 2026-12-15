@@ -81,6 +81,9 @@ Status = Literal["cached", "stored", "fetched", "built", "reused", "failed", "sk
 """What became of a package in a build: stored, in the remote storage only, see Fetch; again, to build again."""
 Fetch = Literal["all", "needed", "none"]
 """What the builds fetch from the remote storage: all they can, the dependencies of those to build only, or nothing."""
+Lint = Literal["off", "warn", "fail"]
+"""What rpmlint does for the development builds: nothing, to build faster, show its errors and name their packages at
+the end, or fail them on its errors, as it always does the final builds."""
 
 
 @dataclass
@@ -446,7 +449,7 @@ class _Run:
     verbose: bool = False
     fetch: Fetch = "all"
     build_missing: bool = True
-    lint_dev: bool = False
+    lint: Lint = "warn"
     reuse: bool = True
     """Whether the rebuilds the same as the builds of the main branch reuse those."""
     dune_cache: bool = False
@@ -527,7 +530,9 @@ class _Run:
         self.steps = len(self.counted)
         # those surely built, before their builds; the others at their turn, unless fetched
         self.tag = max([self.width, *map(len, plan)])  # before the lines of the linting of the specs
-        self._lint_specs([n for n in self.counted if n in self.autorev or not self.use_remote])
+        self._lint_specs(
+            [n for n in self.counted if not self._unlinted(n) and (n in self.autorev or not self.use_remote)]
+        )
         self._schedule(plan)
         pending, running = self.pending, self.running
         with (
@@ -743,24 +748,30 @@ class _Run:
         with for_package(names[0], self.tag):
             self.linted |= lint.findings(project, specs, show=f"linting the spec of {names[0]}", width=self.tag)
 
+    def _unlinted(self, name: str) -> bool:
+        """Return whether `name` is a development build that rpmlint does not lint, see Lint."""
+        return name in self.autorev and self.lint == "off"
+
     def _lint_failed(self, name: str) -> Result | None:
         """Return the failure of `name` when rpmlint found errors in its spec: a development build only shows them,
-        unless `lint_dev`, and notes them in `lint_errors`.
+        and notes them in `lint_errors`, see Lint.
         """
+        if self._unlinted(name):
+            return None
         self._lint_specs([name])
         if not self.linted.get(name):
             return None
-        if name in self.autorev and not self.lint_dev:
+        if name in self.autorev and self.lint == "warn":
             self.lint_errors.add(name)
             return None
         return self._failed(name, BuildError("rpmlint found errors in its spec"))
 
     def _lint_cached(self, result: Result) -> Result:
         """Return `result`, or the failure of its cached development build on the errors of rpmlint, in its spec or its
-        packages, with `lint_dev`: a development build is cached even with errors, which --lint fails on.
+        packages, when it fails on them, see Lint: a development build is cached even with errors.
         """
         name = result.name
-        if result.status != "cached" or name not in self.autorev or not self.lint_dev:
+        if result.status != "cached" or name not in self.autorev or self.lint != "fail":
             return result
         files = {
             name: [
@@ -774,12 +785,14 @@ class _Run:
 
     def _lint_binaries(self, name: str, tree: Path) -> None:
         """Lint the binary packages of `name` in `tree`: raise for the errors of a final build, not to cache it, or of a
-        development build with `lint_dev`; note those of the other development builds in `lint_errors`.
+        development build failing on them; note those of the other development builds in `lint_errors`, see Lint.
         """
+        if self._unlinted(name):
+            return
         files = {name: lint.binaries(tree / "RPMS")}
         if not lint.findings(self.project, files, show=f"linting the packages of {name}", width=self.tag)[name]:
             return
-        if name in self.autorev and not self.lint_dev:
+        if name in self.autorev and self.lint == "warn":
             self.lint_errors.add(name)
             return
         msg = "rpmlint found errors in its packages"
@@ -1174,7 +1187,7 @@ def build(
     nocheck: bool = False,
     fetch: Fetch = "all",
     build_missing: bool = True,
-    lint_dev: bool = False,
+    lint: Lint = "warn",
     reuse: bool = True,
     dune_cache: bool = False,
     again: bool = False,
@@ -1188,8 +1201,9 @@ def build(
     Fetch for download policies. Without `build_missing`, a cache and storage miss fails instead of starting a build.
 
     Final builds can be published, so they always run %check and fail on lint errors. Development builds may skip
-    %check, and only report lint errors, unless `lint_dev`: a warning names their packages at the end. The Dune cache
-    precludes identical rebuilds. `again` rebuilds even reused packages for comparison by xcraft reproduce.
+    %check, and only report lint errors, or skip the lint, or fail on its errors, see Lint: a warning names their
+    packages with errors at the end. The Dune cache precludes identical rebuilds. `again` rebuilds even reused packages
+    for comparison by xcraft reproduce.
     """
     if dev is None:
         links.check_none(project, "final builds")
@@ -1210,7 +1224,7 @@ def build(
             verbose=verbose,
             fetch=fetch,
             build_missing=build_missing,
-            lint_dev=lint_dev,
+            lint=lint,
             reuse=reuse,
             dune_cache=dune_cache,
             again=again,

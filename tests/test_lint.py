@@ -146,6 +146,18 @@ def should_fail_final_builds_when_the_spec_has_errors(root: Path) -> None:
     assert "✗ trivial: rpmlint found errors in its spec" in output
 
 
+def should_skip_the_lint_of_development_builds_with_no_lint(root: Path) -> None:
+    _spec_error(root)
+    code, output = xcraft("build", "--no-lint", "trivial")
+    assert code == 0, output
+    assert "use-of-RPM_SOURCE_DIR" not in output
+    assert "rpmlint found errors" not in output
+    # never the final builds
+    code, output = xcraft("build", "--no-lint", "--final", "trivial")
+    assert code == 2, output
+    assert "--no-lint skips the lint of development builds only" in " ".join(output.replace("│", "").split())
+
+
 def should_filter_the_errors_of_the_specs_as_configured(root: Path) -> None:
     _spec_error(root)
     # by the project, out of the package directory
