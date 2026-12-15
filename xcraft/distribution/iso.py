@@ -5,6 +5,7 @@ snapshot too.
 
 from __future__ import annotations
 
+import configparser
 import contextlib
 import hashlib
 import json
@@ -46,6 +47,24 @@ def install_tools(arch: str) -> str:
 
 SIGNATURE = "image.iso.asc"
 """The detached signature of a cached ISO, by the key of its snapshot, made with it."""
+REPOSITORY = "repository"
+"""The files of the root of a cached full ISO that the installer reads in a network repository too, see
+_copy_repository_files().
+"""
+
+
+def _copy_repository_files(tree: Path, dest: Path) -> None:
+    """Copy to `dest` the files of the root of the ISO `tree` that the installer reads in a network repository too:
+    .treeinfo, and the keys it names, of the packages and the metadata. None without .treeinfo, like in a netinstall
+    ISO.
+    """
+    if not (info := tree / ".treeinfo").exists():
+        return
+    parsed = configparser.ConfigParser(interpolation=None)
+    parsed.read_string(info.read_text())
+    for name in [".treeinfo", *(parsed["keys"].values() if parsed.has_section("keys") else [])]:
+        (dest / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(tree / name, dest / name)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -358,25 +377,33 @@ def push_isos(
         else:
             if signer:
                 _check_signature(tree, signer)
-            files = ["image.iso", "image.json", *([SIGNATURE] if signer else [])]
+            files = ["image.iso", "image.json", *([SIGNATURE] if signer else []), REPOSITORY]
             with activity("uploading the ISO", log=True):
                 trees.upload_tree(storage, path, tree, files, signer=trusted)
             pages.update_pages(project, storage, [f"{path}/"])
             count += 1
         # as the manifest found or written has it, which may be of another machine's image
-        stored |= _stored(storage, path, name, trusted=trusted)
+        stored |= _stored(storage, path, name, project.arch, trusted=trusted)
     console.print(f"{count} ISOs pushed, {present} already in the remote storage")
     return stored
 
 
-def _stored(storage: Remote, path: str, name: str, *, trusted: Signer | None) -> dict[str, publish.StoredFile]:
-    """Return the ISO of the tree `path` and its signature as the manifest has them, which may be of another machine's
-    image, by their file names in a snapshot.
+def _stored(
+    storage: Remote, path: str, name: str, arch: str, *, trusted: Signer | None
+) -> dict[str, publish.StoredFile]:
+    """Return the ISO of `arch` of the tree `path` and its signature as the manifest has them, which may be of another
+    machine's image, by their file names in a snapshot; and the files of its network repository, by their paths there,
+    see _copy_repository_files().
     """
     root, files = trees.read_tree(storage, path, trusted=trusted)
     stored = {name: publish.StoredFile(f"{root}/image.iso", files["image.iso"])}
     if SIGNATURE in files:
         stored[f"{name}.asc"] = publish.StoredFile(f"{root}/{SIGNATURE}", files[SIGNATURE])
+    for file, digest in files.items():
+        if file.startswith(f"{REPOSITORY}/"):
+            stored[f"{publish.REPO}/{arch}/{file.removeprefix(f'{REPOSITORY}/')}"] = publish.StoredFile(
+                f"{root}/{file}", digest
+            )
     return stored
 
 
@@ -395,7 +422,7 @@ def pushed_isos(
             return {
                 f: stored
                 for name, path in paths.items()
-                for f, stored in _stored(storage, path, name, trusted=trusted).items()
+                for f, stored in _stored(storage, path, name, project.arch, trusted=trusted).items()
             }
     except remote.RemoteError:
         return {}
@@ -453,9 +480,9 @@ def check_iso_config(project: Project) -> None:
         raise RuntimeError(msg)
 
 
-def _assemble_iso(project: Project, snapshot: Path, request: IsoRequest) -> Path:
-    """Return the ISO assembled in .xcraft/tmp/. In final mode the signer's key signs all packages.
-    In development mode the ISO also trusts the original package signers.
+def _assemble_iso(project: Project, snapshot: Path, request: IsoRequest, repository: Path) -> Path:
+    """Return the ISO assembled in .xcraft/tmp/, with the files its network repository needs in `repository`. In final
+    mode the signer's key signs all packages. In development mode the ISO also trusts the original package signers.
     """
     iso, signer = project.config.iso, request.signer
     check_iso_config(project)
@@ -500,6 +527,7 @@ def _assemble_iso(project: Project, snapshot: Path, request: IsoRequest) -> Path
         tree = work / "tree"
         if signer and not request.netinstall:
             signer.sign_file(tree / "repodata/repomd.xml")
+        _copy_repository_files(tree, repository)
         xorriso = f"xorriso -as mkisofs -quiet -o /work/image.iso -V {shlex.quote(request.volid or iso.default_volid)}"
         xorriso += " -R -J -joliet-long" + (
             # hybrid, for BIOS and UEFI, from a CD or a USB stick
@@ -543,15 +571,15 @@ def _snapshot_iso(
             return found, key
         if not project.native:  # its ISOs gone since check_emulated_isos(), or their key changed, by a template
             raise RuntimeError(_made_natively(project.arch))
-        made = _assemble_iso(project, snapshot, request)
-        if key != request.key(project, effective, partial):
-            made.unlink()
-            msg = "the inputs of the ISO changed while its image was made: run again"
-            raise RuntimeError(msg)
         tree = cached_iso(project, key)
         with project.tmp_dir("cache-iso") as work:
             staged = work / "tree"
             staged.mkdir()
+            made = _assemble_iso(project, snapshot, request, staged / REPOSITORY)
+            if key != request.key(project, effective, partial):
+                made.unlink()
+                msg = "the inputs of the ISO changed while its image was made: run again"
+                raise RuntimeError(msg)
             shutil.move(made, staged / "image.iso")
             (staged / "image.json").write_text(Image(sha256=sha256_of(staged / "image.iso")).model_dump_json())
             if signer:  # once, like the builds, as a signature has a date: the same one in all the publications
@@ -595,11 +623,13 @@ def pushed_snapshot_isos(
     signer: Signer | None,
     dev: str | None,
     fetch_only: bool,
-) -> tuple[dict[str, publish.StoredFile], dict[str, str]]:
+) -> tuple[dict[str, publish.StoredFile], dict[str, publish.StoredFile], dict[str, str]]:
     """Return the ISOs of the `platforms` in `storage`, by file name, for a publication to copy them there: pushed
     already, or made and pushed; none of dev mode, made only. The packages `stored` are downloaded to make them, unless
-    cached. With the keys of all the ISOs, by architecture and variant: of those selected or made, rather than of the
-    checkout, which may have changed since. Raise with `fetch_only` when the storage does not have them all.
+    cached. With the files of the full ISOs that their network repositories need, in `storage` too, by their paths in
+    the snapshot, which those made have already, see _copy_repository_files(); and the keys of all the ISOs, by
+    architecture and variant: of those selected or made, rather than of the checkout, which may have changed since.
+    Raise with `fetch_only` when the storage does not have them all.
     """
     # by key with their file names, as selected or made: the checkout may change meanwhile
     final = _final_isos(platforms[0], signer=signer) if storage and dev is None and platforms else {}
@@ -625,6 +655,8 @@ def pushed_snapshot_isos(
         repo = snapshot / publish.REPO / platform.arch
         made = snapshot_isos(platform, repo, checkout, snapshot / publish.ISO_DIR, signer=signer, dev=dev)
         selected[platform.arch] = [(key, iso.name) for iso, key in made.items()]
+        if (files := cached_iso(platform, selected[platform.arch][0][0]) / REPOSITORY).is_dir():  # of the full ISO
+            shutil.copytree(files, repo, dirs_exist_ok=True)
         for iso in made:
             console.print(f"[bold green]✓[/] {iso}")
     inputs = {
@@ -633,7 +665,7 @@ def pushed_snapshot_isos(
         for netinstall, (key, _) in zip((False, True), isos, strict=True)
     }
     if not (storage and dev is None and platforms):  # those of the checkout only: of final builds
-        return {}, inputs
+        return {}, {}, inputs
     stored = {
         file: source
         for platform in platforms
@@ -641,7 +673,8 @@ def pushed_snapshot_isos(
             pushed.get(platform.arch) or push_isos(platform, storage, signer=signer, isos=selected[platform.arch])
         ).items()
     }
-    return stored, inputs
+    repository = {f: s for f, s in stored.items() if f.startswith(f"{publish.REPO}/")}
+    return {f: s for f, s in stored.items() if f not in repository}, repository, inputs
 
 
 def _public_key(project: Project, fingerprint: str) -> str | None:

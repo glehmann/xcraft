@@ -91,6 +91,12 @@ def should_boot_the_installer_with_uefi_and_bios(root: Path) -> None:
     hooked = subprocess.run(["bsdtar", "-xOf", iso, "toy-hook.json"], capture_output=True, check=True).stdout
     assert json.loads(hooked) == {"netinstall": False, "signed": True}
     assert iso.read_bytes()[0x8028:0x8048].rstrip() == b"TOY_1_0"  # the volume id of the primary volume descriptor
+    # with the files its network repository needs, kept with it for the publications
+    [repository] = (root / ".xcraft/cache/isos" / ARCH).glob("*/repository")
+    assert sorted(p.name for p in repository.iterdir()) == [".treeinfo", "RPM-GPG-KEY-toy"]
+    assert (repository / "RPM-GPG-KEY-toy").read_bytes() == subprocess.run(
+        ["bsdtar", "-xOf", iso, "RPM-GPG-KEY-toy"], capture_output=True, check=True
+    ).stdout
     # the ISO of the checkout, cached: with UEFI, with kernel arguments added in GRUB's editor, and with BIOS
     assert installer_line(root, "--kernel-args", "xcraft.test=1") == (
         "toy installer of toy 1.0: BOOT_IMAGE=/boot/vmlinuz console=ttyS0 xcraft.test=1"

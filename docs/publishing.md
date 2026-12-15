@@ -16,6 +16,11 @@ isos/<release>/<stage>/<date>[.<n>]/                the packages and netinstall 
 isos/<release>/<stage>/latest/...                  a copy of this stage's latest ISOs
 ```
 
+Each `base/<arch>/` of an architecture with ISOs is also the network repository of its netinstall ISO: it has the
+files of the root of the full ISO that the installer reads there, `.treeinfo` and the key file it names, which bundles
+the keys of the packages, like `RPM-GPG-KEY-xcpng`. They come with the full ISO, made or taken from the storage, so a
+publication of the repositories alone, `xcraft publish repos`, has none.
+
 `<release>` is `[publish] release` of `xcraft.toml`, like `9.0`.
 `--stage` selects the stage subdirectory for both repositories and ISOs. It defaults to the current OS user name,
 keeping developer publications separate, and can also be set as `[publish] stage`. Each stage has its own dated

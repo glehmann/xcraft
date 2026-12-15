@@ -52,6 +52,7 @@ from xcraft.builds.cache import BuildError, build_path, cache_keys, signed_build
 from xcraft.distribution import metalink, mirror, prune, upload, upstream_signed
 from xcraft.distribution import publish as publisher
 from xcraft.distribution.iso import (
+    REPOSITORY,
     SIGNATURE,
     IsoRequest,
     checkout_iso,
@@ -1292,7 +1293,10 @@ def should_publish_pushed_isos_and_their_signatures_by_copy_without_downloading_
     for netinstall in (False, True):
         images[netinstall] = tmp_path / f"test-{netinstall}.iso"
         images[netinstall].write_bytes(secrets.token_bytes(2048))
-        cache_image(project, images[netinstall], signer=signer, netinstall=netinstall)
+        tree = cache_image(project, images[netinstall], signer=signer, netinstall=netinstall)
+        if not netinstall:  # with the files of its network repository
+            (tree / REPOSITORY).mkdir()
+            (tree / REPOSITORY / ".treeinfo").write_text("[keys]\n")
     storage = project.config.remote["dev"]
     names = {netinstall: iso_name(project, netinstall=netinstall, signer=signer) for netinstall in (False, True)}
     # or by the publication making them, under the names they are made with, rather than those of a template edited
@@ -1314,7 +1318,7 @@ def should_publish_pushed_isos_and_their_signatures_by_copy_without_downloading_
 
     with monkeypatch.context() as patch:
         patch.setattr("xcraft.distribution.iso.snapshot_isos", editing)
-        stored, _ = pushed_snapshot_isos(
+        stored, _, _ = pushed_snapshot_isos(
             [project], tmp_path / "made", publisher.checkout_state(project), storage, {}, signer=signer, dev=None,
             fetch_only=False,
         )  # fmt: skip
@@ -1350,22 +1354,25 @@ def should_publish_pushed_isos_and_their_signatures_by_copy_without_downloading_
         patch.setattr("xcraft.distribution.iso.iso_key", changing)
         pushed = pushed_isos(project, storage, signer=signer)
     (root / "iso" / "edited").unlink()
-    assert pushed.keys() == {*names.values(), *(f"{name}.asc" for name in names.values())}
+    assert pushed.keys() == {*names.values(), *(f"{name}.asc" for name in names.values()), f"base/{ARCH}/.treeinfo"}
     # none of them in the snapshot, copied in the storage, and listed in its checksums
     snapshot = tmp_path / "snapshot"
     project.config.publish.stage = f"pushed-{secrets.token_hex(4)}"
     keys = iso_inputs(project, signer=signer)
     checkout = publisher.checkout_state(project)
-    selected, published = pushed_snapshot_isos(
+    selected, repository, published = pushed_snapshot_isos(
         [project], snapshot, checkout, storage, {}, signer=signer, dev=None, fetch_only=True
     )
-    assert (selected, published) == (pushed, keys)
+    assert (selected | repository, published) == (pushed, keys)
+    # and the files of the network repository of the full one, for the repositories of the snapshot
+    assert repository.keys() == {f"base/{ARCH}/.treeinfo"}
+    assert repository[f"base/{ARCH}/.treeinfo"].digest == hashlib.sha256(b"[keys]\n").hexdigest()
     # with the keys of those selected, rather than of a template edited since, which the next publication would
     # take for its own
     (root / "iso" / "edited").write_text("edited")
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
         upload.Uploader(project, storage, signer, build=False).upload_isos(
-            snapshot, "pushed", published, stored=pushed
+            snapshot, "pushed", published, stored=selected
         )()
     inputs = upload.inputs_tree(f"isos/9.0/{project.config.publish.stage}/latest")
     assert trees.download_tree(storage, inputs, tmp_path / "inputs", trusted=signer)
@@ -1375,7 +1382,7 @@ def should_publish_pushed_isos_and_their_signatures_by_copy_without_downloading_
     assert not any(m.startswith("uploading ") and ".iso" in m for m in caplog.messages)
     tree = f"isos/9.0/{project.config.publish.stage}/pushed"
     manifest = trees.read_manifest(storage, tree, trusted=signer)
-    assert {*pushed, upload.SUMS, f"{upload.SUMS}.asc"} <= manifest.keys()
+    assert manifest.keys() == {*selected, upload.SUMS, f"{upload.SUMS}.asc"}
     sums = tmp_path / upload.SUMS
     assert remote.download(storage, f"{tree}/{upload.SUMS}", sums)
     # by file name
@@ -1388,7 +1395,7 @@ def should_publish_pushed_isos_and_their_signatures_by_copy_without_downloading_
         assert signed_by(signer.public_key(), signer.key, iso, signature)
     # downloaded with their signatures, as in the output directory of xcraft publish --output
     out = tmp_path / "out"
-    publisher.materialize(storage, out, {f"{publisher.ISO_DIR}/{f}": s for f, s in pushed.items()}, publisher.ISO_DIR)
+    publisher.materialize(storage, out, {f"{publisher.ISO_DIR}/{f}": s for f, s in selected.items()}, publisher.ISO_DIR)
     for netinstall in (False, True):
         assert sha256_of(out / publisher.ISO_DIR / names[netinstall]) == sha256_of(images[netinstall])
         assert (out / publisher.ISO_DIR / f"{names[netinstall]}.asc").exists()

@@ -12,3 +12,7 @@ if stage == "installimg":
     subprocess.run(["systemctl", f"--root={directory}", "enable", "toy-installer"], check=True)
 else:
     (directory / "toy-hook.json").write_text(json.dumps({k: config[k] for k in ("netinstall", "signed")}))
+    if not config["netinstall"]:
+        # like XCP-ng's: the keys of the packages in one file, which the installer reads in its repositories
+        (directory / ".treeinfo").write_text("[platform]\nname = toy\n\n[keys]\nkey1 = RPM-GPG-KEY-toy\n")
+        (directory / "RPM-GPG-KEY-toy").write_text("".join(Path(k).read_text() for k in config["keys"]))

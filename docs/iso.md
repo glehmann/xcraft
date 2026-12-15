@@ -53,6 +53,10 @@ ISO signed with the default key, like the developer's, is neither cached nor in 
 published, signed with a key of `trusted_keys` of the storage, is taken rather than made. The ISOs are always signed:
 without a key, the developer's is made, as for the builds of dev mode.
 
+The cache of a full ISO also has, in `repository/`, the files of its root that the installer reads in a network
+repository, `.treeinfo` and the key file it names, for the publications to put them in the repositories of the
+netinstall ISO, see [Publishing](publishing.md).
+
 `xcraft push isos` uploads cached images matching the checkout, with signed manifests like RPM builds.
 Publishing ISOs also populates this keyed remote cache, independently of the dated snapshots.
 
