@@ -1,5 +1,5 @@
-"""Run Fedora's rpmlint in one native container, once per package to isolate filters. Keep imported specs intact:
-lint/rpmlint.toml applies to all packages and lint/<package>.rpmlintrc follows the upstream filters.
+"""Run Fedora's rpmlint in one native container, once per file, in parallel, to isolate filters. Keep imported specs
+intact: lint/rpmlint.toml applies to all packages and lint/<package>.rpmlintrc follows the upstream filters.
 """
 
 from __future__ import annotations
@@ -88,6 +88,27 @@ _MARK = "@@xcraft-lint "
 """The line of the script before the output of rpmlint for a package, with its name."""
 
 
+_RUN = r"""lint() {
+    out=$1; shift
+    while [ "$(jobs -rp | wc -l)" -ge "$(nproc)" ]; do wait -n; done
+    { "$@" > "$out.out" 2>&1; echo $? > "$out.tmp"; mv "$out.tmp" "$out.status"; } &
+}
+show() {
+    name=$1; shift; status=0
+    for out; do
+        until [ -e "$out.status" ] || ! kill -0 "$launcher" 2> /dev/null; do sleep 0.1; done
+        s=$(cat "$out.status" 2> /dev/null) || { s=125; echo "rpmlint ended without a status" >> "$out.out"; }
+        cat "$out.out" >> "$name.out" && cat "$out.out"
+        case $s in 0) ;; 64|66) [ "$status" = 0 ] && status=$s ;; *) status=$s ;; esac
+    done
+    echo "$status" > "$name.status"
+}"""
+"""The functions of the lint script: lint runs an rpmlint in the background, once fewer run than the processors, and
+show shows the outputs of the rpmlint runs of a package in order, as they end, and gives the package its status: that of
+a failure to run rpmlint, or else of the errors. An rpmlint without a status once the launcher, which waits for them
+all, ended, failed to run."""
+
+
 def _shown(path: Path) -> str:
     return str(path.relative_to(Path.cwd()) if path.is_relative_to(Path.cwd()) else path)
 
@@ -105,15 +126,20 @@ def findings(
     specs = {f.name: f for paths in files.values() for f in paths if f.suffix == ".spec"}
     with project.tmp_dir("lint") as work, activity(show) as progress:
         _config_dir(project, work / "config")
-        script = []
+        # one rpmlint per file, in the background, as many at once as processors, and their outputs shown in order
+        runs, shows = [_RUN, "("], []
         for i, (name, paths) in enumerate(files.items(), 1):
             (work / f"{name}.rpmlintrc").write_text(_rpmlintrc(project, name))
             cmd = ["rpmlint", "--ignore-unused-rpmlintrc", "-r", f"/work/{name}.rpmlintrc", "-c", "/work/config"]
-            cmd += [f"{mounts[f.parent]}/{f.name}" for f in paths]
-            script.append(f"echo {shlex.quote(f'{_MARK}{name} ({i}/{len(files)})')}")
-            script.append(
-                f"{shlex.join(cmd)} 2>&1 | tee /work/{name}.out; echo ${{PIPESTATUS[0]}} > /work/{name}.status"
-            )
+            outs = [f"/work/{name}.{j}" for j in range(len(paths))]
+            runs += [
+                f"lint /work/{name}.{j} {shlex.join([*cmd, f'{mounts[f.parent]}/{f.name}'])}"
+                for j, f in enumerate(paths)
+            ]
+            shows.append(f"echo {shlex.quote(f'{_MARK}{name} ({i}/{len(files)})')}")
+            shows.append(f"show /work/{name} {shlex.join(outs)}")
+        # in a file, as the arguments of a command are limited, and the commands of many packages are not
+        write_atomically(work / "lint.sh", "\n".join([*runs, "wait", ") &", "launcher=$!", *shows, "wait", ""]))
 
         width, shown = width or max(map(len, files), default=0), tagged("", 0, _out())
 
@@ -130,7 +156,7 @@ def findings(
         container.run(
             native,
             "lint",
-            "\n".join(script),
+            "bash /work/lint.sh",
             volumes=[f"{work}:/work", *(f"{d}:{m}:ro" for d, m in mounts.items())],
             on_line=on_line,
             image=image,

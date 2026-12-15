@@ -479,8 +479,9 @@ Its configuration is in `lint/`, out of the package directories, which stay as i
   `ReleaseExtension`, set by xcraft to what `%{autorev}` starts, `+b<n>`, and what follows it, like the rest of
   `%{dist}`: the latest changelog entry is compared with the version-release of the packages without it;
 - `lint/<package>.rpmlintrc`, the filters of a package, with `addFilter("<regex>")`, after those of its upstream
-  rpmlintrc files, in its directory, if any. rpmlint runs once per package, for its filters not to hide what the
-  others find. The filters unused, like those of the binary packages when linting a spec, are not reported.
+  rpmlintrc files, in its directory, if any. rpmlint runs once per file, for the filters of a package not to hide
+  what the others find, and as many at once as the processors. The filters unused, like those of the binary packages
+  when linting a spec, are not reported.
 
 ### In the editors
 

@@ -12,6 +12,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter
 
 from tests import commit_base, git, xcraft
+from xcraft.builds.lint import _RUN
 
 
 @pytest.fixture
@@ -408,3 +409,15 @@ def should_fail_to_lint_specs_that_cannot_be_parsed(root: Path) -> None:
     assert code == 1, output
     assert "specs that cannot be parsed: trivial" in output
     assert "without errors" not in output
+
+
+def should_fail_the_rpmlint_runs_that_end_without_a_status(tmp_path: Path) -> None:
+    # the shell of the first run killed before it writes its status: shown as failed, rather than waited for forever
+    out = f"{tmp_path}/trivial"
+    script = [
+        _RUN, "(", f"lint {out}.0 sh -c 'kill -KILL $PPID'", f"lint {out}.1 sh -c 'echo found; exit 64'", "wait", ") &",
+        "launcher=$!", f"show {out} {out}.0 {out}.1", "wait",
+    ]  # fmt: skip
+    shown = subprocess.run(["bash", "-c", "\n".join(script)], capture_output=True, text=True, timeout=60, check=True)
+    assert shown.stdout.splitlines() == ["rpmlint ended without a status", "found"]
+    assert (tmp_path / "trivial.status").read_text() == "125\n"
