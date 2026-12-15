@@ -49,7 +49,7 @@ def should_report_the_errors_of_the_specs(root: Path) -> None:
     assert all(line.startswith(str(spec)) for line in output.splitlines()), output
     code, output = xcraft("lint", "--spec", str(root / "xcraft.toml"))
     assert code == 2, output
-    assert "not in the directory of a package" in output
+    assert "not in the directory of a package" in " ".join(output.replace("│", "").split())
 
 
 def should_report_the_errors_of_rpm_on_their_line_of_the_spec(root: Path) -> None:
