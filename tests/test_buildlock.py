@@ -21,7 +21,9 @@ def should_say_how_the_dependencies_differ(root: Path) -> None:
     project = Project.find()
     old = Builds(
         requires=Recorded(shared={"trivial": ["bash", "coreutils-single"]}),
-        provides=Recorded(shared={"trivial": ["libfoo.so.1()(64bit)"]}),
+        provides=Recorded(
+            shared={"trivial": ["libbar-1.0.so.2()(64bit)", "libfoo-1.0.so.1()(64bit)", "libz.so.1()(64bit)"]}
+        ),
     )
     new = Builds(
         requires=Recorded(shared={"trivial": ["bash", "python3"]}),
@@ -29,15 +31,20 @@ def should_say_how_the_dependencies_differ(root: Path) -> None:
     )
     found = differences(project, old, new, {project.arch})
     assert [(d.package, d.arch) for d in found] == [("trivial", project.arch), ("with-deps", project.arch)]
+    # the changes of the records, rather than of the package: its spec may declare what is no longer recorded
     assert found[0].lines == [
-        "trivial now requires python3",
-        "trivial no longer requires coreutils-single",
-        "trivial no longer provides what other packages require:",
-        "    libfoo.so.1()(64bit)",
+        "The generated requirements of trivial resolve to:",
+        "  now: python3",
+        "  no longer: coreutils-single",
+        "The generated provides of trivial to record:",
+        "  no longer:",  # long: a line each
+        "    libbar-1.0.so.2()(64bit)",
+        "    libfoo-1.0.so.1()(64bit)",
+        "    libz.so.1()(64bit)",
     ]
     # the values each binary package has now, in one command, quoted for the shells
     assert found[0].commands == {"trivial": ["--requires", "bash", "--requires", "python3", "--no-provides"]}
-    assert found[1].lines == ["with-deps now has the dynamic BuildRequires zlib-ng-compat-devel"]
+    assert found[1].lines == ["The dynamic BuildRequires of with-deps:", "  now: zlib-ng-compat-devel"]
     assert shlex.join(["--provides", "libfoo.so.1()(64bit)"]) == "--provides 'libfoo.so.1()(64bit)'"
     # nothing on the architectures not given
     assert differences(project, old, new, set()) == []

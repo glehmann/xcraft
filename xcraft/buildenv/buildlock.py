@@ -300,13 +300,23 @@ def _defer(project: Project, path: Path, text: str) -> None:
         _deferred.setdefault(project.root, (project, set()))[1].add(project.arch)
 
 
-_SENTENCES = {
-    "requires": ("{} now requires {}", "{} no longer requires {}"),
-    "provides": ("{} now provides what other packages require:", "{} no longer provides what other packages require:"),
-    "buildrequires": ("{} now has the dynamic BuildRequires {}", "{} no longer has the dynamic BuildRequires {}"),
+_HEADINGS = {
+    "buildrequires": "The dynamic BuildRequires of {}:",
+    "requires": "The generated requirements of {} resolve to:",
+    "provides": "The generated provides of {} to record:",
 }
-"""How a change of each field is said, of the name, then of the values added or removed. The capabilities provided, long
-and many, are listed after their sentence."""
+"""The heading of the changes of the records of each field, of a package or a binary package: what changes in
+xcraft.builds, rather than in the package, like a requirement now declared by its spec, and so no longer recorded."""
+
+_INLINE = 60
+"""The length of the values of a change shown on its line, at most: longer ones go on lines of their own."""
+
+
+def _change(word: str, values: list[str]) -> list[str]:
+    """Return the lines of the `values` added or removed, after `word`: now, or no longer."""
+    if len(joined := ", ".join(values)) <= _INLINE:
+        return [f"  {word}: {joined}"]
+    return [f"  {word}:", *(f"    {v}" for v in values)]
 
 
 @dataclass
@@ -316,7 +326,7 @@ class Differences:
     package: str
     arch: str
     lines: list[str] = dataclasses.field(default_factory=list)
-    """The changes, as sentences, each followed by its values on lines of their own, indented, if any."""
+    """The changes, under the heading of their field and name, indented."""
     commands: dict[str, list[str]] = dataclasses.field(default_factory=dict)
     """The arguments of xcraft lock --set that record them, by binary package, or package."""
 
@@ -333,11 +343,9 @@ def differences(project: Project, old: Builds, new: Builds, arches: set[str]) ->
                     continue
                 package = name if kind == "buildrequires" else owners.get(name, name)
                 differ = found.setdefault((package, arch), Differences(package, arch))
-                for sentence, values in zip(_SENTENCES[kind], (sorted(now - was), sorted(was - now)), strict=True):
-                    if values and kind == "provides":
-                        differ.lines += [sentence.format(name), *(f"    {v}" for v in values)]
-                    elif values:
-                        differ.lines.append(sentence.format(name, ", ".join(values)))
+                differ.lines.append(_HEADINGS[kind].format(name))
+                for word, values in (("now", sorted(now - was)), ("no longer", sorted(was - now))):
+                    differ.lines += _change(word, values) if values else []
                 differ.commands.setdefault(name, []).extend(
                     [a for v in sorted(now) for a in (f"--{kind}", v)] or [f"--no-{kind}"]
                 )
@@ -360,13 +368,10 @@ def report_deferred() -> bool:
         for differ in differences(project, old, parse_builds(text), arches):
             shown.add(differ.package)
             messages.print(
-                Text.assemble(
-                    ("✗ ", "red"),
-                    f"{differ.package}: its dependencies on {differ.arch} differ from the lock of the builds:",
-                )
+                Text.assemble(("✗ ", "red"), f"{differ.package}: xcraft.builds is out of date on {differ.arch}")
             )
             for line in differ.lines:
-                messages.print(Text(f"    {line}" if line.startswith(" ") else f"  - {line}"))
+                messages.print(Text(f"  {line}"))
             commands += [
                 shlex.join(["xcraft", "lock", "--arch", differ.arch, "--set", name, *args])
                 for name, args in differ.commands.items()
@@ -374,7 +379,7 @@ def report_deferred() -> bool:
     if not shown:
         return False
     them = f"{len(shown)} packages" if len(shown) > 1 else "1 package"
-    error = f"the dependencies of {them} differ from the lock of the builds, which --locked forbids: "
+    error = f"xcraft.builds is out of date for {them}, which --locked forbids: "
     messages.print(Text.assemble(("error:", "red"), f" {error}{', '.join(sorted(shown))}"))
     hint("record them with:")
     for command in commands:

@@ -1314,10 +1314,10 @@ def should_record_requirements_as_soon_as_they_resolve(root: Path, caplog: pytes
     code, output = xcraft("build", "trivial", "--locked")
     assert code == 1
     # those of the architecture of the host only, with the command recording them
-    assert f"✗ trivial: its dependencies on {ARCH} differ from the lock of the builds:" in output
-    assert "  - trivial now has the dynamic BuildRequires zlib-ng-compat-devel" in output
+    shown = "  The dynamic BuildRequires of trivial:\n    now: zlib-ng-compat-devel\n"
+    assert f"✗ trivial: xcraft.builds is out of date on {ARCH}\n{shown}" in output
     command = f"xcraft lock --arch {ARCH} --set trivial --buildrequires zlib-ng-compat-devel"
-    error = "error: the dependencies of 1 package differ from the lock of the builds, which --locked forbids: trivial"
+    error = "error: xcraft.builds is out of date for 1 package, which --locked forbids: trivial"
     # the commands after the error
     assert output.index(error) < output.index("hint: record them with:") < output.index(f"  {command}"), output
     assert load_builds(Project.find()).buildrequires.of(ARCH) == {}  # not written

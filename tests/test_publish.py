@@ -252,7 +252,7 @@ def should_publish_nothing_when_the_builds_find_dependencies_with_locked(root: P
     assert xcraft("build", "--ids")[0] == 0
     code, output = xcraft("publish", "repos", "--to", "main", "--locked")
     assert code == 1, output
-    assert "  - with-deps no longer requires bash" in output
+    assert "  The generated requirements of with-deps resolve to:\n    no longer: bash\n" in output
     assert "published" not in output
 
 

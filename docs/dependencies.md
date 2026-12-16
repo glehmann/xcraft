@@ -95,8 +95,11 @@ recorded, and that it made the binary packages parsed from its spec for the arch
 requirements the spec declares. A build of a package needing one of ours it was not built after is planned again.
 
 **With `--locked`**, for CI, what the builds record is kept in memory only, and the builds go on with it, so that one
-run finds it all. The command then fails, and shows, in English, how the dependencies of each package differ from the
-lock of the builds on the architecture of the builds, with the commands recording them: `xcraft lock --arch <arch>
+run finds it all. The command then fails, and shows how the records of each package change in xcraft.builds on the
+architecture of the builds, under a heading by field and name, like "The generated requirements of foo resolve to:",
+then "now:" and "no longer:" with their values. They say what changes in the records rather than in the package: a
+requirement its spec now declares is no longer recorded, and a capability no longer recorded may only have lost its
+last consumer. Then come the commands recording them: `xcraft lock --arch <arch>
 --set <name>`, with what a binary package `--requires` and `--provides`, or the dynamic `--buildrequires` of a
 package, or `--no-requires`, `--no-provides` and `--no-buildrequires` for none. A command keeps what the other
 architectures have, even what they take from the first architecture, whose entries the others share: the job of each
