@@ -8,6 +8,7 @@ import json
 import os
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -162,10 +163,9 @@ def ssh(
     # Without a terminal, ssh cannot ask for the password: it then tries only the keys, rather than failing to ask
     # until sshd closes the connection, for too many authentication failures.
     batch = [] if _terminal() else ["-o", "BatchMode=yes"]
-    result = process.run(
-        ["ssh", *vm.ssh_options(port), *batch, vm.SSH_DESTINATION, *(command or []), *ctx.args], check=False
-    )
-    if batch and result.returncode == SSH_FAILED:
+    result, errors = _ssh([*vm.ssh_options(port), *batch, vm.SSH_DESTINATION, *(command or []), *ctx.args])
+    sys.stderr.write(errors)
+    if batch and _REFUSED in errors:
         display.hint(
             "with no terminal, ssh cannot ask for the root password of the VM: give it with ",
             "sshpass -p PASSWORD xcraft vm ssh",
@@ -176,6 +176,20 @@ def ssh(
 
 SSH_FAILED = 255
 """The exit code of ssh when it fails, rather than the command it runs."""
+
+_REFUSED = "Permission denied"
+"""The message of ssh when the VM refuses the login."""
+
+
+def _ssh(
+    args: list[str], *, capture: bool = False, env: dict[str, str] | None = None
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    """Run ssh with `args`, and return how it went, with its own messages, like a refused login: those it writes with
+    -E, without those of the remote command, nor its message when the connection closes, which it writes on stderr.
+    """
+    with tempfile.NamedTemporaryFile("r", prefix="xcraft-ssh-", suffix=".log") as log:
+        result = process.run(["ssh", "-E", log.name, *args], check=False, capture=capture, env=env)
+        return result, log.read()
 
 
 def _terminal() -> bool:
@@ -299,9 +313,9 @@ def wait(
     options = ["-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", *auth]
     with _askpass(password) if password else contextlib.nullcontext(None) as env:
         while (remaining := int(deadline - time.monotonic())) > 0:
-            command = ["ssh", *vm.ssh_options(vm.ssh_port(root)), *options, vm.SSH_DESTINATION]
-            result = process.run([*command, _boot_script(previous, remaining)], check=False, capture=True, env=env)
-            if "Permission denied" in result.stderr:
+            args = [*vm.ssh_options(vm.ssh_port(root)), *options, vm.SSH_DESTINATION, _boot_script(previous, remaining)]
+            result, errors = _ssh(args, capture=True, env=env)
+            if _REFUSED in errors:
                 display.hint("install your key with ", "xcraft vm ssh-copy-id")
                 msg = "the VM refused the login as root: the password of the answer file, or the keys of ssh"
                 raise RuntimeError(msg)

@@ -213,16 +213,27 @@ def should_log_in_by_keys_only_without_a_terminal(unprepared_root: Path, monkeyp
     # ssh cannot ask for the password then: it would fail to ask until sshd closes the connection
     old_session(unprepared_root)
     commands = []
+    message = "root@127.0.0.1: Permission denied (publickey,password).\n"
+
+    def refused(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        Path(command[command.index("-E") + 1]).write_text(message)  # ssh's own messages
+        return subprocess.CompletedProcess(command, 255)
+
     monkeypatch.setattr(vm, "ssh_port", lambda _: 2222)
-    monkeypatch.setattr(
-        process, "run", lambda command, **_: commands.append(command) or subprocess.CompletedProcess(command, 255)
-    )
+    monkeypatch.setattr(process, "run", refused)
     for terminal, batch in ((True, False), (False, True)):
         monkeypatch.setattr(commands_vm, "_terminal", lambda terminal=terminal: terminal)
         code, output = xcraft("vm", "--arch", "x86_64_v2", "ssh", "true")
         assert code == 255, output
         assert ("BatchMode=yes" in commands[-1]) == batch
+        assert "Permission denied" in output
         assert ("sshpass -p PASSWORD xcraft vm ssh" in output) == batch
+    # like a reboot closing the connection, which ssh does not write with -E: logged in, no password to give
+    message = ""
+    code, output = xcraft("vm", "--arch", "x86_64_v2", "ssh", "reboot")
+    assert code == 255, output
+    assert "sshpass" not in output
 
 
 class Boot(BaseModel):
