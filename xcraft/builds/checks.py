@@ -112,7 +112,7 @@ def record_dynamic(project: Project, name: str, tree: Path) -> bool:
         if dynamic == builds.buildrequires.of(project.arch).get(name, []):
             return False
         builds.buildrequires.record(project.arch, project.first, name, dynamic)
-        save_builds(project, builds)
+        save_builds(project, builds, found=True)
     resolution.prepare(project)  # for the upstream packages they need
     return True
 
@@ -363,7 +363,7 @@ def record_rpm_deps(
                     getattr(lock, field).record(project.arch, project.first, binary, unsuffixed)
         if lock.model_dump() == before:
             return False
-        save_builds(project, lock)
+        save_builds(project, lock, found=True)
     project.refresh()
     return True
 

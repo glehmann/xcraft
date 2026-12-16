@@ -4,15 +4,20 @@ Package names on each line and blank lines between packages keep unrelated chang
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
+import shlex
 import tomllib
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from rich.text import Text
 
 from xcraft import branches
 from xcraft.buildenv.lock import Recorded
+from xcraft.display import COMMAND, hint, messages
 from xcraft.process import changes
 
 if TYPE_CHECKING:
@@ -255,9 +260,10 @@ _MANUAL = re.compile(r'^\S+\.reused = "manual"\n', re.MULTILINE)
 """The line of a chosen reuse, which those recorded before how it was have not: the same."""
 
 
-def save_builds(project: Project, builds: Builds) -> None:
-    """Write the lock of the builds when it changes, or fail when the project is frozen, but for the lines of chosen
-    reuses that those recorded before how it was have not, which mean the same.
+def save_builds(project: Project, builds: Builds, *, found: bool = False) -> None:
+    """Write the lock of the builds when it changes, or, when the project is frozen, fail, but for the lines of chosen
+    reuses that those recorded before how it was have not, which mean the same. What a build `found` is kept in memory
+    instead, see _defer(): not the other changes, like the records of the packages gone.
     """
     path = builds_path(project)
     current = project.read(path) or ""
@@ -266,10 +272,133 @@ def save_builds(project: Project, builds: Builds) -> None:
     if project.frozen and _MANUAL.sub("", text) == _MANUAL.sub("", current or _HEADER):
         return
     if project.frozen:
-        differences = changes(*({line for line in t.splitlines() if line and line[0] != "#"} for t in (current, text)))
-        msg = f"the lock of the builds would change, but --locked forbids it: {', '.join(differences)}"
-        raise RuntimeError(msg)
+        if not found or parse_builds(current).ids != parse_builds(text).ids:
+            differences = changes(
+                *({line for line in t.splitlines() if line and line[0] != "#"} for t in (current, text))
+            )
+            msg = f"the lock of the builds would change, but --locked forbids it: {', '.join(differences)}"
+            raise RuntimeError(msg)
+        _defer(project, path, text)
+        return
     project.write(path, text)
+
+
+_deferred: dict[Path, tuple[Project, set[str]]] = {}
+"""The projects whose dependencies, which the builds found, differ from their lock of the builds, with --locked, and the
+architectures they were found on: kept in memory, for the builds to go on, and shown later, see report_deferred()."""
+
+
+def _defer(project: Project, path: Path, text: str) -> None:
+    """Keep `text`, the lock of the builds with what the builds found, in memory only, as --locked forbids changing it:
+    the builds go on with it, and report_deferred() shows how it differs.
+    """
+    if text == (path.read_text() if path.exists() else _HEADER):
+        project.written.pop(path, None)
+        _deferred.pop(project.root, None)
+    else:
+        project.written[path] = text
+        _deferred.setdefault(project.root, (project, set()))[1].add(project.arch)
+
+
+_SENTENCES = {
+    "requires": ("{} now requires {}", "{} no longer requires {}"),
+    "provides": ("{} now provides what other packages require:", "{} no longer provides what other packages require:"),
+    "buildrequires": ("{} now has the dynamic BuildRequires {}", "{} no longer has the dynamic BuildRequires {}"),
+}
+"""How a change of each field is said, of the name, then of the values added or removed. The capabilities provided, long
+and many, are listed after their sentence."""
+
+
+@dataclass
+class Differences:
+    """How the dependencies of a package on an architecture differ from the lock of the builds."""
+
+    package: str
+    arch: str
+    lines: list[str] = dataclasses.field(default_factory=list)
+    """The changes, as sentences, each followed by its values on lines of their own, indented, if any."""
+    commands: dict[str, list[str]] = dataclasses.field(default_factory=dict)
+    """The arguments of xcraft lock --set that record them, by binary package, or package."""
+
+
+def differences(project: Project, old: Builds, new: Builds, arches: set[str]) -> list[Differences]:
+    """Return how the dependencies of `new` differ from those of `old` on `arches`, by package and architecture."""
+    owners = {b.name: n for packages in _parsed(project).values() for n, p in packages.items() for b in p.binaries}
+    found: dict[tuple[str, str], Differences] = {}
+    for arch in sorted(arches):
+        for kind in FIELDS:
+            before, after = getattr(old, kind).of(arch), getattr(new, kind).of(arch)
+            for name in sorted(before.keys() | after.keys()):
+                if (was := set(before.get(name, []))) == (now := set(after.get(name, []))):
+                    continue
+                package = name if kind == "buildrequires" else owners.get(name, name)
+                differ = found.setdefault((package, arch), Differences(package, arch))
+                for sentence, values in zip(_SENTENCES[kind], (sorted(now - was), sorted(was - now)), strict=True):
+                    if values and kind == "provides":
+                        differ.lines += [sentence.format(name), *(f"    {v}" for v in values)]
+                    elif values:
+                        differ.lines.append(sentence.format(name, ", ".join(values)))
+                differ.commands.setdefault(name, []).extend(
+                    [a for v in sorted(now) for a in (f"--{kind}", v)] or [f"--no-{kind}"]
+                )
+    return [found[k] for k in sorted(found)]
+
+
+def report_deferred() -> bool:
+    """Show how the dependencies the builds found differ from the lock of the builds, which --locked kept in memory,
+    with the error and the commands recording them, and return whether they do: before what --locked must not let
+    through, like publishing, or at the end of the command.
+    """
+    shown: set[str] = set()
+    commands: list[str] = []
+    for project, arches in [_deferred.pop(root) for root in list(_deferred)]:
+        path = builds_path(project)
+        if (text := project.written.pop(path, None)) is None:
+            continue
+        old = parse_builds(path.read_text() if path.exists() else "")
+        # only those of the architectures of the builds: the others get the shared entries as they change
+        for differ in differences(project, old, parse_builds(text), arches):
+            shown.add(differ.package)
+            messages.print(
+                Text.assemble(
+                    ("✗ ", "red"),
+                    f"{differ.package}: its dependencies on {differ.arch} differ from the lock of the builds:",
+                )
+            )
+            for line in differ.lines:
+                messages.print(Text(f"    {line}" if line.startswith(" ") else f"  - {line}"))
+            commands += [
+                shlex.join(["xcraft", "lock", "--arch", differ.arch, "--set", name, *args])
+                for name, args in differ.commands.items()
+            ]
+    if not shown:
+        return False
+    them = f"{len(shown)} packages" if len(shown) > 1 else "1 package"
+    error = f"the dependencies of {them} differ from the lock of the builds, which --locked forbids: "
+    messages.print(Text.assemble(("error:", "red"), f" {error}{', '.join(sorted(shown))}"))
+    hint("record them with:")
+    for command in commands:
+        messages.print(Text.assemble("  ", (command, COMMAND)))
+    return True
+
+
+def set_records(project: Project, name: str, values: dict[str, list[str]]) -> None:
+    """Record the `values` of the binary package `name`, or of the package `name` for its dynamic BuildRequires, by
+    field, found on the architecture of `project`, keeping those of the other architectures, see Recorded.set_on(): the
+    commands of the jobs of CI on all the architectures give the same entries in any order.
+    """
+    binaries = {b.name for packages in _parsed(project).values() for p in packages.values() for b in p.binaries}
+    for kind in values:
+        if name not in (project.package_dirs if kind == "buildrequires" else binaries):
+            what = "package" if kind == "buildrequires" else "binary package"
+            msg = f"{name} is not a {what} of the project, whose {kind} could be recorded"
+            raise ValueError(msg)
+    arches = [p.arch for p in project.all_platforms()]
+    with project.exclusive():
+        builds = load_builds(project)
+        for kind, recorded in values.items():
+            getattr(builds, kind).set_on(project.arch, project.first, arches, name, recorded)
+        save_builds(project, builds)
 
 
 def _recorded_names(project: Project, name: str) -> dict[str, set[str]]:

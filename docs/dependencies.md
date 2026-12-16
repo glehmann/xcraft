@@ -92,8 +92,19 @@ such a binary package wait for the package of ours providing what it misses, whi
 provides it, by name, whatever its version: what several provide, or one in another version, is left to choose, by
 building it first, in another command. It then checks that dnf installed the build root resolved for it, with what it
 recorded, and that it made the binary packages parsed from its spec for the architecture, with the provides and
-requirements the spec declares. A build of a package needing one of ours it was not built after is planned again. With
-`--locked`, a build recording something fails.
+requirements the spec declares. A build of a package needing one of ours it was not built after is planned again.
+
+**With `--locked`**, for CI, what the builds record is kept in memory only, and the builds go on with it, so that one
+run finds it all. The command then fails, and shows, in English, how the dependencies of each package differ from the
+lock of the builds on the architecture of the builds, with the commands recording them: `xcraft lock --arch <arch>
+--set <name>`, with what a binary package `--requires` and `--provides`, or the dynamic `--buildrequires` of a
+package, or `--no-requires`, `--no-provides` and `--no-buildrequires` for none. A command keeps what the other
+architectures have, even what they take from the first architecture, whose entries the others share: the job of each
+architecture shows the commands of what changed there only. So the commands of the jobs of all the architectures give
+the same lock in any order, a change of the first architecture that another does not have too. The other changes of
+the lock of the builds, like the records of the packages gone, fail at once.
+
+`xcraft publish --locked` fails before publishing anything, once the builds are done.
 
 **Updates.** The lock only changes otherwise with `xcraft lock --update`, which takes the latest version all the
 architectures have of all the locked source packages, or of some of them, given by binary or source package name, to

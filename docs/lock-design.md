@@ -339,7 +339,8 @@ requiring something it provides.
   from the file as read, holding the project exclusively; `prepare()` drops the packages and binary packages gone.
 - A merge conflict of the file, git's or jj's, drops the lines of the packages it touches when read: `update()` gives
   their build IDs again, and their builds record again.
-- `--locked` forbids any change of either lock.
+- `--locked` forbids any change of either lock. What the builds record is kept in memory, for them to go on, and shown
+  at the end with the `xcraft lock --set` commands recording it, see [Dependencies](dependencies.md).
 - `xcraft lock` shows both.
 
 ## Keys and build IDs

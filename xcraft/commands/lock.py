@@ -9,11 +9,11 @@ import typer
 from rich.table import Table
 
 from xcraft.buildenv import resolution
-from xcraft.buildenv.buildlock import builds_path, load_builds
+from xcraft.buildenv.buildlock import builds_path, load_builds, set_records
 from xcraft.buildenv.lock import Lock, load_lock, lock_path, save_lock
 from xcraft.buildenv.resolution import latest_versions, upstream_sources
 from xcraft.builds.scheduler import update_build_ids
-from xcraft.commands import complete_upstream
+from xcraft.commands import Arch, complete_upstream
 from xcraft.display import changed_version, console, hint, print_wide
 from xcraft.project import Project, write_atomically
 
@@ -94,6 +94,39 @@ def _update(project: Project, packages: list[str], *, write: bool) -> int:
     return len(changed) + len(repinned)
 
 
+def _values(option: str, values: list[str] | None, *, none: bool) -> list[str] | None:
+    """Return the `values` of --<option>, or none with --no-<option>, or None without either."""
+    if values and none:
+        msg = f"--{option} and --no-{option} cannot be used together"
+        raise typer.BadParameter(msg)
+    return [] if none else values
+
+
+def _set(name: str, arch: str | None, values: dict[str, list[str] | None]) -> None:
+    """Set the dependencies of `name` on `arch`, for xcraft lock --set."""
+    if not (given := {kind: v for kind, v in values.items() if v is not None}):
+        msg = "--set needs --requires, --provides or --buildrequires, or their --no- options"
+        raise typer.BadParameter(msg)
+    try:
+        set_records(Project.find(arch), name, given)
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+
+
+_RECORD_PANEL = "Recording dependencies"
+"""The panel of the options of --set, in the help."""
+
+
+def _recorded(kind: str, metavar: str, what: str) -> object:
+    return typer.Option(
+        f"--{kind}", metavar=metavar, help=f"With --set, {what}. Repeat it for several.", rich_help_panel=_RECORD_PANEL
+    )
+
+
+def _no(kind: str) -> object:
+    return typer.Option(f"--no-{kind}", help=f"With --set, none of --{kind}.", rich_help_panel=_RECORD_PANEL)
+
+
 def lock(
     packages: Annotated[
         list[str] | None,
@@ -111,6 +144,29 @@ def lock(
             help="Show the versions --update would change, without changing them, and fail then. Not with --update.",
         ),
     ] = False,
+    set_: Annotated[
+        str | None,
+        typer.Option(
+            "--set",
+            metavar="NAME",
+            help="Record what the binary package NAME of ours requires and provides, or the dynamic BuildRequires of "
+            "the package NAME, on --arch, as the failures of --locked show.",
+            rich_help_panel=_RECORD_PANEL,
+        ),
+    ] = None,
+    arch: Arch = None,
+    requires: Annotated[
+        list[str] | None, _recorded("requires", "PACKAGE", "a package the requirements resolve to")
+    ] = None,
+    no_requires: Annotated[bool, _no("requires")] = False,
+    provides: Annotated[
+        list[str] | None, _recorded("provides", "CAPABILITY", "a capability that other packages require")
+    ] = None,
+    no_provides: Annotated[bool, _no("provides")] = False,
+    buildrequires: Annotated[
+        list[str] | None, _recorded("buildrequires", "CAPABILITY", "a dynamic BuildRequires")
+    ] = None,
+    no_buildrequires: Annotated[bool, _no("buildrequires")] = False,
 ) -> None:
     """Summarize the locks, update their upstream packages with --update, or check for newer ones with --outdated.
 
@@ -119,7 +175,24 @@ def lock(
     SHA-256, even in the same version, like a package published again. Without it, the pins stay whatever the
     repositories have now: a build fails rather than use other packages. --outdated, for CI, fails when --update would
     change versions, not when it would only pin new contents of the same versions.
+
+    --set records in xcraft.builds the dependencies that the builds found on an architecture, which CI shows with the
+    commands to run when the lock of the builds does not have them. The other architectures keep theirs, even those
+    they take from the first one, so the commands of all the architectures give the same lock in any order.
     """
+    if set_:
+        if packages or update or outdated:
+            msg = (
+                "--set records the dependencies of one package. Remove the package arguments, --update and --outdated."
+            )
+            raise typer.BadParameter(msg)
+        values = {
+            "requires": _values("requires", requires, none=no_requires),
+            "provides": _values("provides", provides, none=no_provides),
+            "buildrequires": _values("buildrequires", buildrequires, none=no_buildrequires),
+        }
+        _set(set_, arch, values)
+        return
     if packages and not (update or outdated):
         msg = "specify --update or --outdated when passing package names"
         raise typer.BadParameter(msg)

@@ -24,6 +24,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 |---|---|
 | `xcraft lock` | Show the lock of upstream packages, the same for all the architectures, and the lock of the builds |
 | `xcraft lock --outdated [<pkg>...]` | Show what `--update` would change, without changing it, and fail then, for CI |
+| `xcraft lock --arch <arch> --set <name> [--requires p...] [--provides c...] [--buildrequires c...]` | Record the dependencies a build of `<name>` found on `<arch>`, which `--locked` shows with these commands; `--no-requires`, `--no-provides` and `--no-buildrequires` for none (see [Dependencies](dependencies.md)) |
 | `xcraft lock --update [<pkg>...]` | Update locked packages, all or some (binary or source names), to the latest version all the architectures have, with its source package published, looked for natively, on any machine |
 | `xcraft graph <pkg> [--dependents] [--upstream] [--flat]` | Show the packages a package is built against as a tree, or the packages built against it; `--upstream` adds the upstream binary packages; `--flat` only lists them, ours in build order |
 | `xcraft reuse <pkg>... [--built-against <pkg>]` | Reuse the builds of the main branch despite changes, but to the packages' own directories, or despite updates of the `--built-against` packages only, upstream ones or ours they are built against (see [Reusing builds](builds.md#reusing-builds)) |
@@ -42,7 +43,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft build <pkg> --dry-run` (`-n`) | Show what would be built, and how long it took last time |
 | `xcraft build [<pkg>...] --fetch=needed\|none` | Only fetch from the remote storage the builds the packages to build need, like CI, which then only builds what the storage misses; or fetch nothing, and build what is not cached locally |
 | `xcraft build <pkg> -v` | Show the build log while building |
-| `xcraft build <pkg> --locked` | Fail the builds that would change the lock: new upstream packages, or what a build found, for CI |
+| `xcraft build <pkg> --locked` | Fail the builds that would change the lock of upstream packages, and at the end, the command when the builds found dependencies that the lock of the builds does not have, with the commands recording them, for CI |
 | `xcraft build --ids [--locked]` | Only update the build IDs in `xcraft.builds`, without building, or check them |
 | `xcraft build [<pkg>...] --maintenance <branch>` | Number the builds against the branch, the main one, a maintenance one or a preview, like the target of a pull request, in CI, rather than by where the current branch forks; `$XCRAFT_MAINTENANCE` too; like `--dev` and `--final`, an option of all the commands handling builds |
 | `xcraft build [<pkg>...] --dev NAME` / `--final` | Development builds with another name than `dev`, or `$XCRAFT_DEV`; or final builds, without development suffixes (see [Development builds](builds.md#development-builds)) |

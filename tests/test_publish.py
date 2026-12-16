@@ -231,6 +231,31 @@ def should_publish_only_what_the_storage_has_with_fetch_only(root: Path) -> None
     assert "trivial built" not in output
 
 
+def should_publish_nothing_when_the_builds_find_dependencies_with_locked(root: Path) -> None:
+    (root / "xcraft.toml").write_text(REMOTE)
+    # trivial declares bash, which the published repositories keep, and with-deps, which nothing is built against, has
+    # a script of bash: what rpm generated for it requires bash too
+    spec = root / "base/trivial/trivial.spec"
+    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nRequires: bash"))
+    spec = root / "base/with-deps/with-deps.spec"
+    plain = spec.read_text()
+    spec.write_text(
+        plain.replace('echo "with-deps" > with-deps.txt', 'printf "#!/bin/bash\\necho\\n" > with-deps.txt').replace(
+            "cp %{name}-%{version}/with-deps.txt", "install -m 755 %{name}-%{version}/with-deps.txt"
+        )
+    )
+    assert xcraft("build", "--ids")[0] == 0
+    code, output = xcraft("publish", "repos", "--to", "main")
+    assert code == 0, output
+    # without the script: what its build finds changes, but neither the upstream packages published nor the build IDs
+    spec.write_text(plain)
+    assert xcraft("build", "--ids")[0] == 0
+    code, output = xcraft("publish", "repos", "--to", "main", "--locked")
+    assert code == 1, output
+    assert "  - with-deps no longer requires bash" in output
+    assert "published" not in output
+
+
 def should_publish_releases_with_the_builds_of_main_signed_again_by_the_release_key(root: Path) -> None:
     # any remote of xcraft.toml, by its name, like a bucket of the releases of a major version
     garage("bucket", "create", bucket := f"xcraft-release-{secrets.token_hex(4)}")

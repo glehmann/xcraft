@@ -114,6 +114,18 @@ class Recorded(BaseModel):
             self.arches.setdefault(arch, {})[name] = values
         self.arches = {a: entries for a, entries in self.arches.items() if entries}
 
+    def set_on(self, arch: str, first: str, arches: list[str], name: str, values: list[str]) -> None:
+        """Set the `values` of `name` found on `arch`, keeping those of the other `arches`, even those they took from
+        the shared entries, of `first`, the first architecture of the project: the jobs of CI tell each the values they
+        found, when they differ, so those set in any order give the same entries.
+        """
+        found = {a: self.of(a).get(name, []) for a in arches} | {arch: sorted(values)}
+        self.shared.pop(name, None)
+        for entries in self.arches.values():
+            entries.pop(name, None)
+        for a in sorted(found, key=lambda a: a != first):  # the shared entry first
+            self.record(a, first, name, found[a])
+
     def record_none(self, arch: str) -> None:
         """Record that nothing is found on `arch` rather than the shared entries: nothing builds there."""
         self.arches[arch] = {name: [] for name in self.shared}

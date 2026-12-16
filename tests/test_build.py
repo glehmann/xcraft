@@ -262,7 +262,6 @@ def should_not_cache_a_build_when_its_spec_changed_since_the_builds_started(
     assert not list(root.glob(".xcraft/cache/builds/*/*/trivial"))
 
 
-HOST_ENTRIES = "" if ARCH == "x86_64_v2" else f"{ARCH}."
 """The prefix of the entries of the lock the builds on the host record, not shared but on the first architecture."""
 UP_TO_DATE = "locked versions are up to date\nhint: pin new contents of the same versions with xcraft lock --update"
 LOCK_HEADER = "source locked latest binaries"
@@ -1251,8 +1250,16 @@ def should_record_requirements_as_soon_as_they_resolve(root: Path, caplog: pytes
     buildid.update(Project.find())  # the build IDs of the changed spec, --locked checks before building
     code, output = xcraft("build", "trivial", "--locked")
     assert code == 1
-    # those of the architecture of the host, which are shared once found on the first one
-    assert f'+trivial.{HOST_ENTRIES}buildrequires = ["zlib-ng-compat-devel"]' in output
+    # those of the architecture of the host only, with the command recording them
+    assert f"✗ trivial: its dependencies on {ARCH} differ from the lock of the builds:" in output
+    assert "  - trivial now has the dynamic BuildRequires zlib-ng-compat-devel" in output
+    command = f"xcraft lock --arch {ARCH} --set trivial --buildrequires zlib-ng-compat-devel"
+    error = "error: the dependencies of 1 package differ from the lock of the builds, which --locked forbids: trivial"
+    # the commands after the error
+    assert output.index(error) < output.index("hint: record them with:") < output.index(f"  {command}"), output
+    assert load_builds(Project.find()).buildrequires.of(ARCH) == {}  # not written
+    assert xcraft(*command.split()[1:]) == (0, "")
+    assert load_builds(Project.find()).buildrequires.of(ARCH) == {"trivial": ["zlib-ng-compat-devel"]}
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
         code, output = xcraft("build", "trivial")
     assert code == 0, output

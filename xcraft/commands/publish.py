@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 import typer
 
+from xcraft.buildenv import buildlock
 from xcraft.buildenv.resolution import ISO_ARCHES
 from xcraft.builds.cache import cache_keys, cached_build, is_dev_build
 from xcraft.builds.scheduler import update_build_ids
@@ -180,7 +181,7 @@ def _republished(
     return True
 
 
-def _publish(  # noqa: C901, PLR0912
+def _publish(  # noqa: C901, PLR0912, PLR0915
     only: str | None,
     *,
     locked: bool,
@@ -247,6 +248,7 @@ def _publish(  # noqa: C901, PLR0912
             keep=dev is not None,
             build_missing=not fetch_only,
         )
+        _check_locked()
         # copied in the storage rather than uploaded, by their keys, once the snapshot is made
         isos, repository, iso_keys = pushed_snapshot_isos(
             with_isos, dest, checkout, storage, stored, signer=signer, dev=dev, fetch_only=fetch_only
@@ -280,6 +282,14 @@ def _publish(  # noqa: C901, PLR0912
                     name,
                 )
             uploader.expire()
+
+
+def _check_locked() -> None:
+    """Fail, with --locked, on the dependencies the builds found that the lock of the builds does not have, before
+    anything is published.
+    """
+    if buildlock.report_deferred():
+        raise typer.Exit(1)
 
 
 @app.callback(invoke_without_command=True)

@@ -21,7 +21,7 @@ from typer import _completion_shared
 from typer.core import TyperCommand, TyperGroup, TyperOption
 
 from xcraft import process, timings
-from xcraft.buildenv import pinned, resolution
+from xcraft.buildenv import buildlock, pinned, resolution
 from xcraft.commands import (
     boot,
     build,
@@ -242,7 +242,18 @@ def options(
     resolution.forget()
     pinned.forget()
     ctx.call_on_close(_stop_agents)
+    ctx.call_on_close(_check_locked)
     _warn_of_another_xcraft()
+
+
+def _check_locked() -> None:
+    """Show the dependencies that the builds found and the lock of the builds does not have, with --locked, and fail
+    the command, unless it fails already: main() shows its error too.
+    """
+    if buildlock.report_deferred():
+        failure = sys.exc_info()[1]
+        if failure is None or getattr(failure, "exit_code", getattr(failure, "code", 1)) == 0:
+            raise typer.Exit(1)
 
 
 def _reflowed(doc: str | None) -> str | None:
