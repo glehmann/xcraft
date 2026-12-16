@@ -166,7 +166,7 @@ def _resolve_locks(*, left: bool) -> None:
     if resolve_conflicts(project) and (path := lock_path(project).name) in unmerged:
         branches.git(project, "add", "--", path)
     if not left and _CONFLICT_RE.search(project.read(builds_path(project)) or ""):
-        hint("the builds give the build IDs of the conflicts of xcraft.builds again: ", "xcraft build --ids")
+        hint("use ", "xcraft build --ids", " to resolve the conflicts in xcraft.builds")
 
 
 def merge_spec(
