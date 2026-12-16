@@ -293,14 +293,16 @@ def _warn_waiting(project: Project, names: list[str], keys: dict[str, str], dev:
         binaries = sorted(b for b in waits if owners[b] == name)
         of = name if binaries == [name] else f"{', '.join(binaries)}, built by {name}"
         needed = sorted({p for b in binaries for c in waits[b] for p in by_capability.get(c, ())})
+        outdated = "xcraft.builds may be out of date"
         if lacking := [n for n in needed if n in unbuilt]:
             why = f"missing build{'s' if len(lacking) > 1 else ''} of {', '.join(lacking)}"
         elif not needed:  # what provided it gone since
             why = f"no known provider of {', '.join(sorted({c for b in binaries for c in waits[b]}))}"
         else:  # there since
             many = len(needed) > 1
-            why = f"the build{'s' if many else ''} of {', '.join(needed)} {'were' if many else 'was'} missing"
-        warn(f"couldn't check the dependencies of {of}: {why}\n         xcraft.builds may be out of date")
+            why = f"the build{'s' if many else ''} of {', '.join(needed)} {'were' if many else 'was'} missing when"
+            outdated = "they were recorded, so xcraft.builds may be out of date"
+        warn(f"couldn't check the dependencies of {of}: {why}\n         {outdated}")
     fetched = sorted(n for n in unbuilt if not is_dev_build(keys[n])) if project.config.remote else []
     built = [*sorted(unbuilt - set(fetched)), *waiting]
     arch = _arch_option(project)
@@ -351,7 +353,7 @@ def warn_unchecked(project: Project, dev: str | None) -> None:
 
 def _hint_unbuilt(project: Project, builds: dict[str, Path], dev: str | None) -> None:
     """Hint at the packages whose directories the branch changed, new ones too, without `builds` there: only their
-    builds find their dependencies. Those whose build IDs changed for others only are counted, as left to CI.
+    builds find their dependencies. Those whose build IDs changed for others only are left to CI, unnamed.
     """
     if not (base := buildid.base(project)) or not (fork := branches.fork_point(project)):
         return
@@ -365,19 +367,11 @@ def _hint_unbuilt(project: Project, builds: dict[str, Path], dev: str | None) ->
     if not (changed := [n for n in unbuilt if n not in base.ids or buildid.directory_changed(project, n, fork.commit)]):
         return
     command = f"xcraft build{_options(project, dev)} {' '.join(changed)}"
-    if len(changed) == 1:
-        hint(f"{changed[0]} hasn't been built since it changed.")
-        messages.print(Text.assemble("      Check its generated dependencies with ", (command, COMMAND)))
-    else:
-        hint(f"{len(changed)} changed packages haven't been built: {', '.join(changed)}.")
-        messages.print(Text.assemble("      Check their generated dependencies with ", (command, COMMAND)))
-    if others := len(unbuilt) - len(changed):
-        them = (
-            f"{others} other packages with new build IDs haven't"
-            if others > 1
-            else "1 other package with a new build ID hasn't"
-        )
-        messages.print(f"      {them} been built either.")
+    hint(
+        f"the dependencies of {', '.join(changed)} in xcraft.builds may be out of date: use ",
+        command,
+        " to update them",
+    )
 
 
 def _record_cached(project: Project, dev: str | None, hashes: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:

@@ -256,8 +256,8 @@ says to build them again.
 still holds, as `record_rpm_deps()` would record it, and warns when they differ: the lock is then out of date for
 certain, like after restoring an older one. It warns the same as `xcraft build` about the builds waiting, without
 resolving them again. It hints at the packages whose directories the branch changed, new ones too, without builds
-there, whose dependencies only their builds find, and counts the others whose build IDs changed without builds, left
-to CI.
+there, whose dependencies only their builds find. It leaves the others whose build IDs changed without builds to CI,
+unnamed.
 
 ## Checking a key
 

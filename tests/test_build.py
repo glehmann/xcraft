@@ -1238,8 +1238,8 @@ def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: p
     code, output = xcraft("build", "--ids")
     assert code == 0, output
     assert (
-        "warning: couldn't check the dependencies of trivial: the build of xtool was missing\n"
-        "         xcraft.builds may be out of date\n"
+        "warning: couldn't check the dependencies of trivial: the build of xtool was missing when\n"
+        "         they were recorded, so xcraft.builds may be out of date\n"
         "hint: check them again with xcraft build trivial\n"
     ) in output
     # trivial, cached, resolved again: what the hint says
@@ -1276,17 +1276,16 @@ def should_name_the_changed_packages_without_builds_before_a_push(root: Path) ->
     )
     code, output = xcraft("build", "--ids")
     assert code == 0, output
-    # with-deps, built against trivial, is only counted, as left to CI
-    assert (
-        "hint: trivial hasn't been built since it changed.\n"
-        "      Check its generated dependencies with xcraft build trivial\n"
-        "      1 other package with a new build ID hasn't been built either.\n"
-    ) in output
+    # with-deps, built against trivial, left to CI, unnamed
+    assert output.endswith(
+        "hint: the dependencies of trivial in xcraft.builds may be out of date: "
+        "use xcraft build trivial to update them\n"
+    ), output
     code, output = xcraft("build", "--ids", "--arch", other)
     assert code == 0, output
     assert (
-        "hint: 2 changed packages haven't been built: elsewhere, trivial.\n"
-        f"      Check their generated dependencies with xcraft build --arch {other} elsewhere trivial\n"
+        "hint: the dependencies of elsewhere, trivial in xcraft.builds may be out of date: "
+        f"use xcraft build --arch {other} elsewhere trivial to update them\n"
     ) in output
     # trivial built: with-deps left to CI, nothing to say
     assert xcraft("build", "trivial")[0] == 0
