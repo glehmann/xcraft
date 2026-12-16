@@ -108,7 +108,10 @@ def start(
         bool, typer.Option("--headless", help="Disable the display window. Use xcraft vm for console access.")
     ] = False,
     background: Annotated[
-        bool, typer.Option("--background", help="Launch without a window and return when ready.")
+        bool,
+        typer.Option(
+            "--background", help="Return once QEMU runs, rather than when it exits. --headless drops the window."
+        ),
     ] = False,
     arch: Arch = None,
     vm_dir: VmDir = None,
@@ -131,7 +134,7 @@ def start(
     )
     if ssh_port is None:
         ssh_port = session.ssh_port if not session.ssh_port or vm.port_free(session.ssh_port) else vm.free_port()
-    cmd = vm.qemu_command(root, launch, disk=session.disk, iso=None, ssh_port=ssh_port, headless=headless or background)
+    cmd = vm.qemu_command(root, launch, disk=session.disk, iso=None, ssh_port=ssh_port, headless=headless)
     session = session.model_copy(update={"iso": None, "ssh_port": ssh_port, "command": cmd, "launch": launch})
     proc, _ = vm.launch(root, session)
     show(root, session)

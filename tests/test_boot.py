@@ -567,8 +567,9 @@ def should_control_a_background_vm_and_collect_its_logs(unprepared_root: Path, t
     iso = tmp_path / "installer.iso"
     iso.write_bytes(bytes(2048))
     boot = [
-        sys.executable, "-m", "xcraft", "boot", "--iso", str(iso), "--bios", "--background", "--accel", "tcg",
-        "--memory", "512", "--cpus", "1", "--ssh-port", "0", "--disk", str(echo_disk), "--vm-dir", str(directory),
+        sys.executable, "-m", "xcraft", "boot", "--iso", str(iso), "--bios", "--background", "--headless",
+        "--accel", "tcg", "--memory", "512", "--cpus", "1", "--ssh-port", "0", "--disk", str(echo_disk),
+        "--vm-dir", str(directory),
     ]  # fmt: skip
     started = subprocess.run(boot, capture_output=True, text=True, check=False, timeout=20)
     assert started.returncode == 0, started.stdout + started.stderr
@@ -578,7 +579,7 @@ def should_control_a_background_vm_and_collect_its_logs(unprepared_root: Path, t
 
     # started again from its disk, the echo one, without the ISO
     stop_vm(directory)
-    start = [sys.executable, "-m", "xcraft", "vm", "--vm-dir", str(directory), "start", "--background"]
+    start = [sys.executable, "-m", "xcraft", "vm", "--vm-dir", str(directory), "start", "--background", "--headless"]
     started = subprocess.run(start, capture_output=True, text=True, check=False, timeout=20)
     assert started.returncode == 0, started.stdout + started.stderr
     try:
@@ -590,6 +591,7 @@ def should_control_a_background_vm_and_collect_its_logs(unprepared_root: Path, t
             timeout=20,
         )
         assert json.loads(status.stdout)["status"] == "running"
+        assert "-display none" in " ".join(json.loads(status.stdout)["command"])  # --background keeps it otherwise
         # for people: whether it runs, what it boots and how to log in, without the command of QEMU
         result, output = control("status")
         assert result == 0, output
@@ -667,8 +669,9 @@ def should_destroy_the_vm_but_keep_a_given_disk(unprepared_root: Path, tmp_path:
     iso = tmp_path / "installer.iso"
     iso.write_bytes(bytes(2048))
     boot = [
-        sys.executable, "-m", "xcraft", "boot", "--iso", str(iso), "--bios", "--background", "--accel", "tcg",
-        "--memory", "512", "--cpus", "1", "--ssh-port", "0", "--disk", str(echo_disk), "--vm-dir", str(directory),
+        sys.executable, "-m", "xcraft", "boot", "--iso", str(iso), "--bios", "--background", "--headless",
+        "--accel", "tcg", "--memory", "512", "--cpus", "1", "--ssh-port", "0", "--disk", str(echo_disk),
+        "--vm-dir", str(directory),
     ]  # fmt: skip
     started = subprocess.run(boot, capture_output=True, text=True, check=False, timeout=20)
     assert started.returncode == 0, started.stdout + started.stderr

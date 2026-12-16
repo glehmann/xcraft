@@ -267,7 +267,12 @@ def boot(
         ),
     ] = False,
     background: Annotated[
-        bool, typer.Option("--background", help="Launch without a window and return when ready.", rich_help_panel=_VM)
+        bool,
+        typer.Option(
+            "--background",
+            help="Return once QEMU runs, rather than when it exits. --headless drops the window.",
+            rich_help_panel=_VM,
+        ),
     ] = False,
     vm_dir: Annotated[
         Path | None, typer.Option(help="Session directory. .xcraft/vm/<arch> by default.", rich_help_panel=_VM)
@@ -425,7 +430,7 @@ def boot(
             disk=disk,
             iso=image,
             ssh_port=ssh_port,
-            headless=headless or background,
+            headless=headless,
             events=not background,
             answer=vm.answer_response(vm_dir, answers) if answers else None,
         )
