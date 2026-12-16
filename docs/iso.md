@@ -199,7 +199,7 @@ instead, like after it changed, on the terminal or to sshpass: `sshpass -p PASSW
 `wait` waits until ssh reaches the VM, then until systemd finished the boot, and shows its state, its time and the
 failed units. It exits with 0 when the state is `running`, and 1 otherwise, like `degraded` when a unit failed. Each
 wait records the ID of the boot in the session. After a reboot, `--reboot` skips that boot, which ssh may still reach
-while it goes down. It fails once the serial console shows a panic of Linux or Xen, which the next wait no longer
+while it goes down, and fails when it keeps running without going down for a minute. It fails once the serial console shows a panic of Linux or Xen, which the next wait no longer
 reports. It logs in like `ssh-copy-id`, and saves a diagnostics bundle on a panic or a timeout, like `console`.
 
 `console` renders the current 80-by-24 serial screen and waits for output stability. A wait timeout prints the screen,

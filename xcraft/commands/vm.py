@@ -274,6 +274,9 @@ WAIT_INTERVAL = 2.0
 _SAME_BOOT = 3
 """The exit code of the script of xcraft vm wait in the VM when it still runs the boot to skip."""
 
+REBOOT_GRACE = 60.0
+"""The seconds xcraft vm wait --reboot waits for the boot to skip to start going down, before failing."""
+
 
 class _Waited(BaseModel):
     """What the last xcraft vm wait saw: the QEMU of the session, the boot of its guest, and the end of its serial
@@ -293,13 +296,41 @@ def _panicked(log: Path, start: int) -> bool:
     return False
 
 
+def _check_panic(root: Path, session: vm.Session, waited: _Waited | None) -> None:
+    """Raise when the serial console of the VM of `root` shows a panic after the one `waited` looked at, recording its
+    end then: the next wait no longer reports it, like for the next boot.
+    """
+    log = root / "serial.log"
+    if not _panicked(log, waited.serial if waited else 0):
+        return
+    serial = log.stat().st_size
+    boot = waited.boot if waited else ""
+    (root / "wait.json").write_text(_Waited(pid=session.pid, boot=boot, serial=serial).model_dump_json() + "\n")
+    output = root / f"panic-{time.time_ns()}"
+    vm.collect(root, output)
+    msg = f"the VM panicked, as its serial console shows; diagnostics: {output}"
+    raise RuntimeError(msg)
+
+
+def _show_boot(values: dict[str, list[str]]) -> None:
+    """Show the boot that xcraft vm wait saw finish, with the state of systemd, its time and the failed units."""
+    display.console.print(
+        Text.assemble(("boot ", "dim"), values["boot"][0], ("  state ", "dim"), (values["state"][0], "bold"))
+    )
+    for line in values["time"]:
+        display.console.print(Text(line, "dim"))
+    for unit in values["failed"]:
+        display.console.print(Text(f"failed: {unit}", "red"))
+
+
 def _boot_script(previous: str | None, timeout: int) -> str:
-    """Return the script printing the ID of the boot of the VM, then, unless it is `previous`, the state of systemd
-    once the boot finished, waiting for it at most `timeout` seconds, its time, and the failed units.
+    """Return the script printing the ID of the boot of the VM, then the state of systemd: at once for the boot
+    `previous`, or else once the boot finished, waiting for it at most `timeout` seconds, with its time and the failed
+    units.
     """
     return f"""id=$(cat /proc/sys/kernel/random/boot_id)
 echo "boot=$id"
-[ "$id" = {shlex.quote(previous or "")} ] && exit {_SAME_BOOT}
+[ "$id" = {shlex.quote(previous or "")} ] && echo "state=$(systemctl is-system-running)" && exit {_SAME_BOOT}
 echo "state=$(timeout {timeout} systemctl is-system-running --wait)"
 systemd-analyze time 2>/dev/null | head -n 1 | sed 's/^/time=/'
 systemctl --failed --no-legend --plain | cut -d ' ' -f 1 | sed 's/^/failed=/'
@@ -325,9 +356,10 @@ def wait(
     and the failed units, and exit with 0 when the state is running, 1 otherwise, like degraded when a unit failed.
 
     It logs in as root like xcraft vm ssh-copy-id: with the password of the answer file, or else the keys of ssh. Each
-    wait records the ID of the boot in the session, for the next one with --reboot. It fails once the serial console
-    shows a panic of Linux or Xen, which the next wait no longer reports. On a panic, or a timeout, it collects the
-    diagnostics, like the serial console, as xcraft vm console does.
+    wait records the ID of the boot in the session, for the next one with --reboot, which fails when that boot keeps
+    running without going down for a minute. It fails once the serial console shows a panic of Linux or Xen, which the
+    next wait no longer reports. On a panic, or a timeout, it collects the diagnostics, like the serial console, as
+    xcraft vm console does.
     """
     root, session = _session(arch, vm_dir)
     deadline = time.monotonic() + timeout
@@ -337,21 +369,13 @@ def wait(
         waited = waited.model_copy(update={"serial": 0})
     previous = waited.boot if reboot and waited else None
     log = root / "serial.log"
-    start = waited.serial if waited else 0
+    unchanged = None  # since when the boot to skip runs without going down
     password = vm.root_password(root)
     auth = ["-o", "IdentitiesOnly=yes"] if password else ["-o", "BatchMode=yes"]
     options = ["-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", *auth]
     with _askpass(password) if password else contextlib.nullcontext(None) as env:
         while (remaining := int(deadline - time.monotonic())) > 0:
-            if _panicked(log, start):
-                # reported once: the next wait looks at the serial console after it, like of the next boot
-                serial = log.stat().st_size
-                boot = waited.boot if waited else ""
-                seen.write_text(_Waited(pid=session.pid, boot=boot, serial=serial).model_dump_json() + "\n")
-                output = root / f"panic-{time.time_ns()}"
-                vm.collect(root, output)
-                msg = f"the VM panicked, as its serial console shows; diagnostics: {output}"
-                raise RuntimeError(msg)
+            _check_panic(root, session, waited)
             args = [*vm.ssh_options(vm.ssh_port(root)), *options, vm.SSH_DESTINATION, _boot_script(previous, remaining)]
             result, errors = _ssh(args, capture=True, env=env)
             if _REFUSED in errors:
@@ -360,18 +384,22 @@ def wait(
                 raise RuntimeError(msg)
             lines = [line.partition("=") for line in result.stdout.splitlines()]
             values = {key: [value for k, _, value in lines if k == key] for key in ("boot", "state", "time", "failed")}
-            if result.returncode in {SSH_FAILED, _SAME_BOOT} or not any(values["state"]) or _panicked(log, start):
+            if result.returncode == _SAME_BOOT and values["state"] != ["stopping"]:
+                unchanged = unchanged or time.monotonic()
+                if time.monotonic() - unchanged >= REBOOT_GRACE:
+                    msg = f"the VM did not reboot: it still runs the boot {previous}, {' '.join(values['state'])}"
+                    display.hint("without a reboot to wait for, run ", "xcraft vm wait", " without --reboot")
+                    raise RuntimeError(msg)
+            elif result.returncode == _SAME_BOOT:
+                unchanged = None
+            if result.returncode in {SSH_FAILED, _SAME_BOOT} or not any(values["state"]):
                 time.sleep(WAIT_INTERVAL)
                 continue
-            boot, state = values["boot"][0], values["state"][0]
+            _check_panic(root, session, waited)  # like Xen rebooting the host after its panic
             serial = log.stat().st_size if log.is_file() else 0
-            seen.write_text(_Waited(pid=session.pid, boot=boot, serial=serial).model_dump_json() + "\n")
-            display.console.print(Text.assemble(("boot ", "dim"), boot, ("  state ", "dim"), (state, "bold")))
-            for line in values["time"]:
-                display.console.print(Text(line, "dim"))
-            for unit in values["failed"]:
-                display.console.print(Text(f"failed: {unit}", "red"))
-            raise typer.Exit(0 if state == "running" else 1)
+            seen.write_text(_Waited(pid=session.pid, boot=values["boot"][0], serial=serial).model_dump_json() + "\n")
+            _show_boot(values)
+            raise typer.Exit(0 if values["state"] == ["running"] else 1)
     output = root / f"timeout-{time.time_ns()}"
     vm.collect(root, output)
     msg = f"the VM did not finish booting in {timeout:g}s; diagnostics: {output}"

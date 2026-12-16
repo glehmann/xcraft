@@ -297,6 +297,16 @@ def should_wait_for_the_end_of_a_new_boot(
     assert list(session.glob("panic-*/serial.log"))
     code, output = xcraft("vm", "--arch", "x86_64_v2", "wait")
     assert (code, output.split()[:4]) == (0, ["boot", "second", "state", "running"]), output
+    # --reboot fails when the boot to skip keeps running, rather than wait for a reboot not coming, but not while it
+    # goes down
+    monkeypatch.setattr(commands_vm, "REBOOT_GRACE", 0)
+    boots += [Boot(id="second", state="running")]
+    code, output = xcraft("vm", "--arch", "x86_64_v2", "wait", "--reboot")
+    assert code == 1, output
+    assert "the VM did not reboot: it still runs the boot second, running" in " ".join(output.split())
+    boots += [Boot(id="second", state="stopping"), Boot(id="third", state="running")]
+    code, output = xcraft("vm", "--arch", "x86_64_v2", "wait", "--reboot")
+    assert (code, output.split()[:4]) == (0, ["boot", "third", "state", "running"]), output
     monkeypatch.setattr(commands_vm, "WAIT_INTERVAL", 0.2)
     boots += [None] * 100
     code, output = xcraft("vm", "--arch", "x86_64_v2", "wait", "--timeout", "1")
