@@ -375,10 +375,35 @@ def status(
 
 
 @app.command()
-def stop(arch: Arch = None, vm_dir: VmDir = None) -> None:
-    """Stop QEMU immediately, retaining its disk, firmware variables, and logs."""
+def stop(
+    graceful: Annotated[
+        bool,
+        typer.Option(
+            "--graceful",
+            help="Press the ACPI power button, for the guest to shut down cleanly, and wait for QEMU to exit then, "
+            "rather than stop it at once.",
+        ),
+    ] = False,
+    timeout: Annotated[float, typer.Option(min=1, help="Maximum wait in seconds of --graceful.")] = 300,
+    arch: Arch = None,
+    vm_dir: VmDir = None,
+) -> None:
+    """Stop QEMU immediately, or once the guest shut down with --graceful, retaining its disk, firmware variables, and
+    logs.
+    """
     root, _ = _session(arch, vm_dir)
-    _stopped(root)
+    if not graceful:
+        _stopped(root)
+    elif vm.running(root):
+        with vm.Monitor(root) as monitor:
+            monitor.execute("system_powerdown")
+        deadline = time.monotonic() + timeout
+        while vm.running(root):
+            if time.monotonic() >= deadline:
+                display.hint("stop it at once with ", "xcraft vm stop")
+                msg = f"the guest did not shut down in {timeout:g}s after the ACPI power button"
+                raise RuntimeError(msg)
+            time.sleep(1)
     typer.echo("stopped")
 
 

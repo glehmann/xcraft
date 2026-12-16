@@ -181,7 +181,7 @@ xcraft vm key ctrl alt f2              # physical QEMU key-code chord
 xcraft vm text --physical --enter 'tail -60 /tmp/install-log'
 xcraft vm screenshot /tmp/installer.png
 xcraft vm logs /tmp/installer-diagnostics
-xcraft vm stop
+xcraft vm stop                         # at once; --graceful presses the ACPI power button, and waits
 xcraft vm start --background           # the installed disk, without the ISO
 xcraft vm wait                         # until the boot finished; --reboot after a reboot
 xcraft vm ssh-copy-id                  # your SSH key for root, asking its password once

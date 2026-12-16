@@ -596,6 +596,12 @@ def should_control_a_background_vm_and_collect_its_logs(unprepared_root: Path, t
         result, output = control("console", "--wait", "Keys_A+1", "--timeout", "5")
         assert result == 0, output
         assert control("key", "ctrl", "alt", "f2")[0] == 0
+        # a guest without ACPI ignores the power button: kept running, to stop at once
+        result, output = control("stop", "--graceful", "--timeout", "1")
+        assert result == 1, output
+        assert "the guest did not shut down in 1s" in output
+        assert "xcraft vm stop" in output
+        assert control("status")[1].splitlines()[0].split() == ["state", "running"]
         for again in (boot, start):
             failed = subprocess.run(again, capture_output=True, text=True, check=False, timeout=20)
             assert failed.returncode != 0
