@@ -1231,26 +1231,15 @@ def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: p
     assert recorded.stat().st_mtime_ns == resolved
     assert "couldn't check" not in output  # trivial, not built nor fetched by this run
     # xtool built alone, which resolves trivial again: what it kept before put back, as after fetching xtool, which
-    # resolves nothing, trivial is to check again
+    # resolves nothing: resolved again by xcraft build --ids, rather than to check, even with --locked
     waiting = recorded.read_text()
     assert xcraft("build", "xtool")[0] == 0
     recorded.write_text(waiting)
-    code, output = xcraft("build", "--ids")
+    code, output = xcraft("build", "--ids", "--locked")
     assert code == 0, output
-    assert (
-        "warning: couldn't check the dependencies of trivial: the build of xtool was missing when\n"
-        "         they were recorded, so xcraft.builds may be out of date\n"
-        "hint: check them again with xcraft build trivial\n"
-    ) in output
-    # trivial, cached, resolved again: what the hint says
-    caplog.clear()
-    with caplog.at_level(logging.DEBUG, logger="xcraft"):
-        code, output = xcraft("build", "trivial")
-    assert code == 0, output
-    assert "1 cached" in output
-    assert "recorded once" not in caplog.text
     assert "couldn't check" not in output
-    assert recorded.stat().st_mtime_ns != resolved
+    assert "hint" not in output
+    assert recorded.read_text() != waiting
     # once checked, nothing to say
     code, output = xcraft("build", "--ids")
     assert code == 0, output

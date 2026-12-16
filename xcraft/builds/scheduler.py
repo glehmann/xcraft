@@ -330,15 +330,29 @@ def _options(project: Project, dev: str | None) -> str:
 
 def warn_unchecked(project: Project, dev: str | None) -> None:
     """Warn about the dependencies that rpm generated and the lock of the builds does not have, or cannot check, for
-    xcraft build --ids, from what the cached builds kept, without resolving them again: those differing from the lock,
-    those waiting for builds of ours, and those of the packages the branch changed, without builds there. The builds of
-    the current keys count, final or of `dev`.
+    xcraft build --ids, from what the cached builds kept: those differing from the lock, those waiting for builds of
+    ours, and those of the packages the branch changed, without builds there. The builds of the current keys count,
+    final or of `dev`. Those waiting for builds there now, like fetched ones, are resolved again first, as xcraft build
+    does.
     """
     hashes = buildkey.directories(project)
     keys = dev_keys(project, None, hashes)[0]
     dev_keyed = dev_keys(project, dev, hashes)[0] if dev else keys
     keys = {n: k if usable_build(project, n, k) else dev_keyed[n] for n, k in keys.items()}
     builds = {n: build for n, k in keys.items() if (build := usable_build(project, n, k))}
+    note_kept_waits(project, builds)
+    by_capability = providers(project.packages)
+    ready = sorted(
+        {
+            n
+            for n in builds
+            if n in project.parsed
+            for b in project.parsed[n].binaries
+            if any(by_capability.get(c, set()) & builds.keys() for c in project.waits.get(b.name, ()))
+        }
+    )
+    if ready and record_rpm_deps(project, ready, keys, quiet=True) and not project.frozen:
+        console.print(f"updated the dependencies of {', '.join(ready)} in xcraft.builds")
     if differing := differing_records(project, keys):
         many = len(differing) > 1
         warn(
@@ -346,7 +360,6 @@ def warn_unchecked(project: Project, dev: str | None) -> None:
             f"{'their cached builds' if many else 'its cached build'} on {project.arch}"
         )
         hint("update them with ", f"xcraft build{_options(project, dev)} {' '.join(differing)}")
-    note_kept_waits(project, builds)
     _warn_waiting(project, sorted(builds), keys, dev)
     _hint_unbuilt(project, builds, dev)
 

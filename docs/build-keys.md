@@ -254,10 +254,10 @@ packages waiting, which the build resolves again. When the builds they waited fo
 says to build them again.
 `xcraft build --ids`, which the hooks run before a push, compares what the cached builds kept with the lock, when it
 still holds, as `record_rpm_deps()` would record it, and warns when they differ: the lock is then out of date for
-certain, like after restoring an older one. It warns the same as `xcraft build` about the builds waiting, without
-resolving them again. It hints at the packages whose directories the branch changed, new ones too, without builds
-there, whose dependencies only their builds find. It leaves the others whose build IDs changed without builds to CI,
-unnamed.
+certain, like after restoring an older one. It first resolves again the builds waiting for builds there since, like
+fetched ones, as `xcraft build` does. It then warns the same as `xcraft build` about the builds still waiting. It hints
+at the packages whose directories the branch changed, new ones too, without builds there, whose dependencies only their
+builds find. It leaves the others whose build IDs changed without builds to CI, unnamed.
 
 ## Checking a key
 
