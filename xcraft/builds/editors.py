@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import difflib
 import itertools
 import os
 import queue
@@ -109,21 +110,20 @@ def _changed(text: str, changes: list[_Change]) -> str:
     return text
 
 
-def _edit(old: str, new: str) -> _Message:
-    """Return the edit of `old` into `new`, of their lines that differ, for the editor to keep the cursor elsewhere."""
+def _edits(old: str, new: str) -> list[JsonValue]:
+    """Return the edits of `old` into `new`, one for each block of lines that differ, for the editor to keep the cursor
+    where it is, but in those blocks. Their ranges are those of `old`, as LSP has them.
+    """
     before, after = old.splitlines(keepends=True), new.splitlines(keepends=True)
-    start = next(
-        (i for i, (a, b) in enumerate(zip(before, after, strict=False)) if a != b), min(len(before), len(after))
-    )
-    common = min(len(before), len(after)) - start
-    kept = next((i for i in range(common) if before[-1 - i] != after[-1 - i]), common)
-    end: _Message = {"line": len(before) - kept, "character": 0}
-    if not kept and old and not old.endswith("\n"):  # the last line, without a line end
-        end = {"line": len(before) - 1, "character": len(before[-1].encode("utf-16-le")) // 2}
-    return {
-        "range": {"start": {"line": start, "character": 0}, "end": end},
-        "newText": "".join(after[start : len(after) - kept]),
-    }
+    edits: list[JsonValue] = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        end: _Message = {"line": i2, "character": 0}
+        if i2 == len(before) and old and not old.endswith("\n"):  # the last line, without a line end
+            end = {"line": i2 - 1, "character": len(before[-1].encode("utf-16-le")) // 2}
+        edits.append({"range": {"start": {"line": i1, "character": 0}, "end": end}, "newText": "".join(after[j1:j2])})
+    return edits
 
 
 def _changes(path: Path, new: str, uri: str | None, opened: dict[str, _Opened]) -> list[JsonValue]:
@@ -132,10 +132,10 @@ def _changes(path: Path, new: str, uri: str | None, opened: dict[str, _Opened]) 
     """
     if uri:
         old = opened[uri]
-        return [{"textDocument": {"uri": uri, "version": old.version}, "edits": [_edit(old.text, new)]}]
+        return [{"textDocument": {"uri": uri, "version": old.version}, "edits": _edits(old.text, new)}]
     created: list[JsonValue] = [] if path.exists() else [{"kind": "create", "uri": path.as_uri()}]
     old_text = path.read_text() if path.exists() else ""
-    return [*created, {"textDocument": {"uri": path.as_uri(), "version": None}, "edits": [_edit(old_text, new)]}]
+    return [*created, {"textDocument": {"uri": path.as_uri(), "version": None}, "edits": _edits(old_text, new)}]
 
 
 def _typed_version(spec: str) -> str | None:

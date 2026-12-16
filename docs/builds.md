@@ -513,7 +513,8 @@ stdin and stdout, for the editors speaking LSP, from the directory of the projec
     `xcraft resolve`.
 
   The editor takes the files they change as an edit, which you save, or which its undo reverts, and shows the
-  messages of the command: the files on disk stay as they are. The commands are `xcraft.bump` and `xcraft.resolve`
+  messages of the command: the files on disk stay as they are. The edit replaces only the blocks of lines that change,
+  so the cursor stays where it is outside them. The commands are `xcraft.bump` and `xcraft.resolve`
   too, for the editors running the commands of a language server: they take the URI of the spec, or change the latest
   one opened or changed, and `xcraft.bump` takes the new version, like `:lsp-workspace-command xcraft.bump "2.3.1"`
   in Helix.

@@ -12,6 +12,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter
 
 from tests import commit_base, git, xcraft
+from xcraft.builds.editors import _edits
 from xcraft.builds.lint import _RUN
 
 
@@ -318,7 +319,8 @@ class _Editor:
             uri = str(change.textDocument["uri"])
             assert change.textDocument["version"] == (self.version if uri == self.uri else None), change
             text = self.texts[uri] if uri in self.texts else Path(uri.removeprefix("file://")).read_text()
-            for edit in change.edits:
+            # their ranges are those of the text before them all: from the end, for the earlier ones to stay right
+            for edit in sorted(change.edits, key=lambda e: e.range["start"]["line"] if e.range else 0, reverse=True):
                 text = _edited(text, edit)
             if uri == self.uri:
                 self.change({"text": text})
@@ -402,6 +404,22 @@ def should_serve_the_findings_and_the_changes_of_the_specs_to_the_editors(root: 
     editor.send("shutdown", None, request=True)
     editor.send("exit", None)
     assert editor.server.wait(timeout=30) == 0
+
+
+def should_edit_only_the_lines_that_change_for_the_editors() -> None:
+    old = "Release: 1\n" + "".join(f"line {i}\n" for i in range(20)) + "%changelog\n- old"
+    new = "Release: 3\n" + "".join(f"line {i}\n" for i in range(20)) + "%changelog\n- old\n- new"
+    edits = [_Edit.model_validate(e) for e in _edits(old, new)]
+    # the release and the changelog apart, the lines between them untouched
+    assert [(e.range, e.newText) for e in edits] == [
+        ({"start": {"line": 0, "character": 0}, "end": {"line": 1, "character": 0}}, "Release: 3\n"),
+        ({"start": {"line": 22, "character": 0}, "end": {"line": 22, "character": 5}}, "- old\n- new"),
+    ], edits
+    text = old
+    for edit in reversed(edits):
+        text = _edited(text, edit)
+    assert text == new
+    assert _edits(new, new) == []
 
 
 def should_tell_the_editors_why_the_specs_cannot_be_linted(root: Path) -> None:
