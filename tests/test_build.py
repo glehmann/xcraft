@@ -24,6 +24,7 @@ import pytest
 
 from tests import (
     ARCH,
+    REMOTE,
     TOML,
     TOYS,
     UPSTREAM,
@@ -1196,17 +1197,24 @@ def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: p
     assert code == 0, output
     # recorded once xtool is built, by whatever builds it, and the lock unchecked until then
     assert "the dependencies rpm generated for trivial are recorded once xtool, which it needs, is built" in caplog.text
-    assert "can't check the requirements rpm generated for trivial, without the builds of xtool" in " ".join(
-        output.split()
+    warning = (
+        "warning: couldn't check the dependencies of trivial: missing build of xtool\n"
+        "         xcraft.builds may be out of date\n"
     )
-    assert "xcraft fetch builds xtool" in output
+    # without a remote storage, nothing to fetch: xtool to build, then trivial to check
+    assert f"{warning}hint: xcraft build xtool trivial\n" in output
     assert "cannot record" not in output
     # and before a push, from what the build kept, without resolving it again
     code, output = xcraft("build", "--ids", "--locked")
     assert code == 0, output
-    assert "can't check the requirements rpm generated for trivial, without the builds of xtool" in " ".join(
-        output.split()
-    )
+    assert f"{warning}hint: xcraft build xtool trivial\n" in output
+    # with one, xtool to fetch, as it is not a development build
+    config = (root / "xcraft.toml").read_text()
+    (root / "xcraft.toml").write_text(config + REMOTE[REMOTE.index("[remote.main]") : REMOTE.index("[publish]")])
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
+    assert f"{warning}hint: xcraft fetch builds xtool\n      xcraft build trivial\n" in output
+    (root / "xcraft.toml").write_text(config)
     # not resolved again by the new builds of other packages, while xtool has no build
     (recorded,) = (root / ".xcraft/cache/builds").glob("*/*/trivial/*/rpm-deps.json")
     resolved = recorded.stat().st_mtime_ns
@@ -1217,18 +1225,39 @@ def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: p
     assert code == 0, output
     assert "recorded once xtool" in caplog.text
     assert recorded.stat().st_mtime_ns == resolved
-    assert "can't check" not in output  # trivial, not built nor fetched by this run
-    # xtool built alone, as fetched, then trivial, cached, resolved again: what the hint says
+    assert "couldn't check" not in output  # trivial, not built nor fetched by this run
+    # xtool built alone, which resolves trivial again: what it kept before put back, as after fetching xtool, which
+    # resolves nothing, trivial is to check again
+    waiting = recorded.read_text()
     assert xcraft("build", "xtool")[0] == 0
+    recorded.write_text(waiting)
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
+    assert (
+        "warning: couldn't check the dependencies of trivial: the build of xtool was missing\n"
+        "         xcraft.builds may be out of date\n"
+        "hint: check them again with xcraft build trivial\n"
+    ) in output
+    # trivial, cached, resolved again: what the hint says
     caplog.clear()
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
         code, output = xcraft("build", "trivial")
     assert code == 0, output
     assert "1 cached" in output
     assert "recorded once" not in caplog.text
-    assert "can't check" not in output
+    assert "couldn't check" not in output
     assert recorded.stat().st_mtime_ns != resolved
+    # once checked, nothing to say
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
+    assert "couldn't check" not in output
     assert load_builds(Project.find()).requires.of(ARCH).get("trivial") is None  # what it requires, declared
+    # waiting for what no package of ours provides anymore: the capability named
+    recorded.write_text(waiting)
+    shutil.rmtree(root / "base/xtool")
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
+    assert "warning: couldn't check the dependencies of trivial: no known provider of xtool-core\n" in output
 
 
 def should_name_the_changed_packages_without_builds_before_a_push(root: Path) -> None:
@@ -1330,6 +1359,10 @@ def should_record_requirements_as_soon_as_they_resolve(root: Path, caplog: pytes
     assert (
         "the dependencies rpm generated for trivial-extra are recorded once xtool, which it needs, is built"
         in caplog.text
+    )
+    # the binary package waiting, rather than trivial, recorded
+    assert (
+        "warning: couldn't check the dependencies of trivial-extra, built by trivial: missing build of xtool" in output
     )
     assert load_builds(Project.find()).requires.of(ARCH) == {"trivial": ["tcl"]}
     assert "tcl" in resolution.resolve(Project.find()).buildroots["with-deps"]

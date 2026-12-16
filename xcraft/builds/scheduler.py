@@ -55,6 +55,7 @@ from xcraft.builds.checks import (
 from xcraft.builds.devbuilds import dev_keys, keep_built
 from xcraft.builds.rpmbuild import build_container, prepare_tree, remove_tree, root_replacements, run_build
 from xcraft.display import (
+    COMMAND,
     Board,
     Transfer,
     activity,
@@ -269,10 +270,11 @@ def update_build_ids(project: Project) -> list[str]:
 
 
 def _warn_waiting(project: Project, names: list[str], keys: dict[str, str]) -> None:
-    """Warn about the packages of `names` whose requirements, which rpm generated, wait for builds of ours that are
-    missing: the lock keeps what they were before, which CI, with all the builds, finds out of date when it changed.
-    The hint names the builds missing among the packages of ours that they require, directly or not, through the
-    builds there too, for the resolution to wait for none of them after.
+    """Warn about the binary packages of the packages `names` whose requirements, which rpm generated, wait for builds
+    of ours: xcraft.builds keeps what they were before, out of date when they changed. The hint gives the commands that
+    check them: fetching the builds missing among the packages of ours they require, directly or not, through the
+    builds there too, when there is a remote storage and they are not development builds; building the others, and
+    then the packages waiting, whose records the builds there now let resolve.
     """
     owners = {b.name: n for n in names if n in project.parsed for b in project.parsed[n].binaries}
     if not (waits := {b: missing for b, missing in project.waits.items() if b in owners}):
@@ -284,15 +286,31 @@ def _warn_waiting(project: Project, names: list[str], keys: dict[str, str]) -> N
         n: {p for b in package.binaries for r in b.requires for d in dep_names(r) for p in by_capability.get(d, ())}
         for n, package in project.packages.items()
     }
-    missing = sorted(
+    unbuilt = {
         n for n in reachable(requires, [*waiting, *waited]) if n in keys and not usable_build(project, n, keys[n])
-    )
-    warn(
-        f"the lock of the builds can't check the requirements rpm generated for {', '.join(waiting)}, without the "
-        f"builds of {', '.join(waited)}: CI fails if they changed"
-    )
-    command = f"xcraft fetch builds{_arch_option(project)} {' '.join(missing or waited)}"
-    hint("fetch them with ", command, ", or build them, then build again")
+    }
+    for name in waiting:
+        binaries = sorted(b for b in waits if owners[b] == name)
+        of = name if binaries == [name] else f"{', '.join(binaries)}, built by {name}"
+        needed = sorted({p for b in binaries for c in waits[b] for p in by_capability.get(c, ())})
+        if lacking := [n for n in needed if n in unbuilt]:
+            why = f"missing build{'s' if len(lacking) > 1 else ''} of {', '.join(lacking)}"
+        elif not needed:  # what provided it gone since
+            why = f"no known provider of {', '.join(sorted({c for b in binaries for c in waits[b]}))}"
+        else:  # there since
+            many = len(needed) > 1
+            why = f"the build{'s' if many else ''} of {', '.join(needed)} {'were' if many else 'was'} missing"
+        warn(f"couldn't check the dependencies of {of}: {why}\n         xcraft.builds may be out of date")
+    fetched = sorted(n for n in unbuilt if not is_dev_build(keys[n])) if project.config.remote else []
+    built = [*sorted(unbuilt - set(fetched)), *waiting]
+    arch = _arch_option(project)
+    commands = [
+        *([f"xcraft fetch builds{arch} {' '.join(fetched)}"] if fetched else []),
+        f"xcraft build{arch} {' '.join(built)}",
+    ]
+    hint("" if unbuilt else "check them again with ", commands[0])
+    for command in commands[1:]:
+        messages.print(Text.assemble("      ", (command, COMMAND)))
 
 
 def _arch_option(project: Project) -> str:

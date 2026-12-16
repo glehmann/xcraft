@@ -247,8 +247,11 @@ record keeps, are resolved again only once one of those is built, or the record 
 before fails the same way.
 
 Until then, the lock keeps what they recorded before, which may be out of date: CI has all the builds, and fails when
-it changed. So `xcraft build` warns about the packages of its run that wait, and names the builds to fetch: those
-missing among the packages of ours they require, directly or not. Once these are there, the next build resolves them.
+it changed. So `xcraft build` warns about the binary packages of its run that wait, by package, with the builds
+missing, and gives the commands checking them: fetching the builds missing among the packages of ours they require,
+directly or not, when there is a remote storage and they are not development builds, building the others, then the
+packages waiting, which the build resolves again. When the builds they waited for are there since, like fetched, it
+says to build them again.
 `xcraft build --ids`, which the hooks run before a push, compares what the cached builds kept with the lock, when it
 still holds, as `record_rpm_deps()` would record it, and warns when they differ: the lock is then out of date for
 certain, like after restoring an older one. It warns the same as `xcraft build` about the builds waiting, without
