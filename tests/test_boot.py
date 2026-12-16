@@ -225,6 +225,64 @@ def should_log_in_by_keys_only_without_a_terminal(unprepared_root: Path, monkeyp
         assert ("sshpass -p PASSWORD xcraft vm ssh" in output) == batch
 
 
+class Boot(BaseModel):
+    """A boot of the guest that xcraft vm wait reaches, as systemd tells it."""
+
+    id: str
+    state: str
+    failed: list[str] = []
+
+
+def should_wait_for_the_end_of_a_new_boot(
+    unprepared_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The script of xcraft vm wait runs for real, but for the commands telling the boots, None when ssh can't reach it.
+    old_session(unprepared_root)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, script in {
+        "cat": 'echo "$BOOT"',
+        "timeout": 'shift; exec "$@"',
+        "systemctl": 'if [ "$1" = is-system-running ]; then echo "$STATE"; else printf "%s failed\\n" $FAILED; fi',
+        "systemd-analyze": 'echo "Startup finished in 1.5s (kernel) + 30s (userspace) = 31.5s"',
+    }.items():
+        (bin_dir / name).write_text(f"#!/bin/sh\n{script}\n")
+        (bin_dir / name).chmod(0o755)
+    boots: list[Boot | None] = []
+
+    def guest(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        if (boot := boots.pop(0)) is None:
+            return subprocess.CompletedProcess(command, commands_vm.SSH_FAILED, "", "Connection refused")
+        env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "BOOT": boot.id, "STATE": boot.state}
+        return subprocess.run(
+            ["sh", "-c", command[-1]],
+            check=False,
+            capture_output=True,
+            text=True,
+            env={**env, "FAILED": " ".join(boot.failed)},
+        )
+
+    monkeypatch.setattr(vm, "ssh_port", lambda _: 2222)
+    monkeypatch.setattr(process, "run", guest)
+    monkeypatch.setattr(commands_vm, "WAIT_INTERVAL", 0)
+    boots += [None, Boot(id="first", state="running")]
+    code, output = xcraft("vm", "--arch", "x86_64_v2", "wait")
+    assert (code, output.split()[:4]) == (0, ["boot", "first", "state", "running"]), output
+    assert "Startup finished in 1.5s" in output
+    # ssh still reaches the boot going down, then none, until the next one finishes
+    boots += [Boot(id="first", state="stopping"), None, Boot(id="second", state="degraded", failed=["xapi.service"])]
+    code, output = xcraft("vm", "--arch", "x86_64_v2", "wait", "--reboot")
+    assert (code, output.split()[:4]) == (1, ["boot", "second", "state", "degraded"]), output
+    assert "failed: xapi.service" in output
+    assert not boots
+    monkeypatch.setattr(commands_vm, "WAIT_INTERVAL", 0.2)
+    boots += [None] * 100
+    code, output = xcraft("vm", "--arch", "x86_64_v2", "wait", "--timeout", "1")
+    assert code == 1, output
+    assert "the VM did not finish booting in 1s" in output
+    assert list((unprepared_root / ".xcraft/vm/x86_64_v2").glob("timeout-*/session.json"))
+
+
 @pytest.mark.usefixtures("unprepared_root")
 def should_refuse_grub_menu_edits_when_booting_with_bios() -> None:
     code, output = xcraft("boot", "--kernel-args", "quiet", "--bios")

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import codecs
+import contextlib
 import json
 import os
+import shlex
 import shutil
 import sys
 import tempfile
@@ -21,6 +23,8 @@ from xcraft.machines import vm
 from xcraft.project import Project, ProjectNotFoundError
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from pydantic import JsonValue
 
 app = typer.Typer(name="vm", help="Inspect and control a local installer VM.", no_args_is_help=True)
@@ -220,22 +224,104 @@ def ssh_copy_id(
             raise RuntimeError(msg) from None
         process.run(command)
         return
-    with tempfile.TemporaryDirectory(prefix="xcraft-askpass-") as tmp:
-        askpass = Path(tmp) / "askpass"
-        askpass.write_text('#!/bin/sh\nprintf "%s\\n" "$XCRAFT_VM_PASSWORD"\n')
-        askpass.chmod(0o700)
-        env = {
-            **os.environ,
-            "SSH_ASKPASS": str(askpass),
-            "SSH_ASKPASS_REQUIRE": "force",
-            "XCRAFT_VM_PASSWORD": password,
-        }
+    with _askpass(password) as env:
         if process.run(command, check=False, env=env).returncode:
             msg = "the VM refused the root password of its answer file, or could not be reached"
             display.hint(
                 "if its password changed, give it with ", "sshpass -p PASSWORD xcraft vm ssh-copy-id --ask-password"
             )
             raise RuntimeError(msg)
+
+
+@contextlib.contextmanager
+def _askpass(password: str) -> Generator[dict[str, str]]:
+    """Yield the environment in which ssh gives `password` when asked for one, rather than asking on a terminal."""
+    with tempfile.TemporaryDirectory(prefix="xcraft-askpass-") as tmp:
+        askpass = Path(tmp) / "askpass"
+        askpass.write_text('#!/bin/sh\nprintf "%s\\n" "$XCRAFT_VM_PASSWORD"\n')
+        askpass.chmod(0o700)
+        yield {
+            **os.environ,
+            "SSH_ASKPASS": str(askpass),
+            "SSH_ASKPASS_REQUIRE": "force",
+            "XCRAFT_VM_PASSWORD": password,
+        }
+
+
+WAIT_INTERVAL = 2.0
+"""The seconds between two tries of xcraft vm wait to reach the VM, or to see a new boot."""
+
+_SAME_BOOT = 3
+"""The exit code of the script of xcraft vm wait in the VM when it still runs the boot to skip."""
+
+
+def _boot_script(previous: str | None, timeout: int) -> str:
+    """Return the script printing the ID of the boot of the VM, then, unless it is `previous`, the state of systemd
+    once the boot finished, waiting for it at most `timeout` seconds, its time, and the failed units.
+    """
+    return f"""id=$(cat /proc/sys/kernel/random/boot_id)
+echo "boot=$id"
+[ "$id" = {shlex.quote(previous or "")} ] && exit {_SAME_BOOT}
+echo "state=$(timeout {timeout} systemctl is-system-running --wait)"
+systemd-analyze time 2>/dev/null | head -n 1 | sed 's/^/time=/'
+systemctl --failed --no-legend --plain | cut -d ' ' -f 1 | sed 's/^/failed=/'
+"""
+
+
+@app.command()
+def wait(
+    reboot: Annotated[
+        bool,
+        typer.Option(
+            "--reboot",
+            help="Wait for another boot than the one the last xcraft vm wait saw: after systemctl reboot, or the "
+            "restoration of a snapshot, when ssh may still reach the system going down.",
+        ),
+    ] = False,
+    timeout: Annotated[float, typer.Option(min=1, help="Maximum wait in seconds.")] = 900,
+    arch: Arch = None,
+    vm_dir: VmDir = None,
+) -> None:
+    """Wait for the boot of the running VM to finish: for ssh to reach it, then for systemd to finish starting the
+    units of the boot, which on XCP-ng wait for xapi's initialization. Show the state of systemd, the time of the boot
+    and the failed units, and exit with 0 when the state is running, 1 otherwise, like degraded when a unit failed.
+
+    It logs in as root like xcraft vm ssh-copy-id: with the password of the answer file, or else the keys of ssh. Each
+    wait records the ID of the boot in the session, for the next one with --reboot. On a timeout, it collects the
+    diagnostics, like the serial console, as xcraft vm console does.
+    """
+    root, _ = _session(arch, vm_dir)
+    deadline = time.monotonic() + timeout
+    seen = root / "boot-id"
+    previous = seen.read_text().strip() if reboot and seen.is_file() else None
+    password = vm.root_password(root)
+    auth = ["-o", "IdentitiesOnly=yes"] if password else ["-o", "BatchMode=yes"]
+    options = ["-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", *auth]
+    with _askpass(password) if password else contextlib.nullcontext(None) as env:
+        while (remaining := int(deadline - time.monotonic())) > 0:
+            command = ["ssh", *vm.ssh_options(vm.ssh_port(root)), *options, vm.SSH_DESTINATION]
+            result = process.run([*command, _boot_script(previous, remaining)], check=False, capture=True, env=env)
+            if "Permission denied" in result.stderr:
+                display.hint("install your key with ", "xcraft vm ssh-copy-id")
+                msg = "the VM refused the login as root: the password of the answer file, or the keys of ssh"
+                raise RuntimeError(msg)
+            lines = [line.partition("=") for line in result.stdout.splitlines()]
+            values = {key: [value for k, _, value in lines if k == key] for key in ("boot", "state", "time", "failed")}
+            if result.returncode in {SSH_FAILED, _SAME_BOOT} or not any(values["state"]):
+                time.sleep(WAIT_INTERVAL)
+                continue
+            boot, state = values["boot"][0], values["state"][0]
+            seen.write_text(f"{boot}\n")
+            display.console.print(Text.assemble(("boot ", "dim"), boot, ("  state ", "dim"), (state, "bold")))
+            for line in values["time"]:
+                display.console.print(Text(line, "dim"))
+            for unit in values["failed"]:
+                display.console.print(Text(f"failed: {unit}", "red"))
+            raise typer.Exit(0 if state == "running" else 1)
+    output = root / f"timeout-{time.time_ns()}"
+    vm.collect(root, output)
+    msg = f"the VM did not finish booting in {timeout:g}s; diagnostics: {output}"
+    raise RuntimeError(msg)
 
 
 def _show_status(root: Path, session: vm.Session, qemu: JsonValue) -> None:

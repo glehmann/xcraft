@@ -183,6 +183,7 @@ xcraft vm screenshot /tmp/installer.png
 xcraft vm logs /tmp/installer-diagnostics
 xcraft vm stop
 xcraft vm start --background           # the installed disk, without the ISO
+xcraft vm wait                         # until the boot finished; --reboot after a reboot
 xcraft vm ssh-copy-id                  # your SSH key for root, asking its password once
 xcraft vm ssh                          # a login shell in the VM, or: xcraft vm ssh rpm -qa --last
 xcraft vm destroy                      # stopped, and its session deleted, with its disk: asks first, but --yes
@@ -193,6 +194,11 @@ installation changes; like ssh, `ssh` gives the remote shell its command as one 
 `ssh-copy-id` gives the root password of the answer file, when it has it in clear. `--ask-password` lets ssh ask for it
 instead, like after it changed, on the terminal or to sshpass: `sshpass -p PASSWORD xcraft vm ssh-copy-id
 --ask-password`.
+
+`wait` waits until ssh reaches the VM, then until systemd finished the boot, and shows its state, its time and the
+failed units. It exits with 0 when the state is `running`, and 1 otherwise, like `degraded` when a unit failed. Each
+wait records the ID of the boot in the session. After a reboot, `--reboot` skips that boot, which ssh may still reach
+while it goes down. It logs in like `ssh-copy-id`, and saves a diagnostics bundle on a timeout, like `console`.
 
 `console` renders the current 80-by-24 serial screen and waits for output stability. A wait timeout prints the screen,
 saves a diagnostics bundle in the session directory, and fails. Physical typing uses the US keyboard layout, which
