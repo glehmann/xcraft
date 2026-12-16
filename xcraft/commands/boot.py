@@ -176,7 +176,7 @@ def _booted_iso(
 _STOPS = {
     "guest-shutdown": "the guest powered off",
     "guest-panic": "the guest kernel, or Xen, panicked",
-    "host-qmp-quit": "QEMU was told to quit, like by xcraft vm stop",
+    "host-qmp-quit": "QEMU was told to quit, like by xcraft vm stop --force",
     "host-signal": "QEMU was stopped by a signal",
 }
 """What stopped the VM, by the reason of the SHUTDOWN event of QEMU, but the installer asking to reboot."""

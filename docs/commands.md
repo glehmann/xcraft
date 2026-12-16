@@ -84,7 +84,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft vm start [--foreground]` | Start the VM again from its installed disk, without the ISO, with the options of `xcraft boot`, and return once it runs |
 | `xcraft vm <command>` | Inspect a VM, read its console, send input, save diagnostics, or stop it |
 | `xcraft vm wait [--reboot]` | Wait for the boot of the VM to finish, and show its state and failed units |
-| `xcraft vm stop [--graceful]` | Stop QEMU at once, or press the ACPI power button and wait for the guest to shut down |
+| `xcraft vm stop [--force]` | Shut the guest down with the ACPI power button, stopping QEMU after `--timeout`, or at once with `--force` |
 | `xcraft vm destroy [--yes]` | Stop the VM and delete its session, with its disk, for a new installation |
 | `xcraft vm ssh [<command>...]` / `xcraft vm ssh-copy-id` | Log in as root in the VM, or run a command in it; install your SSH key there |
 

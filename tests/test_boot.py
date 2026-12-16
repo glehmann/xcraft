@@ -53,7 +53,8 @@ def boot_vm(socket_path: Path, *args: str) -> list[Image]:
         "boot", "--accel", "tcg", "--headless", "--memory", "512", "--cpus", "1", "--ssh-port", "0",
         "--arch", "x86_64_v2", "--qemu-arg=-S", "--qemu-arg=-qmp", f"--qemu-arg=unix:{socket_path},server=on,wait=off",
         *args,
-    ], failure="QEMU was told to quit, like by xcraft vm stop, rather than the installer asking to reboot")  # fmt: skip
+    ], failure="QEMU was told to quit, like by xcraft vm stop --force, rather than the installer asking to reboot",
+    )  # fmt: skip
 
 
 def attached(socket_path: Path, args: list[str], failure: str | None = None) -> list[Image]:
@@ -562,7 +563,7 @@ def should_select_the_vm_before_or_after_the_subcommand(unprepared_root: Path, t
 
 
 def stop_vm(directory: Path) -> None:
-    assert xcraft("vm", "stop", "--vm-dir", str(directory))[0] == 0
+    assert xcraft("vm", "stop", "--force", "--vm-dir", str(directory))[0] == 0
     for _ in range(100):
         if not vm.running(directory):
             break
@@ -601,7 +602,7 @@ def should_control_a_background_vm_and_collect_its_logs(unprepared_root: Path, t
             timeout=20,
         )
         assert json.loads(status.stdout)["status"] == "running"
-        assert "-display none" in " ".join(json.loads(status.stdout)["command"])  # --background keeps it otherwise
+        assert "-display none" in " ".join(json.loads(status.stdout)["command"])  # the window otherwise
         # for people: whether it runs, what it boots and how to log in, without the command of QEMU
         result, output = control("status")
         assert result == 0, output
@@ -619,12 +620,6 @@ def should_control_a_background_vm_and_collect_its_logs(unprepared_root: Path, t
         result, output = control("console", "--wait", "Keys_A+1", "--timeout", "5")
         assert result == 0, output
         assert control("key", "ctrl", "alt", "f2")[0] == 0
-        # a guest without ACPI ignores the power button: kept running, to stop at once
-        result, output = control("stop", "--graceful", "--timeout", "1")
-        assert result == 1, output
-        assert "the guest did not shut down in 1s" in output
-        assert "xcraft vm stop" in output
-        assert control("status")[1].splitlines()[0].split() == ["state", "running"]
         for again in (boot, start):
             failed = subprocess.run(again, capture_output=True, text=True, check=False, timeout=20)
             assert failed.returncode != 0
@@ -644,6 +639,11 @@ def should_control_a_background_vm_and_collect_its_logs(unprepared_root: Path, t
         assert result != 0
         assert "READY" in output
         assert list(directory.glob("timeout-*/console.txt"))
+        # a guest without ACPI ignores the power button: stopped at once after the timeout, with a warning
+        result, output = control("stop", "--timeout", "1")
+        assert result == 0, output
+        assert "the guest did not shut down in 1s" in " ".join(output.split())
+        assert not vm.running(directory)
     finally:
         stop_vm(directory)
     result, output = control("status", "--json")

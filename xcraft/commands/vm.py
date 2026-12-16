@@ -430,34 +430,33 @@ def status(
 
 @app.command()
 def stop(
-    graceful: Annotated[
+    force: Annotated[
         bool,
         typer.Option(
-            "--graceful",
-            help="Press the ACPI power button, for the guest to shut down cleanly, and wait for QEMU to exit then, "
-            "rather than stop it at once.",
+            "--force", help="Stop QEMU at once, like pulling the power cord, rather than shut the guest down."
         ),
     ] = False,
-    timeout: Annotated[float, typer.Option(min=1, help="Maximum wait in seconds of --graceful.")] = 300,
+    timeout: Annotated[
+        float,
+        typer.Option(min=1, help="Seconds the guest has to shut down after the ACPI power button, before QEMU stops."),
+    ] = 60,
     arch: Arch = None,
     vm_dir: VmDir = None,
 ) -> None:
-    """Stop QEMU immediately, or once the guest shut down with --graceful, retaining its disk, firmware variables, and
-    logs.
+    """Shut the guest down cleanly, with the ACPI power button, and wait for QEMU to exit then, retaining its disk,
+    firmware variables, and logs. A guest which ignores the button, like the installer, GRUB or a hung system, has
+    --timeout seconds: QEMU stops at once then, with a warning. --force stops QEMU at once.
     """
     root, _ = _session(arch, vm_dir)
-    if not graceful:
-        _stopped(root)
-    elif vm.running(root):
+    if not force and vm.running(root):
         with vm.Monitor(root) as monitor:
             monitor.execute("system_powerdown")
         deadline = time.monotonic() + timeout
-        while vm.running(root):
-            if time.monotonic() >= deadline:
-                display.hint("stop it at once with ", "xcraft vm stop")
-                msg = f"the guest did not shut down in {timeout:g}s after the ACPI power button"
-                raise RuntimeError(msg)
+        while vm.running(root) and time.monotonic() < deadline:
             time.sleep(1)
+        if vm.running(root):
+            display.warn(f"the guest did not shut down in {timeout:g}s after the ACPI power button: QEMU stops at once")
+    _stopped(root)
     typer.echo("stopped")
 
 
