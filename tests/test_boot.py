@@ -286,6 +286,16 @@ def should_wait_for_the_end_of_a_new_boot(
     assert (code, output.split()[:4]) == (1, ["boot", "second", "state", "degraded"]), output
     assert "failed: xapi.service" in output
     assert not boots
+    # a panic fails the wait at once, and only it: the next one looks at the serial console after it
+    session = unprepared_root / ".xcraft/vm/x86_64_v2"
+    (session / "serial.log").write_bytes(b"(XEN) ****************************************\r\n(XEN) Panic on CPU 0:\r\n")
+    boots += [Boot(id="second", state="running")]
+    code, output = xcraft("vm", "--arch", "x86_64_v2", "wait")
+    assert code == 1, output
+    assert "the VM panicked" in output
+    assert list(session.glob("panic-*/serial.log"))
+    code, output = xcraft("vm", "--arch", "x86_64_v2", "wait")
+    assert (code, output.split()[:4]) == (0, ["boot", "second", "state", "running"]), output
     monkeypatch.setattr(commands_vm, "WAIT_INTERVAL", 0.2)
     boots += [None] * 100
     code, output = xcraft("vm", "--arch", "x86_64_v2", "wait", "--timeout", "1")
