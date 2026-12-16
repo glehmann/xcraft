@@ -81,7 +81,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | Command | Description |
 |---|---|
 | `xcraft boot [<pkg>...] [--iso f\|URL \| --stage s [--from storage]] [--netinstall] [--disk f] [--headless] [--dev NAME \| --final] [--nocheck] [--local]` | Build the ISO, on the builder of the architecture unless `--local`, and boot its installer in a local QEMU VM, creating a virtual disk if missing; with `--netinstall`, the netinstall ISO, made here, serving its repository to the VM over HTTP while it runs; `--iso` takes a URL too, and `--stage` boots the ISO published in a stage |
-| `xcraft vm start [--background]` | Start the VM again from its installed disk, without the ISO, with the options of `xcraft boot` |
+| `xcraft vm start [--foreground]` | Start the VM again from its installed disk, without the ISO, with the options of `xcraft boot`, and return once it runs |
 | `xcraft vm <command>` | Inspect a VM, read its console, send input, save diagnostics, or stop it |
 | `xcraft vm wait [--reboot]` | Wait for the boot of the VM to finish, and show its state and failed units |
 | `xcraft vm stop [--graceful]` | Stop QEMU at once, or press the ACPI power button and wait for the guest to shut down |

@@ -139,7 +139,7 @@ def should_start_again_from_the_disk_it_created(unprepared_root: Path, tmp_path:
     variables = disk.parent / "OVMF_VARS.fd"
     vars_inode = variables.stat().st_ino
     # started again from its disk, with the options of the boot, its QMP socket and paused CPUs too
-    images = attached(tmp_path / "qmp", ["vm", "start", "--headless"])
+    images = attached(tmp_path / "qmp", ["vm", "start", "--headless", "--foreground"])
     assert [image for image in images if image.format == "qcow2"] == [
         Image(filename=str(disk), format="qcow2", **{"virtual-size": 16 * 2**20})
     ]
@@ -589,7 +589,7 @@ def should_control_a_background_vm_and_collect_its_logs(unprepared_root: Path, t
 
     # started again from its disk, the echo one, without the ISO
     stop_vm(directory)
-    start = [sys.executable, "-m", "xcraft", "vm", "--vm-dir", str(directory), "start", "--background", "--headless"]
+    start = [sys.executable, "-m", "xcraft", "vm", "--vm-dir", str(directory), "start", "--headless"]
     started = subprocess.run(start, capture_output=True, text=True, check=False, timeout=20)
     assert started.returncode == 0, started.stdout + started.stderr
     try:

@@ -108,17 +108,19 @@ def start(
     headless: Annotated[
         bool, typer.Option("--headless", help="Disable the display window. Use xcraft vm for console access.")
     ] = False,
-    background: Annotated[
+    foreground: Annotated[
         bool,
         typer.Option(
-            "--background", help="Return once QEMU runs, rather than when it exits. --headless drops the window."
+            "--foreground",
+            help="Wait for QEMU to exit, stopping it on Ctrl-C or a panic on the serial console, rather than return "
+            "once it runs.",
         ),
     ] = False,
     arch: Arch = None,
     vm_dir: VmDir = None,
 ) -> None:
     """Start the VM again from its disk, without the ISO, like an installed host, with its firmware variables and the
-    options of xcraft boot, but those given.
+    options of xcraft boot, but those given. Return once QEMU runs: xcraft vm wait waits for the boot of the guest.
     """
     check_port(ssh_port)
     root, session = _session(arch, vm_dir)
@@ -139,7 +141,7 @@ def start(
     session = session.model_copy(update={"iso": None, "ssh_port": ssh_port, "command": cmd, "launch": launch})
     proc, _ = vm.launch(root, session)
     show(root, session)
-    if not background:
+    if foreground:
         vm.wait(proc, root)
 
 

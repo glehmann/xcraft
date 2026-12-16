@@ -99,7 +99,8 @@ requests a reboot, which tells the installation finished: `xcraft boot` ends the
 stops otherwise, from the reason QEMU gives, like a power-off, or a kernel panic with the pvpanic driver of the
 guest; or a panic of the kernel or of Xen on its serial console, which stops the VM: pvpanic does not tell those of
 dom0, nor of Xen, which would reboot like the installer. `xcraft vm start` then boots its disk, with the options of `xcraft boot`, its firmware variables
-and its SSH port, if still free; `--memory`, `--cpus` and `--ssh-port` change them. The project lock covers startup, then is released so packages
+and its SSH port, if still free; `--memory`, `--cpus` and `--ssh-port` change them. It returns once QEMU runs, and
+`xcraft vm wait` waits for the boot; `--foreground` waits for QEMU to exit instead, and stops it on Ctrl-C or a panic. The project lock covers startup, then is released so packages
 can be edited and rebuilt while the VM runs.
 
 `--netinstall`, without `--stage`, boots the netinstall ISO, always made here, as its repository is the local snapshot it is made of:
@@ -182,7 +183,7 @@ xcraft vm text --physical --enter 'tail -60 /tmp/install-log'
 xcraft vm screenshot /tmp/installer.png
 xcraft vm logs /tmp/installer-diagnostics
 xcraft vm stop                         # at once; --graceful presses the ACPI power button, and waits
-xcraft vm start --background           # the installed disk, without the ISO
+xcraft vm start                        # the installed disk, without the ISO; --foreground waits
 xcraft vm wait                         # until the boot finished; --reboot after a reboot
 xcraft vm ssh-copy-id                  # your SSH key for root, asking its password once
 xcraft vm ssh                          # a login shell in the VM, or: xcraft vm ssh rpm -qa --last
