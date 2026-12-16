@@ -45,6 +45,7 @@ from xcraft.builds.cache import (
 )
 from xcraft.builds.checks import (
     BuildRootChangedError,
+    differing_records,
     note_kept_waits,
     record_build,
     record_dynamic,
@@ -300,15 +301,23 @@ def _arch_option(project: Project) -> str:
 
 
 def warn_unchecked(project: Project, dev: str | None) -> None:
-    """Warn about the dependencies that rpm generated and the lock of the builds cannot check, for xcraft build --ids:
-    those of the cached builds waiting for builds of ours, from what they kept, without resolving them again, and those
-    of the packages the branch changed, without builds there. The builds of the current keys count, final or of `dev`.
+    """Warn about the dependencies that rpm generated and the lock of the builds does not have, or cannot check, for
+    xcraft build --ids, from what the cached builds kept, without resolving them again: those differing from the lock,
+    those waiting for builds of ours, and those of the packages the branch changed, without builds there. The builds of
+    the current keys count, final or of `dev`.
     """
     hashes = buildkey.directories(project)
     keys = dev_keys(project, None, hashes)[0]
     dev_keyed = dev_keys(project, dev, hashes)[0] if dev else keys
     keys = {n: k if usable_build(project, n, k) else dev_keyed[n] for n, k in keys.items()}
     builds = {n: build for n, k in keys.items() if (build := usable_build(project, n, k))}
+    if differing := differing_records(project, keys):
+        many = len(differing) > 1
+        warn(
+            f"the dependencies recorded for {', '.join(differing)} in xcraft.builds\n         differ from those of "
+            f"{'their cached builds' if many else 'its cached build'} on {project.arch}"
+        )
+        hint("update them with ", f"xcraft build{_arch_option(project)} {' '.join(differing)}")
     note_kept_waits(project, builds)
     _warn_waiting(project, sorted(builds), keys)
     if not (fork := buildid.base(project)):

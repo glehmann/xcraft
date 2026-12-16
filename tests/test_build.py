@@ -1256,6 +1256,38 @@ def should_name_the_changed_packages_without_builds_before_a_push(root: Path) ->
     assert "can't check" not in output
 
 
+def should_compare_what_the_cached_builds_kept_with_the_lock_before_a_push(root: Path) -> None:
+    assert xcraft("build", "with-deps")[0] == 0
+    # checked by the build: quiet
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
+    assert "warning" not in output
+    # an entry the build did not find, like after restoring an older xcraft.builds
+    assert xcraft("lock", "--set", "with-deps", "--requires", "bash") == (0, "")
+    warning = (
+        "warning: the dependencies recorded for with-deps in xcraft.builds\n"
+        f"         differ from those of its cached build on {ARCH}\n"
+        "hint: update them with xcraft build with-deps\n"
+    )
+    for locked in ([], ["--locked"]):
+        code, output = xcraft("build", "--ids", *locked)
+        assert code == 0, output
+        assert warning in output
+    code, output = xcraft("build", "with-deps")
+    assert code == 0, output
+    assert load_builds(Project.find()).requires.of(ARCH).get("with-deps", []) == []
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
+    assert "warning" not in output
+    # what a build kept in another context proves nothing: quiet
+    assert xcraft("lock", "--set", "with-deps", "--requires", "bash") == (0, "")
+    (kept,) = (root / ".xcraft/cache/builds").glob(f"*/{ARCH}/with-deps/*/rpm-deps.json")
+    kept.write_text(json.dumps(json.loads(kept.read_text()) | {"context": "other", "base": "other"}))
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
+    assert "warning" not in output
+
+
 def should_record_requirements_as_soon_as_they_resolve(root: Path, caplog: pytest.LogCaptureFixture) -> None:
     # trivial, of dynamic BuildRequires, whose script requires tcl, recorded at once, while trivial-extra, of the same
     # build, requires what xtool, of ours, provides, recorded once xtool is built: the builds against trivial get tcl

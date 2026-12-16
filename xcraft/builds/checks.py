@@ -21,6 +21,7 @@ from xcraft.packages import dep_name, is_debug
 from xcraft.process import changes, log
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from xcraft.project import Project
@@ -321,6 +322,54 @@ def note_kept_waits(project: Project, builds: dict[str, Path]) -> None:
     _note_waits(project, {name: _rpm_deps(project, build) for name, build in builds.items()})
 
 
+def _supplied(project: Project, keys: dict[str, str]) -> dict[str, str]:
+    """Return the keys of the builds of ours there, which the requirements may resolve to."""
+    return {n: k for n, k in keys.items() if usable_build(project, n, k)}
+
+
+def _finder(project: Project, supplied: dict[str, str], *, loose: bool) -> Callable[[Path], _RpmDeps | None]:
+    """Return the function returning what a build kept, if it holds with the builds of ours `supplied`, see
+    _kept_rpm_deps().
+    """
+    context, base = rpm_deps_context(project, supplied), rpm_deps_context(project, {})
+    return lambda build: _kept_rpm_deps(project, build, context, base, supplied, loose=loose)
+
+
+def _entries(project: Project, name: str, recorded: _RpmDeps, key: str) -> list[tuple[str, str, list[str]]]:
+    """Return the entries of the lock of the builds that `recorded`, what the build of `name` with `key` kept, gives:
+    the field, the binary package and its values, sorted.
+    """
+    parsed = {b.name: b for b in project.parsed[name].binaries}
+    entries: list[tuple[str, str, list[str]]] = []
+    for field, found in (("requires", recorded.requires), ("provides", recorded.provides)):
+        for binary, values in found.items():
+            # as the specs are parsed: the lock does not depend on the numbers of the builds
+            unsuffixed = [_unsuffixed(project, name, value, release_suffix(key)) for value in values]
+            entries.append(
+                (field, binary, sorted(recordable(parsed[binary], unsuffixed) if field == "provides" else unsuffixed))
+            )
+    return entries
+
+
+def differing_records(project: Project, keys: dict[str, str]) -> list[str]:
+    """Return the packages whose cached builds with `keys` kept what rpm generated, still holding, see _kept_rpm_deps(),
+    and different from the lock of the builds, on the architecture of `project`: as record_rpm_deps() would record
+    it, without resolving anything.
+    """
+    supplied = _supplied(project, keys)
+    found = _finder(project, supplied, loose=False)
+    lock = load_builds(project)
+    return sorted(
+        name
+        for name, key in supplied.items()
+        if name in project.parsed and (recorded := found(cached_build(project, name, key)))
+        if any(
+            values != getattr(lock, f).of(project.arch).get(b, [])
+            for f, b, values in _entries(project, name, recorded, key)
+        )
+    )
+
+
 def record_rpm_deps(
     project: Project, names: list[str], keys: dict[str, str], *, quiet: bool = False, loose: bool = False
 ) -> bool:
@@ -336,15 +385,12 @@ def record_rpm_deps(
     With `loose`, what the builds kept is recorded while the base context is the same: to restore it before the build
     keys are computed, without resolving it again. The builds record it all again after them.
     """
-    # the builds the requirements may resolve to
-    supplied = {n: k for n, k in keys.items() if usable_build(project, n, k)}
+    supplied = _supplied(project, keys)
     if not (builds := {n: cached_build(project, n, keys[n]) for n in names if n in supplied}):
         return False
-    context, base = rpm_deps_context(project, supplied), rpm_deps_context(project, {})
+    context = rpm_deps_context(project, supplied)
     by_capability = providers(project.packages)
-
-    def found(build: Path) -> _RpmDeps | None:
-        return _kept_rpm_deps(project, build, context, base, supplied, loose=loose)
+    found = _finder(project, supplied, loose=loose)
 
     if new := {
         name: build
@@ -360,14 +406,8 @@ def record_rpm_deps(
         lock = load_builds(project)
         before = lock.model_dump()
         for name, recorded in {n: r for n, build in builds.items() if (r := found(build))}.items():
-            parsed = {b.name: b for b in project.parsed[name].binaries}
-            for field in ("requires", "provides"):
-                for binary, values in getattr(recorded, field).items():
-                    # as the specs are parsed: the lock does not depend on the numbers of the builds
-                    unsuffixed = [_unsuffixed(project, name, value, release_suffix(keys[name])) for value in values]
-                    if field == "provides":
-                        unsuffixed = recordable(parsed[binary], unsuffixed)
-                    getattr(lock, field).record(project.arch, project.first, binary, unsuffixed)
+            for field, binary, values in _entries(project, name, recorded, keys[name]):
+                getattr(lock, field).record(project.arch, project.first, binary, values)
         if lock.model_dump() == before:
             return False
         save_builds(project, lock, found=True)
