@@ -1272,17 +1272,23 @@ def should_name_the_changed_packages_without_builds_before_a_push(root: Path) ->
     )
     code, output = xcraft("build", "--ids")
     assert code == 0, output
-    # with-deps too, built against trivial
-    hint = "can't check the dependencies of trivial, with-deps, without builds: xcraft build trivial with-deps"
-    assert hint in " ".join(output.split())
+    # with-deps, built against trivial, is only counted, as left to CI
+    assert (
+        "hint: trivial hasn't been built since it changed.\n"
+        "      Check its generated dependencies with xcraft build trivial\n"
+        "      1 other package with a new build ID hasn't been built either.\n"
+    ) in output
     code, output = xcraft("build", "--ids", "--arch", other)
     assert code == 0, output
-    hint = f"without builds: xcraft build --arch {other} elsewhere trivial with-deps"
-    assert hint in " ".join(output.split())
-    assert xcraft("build", "with-deps")[0] == 0
+    assert (
+        "hint: 2 changed packages haven't been built: elsewhere, trivial.\n"
+        f"      Check their generated dependencies with xcraft build --arch {other} elsewhere trivial\n"
+    ) in output
+    # trivial built: with-deps left to CI, nothing to say
+    assert xcraft("build", "trivial")[0] == 0
     code, output = xcraft("build", "--ids")
     assert code == 0, output
-    assert "can't check" not in output
+    assert "hint" not in output
 
 
 def should_compare_what_the_cached_builds_kept_with_the_lock_before_a_push(root: Path) -> None:

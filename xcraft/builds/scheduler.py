@@ -338,19 +338,38 @@ def warn_unchecked(project: Project, dev: str | None) -> None:
         hint("update them with ", f"xcraft build{_arch_option(project)} {' '.join(differing)}")
     note_kept_waits(project, builds)
     _warn_waiting(project, sorted(builds), keys)
-    if not (fork := buildid.base(project)):
+    _hint_unbuilt(project, builds)
+
+
+def _hint_unbuilt(project: Project, builds: dict[str, Path]) -> None:
+    """Hint at the packages whose directories the branch changed, new ones too, without `builds` there: only their
+    builds find their dependencies. Those whose build IDs changed for others only are counted, as left to CI.
+    """
+    if not (base := buildid.base(project)) or not (fork := branches.fork_point(project)):
         return
     # those built on this architecture: the build IDs and the keys cover the others too
-    if unbuilt := sorted(
+    unbuilt = sorted(
         n
         for n, i in buildid.read(project).items()
-        if n in project.packages and n not in builds and not i.same(fork.ids.get(n))
-    ):
-        hint(
-            f"the lock of the builds can't check the dependencies of {', '.join(unbuilt)}, without builds: ",
-            f"xcraft build{_arch_option(project)} {' '.join(unbuilt)}",
-            " checks them, as CI does",
+        if n in project.packages and n not in builds and not i.same(base.ids.get(n))
+    )
+    # as the keys see it, for those only
+    if not (changed := [n for n in unbuilt if n not in base.ids or buildid.directory_changed(project, n, fork.commit)]):
+        return
+    command = f"xcraft build{_arch_option(project)} {' '.join(changed)}"
+    if len(changed) == 1:
+        hint(f"{changed[0]} hasn't been built since it changed.")
+        messages.print(Text.assemble("      Check its generated dependencies with ", (command, COMMAND)))
+    else:
+        hint(f"{len(changed)} changed packages haven't been built: {', '.join(changed)}.")
+        messages.print(Text.assemble("      Check their generated dependencies with ", (command, COMMAND)))
+    if others := len(unbuilt) - len(changed):
+        them = (
+            f"{others} other packages with new build IDs haven't"
+            if others > 1
+            else "1 other package with a new build ID hasn't"
         )
+        messages.print(f"      {them} been built either.")
 
 
 def _record_cached(project: Project, dev: str | None, hashes: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:

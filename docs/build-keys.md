@@ -255,8 +255,9 @@ says to build them again.
 `xcraft build --ids`, which the hooks run before a push, compares what the cached builds kept with the lock, when it
 still holds, as `record_rpm_deps()` would record it, and warns when they differ: the lock is then out of date for
 certain, like after restoring an older one. It warns the same as `xcraft build` about the builds waiting, without
-resolving them again, and names the packages the branch changed without builds there, whose dependencies only their
-builds find.
+resolving them again. It hints at the packages whose directories the branch changed, new ones too, without builds
+there, whose dependencies only their builds find, and counts the others whose build IDs changed without builds, left
+to CI.
 
 ## Checking a key
 
