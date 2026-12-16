@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import difflib
+import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import TOML, config
+from tests import TOML, config, xcraft
 from xcraft.buildenv import resolution
 from xcraft.buildenv.lock import (
     Lock,
     Locked,
+    LockedError,
     LockFormatError,
     Pin,
     Recorded,
@@ -112,6 +115,74 @@ def should_reject_invalid_locks(tmp_path: Path) -> None:
         LockFormatError, match="the lock has the unsupported format 5, so it can't be read: the current format is 4"
     ):
         load_lock(project)
+    # nor one that isn't TOML, named
+    lock_path(project).write_text('[sources\n"glibc" = "1-1"\n')
+    with pytest.raises(ValueError, match=r"^xcraft.lock isn't valid TOML, so it can't be read: .*\(at line 1"):
+        load_lock(project)
+
+
+def _jj_conflict(base: str, ours: str, theirs: str) -> str:
+    """Return the conflict of the whole of `ours` and `theirs`, as jj marks it by default: a diff from the base."""
+    diff = (
+        f"{line[0]}{line[2:]}" for line in difflib.ndiff(base.splitlines(keepends=True), ours.splitlines(keepends=True))
+    )
+    return (
+        f"<<<<<<< conflict 1 of 1\n%%%%%%% diff from: base\n\\\\\\\\\\\\\\        to: side #1\n"
+        f"{''.join(line for line in diff if not line.startswith('?'))}"
+        f"+++++++ side #2\n{theirs}>>>>>>> conflict 1 of 1 ends\n"
+    )
+
+
+@pytest.mark.parametrize("style", ["merge", "diff3", "jj"])
+def should_merge_the_sides_of_the_merge_conflicts_of_the_lock(project: Project, tmp_path: Path, style: str) -> None:
+    def pin(evr: str, source: str) -> Pin:
+        return Pin(evr=evr, arch="x86_64_v2", sha256="ab" * 32, source=source)
+
+    base = Lock(
+        sources={"bash": "5.2-1", "glibc": "2.39-1"},
+        binaries={"x86_64_v2": {"bash": pin("5.2-1", "bash"), "glibc": pin("2.39-1", "glibc")}},
+        image={"x86_64_v2": ["bash"]},
+        roots=Recorded(shared={"qemu": ["bash", "glibc"]}),
+    )
+    # glibc updated on both sides, the newer on theirs, and the build root of qemu changed on both
+    ours, theirs = base.model_copy(deep=True), base.model_copy(deep=True)
+    ours.sources |= {"glibc": "2.39-10", "acl": "2.4-1"}
+    ours.binaries["x86_64_v2"] |= {"glibc": pin("2.39-10", "glibc"), "acl": pin("2.4-1", "acl")}
+    ours.roots.shared["qemu"] = ["acl", "bash", "glibc"]
+    theirs.sources |= {"glibc": "2.39-9.el10_1", "attr": "2.5-1"}
+    theirs.binaries["x86_64_v2"] |= {"glibc": pin("2.39-9.el10_1", "glibc"), "attr": pin("2.5-1", "attr")}
+    theirs.roots.shared["qemu"] = ["attr", "bash", "glibc"]
+    texts = []
+    for lock in (ours, base, theirs):
+        save_lock(project, lock)
+        texts.append(lock_path(project).read_text())
+    if style == "jj":
+        conflict = _jj_conflict(texts[1], texts[0], texts[2])
+    else:
+        for name, text in zip(("ours", "base", "theirs"), texts, strict=True):
+            (tmp_path / name).write_text(text)
+        merge = ["git", "merge-file", "-p", *(["--diff3"] if style == "diff3" else []), "ours", "base", "theirs"]
+        conflict = subprocess.run(merge, cwd=tmp_path, capture_output=True, text=True, check=False).stdout
+    lock_path(project).write_text(conflict)
+    assert "<<<<<<<" in conflict
+    # read: the newer versions and their pins, both sides' new packages, and the build root of qemu to resolve again
+    merged = load_lock(project)
+    assert merged.sources == {"acl": "2.4-1", "attr": "2.5-1", "bash": "5.2-1", "glibc": "2.39-10"}
+    assert merged.binaries["x86_64_v2"]["glibc"] == pin("2.39-10", "glibc")
+    assert merged.binaries["x86_64_v2"].keys() == {"acl", "attr", "bash", "glibc"}
+    assert merged.image == base.image
+    assert merged.roots == Recorded()
+    # refused as it is by --locked
+    project.frozen = True
+    with pytest.raises(LockedError, match=r"xcraft\.lock has merge conflicts, so --locked refuses it"):
+        load_lock(project)
+    # written without them by xcraft resolve, telling the versions chosen
+    code, output = xcraft("resolve")
+    assert code == 0, output
+    assert "the sides of the merge locked glibc in 2.39-9.el10_1 and 2.39-10, so the newer one is kept" in output
+    assert "resolved the merge conflicts of xcraft.lock" in output
+    assert "<<<<<<<" not in lock_path(project).read_text()
+    assert load_lock(Project.find()) == merged
 
 
 def should_upgrade_locks_of_earlier_formats(tmp_path: Path) -> None:

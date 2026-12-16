@@ -170,6 +170,21 @@ the project exclusively: changed again from the new one otherwise, see `resoluti
 - **Publishing and the ISOs** take `[runtime]` and `[iso]`, pinned, and check them installable.
 - **Our copy of the upstream packages** copies the pins, and their source packages.
 
+## Merge conflicts
+
+A merge, a rebase or a cherry-pick of branches that both changed the lock can leave conflicts in it, git's or jj's,
+whatever their style. Most of the lock is resolved from the rest, and only `[sources]` and `[binaries.<arch>]` are
+choices. So the lock in conflict is read as the merge of its sides, see `lock.parse_lock()`:
+
+- each source package in the newer version of the sides, and each pin in the newer one: `xcraft lock --update` chose
+  it on its side, while the other kept an older one. The commands warn about those the sides locked in other versions;
+- the other entries when all the sides have them the same, and pin their packages: the lines merged without conflict
+  may have dropped the pins of packages that the entries of a side name. `prepare()` resolves those left out again,
+  from the pins.
+
+`prepare()` writes the lock without its conflicts first, see `lock.resolve_conflicts()`, and so does `xcraft resolve`,
+without packages. `--locked` refuses a lock in conflict, rather than resolving it: CI tests what was committed.
+
 ## During a command
 
 What a command reads of the packages has two lifetimes:

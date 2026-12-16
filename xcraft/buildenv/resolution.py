@@ -29,7 +29,16 @@ from xcraft.buildenv.container import (
 )
 from xcraft.buildenv.graph import dep_names, reachable
 from xcraft.buildenv.localrepo import extra_rpms
-from xcraft.buildenv.lock import Locked, LockedError, Pin, cached_lock, choose_versions, load_lock, save_lock
+from xcraft.buildenv.lock import (
+    Locked,
+    LockedError,
+    Pin,
+    cached_lock,
+    choose_versions,
+    load_lock,
+    resolve_conflicts,
+    save_lock,
+)
 from xcraft.buildenv.scripts.metadata import canonical
 from xcraft.display import activity, console, warn
 from xcraft.process import sha256_of, thread_pool
@@ -783,6 +792,8 @@ def _record(project: Project, repin: frozenset[str] = frozenset()) -> None:
 
 
 def _prepare(project: Project, repinned: frozenset[str], *, roots: bool) -> None:
+    if resolve_conflicts(project):
+        project.refresh()
     native = project.on_host()
     images = [native] if native == project else [native, project]
     platforms = list({p.arch: p for p in [*images, *(project.all_platforms() if roots else [])]}.values())

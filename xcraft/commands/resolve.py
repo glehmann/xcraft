@@ -12,12 +12,15 @@ from typing import Annotated
 import typer
 
 from xcraft import branches, process
+from xcraft.buildenv.buildlock import builds_path
+from xcraft.buildenv.lock import lock_path, resolve_conflicts
 from xcraft.commands import Buffers, package_argument, read_buffers, write_buffers
 from xcraft.display import console, hint
 from xcraft.packaging import release
 from xcraft.packaging.specs import main_spec
 from xcraft.project import Project, ProjectNotFoundError
 
+_CONFLICT_RE = re.compile(r"^<{7}", re.MULTILINE)
 _MARKER_RE = re.compile(r"(<{7,}|\|{7,}|={7,}|>{7,})(?: .*)?\n?")
 _NEXT: dict[tuple[str | None, str], str | None] = {
     (None, "<"): "ours",
@@ -87,16 +90,23 @@ def resolve(
     packages: Annotated[list[str] | None, package_argument("Packages whose specs to resolve, all by default.")] = None,
     buffers: Buffers = False,
 ) -> None:
-    """Resolve the conflicts of the release and the changelog of the specs, left by a merge, a rebase or a cherry-pick.
+    """Resolve the conflicts of the release and the changelog of the specs, and of xcraft.lock, left by a merge, a
+    rebase or a cherry-pick.
 
     The sides of the conflicts marked in the specs are merged, with the conflicts resolved by hand kept. They must have
     their base, git's diff3 style, or jj's "git" one, but in a merge of git in progress, whose index has it. The spec of
     a branch bumped as its official line, like master, takes the release after it, and its changelog entry the first
     place, of today, see xcraft merge-spec. The other conflicts are left marked in the specs. Exits with 1 then.
+
+    Without packages, xcraft.lock is written without its conflicts too: with the newer version of the upstream packages
+    the sides locked differently, and without the entries in conflict, which the next command resolves again. The
+    conflicts of xcraft.builds are left to xcraft build --ids, which gives their build IDs again.
     """
     texts = read_buffers() if buffers else {}
     with contextlib.redirect_stdout(sys.stderr) if buffers else contextlib.nullcontext():
         files, left = _resolved_files(packages, texts, write=not buffers)
+        if not buffers and not packages:
+            _resolve_locks(left=left)
     if buffers:
         write_buffers(files)
     if left:
@@ -145,6 +155,18 @@ def _resolved_files(packages: list[str] | None, texts: dict[Path, str], *, write
     if left:
         hint("resolve the conflicts left in the specs, then build with ", "xcraft build --ids")
     return files, bool(left)
+
+
+def _resolve_locks(*, left: bool) -> None:
+    """Write xcraft.lock without its merge conflicts, adding it to the index of a git merge, and hint at resolving those
+    of xcraft.builds, but when conflicts are `left` in the specs: their hint says so.
+    """
+    project = Project.find()
+    unmerged = (branches.git(project, "diff", "--name-only", "--relative", "--diff-filter=U") or "").splitlines()
+    if resolve_conflicts(project) and (path := lock_path(project).name) in unmerged:
+        branches.git(project, "add", "--", path)
+    if not left and _CONFLICT_RE.search(project.read(builds_path(project)) or ""):
+        hint("the builds give the build IDs of the conflicts of xcraft.builds again: ", "xcraft build --ids")
 
 
 def merge_spec(

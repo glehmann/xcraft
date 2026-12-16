@@ -4,12 +4,17 @@ Changing a pin in a build root changes the package's build key. See buildlock fo
 
 from __future__ import annotations
 
+import functools
 import json
+import re
 import tomllib
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
+from rich.markup import escape
+from rpm_version import evr_compare
 
+from xcraft.display import console, warn
 from xcraft.process import changes
 
 if TYPE_CHECKING:
@@ -187,8 +192,12 @@ class Lock(BaseModel):
     checked."""
 
     @model_validator(mode="after")
-    def _pinned(self) -> Lock:
-        """Check that the lists of packages have pinned binary packages only, of locked sources."""
+    def _pinned(self, info: ValidationInfo) -> Lock:
+        """Check that the lists of packages have pinned binary packages only, of locked sources: but on a side of a
+        merge conflict, see _merged().
+        """
+        if info.context and info.context.get("side"):
+            return self
         arches = {
             *self.image, *self.root, *self.roots.arches, *self.runtime, *self.iso, *self.sign, *self.lint,
             *self.unsigned,
@@ -244,14 +253,118 @@ def _recorded(entries: dict[str, object]) -> dict[str, dict[str, object]]:
     }
 
 
-def _validate(data: dict[str, object]) -> Lock:
+def _validate(data: dict[str, object], *, side: bool = False) -> Lock:
     if isinstance(roots := data.get("roots"), dict):
         data = data | {"roots": _recorded(roots)}
-    return Lock.model_validate(data)
+    return Lock.model_validate(data, context={"side": side})
 
 
-def parse_lock(text: str) -> Lock:
-    """Return the lock of the content of a lock file, of the format of this xcraft."""
+_MARKER = re.compile(r"([<>|=%+\\-])\1{6,}(?: .*)?\n?")
+"""A marker of a merge conflict, git's or jj's, whatever its style."""
+_CONFLICT = re.compile(r"^<{7}", re.MULTILINE)
+"""The start of a merge conflict."""
+_KINDS = {"|": "base", "-": "base", "=": "side", "+": "side", "%": "diff"}
+"""The kind of the lines after a marker in a conflict, by its character."""
+
+
+def _sides(text: str) -> list[str]:
+    """Return the sides of the merge conflicts of `text`, git's or jj's, each with the lines out of the conflicts: one,
+    `text`, without conflicts. A diff of jj from the base gives the side it goes to.
+    """
+    sides: list[list[str]] = [[]]
+    sections: list[tuple[str, list[str]]] | None = None
+    for line in text.splitlines(keepends=True):
+        char = m[1][0] if (m := _MARKER.fullmatch(line)) else ""
+        if sections is None and char != "<":
+            for side in sides:
+                side.append(line)
+        elif char == "<":
+            sections = [("side", [])]  # git's first side, or none before a marker of jj
+        elif sections is None or char == "\\":  # jj's line saying which side a diff goes to
+            continue
+        elif char == ">":
+            found = [
+                [line[1:] if line[:1] in " +" else line for line in lines if line[:1] != "-"]
+                if kind == "diff"
+                else lines
+                for kind, lines in sections
+                if kind != "base"
+            ]
+            sides = [list(sides[0]) for _ in found] if len(sides) == 1 else sides
+            for side, lines in zip(sides, found, strict=False):
+                side.extend(lines)
+            sections = None
+        elif char:
+            if sections == [("side", [])] and char in "%+-":
+                sections.clear()
+            sections.append((_KINDS[char], []))
+        else:
+            sections[-1][1].append(line)
+    return ["".join(side) for side in sides]
+
+
+def _same(sides: list[dict[str, list[str]]], pins: dict[str, dict[str, Pin]]) -> dict[str, list[str]]:
+    """Return the packages by architecture that all the `sides` have the same, and `pins` pins."""
+    return {
+        arch: names
+        for arch, names in sides[0].items()
+        if all(side.get(arch) == names for side in sides[1:]) and pins.get(arch, {}).keys() >= set(names)
+    }
+
+
+def _root(recorded: Recorded, name: str) -> tuple[list[str] | None, dict[str, list[str]]]:
+    """Return the build roots of the package `name` in `recorded`: the shared one, and those of the architectures."""
+    return recorded.shared.get(name), {arch: e[name] for arch, e in recorded.arches.items() if name in e}
+
+
+def _merged(sides: list[Lock]) -> tuple[Lock, dict[str, list[str]]]:
+    """Return the merge of the `sides` of a lock, and the versions of the source packages they lock differently, oldest
+    first. The merge has the newer version of each source package, and pin, the one xcraft lock --update chose on a
+    side. Of the rest, which prepare() resolves again from the pins, it has the entries all the sides have the same,
+    of pinned packages: the lines merged without conflicts may have dropped pins a side has entries of.
+    """
+    newest = functools.cmp_to_key(evr_compare)
+    versions: dict[str, list[str]] = {}
+    found: dict[str, dict[str, list[Pin]]] = {}
+    for side in sides:
+        for name, version in side.sources.items():
+            versions.setdefault(name, []).append(version)
+        for arch, named in side.binaries.items():
+            for name, pin in named.items():
+                found.setdefault(arch, {}).setdefault(name, []).append(pin)
+    pins = {
+        arch: {
+            name: pin
+            for name, all_ in named.items()
+            if (pin := max(all_, key=lambda p: newest(p.evr))).source in versions
+        }
+        for arch, named in found.items()
+    }
+    first = sides[0].roots
+    roots = first.model_copy(deep=True)
+    roots.keep({
+        name
+        for name in {*first.shared, *(n for entries in first.arches.values() for n in entries)}
+        if all(_root(side.roots, name) == _root(first, name) for side in sides[1:])
+        and all(set(first.of(arch).get(name, [])) <= pins.get(arch, {}).keys() for arch in {*pins, *first.arches})
+    })  # fmt: skip
+    merged = Lock.model_validate({
+        "sources": {name: max(all_, key=newest) for name, all_ in versions.items()},
+        "binaries": pins,
+        "roots": roots,
+        **{
+            field: _same([getattr(side, field) for side in sides], pins)
+            for field in ("image", "root", "runtime", "iso", "sign", "lint", "unsigned")
+        },
+    })  # fmt: skip
+    differing = {name: sorted(set(all_), key=newest) for name, all_ in versions.items() if len(set(all_)) > 1}
+    return merged, differing
+
+
+def _read(text: str, *, side: bool = False) -> Lock:
+    """Return the lock of the content of a lock file without merge conflicts, of the format of this xcraft, or of a side
+    of a merge conflict, not checked as a whole, with `side`.
+    """
     data = tomllib.loads(text)
     if text and data.get("version") not in _READ:
         msg = (
@@ -259,16 +372,55 @@ def parse_lock(text: str) -> Lock:
             f"{FORMAT}"
         )
         raise LockFormatError(msg)
-    return _validate(data)
+    return _validate(data, side=side)
+
+
+def _resolved(text: str) -> tuple[Lock, dict[str, list[str]]] | None:
+    """Return the merge of the sides of the merge conflicts of a lock file, see _merged(), None without conflicts."""
+    return _merged([_read(side, side=True) for side in sides]) if len(sides := _sides(text)) > 1 else None
+
+
+def parse_lock(text: str) -> Lock:
+    """Return the lock of the content of a lock file, of the format of this xcraft, or the merge of the sides of its
+    merge conflicts, see _merged().
+    """
+    return resolved[0] if (resolved := _resolved(text)) else _read(text)
 
 
 def cached_lock(project: Project) -> Lock:
     """Return the lock of the project, empty without one, shared by the callers: not to change."""
     if (text := project.read(path := lock_path(project))) is None:
         return Lock()
+    if project.frozen and _CONFLICT.search(text):
+        msg = f"{path.name} has merge conflicts, so --locked refuses it: xcraft resolve resolves them"
+        raise LockedError(msg)
     if (cached := _parsed.get(path)) is None or cached[0] != text:
-        _parsed[path] = cached = text, parse_lock(text)
+        try:
+            _parsed[path] = cached = text, parse_lock(text)
+        except tomllib.TOMLDecodeError as e:
+            msg = f"{path.name} isn't valid TOML, so it can't be read: {e}"
+            raise ValueError(msg) from e
     return cached[1]
+
+
+def resolve_conflicts(project: Project) -> bool:
+    """Write the lock of the project without its merge conflicts, as parse_lock() merges them, holding the project
+    exclusively, and return whether it had any. The source packages the sides locked in other versions are told.
+    """
+    if not _CONFLICT.search(project.read(lock_path(project)) or ""):
+        return False
+    with project.exclusive():  # read again: another command may have resolved them meanwhile
+        if not (resolved := _resolved(project.read(lock_path(project)) or "")):
+            return False
+        lock, differing = resolved
+        save_lock(project, lock)
+    for name, versions in sorted(differing.items()):
+        warn(
+            f"the sides of the merge locked {escape(name)} in {escape(' and '.join(versions))}, so the newer one is "
+            "kept"
+        )
+    console.print(f"resolved the merge conflicts of {lock_path(project).name}", markup=False)
+    return True
 
 
 def load_lock(project: Project) -> Lock:

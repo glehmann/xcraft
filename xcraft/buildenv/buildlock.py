@@ -188,7 +188,13 @@ def parse_builds(text: str) -> Builds:
 
 def load_builds(project: Project) -> Builds:
     """Return the lock of the builds of the project, empty when there is none yet."""
-    return parse_builds(text) if (text := project.read(builds_path(project))) is not None else Builds()
+    if (text := project.read(path := builds_path(project))) is None:
+        return Builds()
+    try:
+        return parse_builds(text)
+    except tomllib.TOMLDecodeError as e:
+        msg = f"{path.name} isn't valid TOML, so it can't be read: {e}"
+        raise ValueError(msg) from e
 
 
 def _parsed(project: Project) -> dict[str, dict[str, Package]]:
