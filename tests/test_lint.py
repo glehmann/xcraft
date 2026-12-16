@@ -218,6 +218,7 @@ class _Diagnostic(BaseModel):
     model_config = ConfigDict(extra="allow")  # sent back in the context of the code actions
     severity: int
     code: str | int | None = None
+    message: str = ""
     range: dict[str, JsonValue]
 
 
@@ -398,6 +399,22 @@ def should_serve_the_findings_and_the_changes_of_the_specs_to_the_editors(root: 
     assert "Release: 3%{?dist}" in editor.texts[editor.uri]
     # all in the editor, for it to save them
     assert (spec.read_text(), manifest.read_text()) == on_disk
+    editor.send("shutdown", None, request=True)
+    editor.send("exit", None)
+    assert editor.server.wait(timeout=30) == 0
+
+
+def should_tell_the_editors_why_the_specs_cannot_be_linted(root: Path) -> None:
+    # the lint image can't be made from a broken lock
+    (root / "xcraft.lock").write_text("[sources\n")
+    spec = root / "base/trivial/trivial.spec"
+    editor = _Editor(root, spec)
+    [diagnostic] = editor.diagnostics()
+    assert diagnostic.message.startswith("rpmls isn't running: xcraft.lock isn't valid TOML, so it can't be read"), (
+        diagnostic
+    )
+    # xcraft's actions still offered
+    assert [a.title for a in editor.xcraft_actions()] == ["Bump the release of trivial"]
     editor.send("shutdown", None, request=True)
     editor.send("exit", None)
     assert editor.server.wait(timeout=30) == 0

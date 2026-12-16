@@ -307,6 +307,34 @@ class _Proxy:
             self.from_server(message)
 
 
+def _unavailable(error: str, requests: IO[bytes], answers: IO[bytes]) -> None:
+    """Answer the messages on `requests` in place of rpmls, which `error` kept from starting, on `answers`: with the
+    error as a message and as the diagnostic of the specs opened, for the code actions of xcraft's commands to work.
+    """
+    lock, text = threading.Lock(), f"rpmls isn't running: {error}"
+    while (message := _read(requests)) is not None:
+        method, id_ = message.get("method"), message.get("id")
+        document = _Params.model_validate(message.get("params") or {}).textDocument
+        answer: _Message | None = None
+        if method == "initialized":
+            answer = {"method": "window/showMessage", "params": {"type": 1, "message": text}}
+        elif method in ("textDocument/didOpen", "textDocument/didChange") and document:
+            start: _Message = {"line": 0, "character": 0}
+            diagnostic: _Message = {"range": {"start": start, "end": start}, "severity": 1, "message": text}
+            answer = {
+                "method": "textDocument/publishDiagnostics",
+                "params": {"uri": document.uri, "diagnostics": [diagnostic]},
+            }
+        elif id_ is not None:
+            capabilities: _Message = {"textDocumentSync": 2, "codeActionProvider": True}
+            answer = {"id": id_, "result": {"capabilities": capabilities} if method == "initialize" else None}
+        if answer:
+            _write(answers, lock, {"jsonrpc": "2.0", **answer})
+        if method == "exit":
+            break
+    answers.close()
+
+
 def serve(project: Project) -> int:
     """Run the language server of the specs on stdin and stdout, and return its exit status.
 
@@ -316,21 +344,34 @@ def serve(project: Project) -> int:
     - "Resolve the conflicts" when it has conflict markers, see xcraft resolve;
     - "Update <package> to <version>" when its Version is not the one of its latest changelog entry, but newer;
     - "Bump the release" otherwise, with the warning of xcraft bump when the branch bumped it already.
+
+    When rpmls can't start, like when the lint image can't be made, the error is shown, and is the diagnostic of the
+    specs, but the code actions are still offered.
     """
     # the protocol's, while what xcraft and the commands it runs print goes to stderr
     editor = os.fdopen(os.dup(sys.stdout.fileno()), "wb")
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
-    cmd = rpmls_command(project)
-    server = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-    assert server.stdin  # noqa: S101, piped
-    assert server.stdout  # noqa: S101
-    proxy = _Proxy(project, editor, server.stdin)
-    relay = threading.Thread(target=proxy.relay, args=(server.stdout,))
+    try:
+        server: subprocess.Popen[bytes] | None = subprocess.Popen(
+            rpmls_command(project), stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        )
+    except (RuntimeError, ValueError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)  # noqa: T201, for the log of the editor
+        server, (requests, to_server), (from_server, answers) = None, os.pipe(), os.pipe()
+        stdin, stdout = os.fdopen(to_server, "wb"), os.fdopen(from_server, "rb")
+        args = (str(e), os.fdopen(requests, "rb"), os.fdopen(answers, "wb"))
+        threading.Thread(target=_unavailable, args=args, daemon=True).start()
+    else:
+        assert server.stdin  # noqa: S101, piped
+        assert server.stdout  # noqa: S101
+        stdin, stdout = server.stdin, server.stdout
+    proxy = _Proxy(project, editor, stdin)
+    relay = threading.Thread(target=proxy.relay, args=(stdout,))
     relay.start()
     while (message := _read(sys.stdin.buffer)) is not None:
         proxy.from_editor(message)
         if message.get("method") == "exit":
             break
-    server.stdin.close()
+    stdin.close()
     relay.join()
-    return server.wait()
+    return server.wait() if server else 0

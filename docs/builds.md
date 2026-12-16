@@ -518,6 +518,9 @@ stdin and stdout, for the editors speaking LSP, from the directory of the projec
   one opened or changed, and `xcraft.bump` takes the new version, like `:lsp-workspace-command xcraft.bump "2.3.1"`
   in Helix.
 
+When rpmls can't start, like when the lint image can't be made, the language server shows the error, which is the
+diagnostic of the specs opened too, and still offers the code actions of xcraft's commands.
+
 With Helix, in `.helix/languages.toml`:
 
 ```toml
