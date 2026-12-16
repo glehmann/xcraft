@@ -11,7 +11,7 @@ from rpm_version import evr_compare
 from xcraft import branches
 from xcraft.buildenv.buildlock import BuildId, Reused, builds_path, load_builds, parse_builds, save_builds
 from xcraft.buildenv.graph import components
-from xcraft.buildenv.lock import load_lock, lock_path, parse_lock
+from xcraft.buildenv.lock import LockedError, load_lock, lock_path, parse_lock
 from xcraft.builds import buildkey
 from xcraft.display import warn
 
@@ -24,6 +24,10 @@ if TYPE_CHECKING:
 
 class BuildIdError(RuntimeError):
     """Raised when the build IDs would change, which --locked forbids, or give a number to two different builds."""
+
+
+class LockedBuildIdError(BuildIdError, LockedError):
+    """Raised when the build IDs would change, which --locked forbids."""
 
 
 class Base(NamedTuple):
@@ -189,7 +193,7 @@ def update(
         _check_parents(project, current)  # first: compute() numbers those it refuses again
         if changed:
             msg = f"the build IDs would change, but --locked forbids it: {', '.join(changed)}"
-            raise BuildIdError(msg)
+            raise LockedBuildIdError(msg)
     if changed:
         with project.exclusive():
             builds = load_builds(project)

@@ -29,7 +29,7 @@ from xcraft.buildenv.container import (
 )
 from xcraft.buildenv.graph import dep_names, reachable
 from xcraft.buildenv.localrepo import extra_rpms
-from xcraft.buildenv.lock import Locked, Pin, cached_lock, choose_versions, load_lock, save_lock
+from xcraft.buildenv.lock import Locked, LockedError, Pin, cached_lock, choose_versions, load_lock, save_lock
 from xcraft.buildenv.scripts.metadata import canonical
 from xcraft.display import activity, console, warn
 from xcraft.process import sha256_of, thread_pool
@@ -73,6 +73,10 @@ def iso_tools(arch: str) -> list[str]:
 
 class ResolutionError(RuntimeError):
     """Raised when the image cannot be resolved, or the upstream packages needed cannot be locked."""
+
+
+class UnlockedError(ResolutionError, LockedError):
+    """Raised when upstream packages are needed that the lock does not have, which --locked forbids locking."""
 
 
 class Resolved(BaseModel):
@@ -499,7 +503,7 @@ def lock_sources(project: Project, sources: list[str]) -> None:
     """
     if project.frozen:
         msg = f"upstream packages aren't locked, but --locked forbids locking them: {', '.join(sorted(sources))}"
-        raise ResolutionError(msg)
+        raise UnlockedError(msg)
     chosen, held = latest_versions(project, sources)
     if unpublished := sorted(set(held) - chosen.keys()):
         msg = "no version of the source RPM of these upstream packages is published: "

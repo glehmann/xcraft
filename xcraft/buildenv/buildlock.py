@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 from rich.text import Text
 
 from xcraft import branches
-from xcraft.buildenv.lock import Recorded
+from xcraft.buildenv.lock import LockedError, Recorded
 from xcraft.display import COMMAND, hint, messages
 from xcraft.process import changes
 
@@ -277,7 +277,7 @@ def save_builds(project: Project, builds: Builds, *, found: bool = False) -> Non
                 *({line for line in t.splitlines() if line and line[0] != "#"} for t in (current, text))
             )
             msg = f"the lock of the builds would change, but --locked forbids it: {', '.join(differences)}"
-            raise RuntimeError(msg)
+            raise LockedError(msg)
         _defer(project, path, text)
         return
     project.write(path, text)
@@ -381,8 +381,9 @@ def report_deferred() -> bool:
     them = f"{len(shown)} packages" if len(shown) > 1 else "1 package"
     error = f"xcraft.builds is out of date for {them}, which --locked forbids: "
     messages.print(Text.assemble(("error:", "red"), f" {error}{', '.join(sorted(shown))}"))
-    hint("record them with:")
-    for command in commands:
+    # then the build IDs and the lock, which they change, like the upstream packages of new dynamic BuildRequires
+    hint("record them, then update the build IDs and the lock, with:")
+    for command in [*commands, "xcraft build --ids"]:
         messages.print(Text.assemble("  ", (command, COMMAND)))
     return True
 

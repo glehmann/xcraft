@@ -107,6 +107,10 @@ architecture shows the commands of what changed there only. So the commands of t
 the same lock in any order, a change of the first architecture that another does not have too. The other changes of
 the lock of the builds, like the records of the packages gone, fail at once.
 
+The last command is `xcraft build --ids`, which updates the build IDs and the lock that the recorded dependencies
+change, like the build IDs of the packages built against them, or the upstream packages of new dynamic BuildRequires.
+So `--locked` does not show its refusals of these changes too: one explanation, with all the commands.
+
 `xcraft publish --locked` fails before publishing anything, once the builds are done.
 
 **Updates.** The lock only changes otherwise with `xcraft lock --update`, which takes the latest version all the

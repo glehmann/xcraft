@@ -80,6 +80,10 @@ class Pin(BaseModel):
         return f"{self.evr} {self.arch} {self.sha256} {self.source}"
 
 
+class LockedError(RuntimeError):
+    """Raised when --locked forbids changing the lock, the lock of the builds, or the build IDs."""
+
+
 class Recorded(BaseModel):
     """What builds found, by package, the same on all the architectures but for the entries of some."""
 
@@ -307,7 +311,7 @@ def save_lock(project: Project, lock: Lock) -> None:
     if project.frozen:
         if differences := changes(_entries(load_lock(project)), _entries(lock)):
             msg = f"the lock would change, but --locked forbids it: {', '.join(differences)}"
-            raise RuntimeError(msg)
+            raise LockedError(msg)
         return
     lines = [
         "# written by xcraft: the versions of the upstream packages, for all the architectures",

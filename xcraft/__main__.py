@@ -22,6 +22,7 @@ from typer.core import TyperCommand, TyperGroup, TyperOption
 
 from xcraft import process, timings
 from xcraft.buildenv import buildlock, pinned, resolution
+from xcraft.buildenv.lock import LockedError
 from xcraft.commands import (
     boot,
     build,
@@ -248,11 +249,16 @@ def options(
 
 def _check_locked() -> None:
     """Show the dependencies that the builds found and the lock of the builds does not have, with --locked, and fail
-    the command, unless it fails already: main() shows its error too.
+    the command, unless it fails already: main() shows its error too, but for a change of the locks or the build IDs
+    that --locked forbids, which xcraft build --ids, after the commands shown, makes.
     """
     if buildlock.report_deferred():
         failure = sys.exc_info()[1]
-        if failure is None or getattr(failure, "exit_code", getattr(failure, "code", 1)) == 0:
+        if (
+            failure is None
+            or isinstance(failure, LockedError)
+            or getattr(failure, "exit_code", getattr(failure, "code", 1)) == 0
+        ):
             raise typer.Exit(1)
 
 

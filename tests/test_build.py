@@ -1323,6 +1323,30 @@ def should_compare_what_the_cached_builds_kept_with_the_lock_before_a_push(root:
     assert "warning" not in output
 
 
+def should_say_once_what_the_commands_of_locked_fix(root: Path) -> None:
+    assert xcraft("build", "with-deps")[0] == 0
+    # a script of bash: trivial requires it, which changes the upstream packages published, and the build ID of
+    # with-deps, built against it
+    spec = root / "base/trivial/trivial.spec"
+    spec.write_text(
+        spec.read_text()
+        .replace('echo "hello" > hello.txt', 'printf "#!/bin/bash\\necho hello\\n" > hello.txt')
+        .replace("cp %{name}-%{version}/hello.txt", "install -m 755 %{name}-%{version}/hello.txt")
+    )
+    buildid.update(Project.find())
+    code, output = xcraft("build", "with-deps", "--locked")
+    assert code == 1, output
+    assert "  The generated requirements of trivial resolve to:\n    now: bash\n" in output
+    # what follows, which xcraft build --ids makes after the commands, said once
+    assert "but --locked forbids" not in output.split("error: xcraft.builds is out of date")[1], output
+    commands = output.split("with:\n")[-1].splitlines()
+    assert commands == [f"  xcraft lock --arch {ARCH} --set trivial --requires bash", "  xcraft build --ids"], output
+    for command in commands:
+        assert xcraft(*command.split()[1:])[0] == 0
+    code, output = xcraft("build", "with-deps", "--locked")
+    assert code == 0, output
+
+
 def should_record_requirements_as_soon_as_they_resolve(root: Path, caplog: pytest.LogCaptureFixture) -> None:
     # trivial, of dynamic BuildRequires, whose script requires tcl, recorded at once, while trivial-extra, of the same
     # build, requires what xtool, of ours, provides, recorded once xtool is built: the builds against trivial get tcl
@@ -1354,7 +1378,8 @@ def should_record_requirements_as_soon_as_they_resolve(root: Path, caplog: pytes
     command = f"xcraft lock --arch {ARCH} --set trivial --buildrequires zlib-ng-compat-devel"
     error = "error: xcraft.builds is out of date for 1 package, which --locked forbids: trivial"
     # the commands after the error
-    assert output.index(error) < output.index("hint: record them with:") < output.index(f"  {command}"), output
+    hint = "hint: record them, then update the build IDs and the lock, with:"
+    assert output.index(error) < output.index(hint) < output.index(f"  {command}\n  xcraft build --ids\n"), output
     assert load_builds(Project.find()).buildrequires.of(ARCH) == {}  # not written
     assert xcraft(*command.split()[1:]) == (0, "")
     assert load_builds(Project.find()).buildrequires.of(ARCH) == {"trivial": ["zlib-ng-compat-devel"]}

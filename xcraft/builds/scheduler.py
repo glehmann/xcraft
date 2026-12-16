@@ -1060,9 +1060,7 @@ class _Run:
             except ContainerError as e:
                 # those it asked for before failing, maybe for one of ours not among its dependencies
                 if (tree / "buildrequires.txt").exists() and record_dynamic(project, name, tree):
-                    msg = (
-                        f"{e}. Its new dynamic BuildRequires are now in the lock, so it is rebuilt once they are built."
-                    )
+                    msg = f"{e}. Its dynamic BuildRequires changed, so it is built again once they are built."
                     raise BuildRootChangedError(msg) from None
                 raise
             with for_package(name, self.tag):
@@ -1198,7 +1196,7 @@ class _Run:
         if record_build(project, name, tree, suffix=suffix):
             keys = cache_keys(project, self.autorev, self.hashes)  # covering what the build recorded
             if release_suffix(keys[name]) != suffix:
-                msg = "its dynamic BuildRequires, now in the lock, change its build number, so it is rebuilt"
+                msg = "its dynamic BuildRequires changed its build number, so it is built again"
                 raise BuildRootChangedError(msg)
         if buildkey.directory(project, name) != self.hashes[name]:  # those of its key, staged
             msg = (
