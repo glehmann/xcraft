@@ -20,8 +20,10 @@ from xcraft.machines import builders
 from xcraft.project import Project
 
 
-def _update_ids(packages: list[str] | None, *, dry_run: bool, locked: bool, arch: str | None) -> None:
-    """Update the build IDs of all the packages, for xcraft build --ids, or check them with `locked`."""
+def _update_ids(packages: list[str] | None, *, dry_run: bool, locked: bool, arch: str | None, dev: str | None) -> None:
+    """Update the build IDs of all the packages, for xcraft build --ids, or check them with `locked`, then warn about
+    the dependencies the lock of the builds cannot check, with the builds of `dev` too, see scheduler.warn_unchecked().
+    """
     if packages or dry_run:
         msg = "--ids updates build IDs for all packages. Remove the package arguments and --dry-run."
         raise typer.BadParameter(msg)
@@ -29,6 +31,7 @@ def _update_ids(packages: list[str] | None, *, dry_run: bool, locked: bool, arch
     with project.exclusive():
         if not scheduler.update_build_ids(project):
             console.print("the build IDs are up to date")
+        scheduler.warn_unchecked(project, dev)
 
 
 def _lint(*, lint_fail: bool, no_lint: bool, final: bool) -> scheduler.Lint:
@@ -181,7 +184,7 @@ def build(
     ident = cli.dev_ident(ctx, dev, final=final, nocheck=nocheck)
     lint = _lint(lint_fail=lint_fail, no_lint=no_lint, final=final)
     if ids:
-        _update_ids(packages, dry_run=dry_run, locked=locked, arch=arch)
+        _update_ids(packages, dry_run=dry_run, locked=locked, arch=arch, dev=ident)
         return
     if not local and (host := builders.builders().get((project := unprepared_project(packages, arch=arch)).arch)):
         options: dict[str, bool | str] = {"--no-deps": no_deps, "--dependents": with_dependents, "--dry-run": dry_run}

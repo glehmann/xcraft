@@ -43,7 +43,14 @@ from xcraft.builds.cache import (
     write_build_manifest,
     write_build_repodata,
 )
-from xcraft.builds.checks import BuildRootChangedError, record_build, record_dynamic, record_rpm_deps, resolved_root
+from xcraft.builds.checks import (
+    BuildRootChangedError,
+    note_kept_waits,
+    record_build,
+    record_dynamic,
+    record_rpm_deps,
+    resolved_root,
+)
 from xcraft.builds.devbuilds import dev_keys, keep_built
 from xcraft.builds.rpmbuild import build_container, prepare_tree, remove_tree, root_replacements, run_build
 from xcraft.display import (
@@ -290,6 +297,33 @@ def _warn_waiting(project: Project, names: list[str], keys: dict[str, str]) -> N
 def _arch_option(project: Project) -> str:
     """Return the option of the commands for the architecture of `project`, when it is not the default one."""
     return "" if project.arch == Project.find().arch else f" --arch {project.arch}"
+
+
+def warn_unchecked(project: Project, dev: str | None) -> None:
+    """Warn about the dependencies that rpm generated and the lock of the builds cannot check, for xcraft build --ids:
+    those of the cached builds waiting for builds of ours, from what they kept, without resolving them again, and those
+    of the packages the branch changed, without builds there. The builds of the current keys count, final or of `dev`.
+    """
+    hashes = buildkey.directories(project)
+    keys = dev_keys(project, None, hashes)[0]
+    dev_keyed = dev_keys(project, dev, hashes)[0] if dev else keys
+    keys = {n: k if usable_build(project, n, k) else dev_keyed[n] for n, k in keys.items()}
+    builds = {n: build for n, k in keys.items() if (build := usable_build(project, n, k))}
+    note_kept_waits(project, builds)
+    _warn_waiting(project, sorted(builds), keys)
+    if not (fork := buildid.base(project)):
+        return
+    # those built on this architecture: the build IDs and the keys cover the others too
+    if unbuilt := sorted(
+        n
+        for n, i in buildid.read(project).items()
+        if n in project.packages and n not in builds and not i.same(fork.ids.get(n))
+    ):
+        hint(
+            f"the lock of the builds can't check the dependencies of {', '.join(unbuilt)}, without builds: ",
+            f"xcraft build{_arch_option(project)} {' '.join(unbuilt)}",
+            " checks them, as CI does",
+        )
 
 
 def _record_cached(project: Project, dev: str | None, hashes: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:

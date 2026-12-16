@@ -1201,6 +1201,12 @@ def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: p
     )
     assert "xcraft fetch builds xtool" in output
     assert "cannot record" not in output
+    # and before a push, from what the build kept, without resolving it again
+    code, output = xcraft("build", "--ids", "--locked")
+    assert code == 0, output
+    assert "can't check the requirements rpm generated for trivial, without the builds of xtool" in " ".join(
+        output.split()
+    )
     # not resolved again by the new builds of other packages, while xtool has no build
     (recorded,) = (root / ".xcraft/cache/builds").glob("*/*/trivial/*/rpm-deps.json")
     resolved = recorded.stat().st_mtime_ns
@@ -1223,6 +1229,31 @@ def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: p
     assert "can't check" not in output
     assert recorded.stat().st_mtime_ns != resolved
     assert load_builds(Project.find()).requires.of(ARCH).get("trivial") is None  # what it requires, declared
+
+
+def should_name_the_changed_packages_without_builds_before_a_push(root: Path) -> None:
+    commit_base(root)
+    spec = root / "base/trivial/trivial.spec"
+    spec.write_text(f"# changed\n{spec.read_text()}")
+    # and a package of another architecture only, named on it alone, with the architecture
+    other = next(p.arch for p in Project.find().all_platforms() if p.arch != ARCH)
+    write_spec(root, "elsewhere")
+    (elsewhere := root / "base/elsewhere/elsewhere.spec").write_text(
+        elsewhere.read_text().replace("BuildArch: noarch\n", f"ExclusiveArch: {other}\n")
+    )
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
+    # with-deps too, built against trivial
+    hint = "can't check the dependencies of trivial, with-deps, without builds: xcraft build trivial with-deps"
+    assert hint in " ".join(output.split())
+    code, output = xcraft("build", "--ids", "--arch", other)
+    assert code == 0, output
+    hint = f"without builds: xcraft build --arch {other} elsewhere trivial with-deps"
+    assert hint in " ".join(output.split())
+    assert xcraft("build", "with-deps")[0] == 0
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
+    assert "can't check" not in output
 
 
 def should_record_requirements_as_soon_as_they_resolve(root: Path, caplog: pytest.LogCaptureFixture) -> None:

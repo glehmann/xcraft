@@ -314,6 +314,13 @@ def _note_waits(project: Project, records: dict[str, _RpmDeps | None]) -> None:
         project.refresh()
 
 
+def note_kept_waits(project: Project, builds: dict[str, Path]) -> None:
+    """Note the binary packages of the cached `builds`, by package, waiting for builds of ours, from what they kept,
+    without resolving them again, see Project.waits.
+    """
+    _note_waits(project, {name: _rpm_deps(project, build) for name, build in builds.items()})
+
+
 def record_rpm_deps(
     project: Project, names: list[str], keys: dict[str, str], *, quiet: bool = False, loose: bool = False
 ) -> bool:
