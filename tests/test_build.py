@@ -1214,6 +1214,10 @@ def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: p
     code, output = xcraft("build", "--ids")
     assert code == 0, output
     assert f"{warning}hint: xcraft fetch builds xtool\n      xcraft build trivial\n" in output
+    # with --final, which fetching the packages under development needs too
+    code, output = xcraft("build", "--ids", "--final")
+    assert code == 0, output
+    assert f"{warning}hint: xcraft fetch builds --final xtool\n      xcraft build --final trivial\n" in output
     (root / "xcraft.toml").write_text(config)
     # not resolved again by the new builds of other packages, while xtool has no build
     (recorded,) = (root / ".xcraft/cache/builds").glob("*/*/trivial/*/rpm-deps.json")
@@ -1345,6 +1349,20 @@ def should_say_once_what_the_commands_of_locked_fix(root: Path) -> None:
         assert xcraft(*command.split()[1:])[0] == 0
     code, output = xcraft("build", "with-deps", "--locked")
     assert code == 0, output
+
+
+def should_keep_the_build_mode_in_the_recovery_commands(root: Path) -> None:
+    # trivial requires what xtool, of ours, provides, which has no build
+    write_spec(root, "xtool", files="/usr/share/xtool/core")
+    (xtool := root / "base/xtool/xtool.spec").write_text(
+        xtool.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nProvides: xtool-core")
+    )
+    spec = root / "base/trivial/trivial.spec"
+    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nRequires: xtool-core"))
+    for command in (["build", "trivial"], ["build", "--ids"]):
+        code, output = xcraft(*command, "--dev", "feature")
+        assert code == 0, output
+        assert "hint: xcraft build --dev feature xtool trivial\n" in output
 
 
 def should_record_requirements_as_soon_as_they_resolve(root: Path, caplog: pytest.LogCaptureFixture) -> None:

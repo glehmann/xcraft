@@ -269,7 +269,7 @@ def update_build_ids(project: Project) -> list[str]:
     return changed
 
 
-def _warn_waiting(project: Project, names: list[str], keys: dict[str, str]) -> None:
+def _warn_waiting(project: Project, names: list[str], keys: dict[str, str], dev: str | None) -> None:
     """Warn about the binary packages of the packages `names` whose requirements, which rpm generated, wait for builds
     of ours: xcraft.builds keeps what they were before, out of date when they changed. The hint gives the commands that
     check them: fetching the builds missing among the packages of ours they require, directly or not, through the
@@ -305,8 +305,9 @@ def _warn_waiting(project: Project, names: list[str], keys: dict[str, str]) -> N
     built = [*sorted(unbuilt - set(fetched)), *waiting]
     arch = _arch_option(project)
     commands = [
-        *([f"xcraft fetch builds{arch} {' '.join(fetched)}"] if fetched else []),
-        f"xcraft build{arch} {' '.join(built)}",
+        # the final builds of the packages under development too, with --final
+        *([f"xcraft fetch builds{arch}{' --final' if dev is None else ''} {' '.join(fetched)}"] if fetched else []),
+        f"xcraft build{_options(project, dev)} {' '.join(built)}",
     ]
     hint("" if unbuilt else "check them again with ", commands[0])
     for command in commands[1:]:
@@ -316,6 +317,13 @@ def _warn_waiting(project: Project, names: list[str], keys: dict[str, str]) -> N
 def _arch_option(project: Project) -> str:
     """Return the option of the commands for the architecture of `project`, when it is not the default one."""
     return "" if project.arch == Project.find().arch else f" --arch {project.arch}"
+
+
+def _options(project: Project, dev: str | None) -> str:
+    """Return the options of xcraft build for the architecture of `project` and the builds of `dev`, or final ones
+    without it, as the command giving them: --final, or --dev, but for the default name of the development builds.
+    """
+    return _arch_option(project) + (" --final" if dev is None else "" if dev == "dev" else f" --dev {dev}")
 
 
 def warn_unchecked(project: Project, dev: str | None) -> None:
@@ -335,13 +343,13 @@ def warn_unchecked(project: Project, dev: str | None) -> None:
             f"the dependencies recorded for {', '.join(differing)} in xcraft.builds\n         differ from those of "
             f"{'their cached builds' if many else 'its cached build'} on {project.arch}"
         )
-        hint("update them with ", f"xcraft build{_arch_option(project)} {' '.join(differing)}")
+        hint("update them with ", f"xcraft build{_options(project, dev)} {' '.join(differing)}")
     note_kept_waits(project, builds)
-    _warn_waiting(project, sorted(builds), keys)
-    _hint_unbuilt(project, builds)
+    _warn_waiting(project, sorted(builds), keys, dev)
+    _hint_unbuilt(project, builds, dev)
 
 
-def _hint_unbuilt(project: Project, builds: dict[str, Path]) -> None:
+def _hint_unbuilt(project: Project, builds: dict[str, Path], dev: str | None) -> None:
     """Hint at the packages whose directories the branch changed, new ones too, without `builds` there: only their
     builds find their dependencies. Those whose build IDs changed for others only are counted, as left to CI.
     """
@@ -356,7 +364,7 @@ def _hint_unbuilt(project: Project, builds: dict[str, Path]) -> None:
     # as the keys see it, for those only
     if not (changed := [n for n in unbuilt if n not in base.ids or buildid.directory_changed(project, n, fork.commit)]):
         return
-    command = f"xcraft build{_arch_option(project)} {' '.join(changed)}"
+    command = f"xcraft build{_options(project, dev)} {' '.join(changed)}"
     if len(changed) == 1:
         hint(f"{changed[0]} hasn't been built since it changed.")
         messages.print(Text.assemble("      Check its generated dependencies with ", (command, COMMAND)))
@@ -1354,7 +1362,7 @@ def build(
         seen.add(state)
         console.print("build inputs changed during this run; replanning the remaining builds")
     update_build_ids(project)  # with what the builds found
-    _warn_waiting(project, [r.name for r in results], keys)
+    _warn_waiting(project, [r.name for r in results], keys, dev)
     if lint_errors:
         names = sorted(lint_errors)
         warn(f"rpmlint found errors in {', '.join(names)}, which fail their final builds, like those of CI")
