@@ -1268,11 +1268,11 @@ def should_name_the_changed_packages_without_builds_before_a_push(root: Path) ->
     commit_base(root)
     spec = root / "base/trivial/trivial.spec"
     spec.write_text(f"# changed\n{spec.read_text()}")
-    # and a package of another architecture only, named on it alone, with the architecture
+    # and a package of another architecture only, named on it alone, with the architecture: x86_64 for x86_64_v2
     other = next(p.arch for p in Project.find().all_platforms() if p.arch != ARCH)
     write_spec(root, "elsewhere")
     (elsewhere := root / "base/elsewhere/elsewhere.spec").write_text(
-        elsewhere.read_text().replace("BuildArch: noarch\n", f"ExclusiveArch: {other}\n")
+        elsewhere.read_text().replace("BuildArch: noarch\n", f"ExclusiveArch: {other.removesuffix('_v2')}\n")
     )
     code, output = xcraft("build", "--ids")
     assert code == 0, output
