@@ -237,13 +237,18 @@ def boot(
         Path | None, typer.Option(help="Virtual disk. .xcraft/vm/<arch>/disk.qcow2 by default.", rich_help_panel=_VM)
     ] = None,
     disk_size: Annotated[
-        str, typer.Option(help="Size of a new disk. Existing disks are not resized.", rich_help_panel=_VM)
+        str,
+        typer.Option(
+            help="Size of a new disk, and of the second one, disk2.qcow2 in the directory of the VM, blank for the "
+            "tests needing one. Existing disks are not resized.",
+            rich_help_panel=_VM,
+        ),
     ] = "80G",
     disk_bus: Annotated[
         vm.DiskBus | None,
         typer.Option(
-            help="Controller of the disk: sata, scsi (virtio-scsi) or nvme, whose disk is nvme0n1 rather than sda, "
-            "which --unattended answers. sata on x86 and scsi on aarch64 by default.",
+            help="Controller of the disks: sata, scsi (virtio-scsi) or nvme, a controller by disk, whose first disk "
+            "--unattended answers. sata on x86 and scsi on aarch64 by default.",
             show_default=False,
             rich_help_panel=_VM,
         ),
@@ -371,14 +376,16 @@ def boot(
     check_port(ssh_port)
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
     project = Project.find(arch)
-    nvme = ["primary-disk=nvme0n1"] if disk_bus == "nvme" else []
+    # by a link which names the first disk whatever the order the kernel finds the two disks in
+    primary = [f"primary-disk={vm.PRIMARY_DISKS[disk_bus or vm.default_disk_bus(project.arch)]}"]
     quick = project.config.iso.fast if fast else []
-    answers = _answer_file(project, edits := nvme + quick + (answer or [])) if unattended else None
+    answers = _answer_file(project, edits := primary + quick + (answer or [])) if unattended else None
     # its log on a virtio console, as the installer runs on the screen, see vm.qemu_command()
     unattended_args = f"rt_answerfile={vm.ANSWER_URL} log_console={vm.LOG_CONSOLE}"
     kernel_args = " ".join(filter(None, [unattended_args if unattended else "", kernel_args])) or None
     vm_dir = (vm_dir or project.state / "vm" / project.arch).resolve()
     disk = (disk or vm_dir / "disk.qcow2").resolve()
+    disk2 = vm_dir / "disk2.qcow2"
     if disk.exists() and not disk.is_file():
         msg = f"virtual disk is not a file: {disk}"
         raise typer.BadParameter(msg)
@@ -391,7 +398,7 @@ def boot(
         )
         raise typer.BadParameter(msg, param_hint="--vm-dir")
     accel = accel or vm.default_accel(project.arch)
-    _check_host(project.arch, accel, new_disk=not disk.exists(), bios=bios, disk_bus=disk_bus)
+    _check_host(project.arch, accel, new_disk=not (disk.exists() and disk2.exists()), bios=bios, disk_bus=disk_bus)
     if bios and (firmware_code or firmware_vars):
         msg = "--bios cannot be used with --firmware-code or --firmware-vars"
         raise typer.BadParameter(msg)
@@ -411,9 +418,10 @@ def boot(
         vm.check_stopped(vm_dir)
         ssh_port = vm.free_port() if ssh_port is None else ssh_port
         vm_dir.mkdir(parents=True, exist_ok=True)
-        if not disk.exists():
-            disk.parent.mkdir(parents=True, exist_ok=True)
-            process.run(["qemu-img", "create", "-f", "qcow2", str(disk), disk_size])
+        for path in (disk, disk2):
+            if not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                process.run(["qemu-img", "create", "-f", "qcow2", str(path), disk_size])
         launch = vm.Launch(
             name=project.id,
             memory=memory,
@@ -428,6 +436,7 @@ def boot(
             vm_dir,
             launch,
             disk=disk,
+            disk2=disk2,
             iso=image,
             ssh_port=ssh_port,
             headless=headless,
@@ -435,7 +444,14 @@ def boot(
             answer=vm.answer_response(vm_dir, answers) if answers else None,
         )
         session = vm.Session(
-            pid=0, arch=project.arch, disk=disk, iso=image.absolute(), ssh_port=ssh_port, command=cmd, launch=launch
+            pid=0,
+            arch=project.arch,
+            disk=disk,
+            disk2=disk2,
+            iso=image.absolute(),
+            ssh_port=ssh_port,
+            command=cmd,
+            launch=launch,
         )
         proc, events = vm.launch(vm_dir, session)
     with contextlib.ExitStack() as stack:

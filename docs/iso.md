@@ -71,8 +71,10 @@ repositories' RPM contents and checker environment. Changed packages, keys or ve
 
 `xcraft boot` reuses or downloads the ISO matching the checkout, building it on a cache miss, and
 boots it in QEMU/KVM. It currently supports x86_64 and x86_64_v2, with UEFI boot, 8 GiB of RAM, four virtual CPUs,
-and an 80 GiB sparse qcow2 disk in `.xcraft/vm/<arch>/disk.qcow2`. QEMU ignores the flushes of the guest to the
-disk, which makes the installation faster, but a crash of the host may lose it.
+and two 80 GiB sparse qcow2 disks in `.xcraft/vm/<arch>/`: `disk.qcow2`, where the installation goes, and
+`disk2.qcow2`, blank, for the tests needing a second disk, like a software RAID or a storage repository of its own. The
+second disk is on the same controller, `sdb` or `nvme1n1`. QEMU ignores the flushes of the guest to the disks, which
+makes the installation faster, but a crash of the host may lose them.
 
 ```bash
 xcraft patchset /path/to/host-installer --package host-installer --base <ref>
@@ -94,7 +96,8 @@ repository of the same stage, `repos/<release>/<stage>/latest/base/<arch>/`: not
 The disk persists between runs and is never resized or recreated automatically. `xcraft boot` boots the ISO even when
 the disk has an installed system, whose boot entry the UEFI firmware variables would put first: the ISO is first in
 the boot order QEMU gives the firmware, with BIOS and UEFI alike. Use `--disk /path/to/new.qcow2`
-for a fresh installation, with `--disk-size 100G` to change the size of a new disk. The installer VM exits when it
+for a fresh installation, with `--disk-size 100G` to change the size of the new disks. The second disk stays in the
+directory of the VM. The installer VM exits when it
 requests a reboot, which tells the installation finished: `xcraft boot` ends then with a ✓, and fails when the VM
 stops otherwise, from the reason QEMU gives, like a power-off, or a kernel panic with the pvpanic driver of the
 guest; or a panic of the kernel or of Xen on its serial console, which stops the VM: pvpanic does not tell those of
@@ -153,7 +156,8 @@ OVMF firmware is detected in common distribution locations. Use `--firmware-code
 to supply another CODE image and VARS template. The template is copied only once to the session's `OVMF_VARS.fd`;
 that writable copy persists across installer and installed-disk boots. `--bios` selects legacy BIOS explicitly.
 
-`--memory` sets RAM in MiB, and `--cpus` sets the CPU count. `--disk-bus` puts the disk on another controller than the SATA of q35 on x86 and the virtio-scsi of aarch64: `scsi`, virtio-scsi, or `nvme`, to install on NVMe, whose disk is `nvme0n1` rather than `sda`: `--unattended` answers it as the primary disk. `xcraft vm start` keeps the controller. `--headless` disables the display window; use `xcraft vm`
+`--memory` sets RAM in MiB, and `--cpus` sets the CPU count. `--disk-bus` puts the disk on another controller than the SATA of q35 on x86 and the virtio-scsi of aarch64: `scsi`, virtio-scsi, or `nvme`, to install on NVMe. `--unattended` answers the first disk as the primary disk, by its link in
+`/dev/disk/by-id`: the kernel may find the two disks in any order, so `sda` or `nvme0n1` may be the second one. `xcraft vm start` keeps the controller. `--headless` disables the display window; use `xcraft vm`
 for console access. `--background` returns once the control monitor is ready, keeping the window unless `--headless`. A foreground
 VM stops on Ctrl-C. The default accelerator is KVM, which needs access to `/dev/kvm`, and on aarch64 nested
 virtualization, for Xen to run at EL2 (`kvm-arm.mode=nested`), with QEMU 10.1 or later; otherwise, `--accel tcg`, the

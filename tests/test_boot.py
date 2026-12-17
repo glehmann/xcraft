@@ -125,6 +125,7 @@ def should_start_again_from_the_disk_it_created(unprepared_root: Path, tmp_path:
     with (unprepared_root / "xcraft.toml").open("a") as config:
         config.write(f'[publish]\nrelease = "9.0"\n[remote.local]\nurl = "{url}"\n')
     disk = unprepared_root / ".xcraft/vm/x86_64_v2/disk.qcow2"
+    disk2 = disk.with_name("disk2.qcow2")
     try:
         images = boot_vm(tmp_path / "qmp", "--stage", "testing", "--from", "local", "--disk-size", "16M")
     finally:
@@ -134,15 +135,16 @@ def should_start_again_from_the_disk_it_created(unprepared_root: Path, tmp_path:
     assert iso.name == "toy-1.0-a1-x86_64_v2.iso"
     assert iso.parent.parent == unprepared_root / ".xcraft/tmp"
     assert not iso.exists()
-    assert {image.filename for image in images} == {str(disk), str(iso), str(code), "OVMF_VARS.fd"}
-    assert next(image for image in images if image.format == "qcow2").size == 16 * 2**20
+    # with a second disk, blank, of the same size
+    assert {image.filename for image in images} == {str(disk), str(disk2), str(iso), str(code), "OVMF_VARS.fd"}
+    assert {image.size for image in images if image.format == "qcow2"} == {16 * 2**20}
     inode = disk.stat().st_ino
     variables = disk.parent / "OVMF_VARS.fd"
     vars_inode = variables.stat().st_ino
     # started again from its disk, with the options of the boot, its QMP socket and paused CPUs too
     images = attached(tmp_path / "qmp", ["vm", "start", "--headless", "--foreground"])
     assert [image for image in images if image.format == "qcow2"] == [
-        Image(filename=str(disk), format="qcow2", **{"virtual-size": 16 * 2**20})
+        Image(filename=str(path), format="qcow2", **{"virtual-size": 16 * 2**20}) for path in (disk, disk2)
     ]
     assert str(iso) not in {image.filename for image in images}
     assert disk.stat().st_ino == inode
@@ -463,17 +465,29 @@ def should_boot_aarch64_vms_on_the_virt_machine_with_uefi(tmp_path: Path) -> Non
 
 def should_put_the_disk_on_the_controller_chosen(tmp_path: Path) -> None:
     launch = vm.Launch(name="test", memory=512, cpus=1, accel="tcg", ovmf=None, qemu_args=[], disk_bus="nvme")
-    cmd = vm.qemu_command(tmp_path, launch, disk=tmp_path / "disk", iso=tmp_path / "iso", ssh_port=0, headless=True)
-    # the ISO on the SATA of q35 still
+    cmd = vm.qemu_command(
+        tmp_path, launch, disk=tmp_path / "disk", disk2=tmp_path / "disk2", iso=tmp_path / "iso", ssh_port=0,
+        headless=True,
+    )  # fmt: skip
+    # the ISO on the SATA of q35 still, and the second disk on a controller of its own
     assert "nvme,drive=disk,serial=xcraft,bootindex=1" in cmd
+    assert "nvme,drive=disk2,serial=xcraft2" in cmd
     assert "ide-cd,drive=cdrom,bus=ide.2,bootindex=0" in cmd
     assert "virtio-scsi-pci,id=scsi" not in cmd
     cmd = vm.qemu_command(
-        tmp_path, launch.model_copy(update={"disk_bus": "scsi"}), disk=tmp_path / "disk", iso=None, ssh_port=0,
-        headless=True,
+        tmp_path, launch.model_copy(update={"disk_bus": "scsi"}), disk=tmp_path / "disk", disk2=tmp_path / "disk2",
+        iso=None, ssh_port=0, headless=True,
     )  # fmt: skip
     assert "virtio-scsi-pci,id=scsi" in cmd
     assert "scsi-hd,drive=disk,bus=scsi.0,bootindex=0" in cmd
+    assert "scsi-hd,drive=disk2,bus=scsi.0" in cmd
+    # on SATA, the second disk takes the port before the one of the ISO
+    cmd = vm.qemu_command(
+        tmp_path, launch.model_copy(update={"disk_bus": None}), disk=tmp_path / "disk", disk2=tmp_path / "disk2",
+        iso=tmp_path / "iso", ssh_port=0, headless=True,
+    )  # fmt: skip
+    assert "ide-hd,drive=disk,bus=ide.0,bootindex=1" in cmd
+    assert "ide-hd,drive=disk2,bus=ide.1" in cmd
     # the ISO on the virtio-scsi of aarch64 still
     arm = launch.model_copy(update={"arch": "aarch64", "ovmf": (tmp_path / "code.fd", tmp_path / "vars.fd")})
     for path in arm.ovmf or ():

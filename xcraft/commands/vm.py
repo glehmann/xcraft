@@ -127,9 +127,10 @@ def start(
     if not session.launch:
         msg = f"the VM of {root} was launched by an older xcraft, without its options: run xcraft boot again"
         raise RuntimeError(msg)
-    if not session.disk.is_file():
-        msg = f"no virtual disk at {session.disk}"
-        raise RuntimeError(msg)
+    for disk in filter(None, (session.disk, session.disk2)):
+        if not disk.is_file():
+            msg = f"no virtual disk at {disk}"
+            raise RuntimeError(msg)
     vm.check_stopped(root)
     vm.check_tools(session.launch.accel, new_disk=False, arch=session.launch.arch)
     launch = session.launch.model_copy(
@@ -137,7 +138,9 @@ def start(
     )
     if ssh_port is None:
         ssh_port = session.ssh_port if not session.ssh_port or vm.port_free(session.ssh_port) else vm.free_port()
-    cmd = vm.qemu_command(root, launch, disk=session.disk, iso=None, ssh_port=ssh_port, headless=headless)
+    cmd = vm.qemu_command(
+        root, launch, disk=session.disk, disk2=session.disk2, iso=None, ssh_port=ssh_port, headless=headless
+    )
     session = session.model_copy(update={"iso": None, "ssh_port": ssh_port, "command": cmd, "launch": launch})
     proc, _ = vm.launch(root, session)
     show(root, session)

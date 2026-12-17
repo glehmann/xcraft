@@ -33,13 +33,23 @@ if TYPE_CHECKING:
 
 
 DiskBus = Literal["sata", "scsi", "nvme"]
-DISK_BUSES: dict[DiskBus, str] = {
-    "sata": "ide-hd,drive=disk,bus=ide.0",
-    "scsi": "scsi-hd,drive=disk,bus=scsi.0",
-    "nvme": "nvme,drive=disk,serial=xcraft",
+DISK_BUSES: dict[DiskBus, tuple[str, str]] = {
+    "sata": ("ide-hd,drive=disk,bus=ide.0", "ide-hd,drive=disk2,bus=ide.1"),
+    "scsi": ("scsi-hd,drive=disk,bus=scsi.0", "scsi-hd,drive=disk2,bus=scsi.0"),
+    "nvme": ("nvme,drive=disk,serial=xcraft", "nvme,drive=disk2,serial=xcraft2"),
 }
-"""The QEMU devices of the disk by controller: SATA by default on x86, whose q35 has no SCSI controller, virtio-scsi by
-default on aarch64, whose virt machine has no SATA, and NVMe on both."""
+"""The QEMU devices of the first and second disks by controller: SATA by default on x86, whose q35 has no SCSI
+controller, virtio-scsi by default on aarch64, whose virt machine has no SATA, and NVMe on both, a controller by disk.
+The CD-ROM takes the port 2 of SATA."""
+
+PRIMARY_DISKS: dict[DiskBus, str] = {
+    "sata": "/dev/disk/by-id/ata-QEMU_HARDDISK_QM00001",
+    "scsi": "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_disk",
+    "nvme": "/dev/disk/by-id/nvme-QEMU_NVMe_Ctrl_xcraft",
+}
+"""The first disk in the guest by controller, named by a link which does not depend on the order the kernel finds the
+disks in, unlike sda or nvme0n1: from the serial QEMU gives the port 0 of SATA, the name of the drive with SCSI, and
+the serial of the controller with NVMe."""
 
 
 class Launch(BaseModel):
@@ -59,7 +69,12 @@ class Launch(BaseModel):
 
 def disk_bus(launch: Launch) -> DiskBus:
     """Return the controller of the disk of the VM `launch`: its own, or the default of its architecture."""
-    return launch.disk_bus or ("scsi" if qemu_arch(launch.arch) == "aarch64" else "sata")
+    return launch.disk_bus or default_disk_bus(launch.arch)
+
+
+def default_disk_bus(arch: str) -> DiskBus:
+    """Return the controller of the disks by default on `arch`."""
+    return "scsi" if qemu_arch(arch) == "aarch64" else "sata"
 
 
 class Reply(BaseModel):
@@ -223,6 +238,8 @@ class Session(BaseModel):
     pid: int
     arch: str
     disk: Path
+    disk2: Path | None = None
+    """The second disk, blank for the tests needing one: None for the sessions of the versions before it."""
     iso: Path | None
     ssh_port: int
     command: list[str]
@@ -496,6 +513,7 @@ def qemu_command(
     launch: Launch,
     *,
     disk: Path,
+    disk2: Path | None = None,
     iso: Path | None,
     ssh_port: int,
     headless: bool,
@@ -544,7 +562,12 @@ def qemu_command(
         "-smp", str(launch.cpus), "-m", str(launch.memory),
         # the flushes of the guest ignored: a crash of the host may lose the disk of the VM, which a test makes again
         "-drive", f"file={str(disk).replace(',', ',,')},format=qcow2,if=none,id=disk,cache=unsafe",
-        "-device", f"{DISK_BUSES[disk_bus(launch)]},bootindex={1 if iso else 0}", "-nic", network,
+        "-device", f"{DISK_BUSES[disk_bus(launch)][0]},bootindex={1 if iso else 0}",
+        *([
+            "-drive", f"file={str(disk2).replace(',', ',,')},format=qcow2,if=none,id=disk2,cache=unsafe",
+            "-device", DISK_BUSES[disk_bus(launch)][1],
+        ] if disk2 else []),
+        "-nic", network,
         *log,
         # QEMU's monitors take one connection at a time: the events have their own, see launch()
         *(["-qmp", _EVENTS] if events else []), "-qmp", "unix:qmp.sock,server=on,wait=off", "-monitor", "none",
