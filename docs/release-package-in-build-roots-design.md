@@ -156,9 +156,8 @@ it, but planning would then need a build, and still know which spec to parse fir
 ### The hint
 
 An `Obsoletes` added to a package of ours, of a package of the image, now makes it a build dependency of all the
-others, and builds everything again. `xcraft status` shows them all outdated, triggered by it:
-`outdated (triggered by xcp-ng-release)`, as it names the new dependencies too. A hint naming the replacement, before
-building, could tell why:
+others, and builds everything again. `xcraft status` shows them all outdated, without saying why. A hint naming the
+replacement, before building, could tell it:
 
 ```
 xcp-ng-release replaces almalinux-release in the build roots: all the packages are built against it

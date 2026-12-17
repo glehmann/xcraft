@@ -19,7 +19,6 @@ from xcraft.builds.cache import (
     has_normal_build,
     is_dev_build,
     release_suffix,
-    triggers,
     unchecked,
 )
 from xcraft.builds.devbuilds import dev_keys
@@ -164,8 +163,7 @@ def status(
     builder of the architecture), unchecked (built with --nocheck, in the cache, which
     a build without it makes again), ready (built or fetched, in the cache), built there (on the builder, not back yet),
     fetchable (in the remote storage, not asked with --local, for xcraft build to fetch), outdated (only older versions
-    are, with the packages it is built against whose change triggered it, when its own directory did not change), and
-    missing.
+    are), and missing.
 
     It changes nothing of the project: the locks, build IDs included, are updated in memory only, for the right build
     keys, and saved by the next command changing the project, which may run meanwhile, like xcraft build --ids, which a
@@ -207,8 +205,6 @@ def status(
         if state == "ready" and not (full or packages):
             continue
         detail = f" {queue.index(name) + 1}/{len(queue)}" if state == "queued" else ""
-        if state == "outdated" and (by := triggers(project, name, keys, hashes)):
-            detail = f" (triggered by {', '.join(by)})"
         table.add_row(name, evr, f"[{_STYLES[state]}]{state}{detail}[/]")
     if table.row_count:
         print_wide(table)

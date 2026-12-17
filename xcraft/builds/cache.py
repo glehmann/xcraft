@@ -257,29 +257,6 @@ def latest_build(project: Project, name: str, evr: str) -> str | None:
     return max(builds, key=lambda build: build.stat().st_mtime).name if builds else None
 
 
-BUILT_FROM = "built-from.json"
-"""The file of a build made here with the hash of its package directory and the cache keys of the builds it is built
-against, see triggers()."""
-
-
-def triggers(project: Project, name: str, keys: dict[str, str], hashes: dict[str, str]) -> list[str]:
-    """Return the packages whose change outdates the cached builds of `name` made here, by the cache `keys` and the
-    `hashes` of now: those the latest build of its directory is built against with other keys, and those it is built
-    against now and was not, like a package of ours replacing one of the image. None without such a build.
-    """
-    builds = [
-        (b.stat().st_mtime, recorded)
-        for b in cached_builds(project, name)
-        if not b.name.startswith(".")
-        and (b / BUILT_FROM).exists()
-        and (recorded := json.loads((b / BUILT_FROM).read_text()))["directory"] == hashes.get(name)
-    ]
-    if not builds:
-        return []
-    against = max(builds, key=lambda b: b[0])[1]["against"]
-    return sorted(dep for dep in {*against, *project.deps.get(name, ())} if keys.get(dep) != against.get(dep))
-
-
 def has_normal_build(project: Project, name: str) -> bool:
     """Return whether `name` has a cached build, of any version, besides the development builds."""
     # not a build in progress, nor a development one
