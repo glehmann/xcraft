@@ -103,9 +103,9 @@ _ORDER: dict[str, int] = {}
 """The position of each command in its panel, by name."""
 
 
-def _fold() -> None:
-    """Make the help of the options fold the words longer than its column, like paths, which typer cuts: once needed
-    only, as typer.rich_utils is not imported otherwise.
+def _restyle_help() -> None:
+    """Make the help of the options fold the words longer than its column, like paths, which typer cuts, and show the
+    text of the help undimmed: once needed only, as typer.rich_utils is not imported otherwise.
     """
     from rich.columns import Columns  # noqa: PLC0415, for --help only
     from typer import rich_utils  # noqa: PLC0415
@@ -117,13 +117,16 @@ def _fold() -> None:
         return Columns(texts)
 
     rich_utils.__dict__["Columns"] = folded  # of the help of an option, which typer has no API to change
+    # Typer dims the paragraphs after the first. Some terminals stop dimming after an option, until the end of the
+    # line, so the help is not dimmed at all.
+    rich_utils.__dict__["STYLE_HELPTEXT"] = ""
 
 
 class _Command(TyperCommand):
     """A command whose help has its long words whole."""
 
     def format_help(self, ctx: Context, formatter: HelpFormatter) -> None:
-        _fold()
+        _restyle_help()
         super().format_help(ctx, formatter)
 
 
@@ -131,7 +134,7 @@ class _Subcommands(TyperGroup):
     """A group of commands whose help has its long words whole."""
 
     def format_help(self, ctx: Context, formatter: HelpFormatter) -> None:
-        _fold()
+        _restyle_help()
         super().format_help(ctx, formatter)
 
 
