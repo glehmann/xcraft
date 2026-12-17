@@ -474,7 +474,7 @@ def on_builder(project: Project, name: str, builds: dict[str, Path]) -> OnBuilde
 _BUILT = """cd {copy}/.xcraft/cache/builds || exit 1
 for build in */{arch}/*/*; do
     [ -d "$build" ] || continue
-    if [ -e "$build/{nocheck}" ]; then echo "untested $build"; else echo "tested $build"; fi
+    if [ -e "$build/{nocheck}" ]; then echo "unchecked $build"; else echo "checked $build"; fi
 done
 """
 """The cached builds of an architecture a copy has, by path, and whether they ran the tests of their specs."""
@@ -489,8 +489,8 @@ def _copy_builds_back(project: Project, copy: _Copy) -> None:
     cache = project.state / "cache/builds"
     wanted = [
         path
-        for tested, path in found
-        if not (cache / path).exists() or (tested == "tested" and (cache / path / NOCHECK).exists())
+        for checked, path in found
+        if not (cache / path).exists() or (checked == "checked" and (cache / path / NOCHECK).exists())
     ]
     if not wanted:
         return

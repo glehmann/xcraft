@@ -16,7 +16,7 @@ from xcraft.builds.cache import (
     cached_build,
     check_signed_build,
     signed_build,
-    untested,
+    unchecked,
 )
 from xcraft.builds.devbuilds import developed
 from xcraft.display import activity, console, transfers
@@ -61,7 +61,7 @@ def push_builds(
             lambda path: trees.tree_complete(storage, path, trusted=signer, signer=signer.key), paths.values()
         )
         present = [name for name, exists in zip(paths, found, strict=True) if exists]
-    if without_tests := [n for n in paths if n not in present and untested(project, n, keys[n])]:
+    if without_tests := [n for n in paths if n not in present and unchecked(project, n, keys[n])]:
         console.print(f"built without their tests, with --nocheck, not pushed: {', '.join(without_tests)}")
     not_built = [
         n for n in paths if n not in present and (n in without_tests or not cached_build(project, n, keys[n]).exists())

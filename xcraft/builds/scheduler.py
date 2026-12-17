@@ -38,7 +38,7 @@ from xcraft.builds.cache import (
     release_suffix,
     remove_unusable_builds,
     signed_build_dir,
-    untested,
+    unchecked,
     usable_build,
     write_build_manifest,
     write_build_repodata,
@@ -424,7 +424,7 @@ def planned(
     to_build = [
         n
         for n in order
-        if not usable_build(project, n, keys[n]) or (untested(project, n, keys[n]) and not (nocheck and n in autorev))
+        if not usable_build(project, n, keys[n]) or (unchecked(project, n, keys[n]) and not (nocheck and n in autorev))
     ]
     stored = set()
     if fetch != "none" and project.config.remote:
@@ -957,7 +957,7 @@ class _Run:
         remove_unusable_builds(self.project, name, self.keys[name])  # its key may have changed since the start
         if not cached_build(self.project, name, self.keys[name]).exists():
             return False
-        return self._nocheck(name) or not untested(self.project, name, self.keys[name])
+        return self._nocheck(name) or not unchecked(self.project, name, self.keys[name])
 
     def _from_storage(self, name: str) -> Result | None:
         """Return the result of `name` when the remote storage has its build: fetched, or noted with `fetch` needed."""

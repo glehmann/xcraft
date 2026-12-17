@@ -233,10 +233,10 @@ def check_signed_build(project: Project, name: str, key: str, signer: Signer) ->
 
 
 NOCHECK = "nocheck"
-"""The file marking the builds without the tests of their specs, see untested()."""
+"""The file marking the builds without the tests of their specs, see unchecked()."""
 
 
-def untested(project: Project, name: str, key: str) -> bool:
+def unchecked(project: Project, name: str, key: str) -> bool:
     """Return whether the cached build of `name` with `key` was made without the tests of its spec, which the builds
     with them make again, and which is never pushed.
     """
