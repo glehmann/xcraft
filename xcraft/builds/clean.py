@@ -51,7 +51,8 @@ def _builds(
     project: Project, keys: list[dict[str, str]], names: list[str] | None, *, current: bool, used_since: float
 ) -> dict[str, list[Path]]:
     """Return the builds of the platform of `names`, or of all, whatever their signers: the outdated ones, of none of
-    the `keys`, unused since `used_since`, and the current ones too with `current`.
+    the `keys`, unused since `used_since`, and the current ones too with `current`. A removed build is fetched again
+    from the remote storage, or built again.
     """
     removal = {}
     for tree in _build_trees(project):
@@ -84,14 +85,14 @@ def routine_removal(
     used_since: float = math.inf,
 ) -> dict[str, list[Path]]:
     """Return the routine cleanup of `names`, or of all the packages with what they share: the build trees, the outdated
-    builds, or all with `current`, the temporary files, the metadata of the specs and the resolutions but those this
-    process read, the results of the checks, the requirements and the downloads of the upstream packages, the ISOs but
-    those of `isos`, and the logs of the packages removed.
+    builds, or all with `current`, the temporary files, the local repositories and snapshot, the metadata of the specs
+    and the resolutions but those this process read, the results of the checks, the requirements and the downloads of
+    the upstream packages, the ISOs but those of `isos`, and the logs of the packages removed.
 
     What xcraft used since `used_since` is kept, from the os.utime() of their uses.
     """
     state = project.state
-    removal = _builds_removal(project, keys, names, current=current, used_since=used_since)
+    removal = _builds(project, keys, names, current=current, used_since=used_since)
     if names is not None:
         return _existing({"build trees": [state / "build" / name for name in names], **removal})
     built = list((state / "build").glob("*"))
@@ -101,6 +102,8 @@ def routine_removal(
     return _existing({
         "build trees": [p for p in built if p.is_dir()],
         "temporary files": [*(p for p in built if not p.is_dir()), *(state / "tmp").glob("*")],
+        # with hard links to the files of the builds of all the packages
+        "local repositories": [state / "repo", state / "repos", state / "publish"],
         **removal,
         "outdated ISOs": trees,
         "ISOs in .xcraft/iso": named,
@@ -117,22 +120,6 @@ def routine_removal(
         # but those of the steps, like _resolve.log
         "logs": [log for log in (state / "logs").glob("[!_]*.log") if log.stem not in project.package_dirs],
     })  # fmt: skip
-
-
-def _builds_removal(
-    project: Project,
-    keys: list[dict[str, str]],
-    names: list[str] | None = None,
-    *,
-    current: bool = False,
-    used_since: float = math.inf,
-) -> dict[str, list[Path]]:
-    """Return the builds of the platform of `names`, see _builds(), with the local repository and snapshot, which have
-    hard links to their files. A removed build is fetched again from the remote storage, or built again.
-    """
-    state = project.state
-    removal = _builds(project, keys, names, current=current, used_since=used_since)
-    return _existing({"local repositories": [state / "repo", state / "repos", state / "publish"], **removal})
 
 
 def caches_removal(project: Project, cache: str, names: list[str] | None = None) -> dict[str, list[Path]]:

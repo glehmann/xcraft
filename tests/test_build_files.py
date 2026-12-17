@@ -264,6 +264,9 @@ def should_free_only_what_no_repository_links_when_cleaning(project: Project) ->
         linked.parent.mkdir(parents=True, exist_ok=True)
         linked.hardlink_to(rpm)
     assert removed(project, routine_removal(project, [{"bar": "current"}], ["bar"], isos=set(), current=True)) == 0
+    # the local repository and the snapshot stay, as they have the builds of the other packages too
+    assert [f for f in files(project.state) if "bar" in f] == ["publish/base/x86_64_v2/bar.rpm", "repo/bar.rpm"]
+    assert removed(project, routine_removal(project, [{"bar": "current"}], isos=set(), current=True)) == 0
     assert not [f for f in files(project.state) if "bar" in f]
     # still in repo/, counted as its disk usage once xcraft repo made it
     assert repos_disk_usage(project) == 0
