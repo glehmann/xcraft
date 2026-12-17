@@ -323,9 +323,9 @@ xcraft repo xen --dependents --host root@testhost --upgrade
 For a host, the repository also has the main branch's builds of the given packages without development builds, with
 a warning, to install them on a host which has other builds of them, like older ones.
 
-`--vm` takes the VM `xcraft boot` installed for the project, running, like after `xcraft vm start`, as a host: root on
-its SSH port of localhost, without checking its host key, which each installation changes. `ssh-copy-id` with that port
-spares typing its password each time.
+`--vm` takes the VM `xcraft vm boot-iso` installed for the project, running, like after `xcraft vm start`, as a host:
+root on its SSH port of localhost, without checking its host key, which each installation changes. `ssh-copy-id` with
+that port spares typing its password each time.
 
 Without `--host`, `--baseurl` gives where the hosts find the repository, for instance over http; by default, it is its
 directory, to copy at the same place on the hosts. Bringing a host back to an earlier state, like after a change is
@@ -441,7 +441,7 @@ the same lines show, and every minute each build still running, with the last li
 
 ## Builds without their tests
 
-`--nocheck`, for `xcraft build`, `repo`, `iso` and `boot`, builds the packages without running the tests of their
+`--nocheck`, for `xcraft build`, `repo`, `iso` and `vm boot-iso`, builds the packages without running the tests of their
 specs: rpmbuild skips `%check`, with the same build roots, for faster iterations. Those builds are cached with a
 `nocheck` mark: the builds without `--nocheck` make them again, with their tests, `xcraft status` shows them unchecked, `xcraft push` never pushes them, and
 the ISOs made with them are cached apart. The packages fetched from the remote storage keep their builds, made with

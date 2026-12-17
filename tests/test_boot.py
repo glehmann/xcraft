@@ -50,7 +50,7 @@ def boot_vm(socket_path: Path, *args: str) -> list[Image]:
     installer did not ask to reboot.
     """
     return attached(socket_path, [
-        "boot", "--accel", "tcg", "--headless", "--memory", "512", "--cpus", "1", "--ssh-port", "0",
+        "vm", "boot-iso", "--accel", "tcg", "--headless", "--memory", "512", "--cpus", "1", "--ssh-port", "0",
         "--arch", "x86_64_v2", "--qemu-arg=-S", "--qemu-arg=-qmp", f"--qemu-arg=unix:{socket_path},server=on,wait=off",
         *args,
     ], failure="QEMU was told to quit, like by xcraft vm stop --force, rather than the installer asking to reboot",
@@ -130,7 +130,7 @@ def should_start_again_from_the_disk_it_created(unprepared_root: Path, tmp_path:
         images = boot_vm(tmp_path / "qmp", "--stage", "testing", "--from", "local", "--disk-size", "16M")
     finally:
         server.shutdown()
-    # downloaded for the session of xcraft boot only
+    # downloaded for the session of xcraft vm boot-iso only
     iso = next(Path(image.filename) for image in images if image.filename.endswith(".iso"))
     assert iso.name == "toy-1.0-a1-x86_64_v2.iso"
     assert iso.parent.parent == unprepared_root / ".xcraft/tmp"
@@ -163,18 +163,26 @@ def should_start_again_from_the_disk_it_created(unprepared_root: Path, tmp_path:
         (["--disk-bus", "ide"], "'ide' is not one of 'sata',"),
         (["--memory", "0"], "'--memory': Input should be greater than or equal to 512"),
         (["--cpus", "0"], "'--cpus': Input should be greater than or equal to 1"),
+        (["--start", "--background"], "--background returns before the installer asks to reboot"),
     ],
 )
 def should_reject_invalid_options_before_making_anything(unprepared_root: Path, args: list[str], message: str) -> None:
-    code, output = xcraft("boot", *args)
+    code, output = xcraft("vm", "boot-iso", *args)
     assert code == 2, output
     assert message in " ".join(output.split())
     assert not (unprepared_root / ".xcraft").exists()
 
 
+def should_boot_the_iso_by_the_former_name_of_the_command_too(unprepared_root: Path) -> None:
+    code, output = xcraft("boot", "--iso", "x.iso", "--stage", "s")
+    assert code == 2, output
+    assert "xcraft boot is xcraft vm boot-iso now" in output
+    assert "--iso and --stage both give the ISO to boot" in " ".join(output.split())
+
+
 def should_refuse_a_vm_directory_of_other_content(unprepared_root: Path, tmp_path: Path) -> None:
     (tmp_path / "mine").write_text("kept")
-    code, output = xcraft("boot", "--vm-dir", str(tmp_path))
+    code, output = xcraft("vm", "boot-iso", "--vm-dir", str(tmp_path))
     assert code == 2, output
     assert "has no saved VM session, and other files than the disk" in " ".join(output.replace("│", "").split())
     assert (tmp_path / "mine").read_text() == "kept"
@@ -319,7 +327,7 @@ def should_wait_for_the_end_of_a_new_boot(
 
 @pytest.mark.usefixtures("unprepared_root")
 def should_refuse_grub_menu_edits_when_booting_with_bios() -> None:
-    code, output = xcraft("boot", "--kernel-args", "quiet", "--bios")
+    code, output = xcraft("vm", "boot-iso", "--kernel-args", "quiet", "--bios")
     assert code == 2, output
     assert "--kernel-args and --unattended edit the GRUB menu of the ISO" in " ".join(output.split())
 
@@ -327,7 +335,7 @@ def should_refuse_grub_menu_edits_when_booting_with_bios() -> None:
 def should_refuse_unattended_boot_without_answer_file(unprepared_root: Path, tmp_path: Path) -> None:
     iso = tmp_path / "installer.iso"
     iso.touch()
-    code, output = xcraft("boot", "--unattended", "--iso", str(iso))
+    code, output = xcraft("vm", "boot-iso", "--unattended", "--iso", str(iso))
     assert code == 2, output
     assert "no unattended answer file" in output
     assert not (unprepared_root / ".xcraft").exists()
@@ -336,7 +344,7 @@ def should_refuse_unattended_boot_without_answer_file(unprepared_root: Path, tmp
 def should_refuse_answers_without_unattended_boot(unprepared_root: Path, tmp_path: Path) -> None:
     iso = tmp_path / "installer.iso"
     iso.touch()
-    code, output = xcraft("boot", "--answer", "keymap=fr", "--iso", str(iso))
+    code, output = xcraft("vm", "boot-iso", "--answer", "keymap=fr", "--iso", str(iso))
     assert code == 2, output
     assert "--answer needs --unattended" in " ".join(output.split())
     assert not (unprepared_root / ".xcraft").exists()
@@ -345,7 +353,7 @@ def should_refuse_answers_without_unattended_boot(unprepared_root: Path, tmp_pat
 def should_refuse_a_fast_boot_without_unattended_boot(unprepared_root: Path, tmp_path: Path) -> None:
     iso = tmp_path / "installer.iso"
     iso.touch()
-    code, output = xcraft("boot", "--fast", "--iso", str(iso))
+    code, output = xcraft("vm", "boot-iso", "--fast", "--iso", str(iso))
     assert code == 2, output
     assert "--fast needs --unattended" in " ".join(output.split())
     assert not (unprepared_root / ".xcraft").exists()
@@ -428,11 +436,11 @@ def should_fail_when_qemu_is_not_installed(
     iso = tmp_path / "installer.iso"
     iso.touch()
     monkeypatch.setenv("PATH", "")
-    code, output = xcraft("boot", "--iso", str(iso), "--accel", "tcg", "--arch", "x86_64_v2")
+    code, output = xcraft("vm", "boot-iso", "--iso", str(iso), "--accel", "tcg", "--arch", "x86_64_v2")
     assert code == 1, output
     assert "qemu-system-x86_64 is not installed" in output
     assert not (unprepared_root / ".xcraft").exists()
-    code, output = xcraft("boot", "--iso", str(iso), "--arch", "aarch64")
+    code, output = xcraft("vm", "boot-iso", "--iso", str(iso), "--arch", "aarch64")
     assert code == 1, output
     assert "qemu-system-aarch64 is not installed" in output
 
@@ -517,7 +525,7 @@ def should_find_the_uefi_firmware_of_the_architecture(monkeypatch: pytest.Monkey
 def should_accelerate_the_vms_of_the_architecture_of_the_host_only(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(os, "uname", lambda: os.uname_result(("Linux", "h", "6", "1", "x86_64")))
     assert (vm.default_accel("x86_64_v2"), vm.default_accel("aarch64")) == ("kvm", "tcg")
-    code, output = xcraft("boot", "--arch", "aarch64", "--accel", "kvm")
+    code, output = xcraft("vm", "boot-iso", "--arch", "aarch64", "--accel", "kvm")
     assert code == 1, output
     assert "KVM only runs the VMs of the architecture of the host, x86_64: use --accel tcg" in output
     monkeypatch.setattr(os, "uname", lambda: os.uname_result(("Linux", "h", "6", "1", "aarch64")))
@@ -537,7 +545,7 @@ def should_accelerate_the_aarch64_vms_only_when_kvm_gives_them_el2(monkeypatch: 
     monkeypatch.setattr(vm, "_qemu_version", lambda _: (10, 1))
     monkeypatch.setattr(vm, "_kernel_el2", lambda: False)
     assert vm.default_accel("aarch64") == "tcg"
-    code, output = xcraft("boot", "--arch", "aarch64", "--accel", "kvm")
+    code, output = xcraft("vm", "boot-iso", "--arch", "aarch64", "--accel", "kvm")
     assert code == 1, output
     assert "KVM does not give the VMs EL2, which Xen runs at" in output
 
@@ -583,7 +591,7 @@ def should_select_the_vm_before_or_after_the_subcommand(unprepared_root: Path, t
         # but after the command of the guest, whose options are its own
         ("ssh", "--vm-dir", str(after), "ls", "--vm-dir", "guest", "--help"): after,
     }.items():
-        assert xcraft("vm", *args) == (1, f"no VM session in {selected}: run xcraft boot first")
+        assert xcraft("vm", *args) == (1, f"no VM session in {selected}: run xcraft vm boot-iso first")
 
 
 def stop_vm(directory: Path) -> None:
@@ -602,7 +610,7 @@ def should_control_a_background_vm_and_collect_its_logs(unprepared_root: Path, t
     iso = tmp_path / "installer.iso"
     iso.write_bytes(bytes(2048))
     boot = [
-        sys.executable, "-m", "xcraft", "boot", "--iso", str(iso), "--bios", "--background", "--headless",
+        sys.executable, "-m", "xcraft", "vm", "boot-iso", "--iso", str(iso), "--bios", "--background", "--headless",
         "--accel", "tcg", "--memory", "512", "--cpus", "1", "--ssh-port", "0", "--disk", str(echo_disk),
         "--vm-dir", str(directory),
     ]  # fmt: skip
@@ -703,7 +711,7 @@ def should_destroy_the_vm_but_keep_a_given_disk(unprepared_root: Path, tmp_path:
     iso = tmp_path / "installer.iso"
     iso.write_bytes(bytes(2048))
     boot = [
-        sys.executable, "-m", "xcraft", "boot", "--iso", str(iso), "--bios", "--background", "--headless",
+        sys.executable, "-m", "xcraft", "vm", "boot-iso", "--iso", str(iso), "--bios", "--background", "--headless",
         "--accel", "tcg", "--memory", "512", "--cpus", "1", "--ssh-port", "0", "--disk", str(echo_disk),
         "--vm-dir", str(directory),
     ]  # fmt: skip
@@ -759,7 +767,7 @@ def should_refuse_an_ssh_port_in_use(unprepared_root: Path, tmp_path: Path) -> N
         # before making anything
         iso = tmp_path / "installer.iso"
         iso.write_bytes(bytes(2048))
-        code, output = xcraft("boot", "--iso", str(iso), "--bios", "--accel", "tcg", "--ssh-port", str(port))
+        code, output = xcraft("vm", "boot-iso", "--iso", str(iso), "--bios", "--accel", "tcg", "--ssh-port", str(port))
         assert code == 2, output
         assert f"port {port} is in use on localhost" in " ".join(output.split())
         assert not (unprepared_root / ".xcraft").exists()

@@ -248,7 +248,7 @@ def should_highlight_the_xcraft_commands_in_messages() -> None:
         return [message[span.start : span.end] for span in console.render_str(message).spans]
 
     assert highlighted("no key: see xcraft key create") == ["xcraft key create"]
-    assert highlighted("see xcraft boot and xcraft vm start") == ["xcraft boot", "xcraft vm start"]
+    assert highlighted("see xcraft vm boot-iso and xcraft vm start") == ["xcraft vm boot-iso", "xcraft vm start"]
     assert highlighted("1 to update: xcraft lock --update updates them") == ["xcraft lock --update"]
     # not the word xcraft alone, nor in other names
     assert highlighted("another xcraft command is building or changing this project") == []

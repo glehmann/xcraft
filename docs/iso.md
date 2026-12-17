@@ -34,7 +34,7 @@ the same for the full and netinstall ones of all the architectures: the beginnin
 cover the packages, the lock and the ISO's configuration.
 Images are cached in `.xcraft/cache/isos/<arch>/<key>/`, which those of `.xcraft/iso/` are hard links to, rather than
 copies; `xcraft clean` removes those unused for 15 days but those of the checkout: full and netinstall, signed with the default key, with
-those of the builds of the storage, or unsigned, of final builds or of the development ones. Both `xcraft iso` and `xcraft boot` reuse the matching local
+those of the builds of the storage, or unsigned, of final builds or of the development ones. Both `xcraft iso` and `xcraft vm boot-iso` reuse the matching local
 image, then try the trusted remote storage, and only assemble a snapshot and build an ISO on a cache miss. Unless
 `--final`, in dev mode, its snapshot keeps the signatures of our builds, the developer's, CI's for the builds fetched
 from the storage, rather than signing them again, and the ISO imports the keys of all their signers, published next
@@ -44,7 +44,7 @@ the architectures, as the build keys do, read before the build IDs are computed 
 configuration, the build recipe and its format, architecture, netinstall and volume-id options, and signing identity.
 Local edits invalidate it; the publish stage, remote credentials and output path do not affect it.
 
-Like `xcraft build`, `xcraft iso` and `xcraft boot` take the development builds of the packages whose build ID is not
+Like `xcraft build`, `xcraft iso` and `xcraft vm boot-iso` take the development builds of the packages whose build ID is not
 the main branch's, see [Development builds](builds.md#development-builds), with `--dev NAME`, or final builds with `--final`: the
 ISO is the one of what `xcraft build` just made, without building them again as final ones. Its key covers the
 suffixes of the development builds, and its name has their identifier, like `<name>-<version>-<id>.dev-<arch>.iso`;
@@ -69,7 +69,7 @@ repositories' RPM contents and checker environment. Changed packages, keys or ve
 
 ## Booting the installer locally
 
-`xcraft boot` reuses or downloads the ISO matching the checkout, building it on a cache miss, and
+`xcraft vm boot-iso` reuses or downloads the ISO matching the checkout, building it on a cache miss, and
 boots it in QEMU/KVM. It currently supports x86_64 and x86_64_v2, with UEFI boot, 8 GiB of RAM, four virtual CPUs,
 and two 80 GiB sparse qcow2 disks in `.xcraft/vm/<arch>/`: `disk.qcow2`, where the installation goes, and
 `disk2.qcow2`, blank, for the tests needing a second disk, like a software RAID or a storage repository of its own. The
@@ -78,37 +78,37 @@ makes the installation faster, but a crash of the host may lose them.
 
 ```bash
 xcraft patchset /path/to/host-installer --package host-installer --base <ref>
-xcraft boot                            # reuse, fetch or build the matching ISO, then run the installer
-xcraft vm start                        # boot the resulting installation, without the ISO
-xcraft boot --iso /path/to/image.iso   # boot an existing ISO
-xcraft boot --iso https://host/x.iso   # boot an ISO downloaded for this boot only
-xcraft boot --stage pr-123             # boot the ISO published in a stage of the main storage
+xcraft vm boot-iso                            # reuse, fetch or build the matching ISO, then run the installer
+xcraft vm start                               # boot the resulting installation, without the ISO
+xcraft vm boot-iso --iso /path/to/image.iso   # boot an existing ISO
+xcraft vm boot-iso --iso https://host/x.iso   # boot an ISO downloaded for this boot only
+xcraft vm boot-iso --stage pr-123             # boot the ISO published in a stage of the main storage
 ```
 
 `--iso` takes a URL too, like the one of an ISO of another source, downloaded to a temporary directory of
-`.xcraft/tmp/`, which is removed when `xcraft boot` exits: QEMU keeps reading it then, after `--background`. Nothing
+`.xcraft/tmp/`, which is removed when `xcraft vm boot-iso` exits: QEMU keeps reading it then, after `--background`. Nothing
 checks it, as with a file. `--stage` boots the ISO of the architecture that `SHA256SUMS` lists in
 `isos/<release>/<stage>/latest/` of the storage of `--from`, `main` by default, through its public URL, downloaded like
 the one of a URL. With `--netinstall`, it boots the netinstall ISO of the stage, whose installer installs from the
 repository of the same stage, `repos/<release>/<stage>/latest/base/<arch>/`: nothing is served then, so it allows
 `--background`.
 
-The disk persists between runs and is never resized or recreated automatically. `xcraft boot` boots the ISO even when
+The disk persists between runs and is never resized or recreated automatically. `xcraft vm boot-iso` boots the ISO even when
 the disk has an installed system, whose boot entry the UEFI firmware variables would put first: the ISO is first in
 the boot order QEMU gives the firmware, with BIOS and UEFI alike. Use `--disk /path/to/new.qcow2`
 for a fresh installation, with `--disk-size 100G` to change the size of the new disks. The second disk stays in the
 directory of the VM. The installer VM exits when it
-requests a reboot, which tells the installation finished: `xcraft boot` ends then with a ✓, and fails when the VM
+requests a reboot, which tells the installation finished: `xcraft vm boot-iso` ends then with a ✓, and fails when the VM
 stops otherwise, from the reason QEMU gives, like a power-off, or a kernel panic with the pvpanic driver of the
 guest; or a panic of the kernel or of Xen on its serial console, which stops the VM: pvpanic does not tell those of
-dom0, nor of Xen, which would reboot like the installer. `xcraft vm start` then boots its disk, with the options of `xcraft boot`, its firmware variables
+dom0, nor of Xen, which would reboot like the installer. `xcraft vm start` then boots its disk, or `xcraft vm boot-iso --start` at once, with the options of `xcraft vm boot-iso`, its firmware variables
 and its SSH port, if still free; `--memory`, `--cpus` and `--ssh-port` change them. It returns once QEMU runs, and
 `xcraft vm wait` waits for the boot; `--foreground` waits for QEMU to exit instead, and stops it on Ctrl-C or a panic. The project lock covers startup, then is released so packages
 can be edited and rebuilt while the VM runs.
 
 `--netinstall`, without `--stage`, boots the netinstall ISO, always made here, as its repository is the local snapshot it is made of:
 `base/<arch>/` of `.xcraft/publish/`, with the files of the full ISO that the installer reads there, `.treeinfo` and
-the key file it names, the full ISO made too unless cached. `xcraft boot` serves it over HTTP, on a free port of the
+the key file it names, the full ISO made too unless cached. `xcraft vm boot-iso` serves it over HTTP, on a free port of the
 loopback, which the VM reaches at `http://10.0.2.2:<port>/` on the user network of QEMU: it shows that URL, to type in
 the installer, or gives it as the `source` of the answer file with `--unattended`. It serves it for as long as it runs,
 so not with `--background`.
@@ -123,9 +123,9 @@ unattended = "unattended.xml"
 ```
 
 QEMU itself serves it to the installer, at `http://10.0.2.100/unattended.xml` on its user network, which
-`rt_answerfile` on the kernel command line gives: for as long as the VM runs, even after `xcraft boot --background`
+`rt_answerfile` on the kernel command line gives: for as long as the VM runs, even after `xcraft vm boot-iso --background`
 returned. `log_console=hvc1` writes the installer's log to a virtio console, which QEMU writes to `install.log` of
-the session, as the installer runs on the screen: xcraft boot fails unless it says the installation succeeded. Dom0
+the session, as the installer runs on the screen: xcraft vm boot-iso fails unless it says the installation succeeded. Dom0
 drives the console itself, while the serial console goes through Xen, a byte at a time, which slowed the installation
 down by ~5 s. `--answer`, repeatable, changes it first: `NAME=VALUE` sets the text of the element `NAME` of the
 installation, `NAME.ATTR=VALUE` an attribute of it, each added when missing, and `.ATTR=VALUE` an attribute of the
@@ -133,9 +133,10 @@ installation, like `.mode=upgrade`. The names are those of the answer files
 of the installer:
 
 ```bash
-xcraft boot --unattended   # then xcraft vm start
-xcraft boot --unattended --answer primary-disk.fs-type=ext4 --answer keymap=fr
-xcraft boot --unattended --answer system-snapshot.name=installed
+xcraft vm boot-iso --unattended   # then xcraft vm start
+xcraft vm boot-iso --unattended --start   # the same, at once
+xcraft vm boot-iso --unattended --answer primary-disk.fs-type=ext4 --answer keymap=fr
+xcraft vm boot-iso --unattended --answer system-snapshot.name=installed
 ```
 
 `--fast` changes it with the answers of `fast` in `[iso]`, before those of `--answer`, for a faster installation, without
@@ -165,7 +166,7 @@ default then, uses slower software emulation. With KVM, QEMU exposes the host CP
 enabled on the host.
 
 Networking uses NAT with an emulated e1000 NIC. Once SSH is running in the installed host, connect with
-`ssh -p 2222 root@127.0.0.1`, or the port `xcraft boot` shows: the first free one from 2222, as another VM may use it.
+`ssh -p 2222 root@127.0.0.1`, or the port `xcraft vm boot-iso` shows: the first free one from 2222, as another VM may use it.
 `--ssh-port` gives the forwarded localhost port, or disables forwarding with `0`.
 Extra QEMU arguments can be supplied individually, like `--qemu-arg=-display --qemu-arg=gtk`.
 
@@ -177,7 +178,7 @@ its disk and firmware variables. Serial capture starts with QEMU and continues w
 launch archives the previous transcripts. A second launch in a running session is rejected.
 
 ```sh
-xcraft boot --background --iso /path/to/image.iso
+xcraft vm boot-iso --background --iso /path/to/image.iso
 xcraft vm status                       # whether it runs, what it boots, its machine and SSH; --json for all
 xcraft vm console --wait 'Select Keymap' --timeout 90
 xcraft vm text --escape '\t\r'         # serial input, interpreting backslash escapes

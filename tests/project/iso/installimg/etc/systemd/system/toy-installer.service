@@ -1,5 +1,5 @@
 # the installer of the tests: shows the distribution it installs, with the kernel arguments, then reboots, which stops
-# the VM of xcraft boot, or powers off with xcraft.poweroff
+# the VM of xcraft vm boot-iso, or powers off with xcraft.poweroff
 [Unit]
 Description=Toy installer
 After=basic.target

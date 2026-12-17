@@ -61,19 +61,23 @@ def packages(iso: Path) -> list[str]:
 
 
 def booted(root: Path, *args: str) -> tuple[int, str, str]:
-    """Boot the ISO of the checkout with xcraft boot, and return its exit code, its output, and the serial console."""
+    """Boot the ISO of the checkout with xcraft vm boot-iso, and return its exit code, its output, and the serial
+    console.
+    """
     accel = vm.default_accel(ARCH) if os.access("/dev/kvm", os.R_OK | os.W_OK) else "tcg"
     vm_dir = root / "vm"
     shutil.rmtree(vm_dir, ignore_errors=True)
     code, output = xcraft(
-        "boot", "--headless", "--accel", accel, "--memory", "2048", "--cpus", "2", "--ssh-port", "0",
+        "vm", "boot-iso", "--headless", "--accel", accel, "--memory", "2048", "--cpus", "2", "--ssh-port", "0",
         "--disk-size", "1G", "--vm-dir", str(vm_dir), *args,
     )  # fmt: skip
     return code, output, (vm_dir / "serial.log").read_bytes().decode(errors="replace")
 
 
 def installer_line(root: Path, *args: str) -> str:
-    """Boot the ISO of the checkout with xcraft boot, and return what its installer showed, before asking to reboot."""
+    """Boot the ISO of the checkout with xcraft vm boot-iso, and return what its installer showed, before asking to
+    reboot.
+    """
     code, output, log = booted(root, *args)
     assert code == 0, output
     assert "✓ the installer finished and asked to reboot: xcraft vm start boots the installed system" in " ".join(
@@ -108,6 +112,12 @@ def should_boot_the_installer_with_uefi_and_bios(root: Path) -> None:
     assert installer_line(root, "--bios") == (
         "toy installer of toy 1.0: BOOT_IMAGE=/boot/vmlinuz initrd=/install.img console=ttyS0"
     )
+    # then its disk started, without the ISO, once the installer asked to reboot
+    code, output, _ = booted(root, "--bios", "--start")
+    assert code == 0, output
+    code, output = xcraft("vm", "--vm-dir", str(root / "vm"), "status", "--json")
+    assert (code, json.loads(output)["status"], json.loads(output)["iso"]) == (0, "running", None), output
+    assert xcraft("vm", "--vm-dir", str(root / "vm"), "stop", "--force")[0] == 0
     # an installer which powers off rather than asking to reboot fails
     code, output, _ = booted(root, "--kernel-args", "xcraft.poweroff")
     assert code == 1
@@ -164,7 +174,7 @@ def should_serve_the_repository_of_the_netinstall_iso_to_the_vm(root: Path) -> N
             assert hashlib.sha256(served(repodata.location(entry))).hexdigest() == pkgid
     finally:
         server.shutdown()
-    # nor without the session of xcraft boot, which serves it while the VM runs
-    code, output = xcraft("boot", "--netinstall", "--background")
+    # nor without the session of xcraft vm boot-iso, which serves it while the VM runs
+    code, output = xcraft("vm", "boot-iso", "--netinstall", "--background")
     assert code == 2
     assert "not with --background" in " ".join(output.replace("│", "").split())

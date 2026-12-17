@@ -1,9 +1,10 @@
-"""xcraft boot."""
+"""xcraft vm boot-iso."""
 
 from __future__ import annotations
 
 import atexit
 import contextlib
+import functools
 import shutil
 import tempfile
 import urllib.parse
@@ -29,7 +30,8 @@ from xcraft.commands import (
 )
 from xcraft.commands.iso import made_iso, made_netinstall
 from xcraft.commands.vm import check_port, show
-from xcraft.display import activity, console, download_progress
+from xcraft.commands.vm import start as start_disk
+from xcraft.display import activity, console, download_progress, warn
 from xcraft.distribution.publish import REPO, snapshot_tree
 from xcraft.distribution.upload import SUMS
 from xcraft.machines import vm
@@ -66,9 +68,13 @@ def _check_options(
     iso: str | None,
     stage: str | None,
     background: bool,
+    start: bool,
 ) -> None:
     if iso and stage:
         msg = "--iso and --stage both give the ISO to boot"
+        raise typer.BadParameter(msg)
+    if start and background:
+        msg = "--background returns before the installer asks to reboot, so --start can't start the installed disk then"
         raise typer.BadParameter(msg)
     if netinstall and iso:
         msg = (
@@ -76,7 +82,9 @@ def _check_options(
         )
         raise typer.BadParameter(msg)
     if netinstall and background and not stage:
-        msg = "--netinstall serves the repository of the checkout while xcraft boot runs, so not with --background"
+        msg = (
+            "--netinstall serves the repository of the checkout while xcraft vm boot-iso runs, so not with --background"
+        )
         raise typer.BadParameter(msg)
     if iso and "://" not in iso and not Path(iso).is_file():
         msg = f"no ISO file {iso}"
@@ -102,8 +110,8 @@ def _answer_file(project: Project, answers: list[str]) -> str:
 
 
 def _downloaded_iso(project: Project, url: str) -> Path:
-    """Return the ISO of `url`, downloaded to a temporary directory of .xcraft/tmp/, removed when xcraft boot exits:
-    QEMU keeps reading it then, after --background.
+    """Return the ISO of `url`, downloaded to a temporary directory of .xcraft/tmp/, removed when xcraft vm boot-iso
+    exits: QEMU keeps reading it then, after --background.
     """
     (tmp := project.state / "tmp").mkdir(parents=True, exist_ok=True)
     atexit.register(shutil.rmtree, work := Path(tempfile.mkdtemp(prefix="boot-", dir=tmp)), ignore_errors=True)
@@ -152,7 +160,7 @@ def _booted_iso(
 ) -> tuple[Path, str | None]:
     """Return the ISO to boot: `iso`, a file or downloaded, or the one published in `stage`, downloaded, or else the
     one of the checkout, made or found; with `netinstall`, the URL of its repository for the VM, of the stage, or of
-    the checkout, served while xcraft boot runs, see vm.served_directory().
+    the checkout, served while xcraft vm boot-iso runs, see vm.served_directory().
     """
     repository = None
     if stage:
@@ -200,14 +208,14 @@ def _show_end(reason: str | None, vm_dir: Path, *, unattended: bool = False) -> 
     raise typer.Exit(1)
 
 
-def boot(
+def boot_iso(
     ctx: typer.Context,
     packages: Annotated[list[str] | None, package_argument("Packages to build, for a partial ISO of them.")] = None,
     iso: Annotated[
         str | None,
         typer.Option(
             help="Boot an existing ISO instead of making one: a file, or an http(s) URL, downloaded to a temporary "
-            "directory removed when xcraft boot exits.",
+            "directory removed when xcraft vm boot-iso exits.",
             show_default=False,
         ),
     ] = None,
@@ -228,8 +236,9 @@ def boot(
         bool,
         typer.Option(
             "--netinstall",
-            help="Boot the netinstall ISO, made here, and serve its repository to the VM over HTTP, at the URL shown, "
-            "for as long as xcraft boot runs: the local snapshot it is made of. Not with --iso nor --background.",
+            help="Boot the netinstall ISO, made here, and serve its repository to the VM over HTTP, at the URL "
+            "shown, for as long as xcraft vm boot-iso runs: the local snapshot it is made of. Not with --iso nor "
+            "--background.",
             rich_help_panel=_INSTALLATION,
         ),
     ] = False,
@@ -276,6 +285,15 @@ def boot(
         typer.Option(
             "--background",
             help="Return once QEMU runs, rather than when it exits. --headless drops the window.",
+            rich_help_panel=_VM,
+        ),
+    ] = False,
+    start: Annotated[
+        bool,
+        typer.Option(
+            "--start",
+            help="Start the installed disk once the installer asks to reboot, like xcraft vm start. Not with "
+            "--background.",
             rich_help_panel=_VM,
         ),
     ] = False,
@@ -357,21 +375,21 @@ def boot(
     local: Local = False,
     _maintenance: Maintenance = None,
 ) -> None:
-    """Build the installation ISO and install it in a local QEMU VM, on a virtual disk created when missing.
+    """Build the installation ISO and boot its installer in a local QEMU VM, on a virtual disk created when missing.
 
     Like xcraft build, the ISO has the development builds of the packages whose build ID is not the main branch's,
     unless --final; with packages, it is a partial one, of those built only, see xcraft iso. It is made on the builder
     of the architecture, if any, unless --local, which --final and --key need then.
 
     The disk persists between runs. The installer VM exits when it requests a reboot, which tells it finished: xcraft vm
-    start then boots the installed disk, without the ISO. Use xcraft vm to inspect or stop it. In the foreground, it
-    fails when the VM stops otherwise, like powered off, or by a panic of the kernel or of Xen, on the serial console or
-    by the pvpanic driver; with --unattended, unless the installer's log, in install.log of the session, says it
-    succeeded, as it asks to reboot after a failure too.
+    start then boots the installed disk, without the ISO. The other commands of xcraft vm inspect or stop it. In the
+    foreground, it fails when the VM stops otherwise, like powered off, or by a panic of the kernel or of Xen, on the
+    serial console or by the pvpanic driver; with --unattended, unless the installer's log, in install.log of the
+    session, says it succeeded, as it asks to reboot after a failure too.
     """
     _check_options(
         bios=bios, kernel_args=kernel_args, unattended=unattended, answer=answer, fast=fast, netinstall=netinstall,
-        iso=iso, stage=stage, background=background,
+        iso=iso, stage=stage, background=background, start=start,
     )  # fmt: skip
     check_port(ssh_port)
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
@@ -454,12 +472,19 @@ def boot(
             launch=launch,
         )
         proc, events = vm.launch(vm_dir, session)
-    with contextlib.ExitStack() as stack:
-        if events:
-            stack.enter_context(events)
+    with events or contextlib.nullcontext():
         show(vm_dir, session)
         if kernel_args:
             vm.boot_with(proc, vm_dir, kernel_args)
             process.log.debug("booted the default entry with %s", kernel_args)
         if events:
             _show_end(vm.wait(proc, vm_dir, events), vm_dir, unattended=unattended)
+    if start:
+        start_disk(headless=headless, arch=project.arch, vm_dir=vm_dir)
+
+
+@functools.wraps(boot_iso)
+def boot(*args: object, **kwargs: object) -> None:
+    """Run xcraft vm boot-iso, by its former name, with a warning."""
+    warn("xcraft boot is xcraft vm boot-iso now, and will go away")
+    boot_iso(*args, **kwargs)  # ty: ignore[invalid-argument-type]

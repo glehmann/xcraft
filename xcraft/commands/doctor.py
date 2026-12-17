@@ -26,7 +26,7 @@ _TOOLS = {
     "gpg": ("to sign the packages", False),
     "rsync": ("by xcraft repo --host", False),
     "ssh": ("by xcraft repo --host", False),
-    "qemu-img": ("by xcraft boot, to create virtual disks", False),
+    "qemu-img": ("by xcraft vm boot-iso, to create virtual disks", False),
 }
 
 _BUILDER_TOOLS = dict.fromkeys([t for t in builders.TOOLS if t != "podman"], ("by the builds of the builder", True))
@@ -74,8 +74,8 @@ def _storage(project: Project) -> list[tuple[str, str]]:
 
 
 def _vm(project: Project | None) -> tuple[list[tuple[str, str]], list[str]]:
-    """Check QEMU, the UEFI firmware and the acceleration of the VMs of xcraft boot, for x86 and the architectures of
-    `project`.
+    """Check QEMU, the UEFI firmware and the acceleration of the VMs of xcraft vm boot-iso, for x86 and the
+    architectures of `project`.
     """
     checks: list[tuple[str, str]] = []
     missing: list[str] = []
@@ -86,7 +86,9 @@ def _vm(project: Project | None) -> tuple[list[tuple[str, str]], list[str]]:
         if path := shutil.which(tool := f"qemu-system-{arch}"):
             checks.append(("ok", f"{tool}: {path}"))
         else:
-            checks.append(("warning", f"{tool}: not found, needed by xcraft boot, to run the installer VMs of {arch}"))
+            checks.append(
+                ("warning", f"{tool}: not found, needed by xcraft vm boot-iso, to run the installer VMs of {arch}")
+            )
             missing.append(tool)
         try:
             code, _ = vm.firmware(None, None, arch)
@@ -97,7 +99,9 @@ def _vm(project: Project | None) -> tuple[list[tuple[str, str]], list[str]]:
         if vm.qemu_arch(arch) != os.uname().machine:
             checks.append(("warning", f"KVM: the {arch} installer VMs need an {arch} host, emulated with TCG here"))
         elif not os.access("/dev/kvm", os.R_OK | os.W_OK):
-            checks.append(("warning", "KVM: enable it and grant access to /dev/kvm, or use xcraft boot --accel tcg"))
+            checks.append(
+                ("warning", "KVM: enable it and grant access to /dev/kvm, or use xcraft vm boot-iso --accel tcg")
+            )
         elif vm.default_accel(arch) == "tcg":
             checks.append(
                 ("warning", f"KVM: no EL2 for Xen, needing kvm-arm.mode=nested and QEMU 10.1: {arch} emulated with TCG")

@@ -30,8 +30,8 @@ def _hosts(hosts: list[str] | None) -> list[str] | None:
 
 
 def _vm_host(project: Project) -> Host:
-    """Return the VM xcraft boot started for the project, by its SSH port, without checking its host key, which each
-    installation changes.
+    """Return the VM xcraft vm boot-iso started for the project, by its SSH port, without checking its host key, which
+    each installation changes.
     """
     try:
         port = vm.ssh_port(project.state / "vm" / project.arch)
@@ -81,8 +81,8 @@ def repo(
         bool,
         typer.Option(
             "--vm",
-            help="Use the running VM of xcraft boot as a test host, as root on its SSH port. Needs packages, and "
-            "not --final.",
+            help="Use the running VM of xcraft vm boot-iso as a test host, as root on its SSH port. Needs packages, "
+            "and not --final.",
         ),
     ] = False,
     upgrade: Annotated[

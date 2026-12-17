@@ -1,4 +1,4 @@
-"""Persistent local QEMU sessions, their control transports, and the unattended installations of xcraft boot."""
+"""Persistent local QEMU sessions, their control transports, and the unattended installations of xcraft vm boot-iso."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ the serial of the controller with NVMe."""
 
 
 class Launch(BaseModel):
-    """The options of the VM xcraft boot launched, for xcraft vm start to start it again from its disk."""
+    """The options of the VM xcraft vm boot-iso launched, for xcraft vm start to start it again from its disk."""
 
     name: str
     memory: int
@@ -269,7 +269,7 @@ def ssh_options(port: int) -> list[str]:
 def ssh_port(directory: Path) -> int:
     """Return the SSH port of the VM running in `directory`, failing when it does not run, or has none."""
     if not (directory / "session.json").is_file() or not running(directory):
-        msg = f"no VM running in {directory}: run xcraft boot, or xcraft vm start"
+        msg = f"no VM running in {directory}: run xcraft vm boot-iso, or xcraft vm start"
         raise RuntimeError(msg)
     if not (port := Session.model_validate_json((directory / "session.json").read_text()).ssh_port):
         msg = f"the VM of {directory} has no SSH port"
@@ -451,14 +451,14 @@ def answer_file(project: Project, answers: list[str]) -> str:
 
 
 INSTALL_LOG = "install.log"
-"""The log of the installer of xcraft boot --unattended, in the session."""
+"""The log of the installer of xcraft vm boot-iso --unattended, in the session."""
 LOG_CONSOLE = "hvc1"
 """The virtio console of the installer's log in dom0, after Xen's hvc0: a terminal, written as a stream where the
 installer rotates its files, which a port of virtio-serial would not be."""
 
 ANSWER_URL = "http://10.0.2.100/unattended.xml"
-"""Where the installer gets the answer file of xcraft boot --unattended: an address of the user network of QEMU, which
-answers with it."""
+"""Where the installer gets the answer file of xcraft vm boot-iso --unattended: an address of the user network of QEMU,
+which answers with it."""
 
 
 def answer_response(directory: Path, text: str) -> Path:

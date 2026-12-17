@@ -33,7 +33,7 @@ Prerequisites:
 - git and git-lfs, to import packages
 - ssh and rsync, to copy repositories of development builds to test hosts
 - gpg, to sign packages
-- qemu-system-x86_64, qemu-img, and OVMF firmware, to boot installer VMs with `xcraft boot`
+- qemu-system-x86_64, qemu-img, and OVMF firmware, to boot installer VMs with `xcraft vm boot-iso`
 
 Everything else, rpm and dnf included, runs in the build environment. xcp-ng-dist pins the version of xcraft it uses:
 
@@ -70,7 +70,7 @@ and [DEMO.md](DEMO.md) is a tour of the main features.
 - [Dependencies and the lock](docs/dependencies.md): our packages and the upstream ones, `xcraft.lock`,
   `xcraft.builds`, and upstream updates.
 - [Import and patchsets](docs/import.md): the history of the packages, source RPMs, and patches from git branches.
-- [Installation ISO](docs/iso.md): `xcraft iso`, and booting the installer in a local VM with `xcraft boot`.
+- [Installation ISO](docs/iso.md): `xcraft iso`, and booting the installer in a local VM with `xcraft vm boot-iso`.
 - [Remote storage](docs/remote-storage.md): sharing sources, builds, compiler caches and resolutions, and the signing
   key in CI.
 - [Publishing and signing](docs/publishing.md): the snapshots of the repositories and ISOs, and their signatures.

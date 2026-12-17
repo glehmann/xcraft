@@ -151,6 +151,9 @@ app = typer.Typer(
     no_args_is_help=True,
     context_settings={"help_option_names": ["-h", "--help"]},
 )
+# first in xcraft vm, as it makes the VM the others control
+vm.app.command("boot-iso")(boot.boot_iso)
+vm.app.registered_commands.insert(0, vm.app.registered_commands.pop())
 # the panels along the pipeline, like the packages of the code, see docs/code-overview.md, but for iso, built like
 # the packages; in each, the commands in the order of their use
 for panel, commands in {
@@ -185,7 +188,7 @@ for panel, commands in {
         unpublish.unpublish,
         prune.prune,
     ],
-    "Machines": [boot.boot, vm.app],
+    "Machines": [vm.app],
     "Storage": [login.login, login.logout, push.app, fetch.app, verify.verify],
     "Setup": [doctor.doctor, key.app],
 }.items():
@@ -197,6 +200,7 @@ for panel, commands in {
             app.command(name := command.__name__.removesuffix("_").replace("_", "-"), rich_help_panel=panel)(command)
             _ORDER[name] = len(_ORDER)
 app.command("st", hidden=True)(status.status)
+app.command("boot", hidden=True)(boot.boot)
 app.command("keys", hidden=True)(build.keys)
 app.command("timings", hidden=True)(spent.timings)
 

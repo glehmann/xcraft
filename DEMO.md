@@ -231,4 +231,5 @@ xcraft publish --stage demo --arch x86_64_v2   # again: ~15s, the same snapshot,
 - <https://91.98.220.14/repos/9.0/incoming/latest/>: the snapshot of CI, signed by its key, of each push of the main
   branch, and <https://91.98.220.14/isos/9.0/incoming/latest/>, its ISOs
 
-`xcraft boot` boots an ISO in QEMU, and `xcraft vm` controls the virtual machine, to test an installation.
+`xcraft vm boot-iso` boots an ISO in QEMU, and the other commands of `xcraft vm` control the virtual machine, to test
+an installation.

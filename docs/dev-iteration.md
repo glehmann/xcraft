@@ -32,7 +32,7 @@ them, which, for a small package, took several times as long as its build: see b
 
 ### Builds without their tests: `--nocheck`
 
-`xcraft build`, `repo`, `iso` and `boot` take `--nocheck`, rpmbuild skipping `%check`. It saves what the `%check`
+`xcraft build`, `repo`, `iso` and `vm boot-iso` take `--nocheck`, rpmbuild skipping `%check`. It saves what the `%check`
 column shows: 3 minutes for nbd, 5 for ocaml, 3.5 for openvswitch, 35 s for xapi. Those builds are marked in the cache,
 built again with their tests by the builds without `--nocheck`, never pushed, and their ISOs are cached apart; it
 cannot be used with `--final`. See [Builds](builds.md#builds-without-their-tests).
@@ -92,8 +92,8 @@ they recorded, `rpm-deps.json`, and the builds fetched are recorded together, on
 that may need them: a new checkout fetched all of them in 82 s rather than 118 s, without resolving anything, but
 parsing the specs.
 
-`xcraft boot` and `xcraft iso` also take the ISO CI published, signed with a key of the builds of the storage, rather
-than making one signed with the developer's key, when they are not given `--key`.
+`xcraft vm boot-iso` and `xcraft iso` also take the ISO CI published, signed with a key of the builds of the storage,
+rather than making one signed with the developer's key, when they are not given `--key`.
 
 ### Incremental builds: `xcraft link`
 

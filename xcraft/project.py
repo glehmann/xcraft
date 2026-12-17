@@ -262,10 +262,10 @@ class Iso(BaseModel):
     packages: list[str] = []
     """Packages of the repository of the ISO, with what they need, unless --netinstall."""
     unattended: str = ""
-    """Answer file of an unattended installation, relative to the project, which xcraft boot --unattended serves to the
-    installer, with the changes of --answer: it does not change the ISO."""
+    """Answer file of an unattended installation, relative to the project, which xcraft vm boot-iso --unattended serves
+    to the installer, with the changes of --answer: it does not change the ISO."""
     fast: list[str] = []
-    """Changes of the answer file of xcraft boot --unattended --fast, like those of --answer, which make the
+    """Changes of the answer file of xcraft vm boot-iso --unattended --fast, like those of --answer, which make the
     installation faster, at the cost of what tests do not need."""
 
     @model_validator(mode="after")

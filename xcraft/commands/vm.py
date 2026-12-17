@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
     from pydantic import JsonValue
 
-app = typer.Typer(name="vm", help="Inspect and control a local installer VM.", no_args_is_help=True)
+app = typer.Typer(name="vm", help="Boot the installer in a local VM, then control it.", no_args_is_help=True)
 
 
 VmDir = Annotated[
@@ -39,7 +39,7 @@ VmDir = Annotated[
 
 @app.callback()
 def options(ctx: typer.Context, arch: Arch = None, vm_dir: VmDir = None) -> None:  # noqa: ARG001, for the subcommands
-    """Inspect and control the VM of xcraft boot."""
+    """Boot the installer in a local VM, then control it."""
     subcommand_defaults(ctx)
 
 
@@ -49,7 +49,7 @@ def _session(arch: str | None, vm_dir: Path | None) -> tuple[Path, vm.Session]:
         vm_dir = project.state / "vm" / project.arch
     vm_dir = vm_dir.resolve()
     if not (path := vm_dir / "session.json").is_file():
-        msg = f"no VM session in {vm_dir}: run xcraft boot first"
+        msg = f"no VM session in {vm_dir}: run xcraft vm boot-iso first"
         raise RuntimeError(msg)
     return vm_dir, vm.Session.model_validate_json(path.read_text())
 
@@ -120,12 +120,13 @@ def start(
     vm_dir: VmDir = None,
 ) -> None:
     """Start the VM again from its disk, without the ISO, like an installed host, with its firmware variables and the
-    options of xcraft boot, but those given. Return once QEMU runs: xcraft vm wait waits for the boot of the guest.
+    options of xcraft vm boot-iso, but those given. Return once QEMU runs: xcraft vm wait waits for the boot of the
+    guest.
     """
     check_port(ssh_port)
     root, session = _session(arch, vm_dir)
     if not session.launch:
-        msg = f"the VM of {root} was launched by an older xcraft, without its options: run xcraft boot again"
+        msg = f"the VM of {root} was launched by an older xcraft, without its options: run xcraft vm boot-iso again"
         raise RuntimeError(msg)
     for disk in filter(None, (session.disk, session.disk2)):
         if not disk.is_file():
@@ -231,10 +232,10 @@ def ssh_copy_id(
     the next installation, or the restoration of a snapshot taken before. Its host key is not checked, as each
     installation changes it.
 
-    It logs in with the root password of the answer file of xcraft boot --unattended, with the changes of --answer,
-    when it gives it in clear, and lets ssh ask for it otherwise, or with --ask-password: on a terminal, which sshpass
-    provides too. The keys are installed without logging in with each of them first, to skip those the VM has, like
-    ssh-copy-id does by default: sshd penalizes the address of failed logins, 127.0.0.1, and would then close the
+    It logs in with the root password of the answer file of xcraft vm boot-iso --unattended, with the changes of
+    --answer, when it gives it in clear, and lets ssh ask for it otherwise, or with --ask-password: on a terminal, which
+    sshpass provides too. The keys are installed without logging in with each of them first, to skip those the VM has,
+    like ssh-copy-id does by default: sshd penalizes the address of failed logins, 127.0.0.1, and would then close the
     connection asking for the password. Installing them again adds them again.
     """
     root, _ = _session(arch, vm_dir)
@@ -510,8 +511,8 @@ def destroy(
     arch: Arch = None,
     vm_dir: VmDir = None,
 ) -> None:
-    """Stop the VM, and delete its session directory, with its disk, firmware variables, and logs: the next xcraft boot
-    installs on a new disk. A disk given with --disk, out of the directory, is kept.
+    """Stop the VM, and delete its session directory, with its disk, firmware variables, and logs: the next xcraft vm
+    boot-iso installs on a new disk. A disk given with --disk, out of the directory, is kept.
     """
     root, session = _session(arch, vm_dir)
     disk = session.disk
