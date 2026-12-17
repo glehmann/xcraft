@@ -386,8 +386,8 @@ def should_show_the_builds_running_on_the_builder_of_the_architecture(root: Path
     (builder / builders.ROOT / project.id / cached_build(project, "trivial", key).relative_to(root)).mkdir(parents=True)
     code, output = xcraft("status", "--full")
     assert code == 0, output
-    assert re.search(r"^trivial +\S+ +built there *$", output, re.MULTILINE), output
-    assert "\n1 built there, 1 missing\n" in output
+    assert re.search(r"^trivial +\S+ +built remotely *$", output, re.MULTILINE), output
+    assert "\n1 built remotely, 1 missing\n" in output
 
 
 @pytest.mark.usefixtures("root", "builder")

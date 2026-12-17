@@ -36,7 +36,7 @@ _STYLES = {
     "building": "yellow",
     "unchecked": "bright_yellow",
     "queued": "cyan",
-    "built there": "blue",
+    "built remotely": "blue",
     "ready": "green",
     "fetchable": "bright_green",
     "outdated": "magenta",
@@ -137,7 +137,7 @@ def _state(
         "queued": lambda: name in queue,
         "unchecked": (build / NOCHECK).exists,
         "ready": build.exists,
-        "built there": lambda: name in there.built,
+        "built remotely": lambda: name in there.built,
         "fetchable": lambda: name in stored,
     }
     return next(
@@ -167,7 +167,7 @@ def status(
     - [not dim yellow]building[/]: the build is in progress, locally or on a remote builder.
     - [not dim bright_yellow]unchecked[/]: built with --nocheck. A regular build will rebuild it with tests enabled.
     - [not dim cyan]queued[/]: waiting for its turn to build.
-    - [not dim blue]built there[/]: built on a remote builder but not yet transferred to the local cache.
+    - [not dim blue]built remotely[/]: built on a remote builder but not yet transferred to the local cache.
     - [not dim green]ready[/]: the current build is in the local cache.
     - [not dim bright_green]fetchable[/]: the current build is available in remote storage.
     - [not dim magenta]outdated[/]: the local cache contains a previous build.

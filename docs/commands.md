@@ -33,7 +33,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 
 | Command | Description |
 |---|---|
-| `xcraft status [<pkg>...] [--local]`, or `st` | Show the version of each package not ready, of all with `--full`, or of the given ones, with its build number and development build suffix, and whether its build is ready, built or fetched, or being built or queued by a running build, here or on the builder of the architecture, or built there, not back yet, or fetchable from the remote storage, unless `--local`; read-only: the lock updates it needs stay in memory, for the next command to save |
+| `xcraft status [<pkg>...] [--local]`, or `st` | Show the version of each package not ready, of all with `--full`, or of the given ones, with its build number and development build suffix, and whether its build is ready, built or fetched, or being built or queued by a running build, here or on the builder of the architecture, or built remotely but not yet in the local cache, or fetchable from the remote storage, unless `--local`; read-only: the lock updates it needs stay in memory, for the next command to save |
 | `xcraft build [<pkg>...]` | Build packages, all by default, and the packages they need, skipping what is already built |
 | `xcraft build <pkg> --no-deps` | Build only the given packages |
 | `xcraft build <pkg> --dune-cache` | Build with the cache of dune, for the development builds of a developer iterating on a package: faster, but never the same as the builds of the main branch, nor reusing them |
