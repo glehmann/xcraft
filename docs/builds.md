@@ -399,7 +399,7 @@ SSH account with sudo only: it installs uv for the account, with the installer o
 password of sudo, and configures rootless podman. `--local` builds locally still. `xcraft shell` opens its shell on
 the builder too, in the same copy, whose build tree the builder keeps, unless `--local`. `xcraft clean`
 cleans the builders too, unless `--local`, with the same options, in their copies, which nothing else cleans: their old
-builds, and with `--shared`, their images. A builder out of reach is warned about. A builder makes development builds, signed by the developer's
+builds, and their images. A builder out of reach is warned about. A builder makes development builds, signed by the developer's
 key: `--final` and `--key` build locally. See [the design](remote-builders-design.md).
 
 ## Builds at once

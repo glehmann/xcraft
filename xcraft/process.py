@@ -10,6 +10,7 @@ import logging
 import shlex
 import subprocess
 import urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
@@ -87,6 +88,30 @@ def sha256_of(path: Path) -> str:
     """Return the SHA-256 hex digest of a file."""
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def freed_by(groups: dict[str, list[Path]]) -> tuple[dict[str, int], int]:
+    """Return the disk usage of the files only the paths of each group have, all their hard links there, and of those
+    only all the groups have, reading the files once.
+    """
+    links: dict[int, tuple[Counter[str], int, int]] = {}  # inode: links by group, links, blocks
+    for what, paths in groups.items():
+        for f in {f for p in paths for f in (p.rglob("*") if p.is_dir() and not p.is_symlink() else [p])}:
+            if f.is_file() and not f.is_symlink():
+                stat = f.lstat()
+                links.setdefault(stat.st_ino, (Counter(), stat.st_nlink, stat.st_blocks))[0][what] += 1
+    by_group = dict.fromkeys(groups, 0)
+    total = 0
+    for counts, nlink, blocks in links.values():
+        total += blocks * 512 if counts.total() == nlink else 0
+        for what, count in counts.items():
+            by_group[what] += blocks * 512 if count == nlink else 0
+    return by_group, total
+
+
+def freed(paths: list[Path]) -> int:
+    """Return the disk usage of the files only `paths` have, all their hard links there."""
+    return freed_by({"": paths})[1]
 
 
 def code_hash(root: Path) -> str:

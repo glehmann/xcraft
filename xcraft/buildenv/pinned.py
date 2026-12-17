@@ -5,6 +5,7 @@ its installed packages, so they need no reinstall.
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import functools
 import hashlib
@@ -13,13 +14,14 @@ import math
 import os
 import shutil
 import tempfile
+from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from xcraft import process
 from xcraft.buildenv.lock import cached_lock
 from xcraft.display import activity
-from xcraft.process import log, sha256_of, thread_pool
+from xcraft.process import freed_by, log, sha256_of, thread_pool
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -234,18 +236,43 @@ def other_repositories(kept: set[str], used_since: float = math.inf) -> list[str
     return [repo.name for repo in repos if repo.name not in kept and repo.stat().st_mtime < used_since]
 
 
-def remove_repositories(names: list[str]) -> None:
-    """Remove the repositories `names` of the store, then the RPMs none has."""
+def _removal(store: Path, names: list[str], used_since: float) -> dict[str, list[Path]]:
+    """Return the repositories `names` of the store unused since `used_since`, with the RPMs they leave to no
+    repository, and the pinned packages of none already, like the parts of interrupted downloads, but those downloaded
+    since.
+    """
+    repos = [r for name in names if (r := store / "repos" / name).exists() and r.stat().st_mtime < used_since]
+    links = Counter(f.stat().st_ino for repo in repos for f in repo.rglob("*") if f.is_file())
+    removal: dict[str, list[Path]] = {"pinned repositories": repos, "pinned packages": []}
+    for rpm in (store / "rpms").glob("*/*"):
+        if (stat := rpm.stat()).st_nlink == 1 + links[stat.st_ino] and stat.st_mtime < used_since:
+            removal["pinned repositories" if links[stat.st_ino] else "pinned packages"].append(rpm)
+    return removal
+
+
+def repositories_removal(names: list[str], used_since: float = math.inf) -> dict[str, list[Path]]:
+    """Return what removing the repositories `names` would remove, see remove_repositories(), as of now."""
+    return _removal(_store(), names, used_since)
+
+
+def remove_repositories(names: list[str], used_since: float = math.inf) -> tuple[dict[str, list[Path]], dict[str, int]]:
+    """Remove the repositories `names` of the store unused since `used_since`, even by another command meanwhile, then
+    the RPMs left to no repository, but those downloaded since, and return what was removed, see _removal(), and how
+    many bytes that freed, by what it is.
+    """
     store = _store()
     with (store / ".lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        for name in names:
-            shutil.rmtree(store / "repos" / name, ignore_errors=True)  # or by another command meanwhile
-        for rpm in (store / "rpms").glob("*/*"):  # and the parts of interrupted downloads
-            if rpm.stat().st_nlink == 1:  # of no repository
-                rpm.unlink()
-                if not any(rpm.parent.iterdir()):
-                    rpm.parent.rmdir()
+        removal = _removal(store, names, used_since)
+        sizes, _ = freed_by(removal)
+        for path in (p for paths in removal.values() for p in paths):
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+                with contextlib.suppress(OSError):  # of other RPMs
+                    path.parent.rmdir()
+    return removal, sizes
 
 
 def pinned_rpm(name: str, pin: Pin) -> Path | None:

@@ -45,6 +45,8 @@ if TYPE_CHECKING:
 
 os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"  # never the developer's
 os.environ["XCRAFT_BUILDERS"] = "x86_64_v2=,aarch64="  # nor its builders, see xcraft.machines.builders.builders()
+# nor its images and pinned repositories, which xcraft clean would remove, see xcraft.commands.clean.SHARED
+os.environ["XCRAFT_CLEAN_SHARED"] = "0"
 
 
 def _build_toys(root: Path) -> None:

@@ -7,7 +7,7 @@ import os
 import subprocess
 import time
 from contextlib import nullcontext
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
@@ -19,125 +19,152 @@ from xcraft.builds.devbuilds import built_dev_suffixes
 from xcraft.commands import Arch, Local, Maintenance, package_argument, prepared_project
 from xcraft.display import activity, amount, console, warn
 from xcraft.distribution.iso import checkout_iso_keys
+from xcraft.distribution.prune import GRACE
 from xcraft.machines import builders
-from xcraft.project import Project
+from xcraft.process import freed_by
 
-_ALSO, _RETENTION = "Additional cleanup", "Retention"
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from xcraft.project import Project
 
 
-def _shared(project: Project, used_since: float, *, dry_run: bool) -> dict[str, list[str]]:
-    """Return the images and the repositories of pinned packages of the machine to remove, removed unless `dry_run`."""
-    images = cleaner.other_images(checkout_images(project), used_since)
-    untagged = cleaner.untagged_images(used_since)
-    repos = pinned.other_repositories(checkout_repositories(project), used_since)
-    if not dry_run:
+SHARED = "XCRAFT_CLEAN_SHARED"
+"""The variable which, set to 0, keeps the images and the pinned repositories of the machine: for the tests of xcraft,
+whose checkouts share them with the developer's."""
+
+
+def _shared(
+    project: Project, retention: cleaner.Retention, *, dry_run: bool
+) -> tuple[dict[str, list[str]], dict[str, int]]:
+    """Return the images, the repositories of pinned packages and the pinned packages of no repository of the machine
+    to remove, removed unless `dry_run`, and the disk usage of the repositories and packages.
+    """
+    images = cleaner.other_images(checkout_images(project), retention)
+    untagged = cleaner.untagged_images(retention)
+    repos = pinned.other_repositories(checkout_repositories(project), retention.since)
+    if dry_run:
+        sizes, _ = freed_by(pinned_removal := pinned.repositories_removal(repos, retention.since))
+    else:
         images, untagged = cleaner.remove_images(images), cleaner.remove_images(untagged)
-        pinned.remove_repositories(repos)
-    removed = {"image tags": images, "untagged images": untagged, "pinned repositories": repos}
-    return {what: names for what, names in removed.items() if names}
+        pinned_removal, sizes = pinned.remove_repositories(repos, retention.since)
+        cleaner.forget_removed_images()
+    removed = {
+        "images": images,
+        "untagged images": untagged,
+        # the repositories, rather than the RPMs they leave to no repository, counted with them
+        "pinned repositories": [p.name for p in pinned_removal["pinned repositories"] if p.parent.name == "repos"],
+        "pinned packages": [p.name for p in pinned_removal["pinned packages"]],
+    }
+    return {what: names for what, names in removed.items() if names}, sizes
+
+
+def _policy(keep_days: float, *, reset: bool) -> str:
+    if reset:
+        return "Removing the current builds, ISOs and metadata too, and files whatever their age."
+    since = f", and files used in the last {keep_days:g} days" if keep_days else ""
+    return f"Keeping current builds, ISOs and metadata{since}."
+
+
+def _show(
+    policy: str,
+    removal: dict[str, list[Path]],
+    shared: dict[str, list[str]],
+    sizes: dict[str, int],
+    size: int,
+    *,
+    heading: str | None,
+    dry_run: bool,
+) -> None:
+    """Show the `policy`, then what was removed, or would be with `dry_run`, by what it is, the largest first, and the
+    space freed. The size of the images is unknown: podman shares their layers.
+    """
+    console.print(policy)
+    if heading:
+        console.print(f"\n{heading}")
+    found = {what: len(items) for what, items in [*removal.items(), *shared.items()]}
+    width = max((len(what) for what in found), default=0)
+    for what, count in sorted(found.items(), key=lambda item: -sizes.get(item[0], -1)):
+        shown = amount(sizes[what]) if what in sizes else "unknown"
+        console.print(f"  {what[0].upper()}{what[1:]:<{width - 1}} {count:>6} {shown:>12}")
+    at_least = "at least " if found.keys() - sizes.keys() else ""
+    console.print(f"\n  {'Would free' if dry_run else 'Freed'} {at_least}{amount(size)}")
 
 
 def clean(
     packages: Annotated[list[str] | None, package_argument("Packages to clean, all by default.")] = None,
-    current_builds: Annotated[
-        bool,
-        typer.Option(
-            "--current-builds",
-            help="Also remove the current builds. --keep-days still keeps the outdated ones used recently.",
-            rich_help_panel=_ALSO,
-        ),
-    ] = False,
-    ccache: Annotated[
-        bool, typer.Option("--ccache", help="Also remove the compiler caches.", rich_help_panel=_ALSO)
-    ] = False,
-    dune_cache: Annotated[
-        bool, typer.Option("--dune-cache", help="Also remove the caches of dune.", rich_help_panel=_ALSO)
-    ] = False,
-    unused_sources: Annotated[
-        bool,
-        typer.Option(
-            "--unused-sources",
-            help="Also remove the source archives no package of this checkout references. Applies to the whole "
-            "checkout, even when packages are given. Archives of other branches may exist only here: push them first, "
-            "see xcraft push sources.",
-            rich_help_panel=_ALSO,
-        ),
-    ] = False,
-    shared: Annotated[
-        bool,
-        typer.Option(
-            "--shared",
-            help="Also remove the machine-wide build environment images and pinned-package repositories this checkout "
-            "does not need, and the images xcraft built which lost their tag. Other checkouts make theirs again when "
-            "needed, and their running commands may fail.",
-            rich_help_panel=_ALSO,
-        ),
-    ] = False,
     keep_days: Annotated[
         float | None,
         typer.Option(
             "--keep-days",
             metavar="DAYS",
             min=0,
-            help="Keep the outdated builds, ISOs, metadata and source archives used in the last DAYS days, like those "
-            "of other branches. With --shared, also keep the images built, and the pinned-package repositories used, "
-            "in the last DAYS days. The rest is removed whatever its age.",
+            help=f"Keep files used in the last DAYS days. Use 0 to ignore age. [default: {GRACE}]",
             show_default=False,
-            rich_help_panel=_RETENTION,
         ),
     ] = None,
-    dry_run: Annotated[bool, typer.Option("--dry-run", "-n", help="Only show what would be removed.")] = False,
+    reset: Annotated[
+        bool,
+        typer.Option(
+            "--reset", help="Like --keep-days 0, but also remove current builds, ISOs and metadata within the scope."
+        ),
+    ] = False,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", "-n", help="Show what would be removed and how much space it would free.")
+    ] = False,
     arch: Arch = None,
     local: Local = False,
     _maintenance: Maintenance = None,
 ) -> None:
-    """Remove build trees and outdated cached data, whatever its age without --keep-days.
+    """Free disk space by removing unused files and caches.
 
-    Package names limit the cleanup to their build trees and outdated builds. Without package names, also clean the
-    temporary files, outdated ISOs and metadata, results of checks, downloaded upstream packages, and logs of removed
-    packages. Builds, ISOs and metadata are those of the --arch architecture only.
+    Keep current builds, ISOs and metadata, and files used in the last 15 days. Recent build trees stay, even large
+    ones. By default, remove old compiler caches, unused images and unused pinned repositories after 15 days. The next
+    build may take longer. Unused source archives go only when the remote storage has them.
 
-    Keep the current final and last-built development builds, the ISOs of the checkout, the source archives and the
-    compiler caches, unless additional cleanup is requested.
-
-    Then clean the builders the same way, in their copies of the checkout, for their architectures, unless --local: a
-    builder out of reach is warned about.
+    Clean the host architecture by default. Unless --local, also clean each builder for its own architecture. Package
+    names limit cleanup to those packages: their build trees, builds and compiler caches.
     """
+    if reset and keep_days:
+        msg = "--reset removes files whatever their age, so --keep-days can't keep any"
+        raise typer.BadParameter(msg, param_hint="--keep-days")
+    days = 0 if reset else GRACE if keep_days is None else keep_days
     project = prepared_project(packages, arch=arch, readonly=dry_run)
     names = packages or None
     keys = [cache_keys(project), cache_keys(project, built_dev_suffixes(project))]  # the development ones as last built
     isos = checkout_iso_keys(project, os.environ.get("XCRAFT_DEV") or "dev")
-    used_since = math.inf if keep_days is None else time.time() - keep_days * 86400
+    retention = cleaner.Retention(time.time() - days * 86400 if days else math.inf, record=not dry_run)
+    kept_sources = 0
     with nullcontext() if dry_run else project.sole_use(), activity("cleaning"):
-        removal = cleaner.routine_removal(
-            project, keys, names, isos=isos, current=current_builds, used_since=used_since
-        )
-        for cache, wanted in (("ccache", ccache), ("dune-cache", dune_cache)):
-            removal |= cleaner.caches_removal(project, cache, names) if wanted else {}
-        removal |= cleaner.sources_removal(project, used_since) if unused_sources else {}
-        size = cleaner.freed([p for paths in removal.values() for p in paths])
+        removal = cleaner.routine_removal(project, keys, names, isos=isos, current=reset, retention=retention)
+        if names is None:
+            sources, kept_sources = cleaner.sources_removal(project, retention.since)
+            removal |= sources
+        sizes, size = freed_by(removal)
         if not dry_run:
             cleaner.remove(project, removal)
-        removed = {**removal, **(_shared(project, used_since, dry_run=dry_run) if shared else {})}
-    width = max((len(what) for what in removed), default=0)
-    for what, items in removed.items():
-        console.print(f"{what:<{width}} {len(items):>6} {'to remove' if dry_run else 'removed'}")
-    console.print(f"{'would free' if dry_run else 'freed'} {amount(size)} in .xcraft/")
+        machine = names is None and os.environ.get(SHARED) != "0"
+        shared, shared_sizes = _shared(project, retention, dry_run=dry_run) if machine else ({}, {})
+    builders_cleaned = {} if local else builders.builders()
+    _show(
+        _policy(days, reset=reset),
+        removal,
+        shared,
+        sizes | {what: shared_sizes[what] for what in shared if what in shared_sizes},
+        size + sum(shared_sizes.values()),
+        heading="Local" if builders_cleaned else None,
+        dry_run=dry_run,
+    )
+    if kept_sources:
+        console.print(f"Kept {kept_sources} unused source archives that could not be confirmed available remotely.")
     # the repositories xcraft repo made, which clean leaves alone, keep the files of builds
     if kept := cleaner.repos_disk_usage(project):
         console.print(f"{amount(kept)} more would be freed without the repositories of xcraft repo, in repo*/")
-    if local:
-        return
-    flags = [
-        f for f, wanted in (
-            ("--current-builds", current_builds), ("--ccache", ccache), ("--dune-cache", dune_cache),
-            ("--unused-sources", unused_sources), ("--shared", shared), ("--dry-run", dry_run),
-        ) if wanted
-    ]  # fmt: skip
+    flags = [*(["--reset"] if reset else []), *(["--dry-run"] if dry_run else [])]
     flags += [] if keep_days is None else ["--keep-days", str(keep_days)]
     failed = 0
-    for builder_arch, host in sorted(builders.builders().items()):
-        console.print(f"[bold]on the builder {host}, of {builder_arch}:[/]")
+    for builder_arch, host in sorted(builders_cleaned.items()):
+        console.print(f"\n[bold]Builder {host} ({builder_arch})[/]")
         try:
             failed |= builders.clean(project, host, [*(packages or []), *flags, "--arch", builder_arch, "--local"])
         except (builders.BuilderError, subprocess.CalledProcessError) as e:

@@ -158,8 +158,8 @@ def check_space(host: Host) -> None:
     free = int(process.run(host.ssh("df -Pk . | awk 'NR == 2 {print $4}'"), capture=True).stdout) * 1024
     if free < LOW_SPACE:
         warn(
-            f"the builder {host.name} has {amount(free)} free in its home: a large build may fill it. xcraft clean, "
-            "with --shared for its images, frees some"
+            f"the builder {host.name} has {amount(free)} free in its home: a large build may fill it. xcraft clean "
+            "frees some, and xcraft clean --keep-days 0 more"
         )
 
 
@@ -657,7 +657,7 @@ def reproduce(project: Project, name: str, args: list[str], dev: str) -> int:
 
 def clean(project: Project, name: str, args: list[str]) -> int:
     """Run xcraft clean with `args` in the copy on the builder `name`, and on the shared images and repositories there
-    with --shared, and return its exit code. A dry run uses the copy as it is.
+    of the machine, and return its exit code. A dry run uses the copy as it is.
     """
     with _copied(project, name, space=False, sync="--dry-run" not in args) as copy:
         return copy.run("clean", *args)

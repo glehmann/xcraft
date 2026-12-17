@@ -103,20 +103,25 @@ def should_clean_the_builders_too(root: Path, builder: Path, build_environment: 
     # a macro changed here only, which changes the recipe of the builds here, not there
     toml = root / "xcraft.toml"
     toml.write_text(toml.read_text().replace(".xcpng8.99", ".xcpng8.98"))
-    code, output = xcraft("clean", "--dry-run")
+    assert xcraft("clean", "--reset", "--keep-days", "3")[0] == 2
+    code, output = xcraft("clean", "--dry-run", "--keep-days", "0")
     assert code == 0, output
-    assert f"on the builder h, of {ARCH}:" in output
+    assert f"Builder h ({ARCH})" in output
     assert "was not cleaned" not in output, output
     assert left.exists()
     assert here.exists()
     # the copy not synced by a dry run, which changes nothing
     assert stale.exists()
-    code, output = xcraft("clean", "--local")
+    # kept while recent
+    assert xcraft("clean")[0] == 0
+    assert left.exists()
+    assert here.exists()
+    code, output = xcraft("clean", "--local", "--keep-days", "0")
     assert code == 0, output
-    assert "on the builder" not in output
+    assert "Builder" not in output
     assert left.exists()
     assert not here.exists()
-    code, output = xcraft("clean")
+    code, output = xcraft("clean", "--keep-days", "0")
     assert code == 0, output
     assert not left.exists()
     assert not stale.exists()
@@ -125,7 +130,7 @@ def should_clean_the_builders_too(root: Path, builder: Path, build_environment: 
 def should_clean_here_when_a_builder_is_out_of_reach(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XCRAFT_BUILDERS", f"{os.environ['XCRAFT_BUILDERS']},{ARCH}=unreachable.invalid")
     (here := root / ".xcraft/tmp/here").mkdir(parents=True)
-    code, output = xcraft("clean")
+    code, output = xcraft("clean", "--keep-days", "0")
     assert code == 0, output
     assert "the builder unreachable.invalid was not cleaned" in " ".join(output.split())
     assert not here.exists()

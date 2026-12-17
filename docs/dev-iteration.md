@@ -201,7 +201,7 @@ zstd at level 3, see above.
 
 As container images of their packages: installing them takes 4.2 s for blktap, 13 s for the kernel, 5 to 11 s for
 the others. Not worth the images to make, store and remove, for each build root: the build environment images already
-pile up, which `xcraft clean --shared` removes.
+pile up, which `xcraft clean` removes once unused.
 
 ### `configure` only when it changed
 

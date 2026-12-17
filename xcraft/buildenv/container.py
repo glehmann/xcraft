@@ -43,7 +43,7 @@ BUILD_IMAGE = "localhost/xcraft-build"
 """The name of the build environment images, tagged by what they are made of, like the side images, see
 side_image()."""
 IMAGE_LABEL = "xcraft"
-"""The label of the images xcraft builds, by which xcraft clean --shared finds those that lost their tag."""
+"""The label of the images xcraft builds, by which xcraft clean finds those that lost their tag."""
 IMAGE_USE = "image-use"
 """The directory of the volume of the pinned packages recording when the images were last used, by id, see
 _record_use()."""

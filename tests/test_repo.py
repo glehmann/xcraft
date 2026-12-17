@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import socket
@@ -12,7 +13,9 @@ from pathlib import Path
 import pytest
 
 from tests import xcraft
+from xcraft.builds.clean import Retention, routine_removal
 from xcraft.machines.hosts import Host, connected, kept_packages, ssh_host
+from xcraft.project import Project
 
 
 def should_report_newer_packages_kept_by_test_hosts() -> None:
@@ -99,14 +102,21 @@ def should_make_a_repository_with_its_dependencies_satisfied(root: Path) -> None
     assert f"repository in {root / 'repo'}, with all dependencies satisfied" in output
     assert sorted(p.name.split("-1.0")[0] for p in (root / "repo").glob("*.rpm")) == ["trivial", "with-deps"]
     assert (root / "repo/repodata/repomd.xml").exists()
+    # the caches of the checks of the signatures and of the keys used again, unlike the repositories of the builds
+    for marker in (root / ".xcraft/last-use").rglob("*"):
+        os.utime(marker, (0, 0))
+    assert xcraft("repo", "with-deps")[0] == 0
+    removal = routine_removal(Project.find(), [{}], isos=set(), retention=Retention(time.time() - 3600))
+    assert "checks and downloads" not in removal
+    assert removal["local repositories"] == [root / ".xcraft/repos"]
     # with the cached metadata and builds, after clean removed .xcraft/tmp, what a dry run shows only
-    code, output = xcraft("clean", "-n")
+    code, output = xcraft("clean", "-n", "--keep-days", "0")
     assert code == 0, output
-    assert re.search(r"^local repositories +1 to remove$", output, re.MULTILINE), output
+    assert re.search(r"^  Local repositories +1 +[0-9.]+ [MG]iB$", output, re.MULTILINE), output
     assert (root / ".xcraft/repos/with-deps").exists()  # those of the builds
-    code, output = xcraft("clean")
+    code, output = xcraft("clean", "--keep-days", "0")
     assert code == 0, output
-    assert re.search(r"^local repositories +1 removed$", output, re.MULTILINE), output
+    assert re.search(r"^  Local repositories +1 ", output, re.MULTILINE), output
     assert not (root / ".xcraft/repos").exists()
     code, output = xcraft("repo", "with-deps")
     assert code == 0, output

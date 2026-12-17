@@ -1433,11 +1433,13 @@ def should_keep_the_dune_cache_of_development_builds_asking_for_it(root: Path) -
     commit_base(root)
     git(root, "checkout", "-qb", "feature")
     spec.write_text(f"# changed\n{spec.read_text()}")
+    for marker in (root / ".xcraft/last-use").rglob("*"):  # used long ago, then by the next build
+        os.utime(marker, (0, 0))
     code, output = xcraft("build", "--dune-cache")
     assert code == 0, output
     assert (caches / "trivial/entry").read_text() == "enabled copy\n"
     assert [p.name for p in caches.iterdir()] == ["trivial"]  # not with-deps, without dune
     assert xcraft("clean", "trivial")[0] == 0
     assert (caches / "trivial/entry").exists()
-    assert xcraft("clean", "trivial", "--dune-cache")[0] == 0
+    assert xcraft("clean", "trivial", "--keep-days", "0")[0] == 0
     assert not (caches / "trivial").exists()

@@ -1,5 +1,5 @@
-"""Cleaning: removing what xcraft can regenerate. The removals are lists of paths, by what they are, like "outdated
-builds", the same for a dry run.
+"""Cleaning: removing what xcraft can make or fetch again, unless it was used recently. The removals are lists of paths,
+by what they are, like "outdated builds", the same for a dry run.
 """
 
 from __future__ import annotations
@@ -7,16 +7,21 @@ from __future__ import annotations
 import math
 import re
 import shutil
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field, TypeAdapter
 
 from xcraft import process
-from xcraft.buildenv.container import BUILD_IMAGE, IMAGE_LABEL, SIDE_IMAGES, side_name
+from xcraft.buildenv import pinned
+from xcraft.buildenv.container import BUILD_IMAGE, IMAGE_LABEL, IMAGE_USE, SIDE_IMAGES, side_name
 from xcraft.buildenv.localrepo import OUTPUT_MARKER
 from xcraft.buildenv.resolution import resolutions_read
-from xcraft.packaging.sources import read_manifest
+from xcraft.builds import ccache
+from xcraft.packaging.sources import read_manifest, refetchable_sources
 from xcraft.packaging.specs import specs_read
+from xcraft.process import freed
+from xcraft.project import LAST_USE
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -24,14 +29,32 @@ if TYPE_CHECKING:
     from xcraft.project import Project
 
 
-def freed(paths: list[Path]) -> int:
-    """Return the disk usage of the files only `paths` have, all their hard links there."""
-    files = {f for p in paths for f in (p.rglob("*") if p.is_dir() and not p.is_symlink() else [p])}
-    links: dict[int, tuple[int, int, int]] = {}  # inode: links in `paths`, links, blocks
-    for f in files:
-        if (stat := f.lstat()) and f.is_file() and not f.is_symlink():
-            links[stat.st_ino] = (links.get(stat.st_ino, (0, 0, 0))[0] + 1, stat.st_nlink, stat.st_blocks)
-    return sum(blocks * 512 for count, nlink, blocks in links.values() if count == nlink)
+@dataclass(frozen=True)
+class Retention:
+    """What xcraft clean keeps: what xcraft used since `since`, nothing by its age with math.inf. With `record`, the
+    uses without a date are dated now, see unused().
+    """
+
+    since: float = math.inf
+    record: bool = False
+
+    def unused(self, marker: Path, *others: Path) -> bool:
+        """Return whether the last use of something, the mtime of its `marker` or of the `others` dating it too, is
+        before `since`. Without any, like for what an xcraft of before made, it counts as used now: with `record`, its
+        marker is dated now, which the next cleanups tell its age from.
+        """
+        if self.since == math.inf:
+            return True
+        if dates := [p.stat().st_mtime for p in (marker, *others) if p.exists()]:
+            return max(dates) < self.since
+        if self.record:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.touch()
+        return False
+
+
+ANY_AGE = Retention()
+"""The retention keeping nothing by its age."""
 
 
 def repos_disk_usage(project: Project) -> int:
@@ -47,12 +70,17 @@ def _build_trees(project: Project) -> list[Path]:
     return sorted((project.state / "cache/builds").glob(f"*/{project.arch}"))
 
 
+def _newest(path: Path) -> float:
+    """Return the latest mtime of `path` and of what it has."""
+    return max(p.lstat().st_mtime for p in [path, *(path.rglob("*") if path.is_dir() else [])])
+
+
 def _builds(
-    project: Project, keys: list[dict[str, str]], names: list[str] | None, *, current: bool, used_since: float
+    project: Project, keys: list[dict[str, str]], names: list[str] | None, *, current: bool, since: float
 ) -> dict[str, list[Path]]:
     """Return the builds of the platform of `names`, or of all, whatever their signers: the outdated ones, of none of
-    the `keys`, unused since `used_since`, and the current ones too with `current`. A removed build is fetched again
-    from the remote storage, or built again.
+    the `keys`, unused since `since`, and the current ones too with `current`. A removed build is fetched again from
+    the remote storage, or built again.
     """
     removal = {}
     for tree in _build_trees(project):
@@ -60,19 +88,52 @@ def _builds(
         for pkg in packages:
             for build in pkg.iterdir():
                 up_to_date = build.name in {k.get(pkg.name) for k in keys}
-                if current if up_to_date else build.stat().st_mtime < used_since:
+                if current if up_to_date else build.stat().st_mtime < since:
                     removal.setdefault(f"{'current' if up_to_date else 'outdated'} builds", []).append(build)
     return removal
 
 
-def _other_isos(project: Project, isos: set[str]) -> tuple[list[Path], list[Path]]:
+def _caches(project: Project, names: list[str] | None, retention: Retention) -> dict[str, list[Path]]:
+    """Return the build trees, compiler caches and caches of dune of `names`, or of all the packages, unused since the
+    retention, from their markers, see Project.used(), and for the compiler caches the start of their last build.
+    """
+    found: dict[str, list[Path]] = {}
+    for what, directory in (("build trees", "build"), ("compiler caches", "ccache"), ("caches of dune", "dune-cache")):
+        caches = list((project.state / directory).glob("*")) if names is None else [
+            project.state / directory / name for name in names
+        ]  # fmt: skip
+        found[what] = [
+            cache
+            for cache in caches
+            if cache.is_dir()
+            and retention.unused(
+                project.state / LAST_USE / directory / cache.name,
+                *([cache / ccache.LAST_BUILD] if directory == "ccache" else []),
+            )
+        ]
+    return found
+
+
+def _other_isos(project: Project, isos: set[str], since: float) -> tuple[list[Path], list[Path]]:
+    """Return the ISOs of the cache but `isos`, and those of .xcraft/iso of theirs, or of none and unused since
+    `since`.
+    """
     ours = re.compile(rf"-{re.escape(project.arch)}(-netinstall)?(-partial)?\.iso$")
     trees = list((project.state / "cache/isos" / project.arch).glob("*"))
-    kept = {(t / "image.iso").stat().st_ino for t in trees if t.name in isos and (t / "image.iso").exists()}
+    images = {t.name: (t / "image.iso").stat().st_ino for t in trees if (t / "image.iso").exists()}
+    kept = {inode for name, inode in images.items() if name in isos}
     named = [
-        iso for iso in (project.state / "iso").glob("*.iso") if ours.search(iso.name) and iso.stat().st_ino not in kept
+        iso
+        for iso in (project.state / "iso").glob("*.iso")
+        if ours.search(iso.name)
+        and (inode := iso.stat().st_ino) not in kept
+        and (inode in images.values() or iso.stat().st_mtime < since)
     ]
     return [t for t in trees if t.name not in isos], named
+
+
+DOWNLOADS = ("checks", "upstream", "rpms", "srpms", "extra", "keys", "installroots")
+"""The caches of .xcraft/cache/ of the checks and downloads, each dated as a whole, see Project.used()."""
 
 
 def routine_removal(
@@ -82,28 +143,32 @@ def routine_removal(
     *,
     isos: set[str],
     current: bool = False,
-    used_since: float = math.inf,
+    retention: Retention = ANY_AGE,
 ) -> dict[str, list[Path]]:
-    """Return the routine cleanup of `names`, or of all the packages with what they share: the build trees, the outdated
-    builds, or all with `current`, the temporary files, the local repositories and snapshot, the metadata of the specs
-    and the resolutions but those this process read, the results of the checks, the requirements and the downloads of
-    the upstream packages, the ISOs but those of `isos`, and the logs of the packages removed.
-
-    What xcraft used since `used_since` is kept, from the os.utime() of their uses.
+    """Return the cleanup of the checkout, of what xcraft did not use since the retention: of `names`, or of all the
+    packages with what they share. The build trees, compiler caches and caches of dune, the outdated builds; then, for
+    all the packages, the temporary files, the local repositories and snapshot, the metadata of the specs and the
+    resolutions but those this process read, the results of the checks, the requirements and the downloads of the
+    upstream packages, the ISOs but those of `isos`, and the logs of the packages removed. With `current`, the current
+    builds, metadata and ISOs too.
     """
-    state = project.state
-    removal = _builds(project, keys, names, current=current, used_since=used_since)
+    state, since = project.state, retention.since
+    removal = {**_caches(project, names, retention), **_builds(project, keys, names, current=current, since=since)}
     if names is not None:
-        return _existing({"build trees": [state / "build" / name for name in names], **removal})
-    built = list((state / "build").glob("*"))
-    read = specs_read() | resolutions_read()  # the current ones, once the project is prepared
-    used = {t.name for t in (state / "cache/isos" / project.arch).glob("*") if t.stat().st_mtime >= used_since}
-    trees, named = _other_isos(project, isos | used)
+        return _existing(removal)
+    # the current ones, once the project is prepared, but with `current`
+    read = set() if current else specs_read() | resolutions_read()
+    used = {t.name for t in (state / "cache/isos" / project.arch).glob("*") if t.stat().st_mtime >= since}
+    trees, named = _other_isos(project, used if current else isos | used, since)
     return _existing({
-        "build trees": [p for p in built if p.is_dir()],
-        "temporary files": [*(p for p in built if not p.is_dir()), *(state / "tmp").glob("*")],
+        "temporary files": [
+            p for p in [*(p for p in (state / "build").glob("*") if not p.is_dir()), *(state / "tmp").glob("*")]
+            if _newest(p) < since
+        ],
         # with hard links to the files of the builds of all the packages
-        "local repositories": [state / "repo", state / "repos", state / "publish"],
+        "local repositories": [
+            state / d for d in ("repo", "repos", "publish") if retention.unused(state / LAST_USE / d)
+        ],
         **removal,
         "outdated ISOs": trees,
         "ISOs in .xcraft/iso": named,
@@ -111,53 +176,60 @@ def routine_removal(
             p
             for d in ("specs", "resolved")
             for p in (state / "cache" / d / project.arch).glob("*.json")
-            if p not in read and p.stat().st_mtime < used_since
+            if p not in read and p.stat().st_mtime < since
         ],
         "checks and downloads": [
-            state / "cache" / cache
-            for cache in ("checks", "upstream", "rpms", "srpms", "extra", "keys", "installroots")
+            state / "cache" / d for d in DOWNLOADS if retention.unused(state / LAST_USE / "cache" / d)
         ],
         # but those of the steps, like _resolve.log
-        "logs": [log for log in (state / "logs").glob("[!_]*.log") if log.stem not in project.package_dirs],
+        "logs": [
+            log
+            for log in (state / "logs").glob("[!_]*.log")
+            if log.stem not in project.package_dirs and log.stat().st_mtime < since
+        ],
     })  # fmt: skip
 
 
-def caches_removal(project: Project, cache: str, names: list[str] | None = None) -> dict[str, list[Path]]:
-    """Return the caches `cache`, like ccache, of `names`, or of all the packages."""
-    caches = project.state / cache
-    return _existing({cache: list(caches.glob("*")) if names is None else [caches / name for name in names]})
-
-
-def sources_removal(project: Project, used_since: float = math.inf) -> dict[str, list[Path]]:
-    """Return the source archives no package of the checkout has, but those used since `used_since`."""
+def sources_removal(project: Project, since: float = math.inf) -> tuple[dict[str, list[Path]], int]:
+    """Return the source archives no package of the checkout has, unused since `since`, which the remote storage can
+    give again, see refetchable_sources(), and how many others are kept.
+    """
     manifests = [d / "sources" for d in project.package_dirs.values() if (d / "sources").exists()]
     had = {digest for manifest in manifests for digest in read_manifest(manifest).values()}
-    return _existing({
-        "source archives": [
-            d for d in project.source_cache.glob("*") if d.name not in had and d.stat().st_mtime < used_since
-        ]
-    })  # fmt: skip
+    unused = [d for d in project.source_cache.glob("*") if d.name not in had and d.stat().st_mtime < since]
+    refetchable = refetchable_sources(project, unused)
+    return _existing({"source archives": refetchable}), len(unused) - len(refetchable)
 
 
 def remove(project: Project, removal: dict[str, list[Path]]) -> None:
-    """Remove what `removal` has, then the directories of the packages left without builds."""
+    """Remove what `removal` has, with the markers of their uses, then the directories of the packages left without
+    builds.
+    """
     for path in (p for paths in removal.values() for p in paths):
         if path.is_dir() and not path.is_symlink():
             shutil.rmtree(path)
         else:
             path.unlink(missing_ok=True)
+        if path.is_relative_to(project.state):
+            (project.state / LAST_USE / path.relative_to(project.state)).unlink(missing_ok=True)
     for pkg in (pkg for tree in _build_trees(project) for pkg in tree.glob("*")):
         if not any(pkg.iterdir()):
             pkg.rmdir()
 
 
+def _image_use(image_id: str) -> Path:
+    return pinned.volume(pinned.VOLUME) / IMAGE_USE / image_id
+
+
 class _Image(BaseModel):
+    id: str = Field(alias="Id")
     names: list[str] = Field([], alias="Names")
-    created: float = Field(alias="Created")
 
 
-def other_images(kept: set[str], built_since: float = math.inf) -> list[str]:
-    """Return the images of the machine but the tags `kept` and those built since `built_since`."""
+def other_images(kept: set[str], retention: Retention = ANY_AGE) -> list[str]:
+    """Return the tags of the images of the machine but `kept`, of images unused since the retention, from the markers
+    of their uses, see container._record_use().
+    """
     names = [BUILD_IMAGE, *map(side_name, SIDE_IMAGES)]
     listed = process.run(
         ["podman", "images", "--format", "json", *(a for n in names for a in ("--filter", f"reference={n}"))],
@@ -166,9 +238,8 @@ def other_images(kept: set[str], built_since: float = math.inf) -> list[str]:
     return sorted({
         tag
         for image in TypeAdapter(list[_Image]).validate_json(listed)  # an image once by name
-        if image.created < built_since
         for tag in image.names
-        if tag.startswith(tuple(f"{n}:" for n in names)) and tag not in kept
+        if tag.startswith(tuple(f"{n}:" for n in names)) and tag not in kept and retention.unused(_image_use(image.id))
     })  # fmt: skip
 
 
@@ -177,19 +248,23 @@ def remove_images(tags: list[str]) -> list[str]:
     return [tag for tag in tags if not process.run(["podman", "rmi", tag], check=False, capture=True).returncode]
 
 
-class _Untagged(BaseModel):
-    id: str = Field(alias="Id")
-    created: float = Field(alias="Created")
-
-
-def untagged_images(built_since: float = math.inf) -> list[str]:
-    """Return the images xcraft built that lost their tag before `built_since`: replaced, or left by an interrupted
-    build. Removing one removes its layers, which podman build keeps without the label.
+def untagged_images(retention: Retention = ANY_AGE) -> list[str]:
+    """Return the images xcraft built that lost their tag, unused since the retention: replaced, or left by an
+    interrupted build. Removing one removes its layers, which podman build keeps without the label.
     """
     listed = process.run(
         ["podman", "images", "--format", "json", "--filter", "dangling=true", "--filter", f"label={IMAGE_LABEL}"],
         capture=True,
     ).stdout
     return sorted(
-        image.id for image in TypeAdapter(list[_Untagged]).validate_json(listed) if image.created < built_since
+        image.id for image in TypeAdapter(list[_Image]).validate_json(listed) if retention.unused(_image_use(image.id))
     )
+
+
+def forget_removed_images() -> None:
+    """Remove the markers of the uses of the images that no longer exist."""
+    listed = process.run(["podman", "images", "--all", "--no-trunc", "--format", "{{.Id}}"], capture=True).stdout
+    ids = {i.removeprefix("sha256:") for i in listed.split()}
+    for marker in (pinned.volume(pinned.VOLUME) / IMAGE_USE).glob("*"):
+        if marker.name not in ids:
+            marker.unlink(missing_ok=True)

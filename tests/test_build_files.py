@@ -21,10 +21,10 @@ from xcraft.buildenv.graph import GraphError
 from xcraft.buildenv.localrepo import OUTPUT_MARKER, RepoError, extra_rpms, fresh_dir
 from xcraft.buildenv.lock import Lock, Pin, save_lock
 from xcraft.buildenv.resolution import Resolved
-from xcraft.builds import lint, rpmbuild, scheduler
+from xcraft.builds import ccache, lint, rpmbuild, scheduler
 from xcraft.builds.cache import BuildError, cache_keys, previous_duration
 from xcraft.builds.checks import check_made, record_rpm_deps
-from xcraft.builds.clean import caches_removal, freed, remove, repos_disk_usage, routine_removal, sources_removal
+from xcraft.builds.clean import Retention, freed, remove, repos_disk_usage, routine_removal, sources_removal
 from xcraft.builds.progress import queued
 from xcraft.builds.rpmbuild import prepare_tree
 from xcraft.distribution.publish import build_dependencies
@@ -235,6 +235,10 @@ def should_keep_the_isos_of_the_checkout_when_cleaning(project: Project) -> None
     assert removed(project, removal) > 0
     assert sorted(p.name for p in cache.iterdir()) == ["current"]
     assert sorted(p.name for p in isos.iterdir()) == sorted([f"current-{project.arch}.iso", *others])
+    # all of them with the current ones, like xcraft clean --reset
+    assert removed(project, routine_removal(project, [{}], isos={"current"}, current=True)) > 0
+    assert not cache.exists() or not any(cache.iterdir())
+    assert sorted(p.name for p in isos.iterdir()) == sorted(others)
 
 
 def written(state: Path, paths: list[str]) -> None:
@@ -250,7 +254,7 @@ def should_clean_only_the_given_packages(project: Project) -> None:
                             "cache/builds/one/x86_64_v2/bar/old/RPMS/bar.rpm", "build/bar/SPECS/bar.spec",
                             "ccache/bar/data"])  # fmt: skip
     keys = {"foo": "current", "bar": "current"}
-    remove(project, routine_removal(project, [keys], ["bar"], isos=set()) | caches_removal(project, "ccache", ["bar"]))
+    remove(project, routine_removal(project, [keys], ["bar"], isos=set()))
     assert files(project.state) == ["build/foo/SPECS/foo.spec", "cache/builds/one/x86_64_v2/bar/current/RPMS/bar.rpm",
                                     "cache/builds/one/x86_64_v2/foo/old/RPMS/foo.rpm", "ccache/foo/data"]  # fmt: skip
 
@@ -298,55 +302,62 @@ def should_keep_sources_and_current_builds_when_cleaning(project: Project, monke
     kept = [
         "cache/builds/key/aarch64/foo/old/RPMS/foo.rpm",
         "cache/resolved/aarch64/old.json",
-        "cache/resolved/x86_64_v2/current.json",
         "cache/sources/abc/foo.tar.gz",
         "cache/specs/aarch64/old.json",
-        "cache/specs/x86_64_v2/current.json",
         "logs/_resolve.log",
         "logs/foo.log",
     ]
     current = [
         "cache/builds/key/x86_64_v2/foo/current/RPMS/foo.rpm",
         "cache/builds/one/x86_64_v2/foo/current/RPMS/foo.rpm",
+        "cache/resolved/x86_64_v2/current.json",
+        "cache/specs/x86_64_v2/current.json",
     ]
-    assert files(state) == sorted([*kept, *current, "ccache/foo/data"])
-    remove(project, routine_removal(project, [keys], isos=set(), current=True) | caches_removal(project, "ccache"))
+    assert files(state) == sorted([*kept, *current])
+    # all of them with the current ones, like xcraft clean --reset
+    remove(project, routine_removal(project, [keys], isos=set(), current=True))
     assert files(state) == kept
-    # but those of the packages of the checkout with sources
-    write_manifest(project.root / "base/foo/sources", {"foo-2.tar.gz": "0" * 64})
-    (state / "cache/sources" / ("0" * 64)).mkdir()
-    (state / "cache/sources" / ("0" * 64) / "foo-2.tar.gz").write_text("foo")
-    remove(project, routine_removal(project, [keys], isos=set()) | sources_removal(project))
-    kept.remove("cache/sources/abc/foo.tar.gz")
-    assert files(state) == sorted([*kept, f"cache/sources/{'0' * 64}/foo-2.tar.gz"])
+    # nor the source archives no package has, without a remote storage to fetch them again from
+    removal, unfetchable = sources_removal(project)
+    assert (removal, unfetchable) == ({}, 1)
 
 
-def should_keep_the_outdated_builds_still_used_when_cleaning(project: Project) -> None:
+def should_keep_what_was_used_recently_when_cleaning(project: Project) -> None:
     state, now = project.state, time.time()
     for path in ("cache/builds/one/x86_64_v2/foo/old", "cache/builds/one/x86_64_v2/foo/used",
                  "cache/builds/one/x86_64_v2/foo/current",
                  "cache/builds/key/x86_64_v2/foo/old", "cache/builds/key/x86_64_v2/foo/used",
                  "cache/isos/x86_64_v2/old", "cache/isos/x86_64_v2/used",
-                 "cache/sources/old", "cache/sources/used"):  # fmt: skip
+                 "build/old", "build/used", "build/unmarked", "ccache/old", "ccache/used", "dune-cache/old",
+                 "cache/checks/old", "cache/rpms/unmarked", "repo/used", "tmp/old", "tmp/used"):  # fmt: skip
         (state / path).mkdir(parents=True)
         (state / path / "file").write_bytes(b"x" * 8192)
-    for path in ("cache/specs/x86_64_v2/old.json", "cache/resolved/x86_64_v2/used.json"):
-        (state / path).parent.mkdir(parents=True)
+    for path in ("cache/specs/x86_64_v2/old.json", "cache/resolved/x86_64_v2/used.json", "logs/old.log",
+                 "logs/used.log"):  # fmt: skip
+        (state / path).parent.mkdir(parents=True, exist_ok=True)
         (state / path).write_text("{}")
-    for path in state.rglob("old*"):
+    # the dates of the uses the directories do not tell, see Project.used(), and of the last build of a compiler cache
+    for path in ("build/old", "build/used", "dune-cache/old", "cache/checks", "repo"):
+        project.used(path)
+    for name in ("old", "used"):
+        (state / "ccache" / name / ccache.LAST_BUILD).write_text("")
+    old = [p for p in state.rglob("*") if any(part.startswith("old") for part in p.relative_to(state).parts)]
+    for path in [*old, state / "last-use/cache/checks"]:
         os.utime(path, (now - 86400, now - 86400))
-    # the current builds too, but the outdated ones used
-    removal = routine_removal(project, [{"foo": "current"}], isos=set(), current=True, used_since=now - 3600)
-    removal |= sources_removal(project, now - 3600)
-    assert removal["current builds"] == [state / "cache/builds/one/x86_64_v2/foo/current"]
+    # the same for a dry run, which dates nothing
+    dry = routine_removal(project, [{"foo": "current"}], isos=set(), retention=Retention(now - 3600))
+    removal = routine_removal(project, [{"foo": "current"}], isos=set(), retention=Retention(now - 3600, record=True))
+    assert dry == removal
     assert removed(project, removal) > 0
-    assert sorted(p.relative_to(state).as_posix() for p in state.rglob("*") if p.parent.name != "used") == [
-        "cache", "cache/builds", "cache/builds/key", "cache/builds/key/x86_64_v2", "cache/builds/key/x86_64_v2/foo",
-        "cache/builds/key/x86_64_v2/foo/used", "cache/builds/one", "cache/builds/one/x86_64_v2",
-        "cache/builds/one/x86_64_v2/foo", "cache/builds/one/x86_64_v2/foo/used", "cache/isos", "cache/isos/x86_64_v2",
-        "cache/isos/x86_64_v2/used", "cache/resolved", "cache/resolved/x86_64_v2", "cache/resolved/x86_64_v2/used.json",
-        "cache/sources", "cache/sources/used", "cache/specs", "cache/specs/x86_64_v2",
+    assert sorted(p.relative_to(state).as_posix() for p in state.rglob("*") if "old" in p.name) == []
+    assert sorted(p.relative_to(state).as_posix() for p in state.glob("*/*") if p.is_dir()) == [
+        "build/unmarked", "build/used", "cache/builds", "cache/isos", "cache/resolved", "cache/rpms", "cache/specs",
+        "ccache/used", "last-use/build", "last-use/cache", "last-use/dune-cache", "repo/used", "tmp/used",
     ]  # fmt: skip
+    # with the uses of what had no date dated now, kept for the next cleanups
+    assert (state / "last-use/build/unmarked").exists()
+    assert (state / "last-use/cache/rpms").exists()
+    assert routine_removal(project, [{"foo": "current"}], isos=set(), retention=Retention(now - 3600)) == {}
 
 
 def should_estimate_a_build_from_its_previous_duration(project: Project) -> None:

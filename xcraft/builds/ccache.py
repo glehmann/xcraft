@@ -31,10 +31,10 @@ LEVEL = 9
 """The zstd level of the shared entries: higher than ccache's, which favors the speed of the builds, for smaller
 transfers. For the kernel, on 8 CPUs, from 2,046 MiB at level 1: 1,731 MiB in 20s at level 9, 1,720 MiB in 36s at 12,
 1,702 MiB in 77s at 15, and 1,538 MiB in 224s at 19."""
-_LAST_BUILD = "xcraft-last-build"
+LAST_BUILD = "xcraft-last-build"
 """When the last successful build of the package started: the entries ccache dates after, of their last use, are those
-it used or made."""
-_LOCAL = {"ccache.conf", "tmp", _LAST_BUILD}
+it used or made, and when xcraft clean takes it as used."""
+_LOCAL = {"ccache.conf", "tmp", LAST_BUILD}
 """What is not shared: the configuration of a cache, its temporary files, and when its last build started."""
 
 
@@ -66,7 +66,7 @@ def used(project: Project, name: str) -> bool:
 def note_build(project: Project, name: str, start: float) -> None:
     """Note that the build of `name` started at `start` succeeded, when it used ccache, see push()."""
     if used(project, name):
-        (local_path(project, name) / _LAST_BUILD).write_text(f"{start}\n")
+        (local_path(project, name) / LAST_BUILD).write_text(f"{start}\n")
 
 
 def _result(entry: str) -> bool:
@@ -93,7 +93,7 @@ def push(project: Project, storage: Remote, name: str, *, signer: Signer | None)
     if not (cache := local_path(project, name)).is_dir():
         return False
     signer = trees.required_signer(signer)  # before uploading anything
-    since = int(float(last.read_text())) if (last := cache / _LAST_BUILD).exists() else 0
+    since = int(float(last.read_text())) if (last := cache / LAST_BUILD).exists() else 0
     prefix = remote_path(project, name)
     there = set(remote.listing(storage, f"{prefix}/"))  # not those it lost
     stored = {f: d for f, d in trees.read_manifest(storage, prefix, trusted=signer).items() if f in there}
@@ -152,7 +152,7 @@ def fetch(project: Project, name: str) -> bool:
     if skipped:
         warn(f"{skipped} entries of the ccache of {name} could not be downloaded")
     # dated before the last build, which did not use them, to push those it used only
-    if (last := cache / _LAST_BUILD).exists():
+    if (last := cache / LAST_BUILD).exists():
         before = float(last.read_text()) - 1
         for path in cache.rglob("*"):
             if path.is_file() and path.stat().st_mtime >= start:

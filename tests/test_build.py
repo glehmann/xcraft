@@ -53,6 +53,7 @@ from xcraft.builds.cache import BuildError
 from xcraft.distribution.iso import _check_installed_tools, install_tools
 from xcraft.distribution.publish import _check_installable
 from xcraft.packaging.sources import write_manifest
+from xcraft.process import freed_by
 from xcraft.project import Project
 
 
@@ -1782,18 +1783,34 @@ def should_show_the_end_of_the_log_when_a_step_fails(root: Path) -> None:
         container.run(Project.find(), "failing", "echo first; echo boom; false")
 
 
-def should_clean_the_images_of_no_checkout(root: Path) -> None:
-    project, since = Project.find(), time.time()
+def should_clean_the_images_of_no_checkout(
+    root: Path, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = Project.find()
     image = container.built_image(project)
+    # its uses recorded in a volume of the test, once built, by a new process
+    store = request.getfixturevalue("store")
+    monkeypatch.setattr(container, "_existing", set())
+    container.built_image(project)
     other = f"{container.BUILD_IMAGE}:other-{os.getpid()}"
     process.run(["podman", "tag", image, other])
     # but those of the checkout, and of the machine, of other checkouts; among which those the other tests tag
-    # meanwhile, of images built in the second of `since`, as podman tells, or before
+    # meanwhile
     listed = ["podman", "images", "--format", "{{.Repository}}:{{.Tag}}"]
-    machine = {tag for tag in process.run(listed, capture=True).stdout.split() if tag != other}
-    found = clean.other_images(machine | container.checkout_images(project), since)
+    kept = {tag for tag in process.run(listed, capture=True).stdout.split() if tag != other}
+    found = clean.other_images(kept | container.checkout_images(project))
     assert other in found
     assert image not in found
+    # nor of an image used recently, like by another checkout: this one, by this process
+    retention = clean.Retention(time.time() - 86400)
+    assert other not in clean.other_images(kept, retention)
+    # but used long ago, then again, by a new process
+    image_id = process.run(["podman", "image", "inspect", "--format", "{{.Id}}", image], capture=True).stdout.strip()
+    os.utime(store / container.IMAGE_USE / image_id, (0, 0))
+    assert other in clean.other_images(kept, retention)
+    monkeypatch.setattr(container, "_existing", set())
+    container.built_image(project)
+    assert other not in clean.other_images(kept, retention)
     assert clean.remove_images([other]) == [other]
     assert process.run(["podman", "image", "exists", image], check=False).returncode == 0
 
@@ -1812,7 +1829,8 @@ def should_clean_the_images_xcraft_built_which_lost_their_tag(root: Path, tmp_pa
         found = clean.untagged_images()
         assert untagged in found
         assert foreign not in found
-        assert untagged not in clean.untagged_images(0)  # built after the time given
+        # without a date of use, like one an xcraft of before built, kept until a cleanup dates it
+        assert untagged not in clean.untagged_images(clean.Retention(time.time() - 86400))
         assert clean.remove_images([untagged]) == [untagged]
         assert process.run(["podman", "image", "exists", image], check=False).returncode == 0
     finally:
@@ -1954,18 +1972,29 @@ def should_clean_the_repositories_of_pins_no_checkout_uses(request: pytest.Fixtu
         (store / "repos" / repo).mkdir(parents=True)
         for rpm in rpms:
             (store / "rpms" / rpm).mkdir(parents=True, exist_ok=True)
-            (store / "rpms" / rpm / f"{rpm}.rpm").touch()
+            (store / "rpms" / rpm / f"{rpm}.rpm").write_bytes(b"x" * 8192)
             (store / "repos" / repo / f"{rpm}.rpm").hardlink_to(store / "rpms" / rpm / f"{rpm}.rpm")
-    (store / "rpms/f").mkdir()
-    (store / "rpms/f/f.rpm").touch()  # of no repository, like the part of a download
+    # of no repository, like the parts of downloads, one interrupted long ago, and one in progress
+    for rpm in ("f", "g"):
+        (store / "rpms" / rpm).mkdir()
+        (store / "rpms" / rpm / f"{rpm}.rpm").write_bytes(b"x" * 8192)
     since = time.time() - 3600
-    for repo in ("current", "old", ".partial.1"):
-        os.utime(store / "repos" / repo, (since - 1, since - 1))
+    for path in ("repos/current", "repos/old", "repos/.partial.1", "rpms/e/e.rpm", "rpms/f/f.rpm"):
+        os.utime(store / path, (since - 1, since - 1))
     others = pinned.other_repositories({"current"}, since)
     assert sorted(others) == [".partial.1", "old"]
-    pinned.remove_repositories(others)
-    assert sorted(p.name for p in (store / "repos").iterdir()) == ["current", "used"]
-    assert sorted(p.name for p in (store / "rpms").iterdir()) == ["a", "b", "d"]
+    # but one used meanwhile, by another command, with the space it frees as the dry runs tell it
+    os.utime(store / "repos/old")
+    sizes, _ = freed_by(pinned.repositories_removal(others, since))
+    removal, freed_sizes = pinned.remove_repositories(others, since)
+    assert {what: [p.name for p in paths] for what, paths in removal.items()} == {
+        "pinned repositories": [".partial.1", "e.rpm"],
+        "pinned packages": ["f.rpm"],
+    }
+    assert freed_sizes == sizes
+    assert sizes["pinned packages"] >= 8192
+    assert sorted(p.name for p in (store / "repos").iterdir()) == ["current", "old", "used"]
+    assert sorted(p.name for p in (store / "rpms").iterdir()) == ["a", "b", "c", "d", "g"]
 
 
 def should_show_a_package_as_building_until_recorded(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:

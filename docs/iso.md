@@ -33,7 +33,7 @@ for them in the lock, in `iso`, resolved with the build roots. The ISO is `.xcra
 the same for the full and netinstall ones of all the architectures: the beginning of a hash of their keys, which
 cover the packages, the lock and the ISO's configuration.
 Images are cached in `.xcraft/cache/isos/<arch>/<key>/`, which those of `.xcraft/iso/` are hard links to, rather than
-copies; `xcraft clean` removes them but those of the checkout: full and netinstall, signed with the default key, with
+copies; `xcraft clean` removes those unused for 15 days but those of the checkout: full and netinstall, signed with the default key, with
 those of the builds of the storage, or unsigned, of final builds or of the development ones. Both `xcraft iso` and `xcraft boot` reuse the matching local
 image, then try the trusted remote storage, and only assemble a snapshot and build an ISO on a cache miss. Unless
 `--final`, in dev mode, its snapshot keeps the signatures of our builds, the developer's, CI's for the builds fetched

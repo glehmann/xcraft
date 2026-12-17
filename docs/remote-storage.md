@@ -67,7 +67,7 @@ of `trusted_keys`, or the command's own.
   another release, takes again what its rules made before. For xapi, it halves its builds, from 2m40s to 1m24s on 8
   CPUs, with 2.7 GB of cache. All the rules are cached, those of the project too, as dune's default,
   `enabled-except-user-rules`, caches none of xapi's: one missing a dependency may get the output of a previous build,
-  which `xcraft clean --dune-cache` forgets. It is not in the recipe of the builds, which it does not change, nor in
+  which `xcraft clean <package> --keep-days 0` forgets. It is not in the recipe of the builds, which it does not change, nor in
   the remote storage: the final builds never get it. Not by default: the files dune takes from it are read-only, and
   the sources of what it did not compile again miss from the debugsource packages, so that the build is never the same
   as the one of the main branch, which it would reuse otherwise. For a developer iterating on a package.

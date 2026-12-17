@@ -99,7 +99,7 @@ def prepare_tree(project: Project, name: str, expected: str | None = None) -> Pa
 DUNE_CACHE = "export DUNE_CACHE=enabled DUNE_CACHE_ROOT=/dune-cache DUNE_CACHE_STORAGE_MODE=copy\n"
 """The cache of dune, for the development builds asking for it, kept on this machine only, out of the recipe of the
 builds. All the rules are cached: enabled-except-user-rules caches none of xapi's. A rule missing a dependency may get
-the output of a previous build, which xcraft clean --dune-cache forgets. Not by default: the files dune takes from it
+the output of a previous build, which xcraft clean --keep-days 0 forgets. Not by default: the files dune takes from it
 are read-only, and the sources of what it did not compile again miss from the debugsource packages, so the build is
 never the same as the main branch's, which it would reuse."""
 
