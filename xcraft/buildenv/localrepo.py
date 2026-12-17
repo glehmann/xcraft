@@ -82,7 +82,7 @@ def extra_rpms(project: Project) -> list[Path]:
     """Return the extra upstream RPMs in their cache, by SHA-256, downloaded when missing or of other contents."""
     rpms = []
     for extra in project.config.extra_upstream.values():
-        rpm = project.state / "cache/extra" / extra.sha256 / extra.url.rsplit("/", 1)[-1]
+        rpm = project.used("cache/extra") / extra.sha256 / extra.url.rsplit("/", 1)[-1]
         if not rpm.exists() or sha256_of(rpm) != extra.sha256:
             rpm.parent.mkdir(parents=True, exist_ok=True)
             tmp = rpm.with_name(f"{rpm.name}.{own_id()}.part")  # the platforms resolve at the same time

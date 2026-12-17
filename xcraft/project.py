@@ -54,6 +54,11 @@ def write_atomically(path: Path, text: str) -> None:
     _sync(path.parent)
 
 
+LAST_USE = "last-use"
+"""The directory of the state recording when xcraft last used the caches without a date of their own, see
+Project.used()."""
+
+
 class ProjectLockedError(RuntimeError):
     """Raised when the lock of a project is held by another command."""
 
@@ -558,6 +563,15 @@ class Project:
         """Forget the packages and their dependencies, after a change of the locks or of the waits."""
         for name in ("packages", "spec_deps", "deps", "planned_deps"):
             self.__dict__.pop(name, None)
+
+    def used(self, path: str) -> Path:
+        """Return `path` of the state, like cache/checks, recording its use in last-use/<path>, which xcraft clean
+        keeps it for: the mtime of a directory does not change when its files are read.
+        """
+        marker = self.state / LAST_USE / path
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+        return self.state / path
 
     def log(self, package: str) -> Path:
         """Return the log of the last build of `package`."""

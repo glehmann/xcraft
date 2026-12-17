@@ -90,7 +90,7 @@ def check_signatures(
         keys = [sha256_of(work / k.removeprefix("/work/")) if k.startswith("/work/") else k for k in imported]
         image = container.base_image(native)
         context = hashlib.sha256(json.dumps([image, check, keys]).encode()).hexdigest()
-        cache = project.state / "cache/checks/signatures" / context
+        cache = project.used("cache/checks") / "signatures" / context
         known, digests = bool(digests), digests or {f: sha256_of(root / f) for f in files}
         if not (files := [f for f in files if not (cache / digests[f]).exists()]):
             return

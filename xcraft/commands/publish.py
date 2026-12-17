@@ -230,7 +230,7 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
         update_build_ids(project)  # the final builds are numbered by them
         check_emulated_isos(with_isos, storage, signer=signer, dev=dev)  # before the snapshot, long to make for nothing
         # of ctx.params, which typer does not convert
-        dest = (Path(output) if output else project.state / "publish").absolute()
+        dest = (Path(output) if output else project.used("publish")).absolute()
         build = only != "isos" and project.config.publish.build
         uploader = Uploader(project, storage, signer, build, dev=dev is not None) if storage else None
         # the latest snapshot republished, but in dev mode: each run makes its development builds

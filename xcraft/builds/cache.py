@@ -294,7 +294,7 @@ def builds_repo(
     """Return the repository the builds run against, with the usable cached builds matching `keys`, of `names` only, or
     of all the packages: the one of the build of `build`, if given.
     """
-    repo = LocalRepo(project, project.state / ("repos/" + build if build else "repo"), name=build)
+    repo = LocalRepo(project, project.used("repos") / build if build else project.used("repo"), name=build)
     repo.reset()
     for name in keys if names is None else names:
         if cached := usable_build(project, name, keys[name]):

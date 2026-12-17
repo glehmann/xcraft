@@ -112,7 +112,7 @@ def _download(
     The snapshots have the binary packages signed by our key, not the originals. The signatures of the source packages
     are checked before the cache, which would keep a bad one.
     """
-    cache = project.state / ("cache/srpms" if source else "cache/rpms")
+    cache = project.used("cache/srpms" if source else "cache/rpms")
     if not (missing := {f: nevra for f, nevra in files.items() if not (cache / f).exists()}):
         return cache
     with project.tmp_dir("download") as work:
@@ -259,7 +259,7 @@ def _check_installable(project: Project, repos: list[Path]) -> None:
             [project.config.base_image, project.arch, (BUILDENV / "installable.py").read_text(), inputs]
         ).encode()
     ).hexdigest()
-    checked = project.state / "cache/checks/installable" / key
+    checked = project.used("cache/checks") / "installable" / key
     if checked.exists():
         return
     with project.tmp_dir("snapshot") as work:

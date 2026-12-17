@@ -57,7 +57,7 @@ def prepare_tree(project: Project, name: str, expected: str | None = None) -> Pa
     """
     pkg_dir = project.package_dirs[name]
     spec = main_spec(pkg_dir)
-    tree = project.state / "build" / name
+    tree = project.used(f"build/{name}")
     source_tree = links.source_tree(project, name)
     remove_tree(project, name)
     for directory in ("SPECS", "SOURCES"):
@@ -105,8 +105,8 @@ never the same as the main branch's, which it would reuse."""
 
 
 def dune_cache(project: Project, name: str) -> Path:
-    """Return the cache of dune of `name`, if its builds run dune."""
-    return project.state / "dune-cache" / name
+    """Return the cache of dune of `name`, if its builds run dune, recording its use."""
+    return project.used(f"dune-cache/{name}")
 
 
 def build_container(project: Project, name: str) -> str:
@@ -163,7 +163,7 @@ def run_build(
     cache, dune = ccache.local_path(project, name), dune_cache(project, name)
     cache.mkdir(parents=True, exist_ok=True)
     dune.mkdir(parents=True, exist_ok=True)
-    tree = project.state / "build" / name
+    tree = project.used(f"build/{name}")
     volumes = [f"{tree}:/build", f"{cache}:/ccache", f"{dune}:/dune-cache", *repo.volumes(), *volumes]
     try:
         run_container(

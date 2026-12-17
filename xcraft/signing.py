@@ -262,7 +262,7 @@ def key_paths(project: Project, work: Path) -> list[str]:
             paths.append(url.removeprefix("file://"))
             continue
         key = work / f"key-{i}.asc"
-        cached = project.state / "cache/keys" / hashlib.sha256(url.encode()).hexdigest()
+        cached = project.used("cache/keys") / hashlib.sha256(url.encode()).hexdigest()
         if cached.exists() and (found := key_fingerprints(cached, work)) and not found - pinned[url]:
             shutil.copyfile(cached, key)
         else:

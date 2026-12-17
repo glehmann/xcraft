@@ -511,7 +511,7 @@ def _assemble_iso(project: Project, snapshot: Path, request: IsoRequest, reposit
                 "forcearch": project.arch if maker.arch != project.arch else None,
             })
         )  # fmt: skip
-        roots = project.state / "cache/installroots" / project.arch
+        roots = project.used("cache/installroots") / project.arch
         roots.mkdir(parents=True, exist_ok=True)
         volumes = [f"{snapshot}:/snapshot:ro", f"{project.root / 'iso'}:/templates:ro", f"{work}:/work"]
         container.run(
@@ -772,7 +772,7 @@ def _checkout_snapshot(
     """
     check_iso_config(project)  # before the snapshot
     resolution.prepare(project)
-    dest = (project.state / "publish").absolute()
+    dest = project.used("publish").absolute()
     built, _, checkout = publish.snapshot(
         [project],
         dest,
