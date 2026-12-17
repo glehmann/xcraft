@@ -12,6 +12,8 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import typer
+from rich.errors import StyleSyntaxError
+from rich.style import Style
 
 from tests import edit, xcraft
 from xcraft.__main__ import app
@@ -29,6 +31,14 @@ def _commands(command: Command, path: tuple[str, ...] = ()) -> list[tuple[tuple[
     return [(path, command)] + [p for name, c in subcommands if not c.hidden for p in _commands(c, (*path, name))]
 
 
+def _is_style(text: str) -> bool:
+    try:
+        Style.parse(text)
+    except StyleSyntaxError:
+        return False
+    return True
+
+
 def should_show_the_whole_help_of_every_command(monkeypatch: pytest.MonkeyPatch) -> None:
     for width in (60, 80):  # folding the long words, like the paths, rather than cutting them
         monkeypatch.setattr("typer.rich_utils.MAX_WIDTH", width)
@@ -38,9 +48,12 @@ def should_show_the_whole_help_of_every_command(monkeypatch: pytest.MonkeyPatch)
     for path, command in _commands(typer.main.get_command(app)):
         code, output = xcraft(*path, "--help")
         assert code == 0, f"{' '.join(path)}: {output}"
-        # rich drops what it takes for markup, like a table of xcraft.toml, [iso], unless escaped
+        # rich drops what it takes for markup, like a table of xcraft.toml, [iso], unless escaped: the styles and their
+        # ends, like [dim] and [/], are markup on purpose
         texts = [command.help or "", *(getattr(p, "help", None) or "" for p in command.params)]
         for bracketed in {m for text in texts for m in re.findall(r"\[[^\]\s]+\]", text.replace("\\[", "["))}:
+            if bracketed.startswith("[/") or _is_style(bracketed[1:-1]):
+                continue
             assert bracketed in re.sub(r"\s+│?\s*", "", output), f"{' '.join(path)}: {bracketed} missing from {output}"
 
 

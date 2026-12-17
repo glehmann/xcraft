@@ -34,10 +34,10 @@ if TYPE_CHECKING:
 _STYLES = {
     "error": "red",
     "building": "yellow",
-    "queued": "cyan",
     "unchecked": "bright_yellow",
-    "ready": "green",
+    "queued": "cyan",
     "built there": "blue",
+    "ready": "green",
     "fetchable": "bright_green",
     "outdated": "magenta",
     "missing": "dim",
@@ -57,7 +57,9 @@ Full = Annotated[bool, typer.Option("--full", help="Show the ready packages too.
 
 Local = Annotated[
     bool,
-    typer.Option("--local", help="Without asking the remote storage which builds it has: shown outdated or missing."),
+    typer.Option(
+        "--local", help="Skip the remote storage check. Fetchable packages appear as outdated or missing instead."
+    ),
 ]
 
 
@@ -159,11 +161,17 @@ def status(
     many are in each state.
 
     The version has the build number, and the development build suffix of those whose build ID is not the main branch's,
-    unless --final. The states: error (the spec cannot be parsed), building, queued (by a running build, here or on the
-    builder of the architecture), unchecked (built with --nocheck, in the cache, which
-    a build without it makes again), ready (built or fetched, in the cache), built there (on the builder, not back yet),
-    fetchable (in the remote storage, not asked with --local, for xcraft build to fetch), outdated (only older versions
-    are), and missing.
+    unless --final. The states:
+
+    - [not dim red]error[/]: the spec could not be parsed.
+    - [not dim yellow]building[/]: the build is in progress, locally or on a remote builder.
+    - [not dim bright_yellow]unchecked[/]: built with --nocheck. A regular build will rebuild it with tests enabled.
+    - [not dim cyan]queued[/]: waiting for its turn to build.
+    - [not dim blue]built there[/]: built on a remote builder but not yet transferred to the local cache.
+    - [not dim green]ready[/]: the current build is in the local cache.
+    - [not dim bright_green]fetchable[/]: the current build is available in remote storage.
+    - [not dim magenta]outdated[/]: the local cache contains a previous build.
+    - [dim]missing[/]: no build was found.
 
     It changes nothing of the project: the locks, build IDs included, are updated in memory only, for the right build
     keys, and saved by the next command changing the project, which may run meanwhile, like xcraft build --ids, which a

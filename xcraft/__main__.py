@@ -8,6 +8,7 @@ import inspect
 import json
 import logging
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -264,9 +265,9 @@ def _check_locked() -> None:
 
 def _reflowed(doc: str | None) -> str | None:
     """Return the docstring `doc` with each paragraph on one line, for typer, which wraps them, but keeps their line
-    breaks otherwise.
+    breaks otherwise. Each item of a list, a line starting with "- ", stays on a line of its own.
     """
-    return doc and "\n\n".join(" ".join(p.split("\n")) for p in inspect.cleandoc(doc).split("\n\n"))
+    return doc and "\n\n".join(re.sub(r"\n(?!- )\s*", " ", p) for p in inspect.cleandoc(doc).split("\n\n"))
 
 
 def _configure(typer_app: typer.Typer) -> list[str]:
