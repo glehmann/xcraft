@@ -40,10 +40,13 @@ BUILDENV = Path(__file__).parent / "scripts"
 """The Containerfile of the image, and the scripts run in the containers, in /xcraft there."""
 
 BUILD_IMAGE = "localhost/xcraft-build"
-IMAGE_LABEL = "xcraft"
-"""The label of the images xcraft builds, by which xcraft clean --shared finds those that lost their tag."""
 """The name of the build environment images, tagged by what they are made of, like the side images, see
 side_image()."""
+IMAGE_LABEL = "xcraft"
+"""The label of the images xcraft builds, by which xcraft clean --shared finds those that lost their tag."""
+IMAGE_USE = "image-use"
+"""The directory of the volume of the pinned packages recording when the images were last used, by id, see
+_record_use()."""
 
 
 DNF_LOCK = "sudo flock /var/cache/dnf/.xcraft.lock"
@@ -284,11 +287,25 @@ _existing: set[str] = set()
 
 
 def _exists(tag: str) -> bool:
+    """Return whether the image `tag` exists, recording its use once by process, see _record_use()."""
     if tag in _existing:
         return True
-    if process.run(["podman", "image", "exists", tag], check=False).returncode:
+    if not _record_use(tag):
         return False
     _existing.add(tag)
+    return True
+
+
+def _record_use(tag: str) -> bool:
+    """Record the use of the image `tag` in image-use/<id> of the volume of the pinned packages, which the checkouts of
+    the machine share, for xcraft clean to keep it, and return whether it exists. By id, as a tag moves to the images
+    built again.
+    """
+    inspected = process.run(["podman", "image", "inspect", "--format", "{{.Id}}", tag], check=False, capture=True)
+    if inspected.returncode:
+        return False
+    (marker := pinned.volume(pinned.VOLUME) / IMAGE_USE / inspected.stdout.strip()).parent.mkdir(exist_ok=True)
+    marker.touch()
     return True
 
 
@@ -367,6 +384,7 @@ def _podman_build(
             if _run_logged(cmd, log, on_line, None):
                 msg = f"{show} cannot be built, see {log}{_tail(log)}"
                 raise ContainerError(msg)
+        _record_use(tag)
 
 
 def run_container(
