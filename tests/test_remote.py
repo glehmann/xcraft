@@ -70,7 +70,7 @@ from xcraft.distribution import upload, upstream_signed, verify
 from xcraft.distribution.iso import SIGNATURE, IsoRequest, checkout_iso, fetch_isos, iso_key, iso_path
 from xcraft.distribution.pushing import copy_packages
 from xcraft.machines import builders
-from xcraft.packaging.sources import SourceError, cache_source, source_path, write_manifest
+from xcraft.packaging.sources import SourceError, cache_source, refetchable_sources, source_path, write_manifest
 from xcraft.process import sha256_of
 from xcraft.project import Project, Remote
 from xcraft.signing import KEY_FILE, Signer, create_dev_key, dev_signer, key_signer, release_signer
@@ -191,6 +191,23 @@ def should_download_the_pushed_source_archives(root: Path, tmp_path: Path, caplo
         assert xcraft("fetch", "sources") == (0, "all the source archives are in the source cache\n")
     assert any(m.startswith(f"downloading {WEB}/.xcraft/sources/{digest}/") for m in caplog.messages)
     assert (cache / digest / archive.name).read_text() == archive.name
+
+
+def should_tell_the_source_archives_the_storages_can_give_again(root: Path, tmp_path: Path) -> None:
+    archive, digest = _source_archive(root, tmp_path)
+    assert xcraft("push", "sources")[0] == 0
+    cache = Project.find().source_cache
+    (local := tmp_path / "local.tar.gz").write_text("only here")
+    pushed, unpushed = cache / digest, cache / cache_source(cache, local)
+    assert refetchable_sources(Project.find(), [pushed, unpushed]) == [pushed]
+    # nor with another file, like a download in progress
+    (part := pushed / f".{archive.name}.1234.part").write_text("")
+    assert refetchable_sources(Project.find(), [pushed]) == []
+    part.unlink()
+    # nor when the storage can't be reached
+    config = root / "xcraft.toml"
+    config.write_text(re.sub(r'^url = ".*"$', 'url = "http://localhost:1"', config.read_text(), flags=re.MULTILINE))
+    assert refetchable_sources(Project.find(), [pushed]) == []
 
 
 def should_check_the_downloaded_source_archives(root: Path, tmp_path: Path) -> None:

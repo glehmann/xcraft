@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Annotated
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from xcraft import process
-from xcraft.display import activity, console, download_progress
+from xcraft.display import activity, console, download_progress, warn
 from xcraft.process import sha256_of
 from xcraft.project import INTERNAL, write_atomically
 from xcraft.storage import pages, remote
@@ -101,6 +101,29 @@ def archive_name(url: str) -> str:
 def source_path(filename: str, digest: str) -> str:
     """Return the path of a source archive in the remote storage."""
     return f"{INTERNAL}/sources/{digest}/{filename}"
+
+
+def refetchable_sources(project: Project, directories: list[Path]) -> list[Path]:
+    """Return those of the `directories` of the source cache, named by a SHA-256, whose archives the remote storages
+    all have, at the paths the builds fetch them from: they can be removed and fetched again. Not those with other
+    files, like a .part one, nor those that no storage could tell about, like offline.
+    """
+    wanted = {
+        d: [source_path(f.name, d.name) for f in files]
+        for d in directories
+        if (files := list(d.iterdir())) and all(f.is_file() and not f.name.startswith(".") for f in files)
+    }
+    missing = {path for paths in wanted.values() for path in paths}
+    for storage in remote.storages(project) if missing else []:  # in the order of the fetches
+        asked = sorted(missing)
+        # by batches, which keep what the storage told before it failed
+        for batch in (asked[i : i + remote.REQUESTS] for i in range(0, len(asked), remote.REQUESTS)):
+            try:
+                missing -= remote.existing(storage, batch)
+            except remote.RemoteError as e:
+                warn(f"{e}, so the source archives that only {storage.url} may have are kept")
+                break
+    return [d for d, paths in wanted.items() if missing.isdisjoint(paths)]
 
 
 def package_archives(project: Project, names: Iterable[str]) -> list[tuple[str, str]]:
