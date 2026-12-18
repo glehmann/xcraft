@@ -278,9 +278,9 @@ def should_show_the_diagnostics_of_a_build_after_its_package(
 ) -> None:
     # of a package without a previous duration, in CI too, padded to the longest name of the builds
     (tmp_path / "xcraft.toml").write_text(TOML)
-    for ci, start in (("", ""), ("true", "trivial   | building\n")):  # its start in CI
+    for ci, start in (("", ""), ("true", "trivial   | building (1/1)\n")):  # its start in CI, with its step
         monkeypatch.setenv("CI", ci)
-        with scheduler._shown(Project(tmp_path, config()), "trivial", 9) as on_line:
+        with scheduler._shown(Project(tmp_path, config()), "trivial", 9, "1/1") as on_line:
             on_line("gcc -O2 -c foo.c")
             on_line("error: boom")
         assert capsys.readouterr().err == f"{start}trivial   | error: boom\n"
@@ -293,7 +293,7 @@ def should_show_a_build_still_running_after_its_package_in_ci(
     monkeypatch.setenv("CI", "true")
     (tmp_path / "xcraft.toml").write_text(TOML)
     output = ""
-    with scheduler._shown(Project(tmp_path, config()), "trivial", 9) as on_line:
+    with scheduler._shown(Project(tmp_path, config()), "trivial", 9, "1/1") as on_line:
         on_line("gcc -c foo.c")
         for _ in range(100):
             output += capsys.readouterr().err
@@ -302,7 +302,7 @@ def should_show_a_build_still_running_after_its_package_in_ci(
             time.sleep(0.02)
         else:
             pytest.fail(f"no line telling the build is still running in 2s: {output!r}")
-    assert output.startswith("trivial   | building\ntrivial   | still building (0s): gcc -c foo.c\n")
+    assert output.startswith("trivial   | building (1/1)\ntrivial   | still building (0s): gcc -c foo.c\n")
 
 
 def should_show_the_activities_of_a_package_after_its_name_in_ci(
