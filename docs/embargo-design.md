@@ -1,10 +1,10 @@
 # Design: security fixes under embargo
 
 Status: implemented in xcraft: the maintenance branches and their numbers, the private remote storage, the copies of
-`xcraft push --from private`, the commit of the snapshots and `xcraft branch maint`; in xcp-ng-dist: the workflows of
-the maintenance branches, the release of an embargo, `embargo-release.yml`, and the ruleset of its public repository
-denying the embargo branches. Rehearsed end to end. To do: the release tags of the CI of xcp-ng-dist, and finding the
-commit of a release by its contents.
+`xcraft push --from private`, the commit of the snapshots, `xcraft branch maint` and `xcraft branch embargo`; in
+xcp-ng-dist: the workflows of the maintenance branches, the release of an embargo, `embargo-release.yml`, and the
+ruleset of its public repository denying the embargo branches. Rehearsed end to end. To do: the release tags of the CI
+of xcp-ng-dist, and finding the commit of a release by its contents.
 
 ## The problem
 
@@ -367,9 +367,9 @@ commit. Three ways, together:
 - **The signed inputs.** `xcraft publish` records the commit in the inputs of the snapshot, signed with the rest: the
   key of the stage vouches for it, for all the stages: that of the publication, a snapshot republished too,
   `<commit>-dirty` with changes in the checkout, and with jj, the commit of its working copy, or its parent's while it
-  is empty. The commit users have is then that of the latest snapshot of the stable stage, its
-  signature checked: `xcraft branch maint [9.0] [--stage stable]` creates the branch at it, or at the commit of `--at`,
-  for the snapshots published before.
+  is empty. The commit users have is then that of the latest snapshot of the stable stage, its signature checked:
+  `xcraft branch maint [9.0] [--stage stable]`, or `xcraft branch embargo`, creates the branch at it, or at the commit
+  of `--at`, for the snapshots published before.
 - **The release tags.** The CI publishing to the stable stage tags the commit, `release/<release>/stable/<date>`: for
   git and people, to branch from, and to keep the commits of a maintenance branch reachable once it is removed. A tag
   can be moved or removed: it is a convenience, checked against the inputs, unless signed and protected.

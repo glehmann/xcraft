@@ -15,7 +15,9 @@ from xcraft.process import git
 from xcraft.project import Project, StorageName
 from xcraft.storage import trees
 
-app = typer.Typer(name="branch", help="Make the official branches: the maintenance branches of the releases.")
+app = typer.Typer(
+    name="branch", help="Make the official branches: the maintenance and embargo branches of the releases."
+)
 
 
 def _released(project: Project, release: str, stage: str, source: StorageName) -> str:
@@ -47,33 +49,20 @@ def _released(project: Project, release: str, stage: str, source: StorageName) -
     return commit
 
 
-@app.command()
-def maint(
-    release: Annotated[str | None, typer.Argument(help="The release, the one of \\[publish] by default.")] = None,
-    stage: Annotated[str, typer.Option(help="Stage whose latest snapshot is the release users have.")] = "stable",
-    from_: Annotated[
-        StorageName,
-        typer.Option("--from", help="Remote storage of the stage, by its name in xcraft.toml, \\[remote.<name>]."),
-    ] = "main",
-    at: Annotated[
-        str | None, typer.Option(help="The commit of the release, rather than that of its latest snapshot.")
-    ] = None,
-    name: Annotated[
-        str | None,
-        typer.Option(help="The name of the branch, of a maintenance_branches pattern, like embargo/xsa-123."),
-    ] = None,
-) -> None:
-    """Make the maintenance branch of a release, maint/<release> by default, from the first pattern of
-    maintenance_branches, at the commit its latest snapshot was made from: the branches forked from it get maintenance
-    builds, numbered after the release's, see docs/builds.md.
+_Release = Annotated[str | None, typer.Argument(help="The release, the one of \\[publish] by default.")]
+_Stage = Annotated[str, typer.Option(help="Stage whose latest snapshot is the release users have.")]
+_From = Annotated[
+    StorageName,
+    typer.Option("--from", help="Remote storage of the stage, by its name in xcraft.toml, \\[remote.<name>]."),
+]
+_At = Annotated[str | None, typer.Option(help="The commit of the release, rather than that of its latest snapshot.")]
+
+
+def _create(project: Project, branch: str, release: str | None, stage: str, source: StorageName, at: str | None) -> str:
+    """Create the maintenance branch `branch` at the commit of the latest snapshot of `stage` of `release`, or at `at`,
+    and return the commit.
     """
-    project = Project.find()
-    if not project.config.maintenance_branches:
-        msg = "no maintenance branches: see maintenance_branches in xcraft.toml"
-        raise RuntimeError(msg)
-    release = release or project.config.publish.release
-    commit = at or _released(project, release, stage, from_)
-    branch = name or project.config.maintenance_branches[0].replace("*", release)
+    commit = at or _released(project, release or project.config.publish.release, stage, source)
     repo = str(project.root)
     try:
         git("-C", repo, "cat-file", "-e", f"{commit}^{{commit}}")
@@ -88,6 +77,46 @@ def maint(
         git("-C", repo, "branch", "-D", branch)
         msg = f"{branch} is of none of the maintenance_branches: {', '.join(project.config.maintenance_branches)}"
         raise RuntimeError(msg)
+    return commit
+
+
+@app.command()
+def maint(release: _Release = None, stage: _Stage = "stable", from_: _From = "main", at: _At = None) -> None:
+    """Make the maintenance branch of a release, maint/<release> by default, from the first pattern of
+    maintenance_branches, at the commit its latest snapshot was made from: the branches forked from it get maintenance
+    builds, numbered after the release's, see docs/builds.md.
+    """
+    project = Project.find()
+    if not project.config.maintenance_branches:
+        msg = "no maintenance branches: see maintenance_branches in xcraft.toml"
+        raise RuntimeError(msg)
+    branch = project.config.maintenance_branches[0].replace("*", release or project.config.publish.release)
+    commit = _create(project, branch, release, stage, from_, at)
     console.print(
         f"[bold green]✓[/] created {branch} from {commit[:12]}. Make fixes on branches off it, then merge them into it."
     )
+
+
+@app.command()
+def embargo(
+    name: Annotated[str, typer.Argument(help="The name of the embargo, like xsa-123.")],
+    release: _Release = None,
+    stage: _Stage = "stable",
+    from_: _From = "main",
+    at: _At = None,
+) -> None:
+    """Make the embargo branch of a release, embargo/<name> with the first pattern of embargo_branches, at the commit
+    its latest snapshot was made from: a maintenance branch whose builds go to the private remote storage only, until
+    the release of the embargo, see docs/embargo-design.md.
+    """
+    project = Project.find()
+    if not project.config.embargo_branches:
+        msg = "no embargo branches: see embargo_branches in xcraft.toml"
+        raise RuntimeError(msg)
+    branch = project.config.embargo_branches[0].replace("*", name)
+    commit = _create(project, branch, release, stage, from_, at)
+    console.print(
+        f"[bold green]✓[/] created {branch} from {commit[:12]}. Make the fix on branches off it, in the private "
+        "repository, then merge them into it."
+    )
+

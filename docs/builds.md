@@ -217,8 +217,9 @@ numbers, `+b42.3~1.dev`.
 
 `xcraft branch maint [<release>]` makes the branch at the commit of the latest snapshot of the stable stage of the
 release, `--stage` for another one, in the main remote storage, `--from` for another one, like the release one, or at
-that of `--at`: `maint/<release>`, of the first pattern, or the name of
-`--name`, like `embargo/xsa-123`, of one of them. The builds are numbered against it on it, git's current
+that of `--at`: `maint/<release>`, of the first pattern. `xcraft branch embargo <name> [<release>]`, with the same
+options, makes an embargo branch the same way, like `embargo/xsa-123`, of the first pattern of `embargo_branches`.
+The builds are numbered against it on it, git's current
 branch, or with jj, when it is the nearest bookmark of `@` and its ancestors, like while editing the revision of
 `maint/xsa-123`, or after `jj new maint/9.0`; and on its branches, whose fork point with it is more recent than with
 master, or is its tip, while master went on since the release. Otherwise, like while master is still at the release,

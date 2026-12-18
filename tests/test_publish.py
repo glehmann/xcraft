@@ -389,7 +389,7 @@ def should_sign_published_packages_and_metadata(root: Path) -> None:
         subprocess.run(["gpgconf", "--homedir", str(signer.gnupghome), "--kill", "gpg-agent"], check=False)
 
 
-def should_start_maintenance_branches_at_the_latest_published_commit(root: Path) -> None:
+def should_start_maintenance_and_embargo_branches_at_the_latest_published_commit(root: Path) -> None:
     (root / ".gitignore").write_text(".xcraft/\n")
     code, output = xcraft("publish", "repos", "--to", "main")  # of the platforms of the test, locking them
     assert code == 0, output
@@ -407,17 +407,18 @@ def should_start_maintenance_branches_at_the_latest_published_commit(root: Path)
     assert f"created maint/9.0 from {release[:12]}" in output
     assert git(root, "rev-parse", "maint/9.0") == release
     assert "maint/9.0 exists already" in xcraft("branch", "maint", "--stage", STAGE)[1]
-    # of another pattern
-    config = root / "xcraft.toml"
-    config.write_text(f'maintenance_branches = ["maint/*", "embargo/*"]\n{config.read_text()}')
-    code, output = xcraft("branch", "maint", "--stage", STAGE, "--name", "embargo/xsa-123")
-    assert code == 0, output
-    assert git(root, "rev-parse", "embargo/xsa-123") == release
-    code, output = xcraft("branch", "maint", "--stage", STAGE, "--name", "fix/xsa-123")
+    # an embargo branch, of the pattern of embargo_branches
+    code, output = xcraft("branch", "embargo", "xsa-123", "--stage", STAGE)
     assert code == 1
-    assert "fix/xsa-123 is of none of the maintenance_branches: maint/*, embargo/*" in output
-    with pytest.raises(subprocess.CalledProcessError):
-        git(root, "rev-parse", "-q", "--verify", "fix/xsa-123")
+    assert "no embargo branches: see embargo_branches in xcraft.toml" in output
+    config = root / "xcraft.toml"
+    config.write_text(
+        f'maintenance_branches = ["maint/*", "embargo/*"]\nembargo_branches = ["embargo/*"]\n{config.read_text()}'
+    )
+    code, output = xcraft("branch", "embargo", "xsa-123", "--stage", STAGE)
+    assert code == 0, output
+    assert f"created embargo/xsa-123 from {release[:12]}" in output
+    assert git(root, "rev-parse", "embargo/xsa-123") == release
     # not from the inputs of the previous snapshot, its publication interrupted before writing those of its own
     storage, latest = Project.find().config.remote["main"], f"repos/9.0/{STAGE}/latest"
     signer = release_signer(Project.find())
@@ -427,7 +428,7 @@ def should_start_maintenance_branches_at_the_latest_published_commit(root: Path)
         inputs = upload.SnapshotInputs.model_validate_json((work / upload.INPUTS).read_bytes())
         (work / upload.INPUTS).write_text(inputs.model_copy(update={"files": {}}).model_dump_json())
         trees.upload_tree(storage, upload.inputs_tree(latest), work, [upload.INPUTS], signer=signer)
-    code, output = xcraft("branch", "maint", "--stage", STAGE, "--name", "embargo/xsa-456")
+    code, output = xcraft("branch", "embargo", "xsa-456", "--stage", STAGE)
     assert code == 1
     assert "was interrupted, so what it was made from isn't recorded: give its commit with --at" in " ".join(
         output.split()
