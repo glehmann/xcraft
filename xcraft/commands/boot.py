@@ -190,18 +190,18 @@ _STOPS = {
 """What stopped the VM, by the reason of the SHUTDOWN event of QEMU, but the installer asking to reboot."""
 
 
-def _show_end(reason: str | None, vm_dir: Path, *, unattended: bool = False) -> None:
+def _show_end(reason: str | None, vm_dir: Path, *, unattended: bool = False, start: bool = False) -> None:
     """Show how the VM ended, by the `reason` QEMU gave, and fail unless the installer asked to reboot, once it
     installed the system. With `unattended`, its log must say it succeeded too: it reboots after a failure as well.
+    With `start`, tell that the installed system starts, rather than how to start it.
     """
     if reason == "guest-reset":
         log = vm_dir / vm.INSTALL_LOG
         if unattended and (failed := vm.installation_failure(log.read_text(errors="replace") if log.exists() else "")):
             console.print(f"[bold red]✗[/] {escape(failed)}\nsee {log}")
             raise typer.Exit(1)
-        console.print(
-            "[bold green]✓[/] the installer finished and asked to reboot: xcraft vm start boots the installed system"
-        )
+        then = "starting the installed system" if start else "xcraft vm start boots the installed system"
+        console.print(f"[bold green]✓[/] the installer finished and asked to reboot: {then}")
         return
     why = _STOPS.get(reason or "", f"QEMU stopped: {reason}" if reason else "QEMU stopped without telling why")
     console.print(f"[bold red]✗[/] {why}, rather than the installer asking to reboot: see {vm_dir / 'serial.log'}")
@@ -479,7 +479,7 @@ def boot_iso(
             vm.boot_with(proc, vm_dir, kernel_args)
             process.log.debug("booted the default entry with %s", kernel_args)
         if events:
-            _show_end(vm.wait(proc, vm_dir, events), vm_dir, unattended=unattended)
+            _show_end(vm.wait(proc, vm_dir, events), vm_dir, unattended=unattended, start=start)
     if start:
         start_disk(headless=headless, arch=project.arch, vm_dir=vm_dir)
 

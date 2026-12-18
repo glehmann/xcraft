@@ -115,6 +115,7 @@ def should_boot_the_installer_with_uefi_and_bios(root: Path) -> None:
     # then its disk started, without the ISO, once the installer asked to reboot
     code, output, _ = booted(root, "--bios", "--start")
     assert code == 0, output
+    assert "✓ the installer finished and asked to reboot: starting the installed system" in " ".join(output.split())
     code, output = xcraft("vm", "--vm-dir", str(root / "vm"), "status", "--json")
     assert (code, json.loads(output)["status"], json.loads(output)["iso"]) == (0, "running", None), output
     assert xcraft("vm", "--vm-dir", str(root / "vm"), "stop", "--force")[0] == 0
