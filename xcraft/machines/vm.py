@@ -504,6 +504,9 @@ def served_directory(directory: Path) -> ThreadingHTTPServer:
     return server
 
 
+_CD = "cd"
+"""The CD-ROM drive of the ISO, which boot_disk() ejects."""
+
 _EVENTS = "unix:events.sock,server=on,wait=on"
 """The monitor of the events of QEMU, which waits for its connection before starting the guest."""
 
@@ -519,10 +522,12 @@ def qemu_command(
     headless: bool,
     events: bool = False,
     answer: Path | None = None,
+    paused: bool = False,
 ) -> list[str]:
     """Return the QEMU command of the VM, copying the template of the firmware variables once, with a monitor of the
     events with `events`, and the HTTP response `answer` served at ANSWER_URL by QEMU itself, for as long as the VM
-    runs. With `answer`, the installer's log goes to INSTALL_LOG.
+    runs. With `answer`, the installer's log goes to INSTALL_LOG. With an `iso`, QEMU exits when the guest reboots or
+    powers off, or pauses with `paused`, for boot_disk() to start the installed system.
     """
     accel, ovmf, arm = launch.accel, launch.ovmf, qemu_arch(launch.arch) == "aarch64"
     network = f"user,model={'virtio-net-pci' if arm else 'e1000'}"
@@ -592,11 +597,11 @@ def qemu_command(
         cd = ["-device", "scsi-cd,drive=cdrom,bus=scsi.0"] if arm else [
             "-device", "ide-cd,drive=cdrom,bus=ide.2",
         ]  # fmt: skip
-        cd[-1] += ",bootindex=0"
+        cd[-1] += f",id={_CD},bootindex=0"
         cmd += [
             "-drive",
             f"file={str(iso.absolute()).replace(',', ',,')},format=raw,media=cdrom,readonly=on,if=none,id=cdrom",
-            *cd, "-no-reboot",
+            *cd, *(["-action", "reboot=shutdown,shutdown=pause"] if paused else ["-no-reboot"]),
         ]  # fmt: skip
     cmd += ["-boot", "menu=on"]
     return [*cmd, *launch.qemu_args]
@@ -620,9 +625,12 @@ def free_port(start: int = 2222) -> int:
     raise RuntimeError(msg)
 
 
-def wait(proc: subprocess.Popen[bytes], directory: Path, events: Monitor | None = None) -> str | None:
+def wait(
+    proc: subprocess.Popen[bytes], directory: Path, events: Monitor | None = None, *, paused: bool = False
+) -> str | None:
     """Wait for a foreground VM, stopping it on Ctrl-C, and return why it stopped, from the `events` of QEMU, if given,
-    or guest-panic when its serial console shows one.
+    or guest-panic when its serial console shows one. A VM `paused` when the guest stops, see qemu_command(), stays
+    paused when it reboots, for boot_disk(), and QEMU exits otherwise.
     """
     reason = None
     panicked, done = threading.Event(), threading.Event()
@@ -630,7 +638,11 @@ def wait(proc: subprocess.Popen[bytes], directory: Path, events: Monitor | None 
     watcher.start()
     try:
         if events:
-            reason = _stop_reason(events)
+            reason = _stop_reason(events, first=paused)
+        if paused and reason == "guest-reset" and not panicked.is_set():
+            return reason
+        if paused:
+            stop(proc, directory)
         if code := proc.wait():
             raise subprocess.CalledProcessError(code, proc.args)
     except KeyboardInterrupt:
@@ -668,16 +680,40 @@ def _stop_on_panic(directory: Path, panicked: threading.Event, done: threading.E
             seen = log.tell()
 
 
-def _stop_reason(events: Monitor) -> str | None:
+def _stop_reason(events: Monitor, *, first: bool = False) -> str | None:
     """Return the reason of the SHUTDOWN event of the guest, like guest-reset, which -no-reboot turns into a stop,
-    guest-shutdown, guest-panic or host-qmp-quit, or None.
+    guest-shutdown, guest-panic or host-qmp-quit, or None: the last one, once QEMU exits, or the `first` one.
     """
     events.client.settimeout(None)  # as long as the guest runs
     reason = None
     while line := events.stream.readline():
         if (event := _Event.model_validate_json(line)).event == "SHUTDOWN":
             reason = event.data.reason
+            if first:
+                break
     return reason
+
+
+def stop(proc: subprocess.Popen[bytes], directory: Path) -> None:
+    """Stop the QEMU `proc` of `directory` at once, and wait for it to exit."""
+    with contextlib.suppress(OSError, RuntimeError), Monitor(directory) as monitor:  # exited meanwhile
+        monitor.execute("quit")
+    proc.wait(timeout=10)
+
+
+def boot_disk(directory: Path) -> None:
+    """Boot the installed disk in the VM of `directory`, paused once its installer asked to reboot: without the ISO,
+    rebooting and powering off like an installed host then, like after xcraft vm start.
+    """
+    with Monitor(directory) as monitor:
+        monitor.execute("eject", {"id": _CD, "force": True})
+        monitor.execute("set-action", {"reboot": "reset", "shutdown": "poweroff"})
+        monitor.execute("system_reset")
+        monitor.execute("cont")
+    session = Session.model_validate_json((directory / "session.json").read_text())
+    write_atomically(
+        directory / "session.json", session.model_copy(update={"iso": None}).model_dump_json(indent=2) + "\n"
+    )
 
 
 INSTALLED = "The installation completed successfully"

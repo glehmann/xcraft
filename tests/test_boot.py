@@ -464,7 +464,7 @@ def should_boot_aarch64_vms_on_the_virt_machine_with_uefi(tmp_path: Path) -> Non
     assert cmd[cmd.index("-machine") + 1] == "virt,virtualization=on,gic-version=3"
     assert cmd[cmd.index("-cpu") + 1] == "neoverse-n1"
     assert "scsi-hd,drive=disk,bus=scsi.0,bootindex=1" in cmd
-    assert "scsi-cd,drive=cdrom,bus=scsi.0,bootindex=0" in cmd
+    assert "scsi-cd,drive=cdrom,bus=scsi.0,id=cd,bootindex=0" in cmd
     assert cmd[cmd.index("-drive") + 1].endswith(",cache=unsafe")  # the flushes of the guest ignored
     assert cmd[cmd.index("-nic") + 1].startswith("user,model=virtio-net-pci,hostfwd=")
     assert "pvpanic-pci" in cmd
@@ -488,7 +488,7 @@ def should_put_the_disk_on_the_controller_chosen(tmp_path: Path) -> None:
     # the ISO on the SATA of q35 still, and the second disk on a controller of its own
     assert "nvme,drive=disk,serial=xcraft,bootindex=1" in cmd
     assert "nvme,drive=disk2,serial=xcraft2" in cmd
-    assert "ide-cd,drive=cdrom,bus=ide.2,bootindex=0" in cmd
+    assert "ide-cd,drive=cdrom,bus=ide.2,id=cd,bootindex=0" in cmd
     assert "virtio-scsi-pci,id=scsi" not in cmd
     cmd = vm.qemu_command(
         tmp_path, launch.model_copy(update={"disk_bus": "scsi"}), disk=tmp_path / "disk", disk2=tmp_path / "disk2",
@@ -510,7 +510,7 @@ def should_put_the_disk_on_the_controller_chosen(tmp_path: Path) -> None:
         path.touch()
     cmd = vm.qemu_command(tmp_path, arm, disk=tmp_path / "disk", iso=tmp_path / "iso", ssh_port=0, headless=True)
     assert "nvme,drive=disk,serial=xcraft,bootindex=1" in cmd
-    assert "scsi-cd,drive=cdrom,bus=scsi.0,bootindex=0" in cmd
+    assert "scsi-cd,drive=cdrom,bus=scsi.0,id=cd,bootindex=0" in cmd
 
 
 def should_find_the_uefi_firmware_of_the_architecture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

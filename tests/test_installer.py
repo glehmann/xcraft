@@ -14,6 +14,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from pydantic import JsonValue, TypeAdapter
 
 from tests import ARCH, TOML, commit_base, git, xcraft
 from xcraft.buildenv import repodata
@@ -112,12 +113,16 @@ def should_boot_the_installer_with_uefi_and_bios(root: Path) -> None:
     assert installer_line(root, "--bios") == (
         "toy installer of toy 1.0: BOOT_IMAGE=/boot/vmlinuz initrd=/install.img console=ttyS0"
     )
-    # then its disk started, without the ISO, once the installer asked to reboot
-    code, output, _ = booted(root, "--bios", "--start")
+    # then its disk booted, in the same QEMU, which ejected the ISO, once the installer asked to reboot
+    code, output, log = booted(root, "--bios", "--start")
     assert code == 0, output
     assert "✓ the installer finished and asked to reboot: starting the installed system" in " ".join(output.split())
+    assert "toy installer of toy 1.0" in log
     code, output = xcraft("vm", "--vm-dir", str(root / "vm"), "status", "--json")
     assert (code, json.loads(output)["status"], json.loads(output)["iso"]) == (0, "running", None), output
+    with vm.Monitor(root / "vm") as monitor:
+        drives = TypeAdapter(list[dict[str, JsonValue]]).validate_python(monitor.execute("query-block"))
+    assert [d.get("inserted") for d in drives if d.get("device") == "cdrom"] == [None], drives
     assert xcraft("vm", "--vm-dir", str(root / "vm"), "stop", "--force")[0] == 0
     # an installer which powers off rather than asking to reboot fails
     code, output, _ = booted(root, "--kernel-args", "xcraft.poweroff")

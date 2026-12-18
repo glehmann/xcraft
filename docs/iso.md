@@ -101,7 +101,8 @@ directory of the VM. The installer VM exits when it
 requests a reboot, which tells the installation finished: `xcraft vm boot-iso` ends then with a ✓, and fails when the VM
 stops otherwise, from the reason QEMU gives, like a power-off, or a kernel panic with the pvpanic driver of the
 guest; or a panic of the kernel or of Xen on its serial console, which stops the VM: pvpanic does not tell those of
-dom0, nor of Xen, which would reboot like the installer. `xcraft vm start` then boots its disk, or `xcraft vm boot-iso --start` at once, with the options of `xcraft vm boot-iso`, its firmware variables
+dom0, nor of Xen, which would reboot like the installer. `xcraft vm boot-iso --start` boots its disk then, in the same VM, which ejects the ISO: its window stays, and
+`serial.log` has the installer's output, then the boot of the installed system. Otherwise, `xcraft vm start` boots its disk, with the options of `xcraft vm boot-iso`, its firmware variables
 and its SSH port, if still free; `--memory`, `--cpus` and `--ssh-port` change them. It returns once QEMU runs, and
 `xcraft vm wait` waits for the boot; `--foreground` waits for QEMU to exit instead, and stops it on Ctrl-C or a panic. The project lock covers startup, then is released so packages
 can be edited and rebuilt while the VM runs.

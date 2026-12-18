@@ -6,6 +6,7 @@ import atexit
 import contextlib
 import functools
 import shutil
+import subprocess
 import tempfile
 import urllib.parse
 from pathlib import Path
@@ -30,7 +31,6 @@ from xcraft.commands import (
 )
 from xcraft.commands.iso import made_iso, made_netinstall
 from xcraft.commands.vm import check_port, show
-from xcraft.commands.vm import start as start_disk
 from xcraft.display import activity, console, download_progress, warn
 from xcraft.distribution.publish import REPO, snapshot_tree
 from xcraft.distribution.upload import SUMS
@@ -190,6 +190,21 @@ _STOPS = {
 """What stopped the VM, by the reason of the SHUTDOWN event of QEMU, but the installer asking to reboot."""
 
 
+def _ended(proc: subprocess.Popen[bytes], vm_dir: Path, events: vm.Monitor, *, unattended: bool, start: bool) -> None:
+    """Wait for the end of the installer of the VM, show it, see _show_end(), then with `start` boot the installed disk
+    in the same QEMU, paused meanwhile, or stop it when the installation failed.
+    """
+    reason = vm.wait(proc, vm_dir, events, paused=start)
+    try:
+        _show_end(reason, vm_dir, unattended=unattended, start=start)
+    except typer.Exit:
+        if start and reason == "guest-reset":  # the installer rebooted after it failed
+            vm.stop(proc, vm_dir)
+        raise
+    if start:
+        vm.boot_disk(vm_dir)
+
+
 def _show_end(reason: str | None, vm_dir: Path, *, unattended: bool = False, start: bool = False) -> None:
     """Show how the VM ended, by the `reason` QEMU gave, and fail unless the installer asked to reboot, once it
     installed the system. With `unattended`, its log must say it succeeded too: it reboots after a failure as well.
@@ -292,8 +307,8 @@ def boot_iso(
         bool,
         typer.Option(
             "--start",
-            help="Start the installed disk once the installer asks to reboot, like xcraft vm start. Not with "
-            "--background.",
+            help="Boot the installed disk once the installer asks to reboot, in the same VM, without the ISO. Not "
+            "with --background.",
             rich_help_panel=_VM,
         ),
     ] = False,
@@ -460,6 +475,7 @@ def boot_iso(
             ssh_port=ssh_port,
             headless=headless,
             events=not background,
+            paused=start,
             answer=vm.answer_response(vm_dir, answers) if answers else None,
         )
         session = vm.Session(
@@ -479,9 +495,7 @@ def boot_iso(
             vm.boot_with(proc, vm_dir, kernel_args)
             process.log.debug("booted the default entry with %s", kernel_args)
         if events:
-            _show_end(vm.wait(proc, vm_dir, events), vm_dir, unattended=unattended, start=start)
-    if start:
-        start_disk(headless=headless, arch=project.arch, vm_dir=vm_dir)
+            _ended(proc, vm_dir, events, unattended=unattended, start=start)
 
 
 @functools.wraps(boot_iso)
