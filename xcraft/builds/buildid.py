@@ -42,7 +42,7 @@ class Base(NamedTuple):
     """Those of the maintenance branches merged, kept for the same keys."""
     parents: tuple[dict[str, BuildId], ...]
     """Those of the parents of the fork point, the first one and those of official branches, of the official commits the
-    checkout merges, and of the commit of the main branch it merged since the fork point, see
+    checkout merges, and of the commit of the main branch it merged since the fork point, or last on a preview, see
     branches.merged_main()."""
     preview: str | None = None
     """The preview line of the fork point, whose builds are numbered after the main branch's, if any."""
@@ -114,7 +114,7 @@ def base(project: Project) -> Base | None:
         return None
     parents = branches.parents(project, fork.commit)
     parents = [*parents[:1], *(c for c in parents[1:] if branches.owner(project, c)), *branches.merged(project)]
-    parents += branches.merged_main(project, fork.commit)
+    parents += branches.merged_main(project, fork.commit, preview=bool(fork.preview))
     return Base(
         _at(project, fork.commit),
         fork.maintenance,

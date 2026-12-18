@@ -429,6 +429,41 @@ def should_number_a_preview_after_the_builds_of_master_it_merged_below_the_curre
 
 
 @pytest.mark.usefixtures("me")
+def should_refuse_a_preview_build_numbered_below_master_at_the_tip_of_the_preview(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commit_base(root)
+    assert xcraft("branch", "preview", "qcow2")[0] == 0
+    git(root, "checkout", "-q", "preview/qcow2")
+    xcraft("bump", "trivial", "-m", "Add the feature")
+    update()
+    git(root, "commit", "-qam", "qcow2")
+    git(root, "checkout", "-q", "master")
+    edit(root, "master", name="with-deps")
+    update()
+    git(root, "commit", "-qam", "master")
+    # merged by a branch of the preview, its build of with-deps numbered after the release of master, not its build
+    git(root, "checkout", "-q", "-b", "feature", "preview/qcow2")
+    with pytest.raises(subprocess.CalledProcessError):
+        git(root, "merge", "-q", "master")
+    assert update() == {"trivial": "0.0.qcow2.1", "with-deps": "2.0.qcow2.1"}
+    project = Project.find()
+    builds = load_builds(project)
+    builds.ids["with-deps"] = builds.ids["with-deps"].model_copy(update={"number": 0})
+    save_builds(project, builds)
+    git(root, "commit", "-qam", "merge master")
+    git(root, "checkout", "-q", "preview/qcow2")
+    git(root, "merge", "-q", "--no-ff", "feature")
+    # at the tip of the preview, as CI checks a push, below the build of master it merged, which its version sorts
+    # below
+    monkeypatch.setenv("GITHUB_REF_TYPE", "branch")
+    monkeypatch.setenv("GITHUB_REF_NAME", "preview/qcow2")
+    with pytest.raises(buildid.BuildIdError):
+        locked()
+    assert update() == {"trivial": "0.0.qcow2.1", "with-deps": "2.0.qcow2.1"}
+
+
+@pytest.mark.usefixtures("me")
 def should_refuse_to_number_a_preview_without_the_main_branch(root: Path) -> None:
     commit_base(root)
     assert xcraft("branch", "preview", "qcow2")[0] == 0

@@ -379,12 +379,14 @@ def merged(project: Project) -> list[str]:
     return [c for c in [git(project, "rev-parse", "-q", "--verify", "MERGE_HEAD"), *jj] if c and owner(project, c)]
 
 
-def merged_main(project: Project, fork: str) -> list[str]:
+def merged_main(project: Project, fork: str, *, preview: bool = False) -> list[str]:
     """Return the commit of the main branch the checkout merged since `fork`, its fork point with a preview or a
-    maintenance branch, or none: its builds come before those of the checkout, as those of the commits it merges.
+    maintenance branch, or none: its builds come before those of the checkout, as those of the commits it merges. On a
+    `preview`, it is the last one the checkout merged, before the fork point too: the builds of the preview are numbered
+    after its, even those of the fork point, at the tip of the preview.
     """
     found = (main := _main(project)) and git(project, "merge-base", main, *heads(project))
-    return [found] if found and not _ancestor(project, found, fork) else []
+    return [found] if found and (preview or not _ancestor(project, found, fork)) else []
 
 
 def preview(project: Project) -> str | None:
