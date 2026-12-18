@@ -1150,6 +1150,8 @@ def should_keep_the_compiler_caches_of_a_preview_beside_the_release_ones(root: P
     assert xcraft("push", "ccache", name, "--to", "main")[0] == 0
     # the preview's, which leaves the release's as it is
     git(root, "checkout", "-qb", "preview/qcow2")
+    config = root / "xcraft.toml"
+    config.write_text(f'preview = "qcow2"\n{config.read_text()}')
     (cache / "0/released").unlink()
     (cache / "0/previewed").write_text("previewed")
     assert xcraft("push", "ccache", name, "--to", "main")[0] == 0

@@ -326,9 +326,21 @@ def should_number_maintenance_fixes_between_releases(root: Path) -> None:
 @pytest.mark.usefixtures("me")
 def should_number_a_preview_after_the_builds_of_master_until_master_has_its_changes(root: Path) -> None:
     commit_base(root)
+    # told by the preview its xcraft.toml declares, not by the name of the branch
+    git(root, "checkout", "-qb", "preview/qcow2")
+    with pytest.raises(buildid.BuildIdError, match=r"goes to the preview preview/qcow2, but xcraft\.toml declares no"):
+        locked()
+    git(root, "checkout", "-q", "master")
+    git(root, "branch", "-qD", "preview/qcow2")
+    code, output = xcraft("branch", "preview", "qcow2")
+    assert code == 0, output
+    assert "created preview/qcow2" in output
+    assert git(root, "log", "-1", "--format=%s", "preview/qcow2") == "Start the preview qcow2"
+    assert "preview/qcow2 exists already" in xcraft("branch", "preview", "qcow2")[1]
+    assert "isn't lowercase letters and digits" in xcraft("branch", "preview", "QCow2")[1]
+    git(root, "checkout", "-q", "preview/qcow2")
     # a preview bumps its releases under master's: its build numbers tell its builds apart, after master's of the
     # same release, +b0 for a release master never built
-    git(root, "checkout", "-qb", "preview/qcow2")
     assert xcraft("bump", "trivial", "-m", "Add the feature")[1] == "trivial: 1.0-1 -> 1.0-1.1\n"
     assert update() == {"trivial": "0.0.qcow2.1", "with-deps": "1.0.qcow2.1"}
     assert version("trivial") == "1.0-1.1+b0.0.qcow2.1~1.dev.xcpng8.99"
@@ -361,7 +373,7 @@ def should_number_a_preview_after_the_builds_of_master_until_master_has_its_chan
     # never merged into master, whose builds would take the numbers of the preview
     git(root, "checkout", "-q", "master")
     git(root, "merge", "-q", "--no-ff", "preview/qcow2")
-    with pytest.raises(buildid.BuildIdError, match=r"build IDs of trivial, with-deps on master are of a preview"):
+    with pytest.raises(buildid.BuildIdError, match=r"declares the preview qcow2, but this goes to master: the changes"):
         locked()
     git(root, "reset", "-q", "--hard", "HEAD^")
     # its changes land on master by a branch of their own: merged into the preview, they leave it master's builds
@@ -378,6 +390,46 @@ def should_number_a_preview_after_the_builds_of_master_until_master_has_its_chan
     assert update() == {"trivial": 1, "with-deps": 3}
     git(root, "commit", "-qam", "merge master")
     locked()
+
+
+@pytest.mark.usefixtures("me")
+def should_refuse_numbers_given_again_before_they_reach_their_branch(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commit_base(root)
+    git(root, "checkout", "-qb", "preview/qcow2")
+    config = root / "xcraft.toml"
+    config.write_text(f'preview = "qcow2"\n{config.read_text()}')
+    edit(root, "qcow2")
+    update()
+    git(root, "commit", "-qam", "qcow2")
+    git(root, "update-ref", "refs/remotes/origin/preview/qcow2", "HEAD")  # pushed
+    # a change of trivial given the number of the pushed build, like by a conflict resolved by keeping one side
+    git(root, "checkout", "-qb", "feature")
+    edit(root, "feature")
+    update()
+    project = Project.find()
+    builds = load_builds(project)
+    builds.ids["trivial"] = builds.ids["trivial"].model_copy(update={"counter": 1})
+    save_builds(project, builds)
+    git(root, "commit", "-qam", "feature")
+    # numbered again on a branch going nowhere known; refused as given again when going to the preview, before the
+    # push, or in a pull request targeting it, on the merge commit CI checks out
+    with pytest.raises(buildid.LockedBuildIdError, match="build IDs would change, but --locked forbids it: trivial"):
+        locked()
+    monkeypatch.setenv("PRE_COMMIT_REMOTE_BRANCH", "refs/heads/preview/qcow2")
+    with pytest.raises(buildid.BuildIdError, match="build numbers of trivial are given again to other builds"):
+        locked()
+    monkeypatch.delenv("PRE_COMMIT_REMOTE_BRANCH")
+    git(root, "checkout", "-q", "--detach", "preview/qcow2")
+    git(root, "merge", "-q", "--no-ff", "feature", "-m", "merge")
+    monkeypatch.setenv("GITHUB_BASE_REF", "preview/qcow2")
+    with pytest.raises(buildid.BuildIdError, match="build numbers of trivial are given again to other builds"):
+        locked()
+    # and to master, which a preview never goes to
+    monkeypatch.setenv("GITHUB_BASE_REF", "master")
+    with pytest.raises(buildid.BuildIdError, match=r"declares the preview qcow2, but this goes to master"):
+        locked()
 
 
 def should_number_the_branches_of_an_older_version_against_its_own_branch(root: Path) -> None:
@@ -504,9 +556,7 @@ def should_number_a_fix_after_its_target_when_master_did_not_move(root: Path, mo
     # master still at the release: the branch is told a maintenance one by its target only, like in CI
     assert update() == {"trivial": 2, "with-deps": 2}
     monkeypatch.setenv("XCRAFT_MAINTENANCE", "nothing")
-    with pytest.raises(
-        branches.BranchError, match="nothing isn't a maintenance branch nor a preview fetched, of maint/"
-    ):
+    with pytest.raises(branches.BranchError, match="nothing isn't a maintenance branch fetched, of maint/"):
         update()
     monkeypatch.setenv("XCRAFT_MAINTENANCE", "maint/9.0")
     assert update() == {"trivial": "1.1", "with-deps": "1.1"}

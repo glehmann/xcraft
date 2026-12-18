@@ -4,6 +4,7 @@ but excludes its own number. See docs/builds.md, docs/embargo-design.md and docs
 
 from __future__ import annotations
 
+import fnmatch
 from typing import TYPE_CHECKING, NamedTuple
 
 from rpm_version import evr_compare
@@ -121,18 +122,62 @@ def base(project: Project) -> Base | None:
     )
 
 
+def _check_destination(project: Project) -> str | None:
+    """Check that xcraft.toml declares the preview of the branch the checkout goes to, see branches.destination(), and
+    no preview when it goes to another branch; return that branch, or None when unknown.
+    """
+    if not (target := branches.destination(project)):
+        return None
+    declared, preview = branches.declared_preview(project), project.config.preview
+    if declared == target:
+        return target
+    if any(fnmatch.fnmatchcase(target, p) for p in project.config.preview_branches):
+        msg = (
+            f"this goes to the preview {target}, but xcraft.toml declares "
+            f"{f'the preview {preview}' if preview else 'no preview'}: its branch and its branches declare it, see "
+            "xcraft branch preview"
+        )
+        raise BuildIdError(msg)
+    if preview:
+        msg = (
+            f"xcraft.toml declares the preview {preview}, but this goes to {target}: the changes of a preview land on "
+            f"{target} by branches of their own, without the preview setting, rather than by a merge of the preview"
+        )
+        raise BuildIdError(msg)
+    return target
+
+
+def _previous(project: Project) -> tuple[str, list[str]] | None:
+    """Return the official branch of the current commit and the commits its build IDs are checked against, see
+    _check_parents(), or None for none: for a commit of an official branch, its parents; for another one, the tip of the
+    branch it goes to, which it descends from, and its other parents.
+    """
+    target = _check_destination(project)
+    if not (head := branches.git(project, "rev-parse", "-q", "--verify", "HEAD")):
+        return None
+    if owner := branches.owner(project, head):
+        return owner, branches.parents(project, "HEAD")
+    if not target or not (tip := branches.tip(project, target)):
+        return None
+    if branches.git(project, "merge-base", "--is-ancestor", tip, head) is None:
+        warn(f"the checkout doesn't descend from {target}, so its build IDs can't be checked against it")
+        return None
+    return target, [tip, *branches.parents(project, "HEAD")[1:]]
+
+
 def _check_parents(project: Project, ids: dict[str, BuildId]) -> None:
-    """On an official branch, check that the packages whose build key changed since the parents of the current commit of
-    official branches have greater numbers, or epoch-version-releases: one number is never given to two different
-    builds, even by a merge conflict resolved by keeping one side.
+    """On an official branch, or going to one, see _previous(), check that the packages whose build key changed since
+    the parents of the current commit of official branches have greater numbers, or epoch-version-releases: one number
+    is never given to two different builds, even by a merge conflict resolved by keeping one side.
 
     On the main branch, check that the maintenance numbers come from the maintenance branches it merges, rather than
-    from a fast-forward or a squash of one. Out of a preview, check that no build ID is of a preview.
+    from a fast-forward or a squash of one. Out of a preview, check that no build ID is of a preview, and that
+    xcraft.toml declares no preview.
     """
-    head = branches.git(project, "rev-parse", "-q", "--verify", "HEAD")
-    if not head or not (owner := branches.owner(project, head)):
+    if not (found := _previous(project)):
         return
-    if not (parents := branches.parents(project, "HEAD")):
+    owner, parents = found
+    if not parents:
         warn("the previous commit isn't fetched, so the build IDs can't be checked against it")
         return
     main = project.config.main_branch
@@ -144,6 +189,12 @@ def _check_parents(project: Project, ids: dict[str, BuildId]) -> None:
         msg = (
             f"the build numbers of {', '.join(reused)} are given again to other builds since the previous commits: "
             "xcraft build --ids numbers them again, to commit"
+        )
+        raise BuildIdError(msg)
+    if owner not in branches.previews(project) and project.config.preview:
+        msg = (
+            f"xcraft.toml declares the preview {project.config.preview} on {owner}: the changes of a preview land on "
+            f"{owner} by branches of their own, without the preview setting, rather than by a merge of the preview"
         )
         raise BuildIdError(msg)
     if owner not in branches.previews(project) and (previewed := sorted(n for n, i in ids.items() if i.preview)):

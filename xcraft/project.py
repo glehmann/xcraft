@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PositiveInt, field_validator, model_validator
 
-from xcraft import timings
+from xcraft import branches, timings
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -324,8 +324,12 @@ class Config(BaseModel):
 
     preview_branches: list[str] = ["preview/*"]
     """The git branches of the previews, as patterns of git for-each-ref, or a single pattern: their builds are final
-    ones, numbered +b<n>.0.<name>.<c>, <name> being the last part of the name of the branch, see docs/preview-design.md.
-    """
+    ones, numbered +b<n>.0.<name>.<c>, see preview and docs/preview-design.md."""
+
+    preview: str | None = None
+    """The preview of the branch, like qcow2 for preview/qcow2, of the first pattern of preview_branches: its builds are
+    numbered +b<n>.0.<name>.<c>. Only the branch of the preview and its branches set it, from xcraft branch preview: its
+    changes land on the main branch without it, see docs/preview-design.md."""
 
     embargo_branches: list[str] = []
     """The maintenance branches of fixes under embargo, as patterns, like embargo/*: on them, and in the checkouts with
@@ -370,6 +374,15 @@ class Config(BaseModel):
             msg = (
                 "remote.dev cannot have trusted_keys: the keys of all the buckets are trusted, see docs/pr-ci-design.md"
             )
+            raise ValueError(msg)
+        if self.preview and not re.fullmatch(branches.PREVIEW_NAME, self.preview):
+            msg = (
+                f"the preview {self.preview} isn't lowercase letters and digits starting with a letter, so rpm can't "
+                "order its builds by it"
+            )
+            raise ValueError(msg)
+        if self.preview and not self.preview_branches:
+            msg = "the preview needs preview_branches, of which its branch is"
             raise ValueError(msg)
         if unknown := [p for p in self.embargo_branches if p not in self.maintenance_branches]:
             msg = f"embargo_branches must be maintenance_branches too: {', '.join(unknown)}"

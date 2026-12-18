@@ -135,17 +135,37 @@ def previews(project: Project) -> dict[str, str]:
     return _branches(project, project.config.preview_branches)
 
 
-def preview_line(branch: str) -> str:
-    """Return the line of the preview `branch`, the last part of its name, like qcow2 for preview/qcow2, or raise when
-    rpm could not order the releases by it.
+def declared_preview(project: Project) -> str | None:
+    """Return the branch of the preview xcraft.toml declares, like preview/qcow2, or None."""
+    preview = project.config.preview
+    return project.config.preview_branches[0].replace("*", preview) if preview else None
+
+
+def destination(project: Project) -> str | None:
+    """Return the branch the checkout goes to: in GitHub Actions, the target of the pull request, or the branch pushed;
+    in a pre-push hook of git, the remote branch; or else the only official branch the checkout is on, see _current();
+    None when unknown.
     """
-    if not re.fullmatch(PREVIEW_NAME, name := branch.rsplit("/", 1)[-1]):
-        msg = (
-            f"the name of the preview {branch}, {name}, isn't lowercase letters and digits starting with a letter, so "
-            "rpm can't order its builds by it"
-        )
-        raise BranchError(msg)
-    return name
+    if base := os.environ.get("GITHUB_BASE_REF"):
+        return base
+    if os.environ.get("GITHUB_REF_TYPE") == "branch" and (pushed := os.environ.get("GITHUB_REF_NAME")):
+        return pushed
+    if remote := os.environ.get("PRE_COMMIT_REMOTE_BRANCH"):
+        return remote.removeprefix("refs/heads/")
+    patterns = [*project.config.maintenance_branches, *project.config.preview_branches]
+    current = [
+        b
+        for b in _current(project)
+        if b == project.config.main_branch or any(fnmatch.fnmatchcase(b, p) for p in patterns)
+    ]
+    return current[0] if len(current) == 1 else None
+
+
+def tip(project: Project, branch: str) -> str | None:
+    """Return the commit of the official `branch`, the remote's as last fetched, or else the local one, or None."""
+    if branch == project.config.main_branch:
+        return _main(project)
+    return {**maintenance(project), **previews(project)}.get(branch)
 
 
 _chains: dict[tuple[str, str], frozenset[str]] = {}
@@ -233,32 +253,40 @@ def named(project: Project, branches: dict[str, str] | None = None) -> str | Non
     return next((b for b in _current(project) if b in branches and not b.startswith(_RELEASE_TAGS)), None)
 
 
+def _declared_line(project: Project, declared: str) -> dict[str, str]:
+    """Return the commit of the branch of the preview xcraft.toml declares, by name, or raise when it isn't fetched."""
+    if not (line := previews(project).get(declared)):
+        msg = f"{declared}, the preview of xcraft.toml, isn't fetched, so its builds can't be numbered: fetch it"
+        raise BranchError(msg)
+    return {declared: line}
+
+
 def fork_point(project: Project) -> Fork | None:
-    """Return the fork point of the current branch, if any: with the main branch, or with a maintenance branch or a
-    preview when that is the most recent fork point, which descends from the others, or else raise a BranchError; with a
-    merge in progress, where the merge forks from them. The tip of a maintenance branch without commits of its own yet
-    is one of its commits, but while the main branch is there too. A named branch, see named(), gives the fork point
-    instead.
+    """Return the fork point of the current branch, if any: with the main branch, or with a maintenance branch when that
+    is the most recent fork point, which descends from the others, or else raise a BranchError; with a merge in
+    progress, where the merge forks from them. The tip of a maintenance branch without commits of its own yet is one of
+    its commits, but while the main branch is there too. The preview of xcraft.toml, or else a named branch, see
+    named(), gives the fork point instead.
     """
     if not (main := _main(project)):
         return None
     heads = ["HEAD", *filter(None, [git(project, "rev-parse", "-q", "--verify", "MERGE_HEAD")])]
     if not (fork := git(project, "merge-base", main, *heads)):
         return None
-    lines = previews(project)
+    declared = declared_preview(project)
+    lines = _declared_line(project, declared) if declared else {}
     branches = {**maintenance(project), **lines}
 
     def of(commit: str, branch: str) -> Fork:
         preview = branch in lines
-        return Fork(commit, maintenance=not preview, branch=branch, preview=preview_line(branch) if preview else None)
+        return Fork(commit, maintenance=not preview, branch=branch, preview=project.config.preview if preview else None)
 
-    name = named(project, branches)
+    name = declared or named(project, branches)
     if name and name != project.config.main_branch:
         if name not in branches or name.startswith(_RELEASE_TAGS):
-            patterns = ", ".join([*project.config.maintenance_branches, *project.config.preview_branches])
             msg = (
-                f"{name} isn't a maintenance branch nor a preview fetched, of {patterns}, so the builds can't be "
-                "numbered against it"
+                f"{name} isn't a maintenance branch fetched, of {', '.join(project.config.maintenance_branches)}, nor "
+                "the preview of xcraft.toml, so the builds can't be numbered against it"
             )
             raise BranchError(msg)
         return of(git(project, "merge-base", branches[name], *heads) or fork, name)

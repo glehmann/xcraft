@@ -213,6 +213,8 @@ def should_merge_master_into_a_preview_under_its_releases(root: Path) -> None:
     spec = root / "base/trivial/trivial.spec"
     commit_base(root)
     git(root, "checkout", "-qb", "preview/qcow2")
+    config = root / "xcraft.toml"
+    config.write_text(f'preview = "qcow2"\n{config.read_text()}')
     assert xcraft("bump", "trivial", "-m", "Add it")[0] == 0  # configuring the driver, as any build
     git(root, "commit", "-qam", "qcow2")
     git(root, "checkout", "-qb", "feature")

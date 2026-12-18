@@ -243,15 +243,18 @@ A preview gives users a feature before its release, on a branch of the patterns 
 with `xcraft bump`, changelog entries and pull requests. Its first bump of a package adds a sub-number to master's
 Release, `1.1.12` to `1.1.12.1`, which its next bumps increment, so that its releases are never master's. Its builds are final ones, of the packages it changes and of
 those built against them, numbered after master's build of the same epoch-version-release: `+b<n>.0.<name>.<c>`,
-master's build, `+b42`, or `+b42.1`, the name of the preview, the last part of the name of its branch, and a counter of
+master's build, `+b42`, or `+b42.1`, the name of the preview, which `preview` of its `xcraft.toml` declares, and a counter of
 its builds on that build of master, from 1. `1+b42.0.qcow2.3.xcpng8.99` upgrades master's `1+b42`, and master's next
 build, `1+b42.1` or `1+b43`, upgrades it. A release master never built, like one the preview bumped, gets
 `+b0.0.<name>.<c>`. The other packages keep the builds of master. The names of the previews
 are lowercase letters and digits, starting with a letter: rpm compares `foo_1` and `foo1` as equal, and sorts the digits
 of `.0` above the letters of the dist tag, which must start with one.
 
-The builds of a branch of a preview are development builds of its numbers, `+b42.0.qcow2.4~1.dev`. The previews are
-told like the maintenance branches, with `--maintenance preview/qcow2` too. A merge of master into a preview conflicts
+The builds of a branch of a preview are development builds of its numbers, `+b42.0.qcow2.4~1.dev`. A preview is told
+by `preview = "qcow2"` in its `xcraft.toml`, which `xcraft branch preview qcow2` commits on its branch, and which its
+branches have: `--locked` refuses it on a commit going to another branch, and its absence on one going to a preview,
+the branch being the target of the pull request or the branch pushed in CI, the remote branch in a pre-push hook, or
+else the only official branch of the checkout. A merge of master into a preview conflicts
 like one into a branch of master: `xcraft build --ids` numbers `xcraft.builds` again, and the merge driver of the specs
 moves the entries of the preview above master's, under master's new release. The entries master has too, with the same items, like a change of the
 preview landed on master by a copy, are master's: once master has all the changes of a package, the preview takes

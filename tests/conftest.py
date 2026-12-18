@@ -108,6 +108,15 @@ def _ended(run: Path, home: Path) -> bool:
     return not home.exists()
 
 
+@pytest.fixture(autouse=True)
+def no_destination(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hide the branch the CI running the tests builds, or pushes, which xcraft takes for that of the test project, see
+    branches.destination().
+    """
+    for name in ("GITHUB_BASE_REF", "GITHUB_REF_NAME", "GITHUB_REF_TYPE", "PRE_COMMIT_REMOTE_BRANCH"):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def stop_gpg_agents(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     """Stop at the end the gpg agents of the keyrings of the tests, in the temporary directory of the session, which gpg

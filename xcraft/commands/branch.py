@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import os
+import re
 import subprocess
 from typing import Annotated
 
 import typer
 
+from xcraft import branches
 from xcraft.branches import maintenance
 from xcraft.commands import remote_storage
 from xcraft.display import console
 from xcraft.distribution.upload import INPUTS, SnapshotInputs, inputs_tree
-from xcraft.process import git
+from xcraft.process import git, run
 from xcraft.project import Project, StorageName
 from xcraft.storage import trees
 
@@ -120,3 +123,58 @@ def embargo(
         "repository, then merge them into it."
     )
 
+
+@app.command()
+def preview(
+    name: Annotated[
+        str, typer.Argument(help="The name of the preview, like qcow2: lowercase letters and digits, from a letter.")
+    ],
+    at: Annotated[
+        str | None, typer.Option(help="The commit to start from, rather than the tip of the main branch.")
+    ] = None,
+) -> None:
+    """Make the branch of a preview, preview/<name> with the first pattern of preview_branches, from the main branch,
+    with a first commit setting preview in xcraft.toml: its builds, and those of its branches, are numbered
+    +b<n>.0.<name>.<c>, see docs/preview-design.md. The checkout is left as it is.
+    """
+    project = Project.find()
+    if not project.config.preview_branches:
+        msg = "no previews: see preview_branches in xcraft.toml"
+        raise RuntimeError(msg)
+    if not re.fullmatch(branches.PREVIEW_NAME, name):
+        msg = (
+            f"the name of the preview, {name}, isn't lowercase letters and digits starting with a letter, so rpm can't "
+            "order its builds by it"
+        )
+        raise RuntimeError(msg)
+    branch, repo = project.config.preview_branches[0].replace("*", name), str(project.root)
+    main = project.config.main_branch
+    if not (start := branches.revision_commit(project, at) if at else branches.tip(project, main)):
+        msg = f"{at or main} isn't in the repository: fetch it"
+        raise RuntimeError(msg)
+    if git("-C", repo, "for-each-ref", f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"):
+        msg = f"{branch} exists already"
+        raise RuntimeError(msg)
+    path = git("-C", repo, "rev-parse", "--show-prefix") + "xcraft.toml"
+    config = git("-C", repo, "show", f"{start}:{path}")
+    if re.search(r"^preview\s*=", config, re.MULTILINE):
+        msg = f"the xcraft.toml of {start[:12]} declares a preview already: start from {main}"
+        raise RuntimeError(msg)
+    blob = run(
+        ["git", "-C", repo, "hash-object", "-w", "--stdin"], capture=True, input=f'preview = "{name}"\n{config}\n'
+    )
+    with project.tmp_dir("branch-index") as work:
+        env = {**os.environ, "GIT_INDEX_FILE": str(work / "index")}
+        run(["git", "-C", repo, "read-tree", start], env=env)
+        run(["git", "-C", repo, "update-index", "--cacheinfo", f"100644,{blob.stdout.strip()},{path}"], env=env)
+        tree = run(["git", "-C", repo, "write-tree"], capture=True, env=env).stdout.strip()
+    message = (
+        f"Start the preview {name}\n\nIts xcraft.toml declares the preview, so that its builds and those of its "
+        f"branches are numbered +b<n>.0.{name}.<c>.\n"
+    )
+    commit = git("-C", repo, "commit-tree", tree, "-p", start, "-m", message)
+    git("-C", repo, "branch", branch, commit)
+    console.print(
+        f"[bold green]✓[/] created {branch} from {start[:12]}, with its preview in xcraft.toml. Make changes on "
+        "branches off it, then merge them into it, and merge the main branch into it."
+    )

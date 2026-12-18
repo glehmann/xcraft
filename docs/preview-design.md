@@ -59,10 +59,9 @@ A preview is a branch, `preview/<name>`, like `preview/qcow2`, which forks from 
 those of a line: the packages it changes, and those built against them, have builds of its own, with the suffix of the
 line; the others have the builds of master, which it shares.
 
-The branches forked from a preview belong to it, like a maintenance branch to its version: their development builds
-are numbered against the preview, and their pull requests target it. xcraft tells a preview as it tells a maintenance
-branch: on its branch, or a branch of it once it has commits of its own, or by `--maintenance preview/<name>`, which CI
-gives for its pull requests. A preview just made at the tip of master is told by its name only.
+The branches forked from a preview belong to it, like a maintenance branch to its version: their development builds are
+numbered against the preview, and their pull requests target it. xcraft tells a preview by its `xcraft.toml`, see [The
+branch of a preview](#the-branch-of-a-preview).
 
 Following master, rather than its releases, lets a preview take the features developed on master: they depend on what
 master has. The hosts of a preview get the builds of master it merged, which no stage has tested yet.
@@ -150,13 +149,37 @@ A change of the preview lands on master by a branch of its own: the build IDs of
 a branch of the preview's IDs cannot be merged into master, whose `--locked` refuses them, and the other way round.
 
 - A change started from master has its branch merged into master, and a second branch, on top of it, for the preview:
-  a merge of the preview, or `xcraft build --ids --maintenance preview/<name>`, numbers it there. Both lines then have
-  the same commits, which bring no conflict when master is merged into the preview.
+  a merge of the preview numbers it there, with its `xcraft.toml`. Both lines then have the same commits, which bring
+  no conflict when master is merged into the preview.
 - A change made on the preview is copied to a branch of master, by a cherry-pick or `jj duplicate`, and numbered
   there by `xcraft build --ids`. Its changelog entries come along, with the releases of the preview: the copy takes
   master's next release instead, like `1.1.13` for `1.1.12.1`, with the same items.
 
-A merge of the preview into master would bring its build IDs, which `--locked` refuses out of a preview.
+A merge of the preview into master would bring its build IDs and its preview setting, which `--locked` refuses out of
+a preview.
+
+### The branch of a preview
+
+The history cannot tell a preview: a preview just made is at the tip of master, the checkout of a pull request is a
+merge commit on no branch, and a commit not pushed yet is on no remote branch either. Guessing from the bookmarks of
+jj, the branches fetched and the variables of CI gave different answers before and after a push, and let a pre-push
+check pass that CI then failed.
+
+A preview is told by its `xcraft.toml` instead: `preview = "<name>"`, of the first pattern of `preview_branches`.
+`xcraft branch preview <name>` makes its branch from master with that setting as its first commit, and the branches
+of the preview have it too. A merge of master into the preview keeps it, master not having it.
+
+`--locked` checks it against the branch the commit goes to: in GitHub Actions, the target of the pull request,
+`GITHUB_BASE_REF`, or the branch pushed, `GITHUB_REF_NAME`; in a pre-push hook of git, the remote branch,
+`PRE_COMMIT_REMOTE_BRANCH`; or else the only official branch the checkout is on. It refuses:
+
+- a preview setting on a commit going to another branch, like a merge of the preview into master, or its commits
+  copied with their `xcraft.toml`;
+- a commit going to a preview without its setting, like a preview made by hand, or a pull request targeting another
+  preview.
+
+A commit not on its branch yet, like one about to be pushed, or the merge commit of a pull request, has its build IDs
+checked against the tip of the branch it goes to, as CI checks them once pushed.
 
 ## Keeping up with master
 
@@ -252,7 +275,9 @@ In xcraft:
 - the merge driver of the specs taking the preview as the branch side of a merge of master, under master's release,
   and the side of the preview as the official one of a merge into a branch of it; the entries both sides added with the same items taken
   from the official side;
-- `--locked` refusing the build IDs of a preview out of it.
+- `--locked` refusing the build IDs of a preview out of it;
+- the preview told by `preview` in `xcraft.toml`, checked against the branch the commit goes to, and
+  `xcraft branch preview`.
 
 In xcp-ng-dist:
 
