@@ -82,6 +82,13 @@ def _given_again(i: BuildId, previous: BuildId | None) -> bool:
     return bool(previous) and previous.key != i.key and i.order <= previous.order and not _newer(i.evr, previous.evr)
 
 
+def _later(i: BuildId, than: BuildId) -> bool:
+    """Return whether the build ID `i` sorts after `than`: of a greater epoch-version-release, or of a greater number of
+    the same one.
+    """
+    return _newer(i.evr, than.evr) or (not _newer(than.evr, i.evr) and i.order > than.order)
+
+
 def _next(known: BuildId | None, evr: str | None, *, maintenance: bool) -> tuple[int, int]:
     """Return the number after `known`, the build ID of the fork, for a build of `evr`: +b<n+1> on the main branch,
     +b<n>.<m+1> on a maintenance one, and 1, or 0.1, for a greater epoch-version-release.
@@ -429,7 +436,7 @@ def compute(
                 for o in ((*fork.others, *fork.parents) if fork else ())
                 if (i := o.get(name))
                 and i.preview in (None, fork and fork.preview)
-                and (not known or i.order > known.order)
+                and (not known or _later(i, known))
                 and not any(_given_again(i, p.get(name)) for p in (fork.parents if fork else ()))
             ]
             # on a preview, the official build of the same key first, like once master has the changes of the preview;

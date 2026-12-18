@@ -485,6 +485,26 @@ def should_number_a_preview_after_the_build_of_master_reverting_a_change(root: P
 
 
 @pytest.mark.usefixtures("me")
+def should_keep_the_builds_of_master_bumping_a_release_on_a_preview_without_changes(root: Path) -> None:
+    commit_base(root)
+    assert xcraft("branch", "preview", "qcow2")[0] == 0
+    edit(root, "rebuild")
+    assert update() == {"trivial": 2, "with-deps": 2}
+    git(root, "commit", "-qam", "rebuild")
+    git(root, "checkout", "-q", "preview/qcow2")
+    git(root, "merge", "-q", "master")
+    locked()
+    git(root, "checkout", "-q", "master")
+    xcraft("bump", "trivial", "-m", "Change trivial")
+    # numbered from 1 again, for its new release
+    assert update() == {"trivial": 1, "with-deps": 3}
+    git(root, "commit", "-qam", "bump")
+    git(root, "checkout", "-q", "preview/qcow2")
+    git(root, "merge", "-q", "--no-commit", "master")
+    assert update() == {"trivial": 1, "with-deps": 3}
+
+
+@pytest.mark.usefixtures("me")
 def should_refuse_to_number_a_preview_without_the_main_branch(root: Path) -> None:
     commit_base(root)
     assert xcraft("branch", "preview", "qcow2")[0] == 0
