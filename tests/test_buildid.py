@@ -584,6 +584,40 @@ def should_number_jj_maintenance_bookmarks_like_branches(
     assert update() == {"trivial": 2, "with-deps": 2}
 
 
+@pytest.mark.skipif(not shutil.which("jj"), reason="needs jj")
+@pytest.mark.usefixtures("me")
+def should_number_a_merge_of_jj_as_the_revisions_above_it(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (settings := tmp_path / "jj.toml").write_text('user.name = "test"\nuser.email = "test@example.com"\n')
+    monkeypatch.setenv("JJ_CONFIG", str(settings))
+
+    def jj(*args: str) -> None:
+        subprocess.run(["jj", *args], cwd=root, capture_output=True, check=True)
+
+    (root / ".gitignore").write_text(".xcraft/\n")
+    commit_base(root)
+    assert xcraft("branch", "preview", "qcow2")[0] == 0
+    git(root, "checkout", "-q", "preview/qcow2")
+    xcraft("bump", "trivial", "-m", "Add the feature")
+    update()
+    git(root, "commit", "-qam", "qcow2")
+    git(root, "checkout", "-qb", "feature", "master")
+    edit(root, "feature", name="with-deps")
+    update()
+    git(root, "commit", "-qam", "feature")
+    jj("git", "init", "--colocate")
+    # the preview merged into a branch of master, git seeing the first parent only, in both orders: numbered as the
+    # empty revision above, where git sees the merge
+    numbered = []
+    for parents in (("feature", "preview/qcow2"), ("preview/qcow2", "feature")):
+        jj("new", *parents)
+        numbered.append(update())
+        jj("new")
+        assert update() == numbered[-1], parents
+    assert numbered[0] == numbered[1] == {"trivial": "0.0.qcow2.1", "with-deps": "1.0.qcow2.2"}
+
+
 def should_number_a_fix_after_its_target_when_master_did_not_move(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     commit_base(root)
     git(root, "checkout", "-qb", "maint/9.0")

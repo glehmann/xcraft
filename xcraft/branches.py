@@ -262,14 +262,14 @@ def _declared_line(project: Project, declared: str) -> dict[str, str]:
 def fork_point(project: Project) -> Fork | None:
     """Return the fork point of the current branch, if any: with the main branch, or with a maintenance branch when that
     is the most recent fork point, which descends from the others, or else raise a BranchError; with a merge in
-    progress, where the merge forks from them. The tip of a maintenance branch without commits of its own yet is one of
-    its commits, but while the main branch is there too. The preview of xcraft.toml, or else a named branch, see
-    named(), gives the fork point instead.
+    progress, or a working copy of jj merging, where the merge forks from them, see heads(). The tip of a maintenance
+    branch without commits of its own yet is one of its commits, but while the main branch is there too. The preview of
+    xcraft.toml, or else a named branch, see named(), gives the fork point instead.
     """
     if not (main := _main(project)):
         return None
-    heads = ["HEAD", *filter(None, [git(project, "rev-parse", "-q", "--verify", "MERGE_HEAD")])]
-    if not (fork := git(project, "merge-base", main, *heads)):
+    checkout = heads(project)
+    if not (fork := git(project, "merge-base", main, *checkout)):
         return None
     declared = declared_preview(project)
     lines = _declared_line(project, declared) if declared else {}
@@ -287,10 +287,10 @@ def fork_point(project: Project) -> Fork | None:
                 "the preview of xcraft.toml, so the builds can't be numbered against it"
             )
             raise BranchError(msg)
-        return of(git(project, "merge-base", branches[name], *heads) or fork, name)
+        return of(git(project, "merge-base", branches[name], *checkout) or fork, name)
     maintained: dict[str, set[str]] = {}
     for ref, c in branches.items():
-        if (f := git(project, "merge-base", c, *heads)) and (
+        if (f := git(project, "merge-base", c, *checkout)) and (
             owner(project, f) not in (None, project.config.main_branch)
             or (f == c and c != main and not ref.startswith(_RELEASE_TAGS))
         ):
