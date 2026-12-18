@@ -866,21 +866,26 @@ def resolve_rpm_deps(project: Project, names: dict[str, str], rpms: list[Path]) 
             for built, name in names.items()
         },
         "wanted": _wanted(project),
-        "replacing": sorted({b.name for p in project.parsed.values() if not p.excluded for b in p.binaries}),
+        "replacing": _replacing(project),
     }
     return _run(project, data, show="finding the dependencies rpm added to the builds", rpms=rpms)
+
+
+def _replacing(project: Project) -> list[str]:
+    """Return the names of our binary packages, which replace the upstream packages of the same names."""
+    return sorted({b.name for p in project.parsed.values() if not p.excluded for b in p.binaries})
 
 
 def rpm_deps_context(project: Project, builds: dict[str, str]) -> str:
     """Return the hash of what resolve_rpm_deps() resolves with, but the binary packages it records: the resolver, the
     repositories, the request, the pinned packages, the base image by digest, the capabilities our specs require, the
-    extra upstream RPMs, and the `builds` of ours it gets.
+    names of our binary packages, the extra upstream RPMs, and the `builds` of ours it gets.
     """
     config = project.config
     inputs = [
         *(f.read_text() for f in RESOLVER), repo_file(project), project.arch, config.release_suffixes,
         cached_lock(project).sources, _pinned(project), config.base_image, sorted({*config.packages, *PACKAGES}),
-        _wanted(project), _extra(project), builds,
+        _wanted(project), _replacing(project), _extra(project), builds,
     ]  # fmt: skip
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 

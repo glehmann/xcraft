@@ -462,6 +462,17 @@ def should_reject_builds_unlike_what_the_spec_declares(project: Project, tmp_pat
         check_made(project, "foo", tmp_path, suffix="+b2")
 
 
+def should_resolve_what_rpm_generated_again_with_a_new_package_of_ours(project: Project) -> None:
+    # ours replaces the upstream package of its name, whose requirements no longer count for what to record
+    def binary(name: str) -> Binary:
+        return Binary(name=name, evr="1.0-1", arch="x86_64", provides=[f"{name} = 1.0-1"], requires=[])
+
+    project.parsed = {"foo": Package(name="foo", binaries=[binary("foo")])}
+    context = resolution.rpm_deps_context(project, {})
+    project.parsed |= {"foo-user": Package(name="foo-user", binaries=[binary("foo-user")])}
+    assert resolution.rpm_deps_context(project, {}) != context
+
+
 def should_record_what_rpm_generated_once_resolvable(
     project: Project, monkeypatch: pytest.MonkeyPatch, signer: Signer
 ) -> None:
