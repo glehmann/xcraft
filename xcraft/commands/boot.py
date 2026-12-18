@@ -439,7 +439,8 @@ def boot_iso(
         for path in (disk, disk2):
             if not path.exists():
                 path.parent.mkdir(parents=True, exist_ok=True)
-                process.run(["qemu-img", "create", "-f", "qcow2", str(path), disk_size])
+                with activity(f"creating the virtual disk {path.name}"):
+                    process.run(["qemu-img", "create", "-q", "-f", "qcow2", str(path), disk_size])
         launch = vm.Launch(
             name=project.id,
             memory=memory,
