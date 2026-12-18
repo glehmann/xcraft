@@ -195,6 +195,8 @@ def should_show_the_lint_and_the_diagnostics_after_the_names_of_their_packages_i
     assert result.exit_code == 0, result.output
     assert re.search(r"^trivial   \| \S*trivial\.spec:\S* [WE]: ", result.stdout, re.MULTILINE), result.stdout
     assert "trivial   | warning: bogus date in %changelog" in result.stderr
+    assert "building 2 packages, 1 at once\n" in result.stderr
+    assert "with-deps | building (2/2)\n" in result.stderr
     assert "building trivial" not in result.stderr  # nor a header of its step
 
 

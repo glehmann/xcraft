@@ -111,8 +111,8 @@ def should_build_again_the_builds_reused_from_the_main_branch(root: Path, monkey
     code, output = xcraft("reproduce", "with-deps", "trivial")
     assert code == 0, output
     assert "✓ with-deps: rebuild matched the original" in output
-    assert "with-deps | building\n" in output
-    assert "trivial   | building\n" in output
+    assert "with-deps | building (1/1)\n" in output
+    assert "trivial   | building (1/1)\n" in output
     # still the build of the main branch, which it reuses
     assert buildid.read(Project.find())["with-deps"].accepts
     assert built("with-deps").exists()

@@ -117,15 +117,17 @@ class Plan(NamedTuple):
 
 
 @contextmanager
-def _shown(project: Project, name: str, tag: int, *, whole: bool = False) -> Generator[Callable[[str], None]]:
+def _shown(
+    project: Project, name: str, tag: int, step: str, *, whole: bool = False
+) -> Generator[Callable[[str], None]]:
     """Yield the function showing the build log of `name`, line by line: whole with `whole`, or else its errors and
-    warnings, on the board, and in CI at its start and every minute.
+    warnings, on the board, and in CI at its start, with its `step` like 3/12, and every minute.
     """
     if whole:
         yield tagged(name, tag, console)
         return
     if in_ci():  # its start, which its activity does not show there, after the name of the package
-        tagged(name, tag)("building")
+        tagged(name, tag)(f"building ({step})")
     with activity(
         name,
         expected=previous_duration(project, name),
@@ -627,7 +629,8 @@ class _Run:
 
     def _schedule(self, plan: list[str]) -> None:
         """Set expected durations, initial dependencies (`needs`) and all reachable packages (`known`). Order
-        `pending` by the duration of the longest chain each package starts, longest first.
+        `pending` by the duration of the longest chain each package starts, longest first. In CI, show how many
+        packages to build, which the board shows on a terminal.
         """
         durations = {n: previous_duration(self.project, n) or 0 for n in plan}
         self.expected = {n: durations[n] for n in self.counted}
@@ -641,6 +644,8 @@ class _Run:
             for dep in self.needs[name]:
                 priorities[dep] = max(priorities[dep], priorities[name])
         self.pending = sorted(plan, key=priorities.__getitem__, reverse=True)
+        if in_ci() and (n := self.steps):
+            messages.print(f"building {n} packages, {min(self.jobs, n)} at once" if n > 1 else "building 1 package")
 
     def build(self, plan: list[str]) -> list[Result]:
         """Build the packages of `plan`, `jobs` at once, and return how it went, see scheduler.build().
@@ -843,7 +848,8 @@ class _Run:
         except (OSError, RuntimeError, ValueError) as e:
             return self._failed(name, e)
         shown = ExitStack()
-        on_line = shown.enter_context(_shown(project, name, self.tag, whole=self.verbose))
+        step = f"{self.step}/{self.steps}"
+        on_line = shown.enter_context(_shown(project, name, self.tag, step, whole=self.verbose))
         return _Started(name, tree, repo, replace, self.keys[name], start, on_line, shown)
 
     def _run_build(self, started: _Started) -> None:
