@@ -402,18 +402,18 @@ def should_start_maintenance_branches_at_the_latest_published_commit(root: Path)
     edit(root, "after the release")
     git(root, "commit", "-qam", "after the release")
     # at the commit of its latest snapshot
-    code, output = xcraft("maint", "start", "--stage", STAGE)
+    code, output = xcraft("branch", "maint", "--stage", STAGE)
     assert code == 0, output
     assert f"created maint/9.0 from {release[:12]}" in output
     assert git(root, "rev-parse", "maint/9.0") == release
-    assert "maint/9.0 exists already" in xcraft("maint", "start", "--stage", STAGE)[1]
+    assert "maint/9.0 exists already" in xcraft("branch", "maint", "--stage", STAGE)[1]
     # of another pattern
     config = root / "xcraft.toml"
     config.write_text(f'maintenance_branches = ["maint/*", "embargo/*"]\n{config.read_text()}')
-    code, output = xcraft("maint", "start", "--stage", STAGE, "--name", "embargo/xsa-123")
+    code, output = xcraft("branch", "maint", "--stage", STAGE, "--name", "embargo/xsa-123")
     assert code == 0, output
     assert git(root, "rev-parse", "embargo/xsa-123") == release
-    code, output = xcraft("maint", "start", "--stage", STAGE, "--name", "fix/xsa-123")
+    code, output = xcraft("branch", "maint", "--stage", STAGE, "--name", "fix/xsa-123")
     assert code == 1
     assert "fix/xsa-123 is of none of the maintenance_branches: maint/*, embargo/*" in output
     with pytest.raises(subprocess.CalledProcessError):
@@ -427,14 +427,14 @@ def should_start_maintenance_branches_at_the_latest_published_commit(root: Path)
         inputs = upload.SnapshotInputs.model_validate_json((work / upload.INPUTS).read_bytes())
         (work / upload.INPUTS).write_text(inputs.model_copy(update={"files": {}}).model_dump_json())
         trees.upload_tree(storage, upload.inputs_tree(latest), work, [upload.INPUTS], signer=signer)
-    code, output = xcraft("maint", "start", "--stage", STAGE, "--name", "embargo/xsa-456")
+    code, output = xcraft("branch", "maint", "--stage", STAGE, "--name", "embargo/xsa-456")
     assert code == 1
     assert "was interrupted, so what it was made from isn't recorded: give its commit with --at" in " ".join(
         output.split()
     )
-    assert "no published snapshot in repos/9.0/nothing/latest" in xcraft("maint", "start", "--stage", "nothing")[1]
+    assert "no published snapshot in repos/9.0/nothing/latest" in xcraft("branch", "maint", "--stage", "nothing")[1]
     # of the stage of another remote storage, like the release one
-    code, output = xcraft("maint", "start", "--stage", STAGE, "--from", "dev")
+    code, output = xcraft("branch", "maint", "--stage", STAGE, "--from", "dev")
     assert code == 1
     assert f"no published snapshot in repos/9.0/{STAGE}/latest, signed by a key of remote.dev" in output
 

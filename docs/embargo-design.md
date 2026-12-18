@@ -1,7 +1,7 @@
 # Design: security fixes under embargo
 
 Status: implemented in xcraft: the maintenance branches and their numbers, the private remote storage, the copies of
-`xcraft push --from private`, the commit of the snapshots and `xcraft maint start`; in xcp-ng-dist: the workflows of
+`xcraft push --from private`, the commit of the snapshots and `xcraft branch maint`; in xcp-ng-dist: the workflows of
 the maintenance branches, the release of an embargo, `embargo-release.yml`, and the ruleset of its public repository
 denying the embargo branches. Rehearsed end to end. To do: the release tags of the CI of xcp-ng-dist, and finding the
 commit of a release by its contents.
@@ -158,7 +158,7 @@ published, so they do not count: a number must only be unique once published.
 still hold: with xen at `+b43` there, not released, the fix gets `+b43.1`, and master's next build `+b44`. But the
 security release then has all that master had and had not released, under master's numbers: a release of master with
 the fix, rather than a fix of the release, which xcp-ng-tests tests as such. Fine when the tip was about to be released
-anyway: `xcraft maint start` starts from the commit of the latest snapshot, a published release, unless `--at`.
+anyway: `xcraft branch maint` starts from the commit of the latest snapshot, a published release, unless `--at`.
 
 **Without a maintenance branch**, a private branch of master numbers its builds against its fork point, as any branch:
 `+b43`, which master may give to another xen meanwhile. Published as the security release, they would have the NEVRAs
@@ -368,7 +368,7 @@ commit. Three ways, together:
   key of the stage vouches for it, for all the stages: that of the publication, a snapshot republished too,
   `<commit>-dirty` with changes in the checkout, and with jj, the commit of its working copy, or its parent's while it
   is empty. The commit users have is then that of the latest snapshot of the stable stage, its
-  signature checked: `xcraft maint start [9.0] [--stage stable]` creates the branch at it, or at the commit of `--at`,
+  signature checked: `xcraft branch maint [9.0] [--stage stable]` creates the branch at it, or at the commit of `--at`,
   for the snapshots published before.
 - **The release tags.** The CI publishing to the stable stage tags the commit, `release/<release>/stable/<date>`: for
   git and people, to branch from, and to keep the commits of a maintenance branch reachable once it is removed. A tag
@@ -388,11 +388,11 @@ commit. Three ways, together:
 | `embargo_branches`, `[remote.private]` read through S3 on them only, the other remotes not written there | `project.py`, `branches.py`, `storage/remote.py`, `commands/__init__.py` | done |
 | `xcraft push --from private`: server-side copies of the builds and sources of the commit | `distribution/pushing.py`, `commands/push.py`, `storage/remote.py`, `storage/trees.py` | done |
 | The commit of a snapshot in its inputs | `distribution/upload.py` | done |
-| `xcraft maint start [<release>]`: the branch at the commit of the latest stable snapshot | `commands/maint.py` | done |
+| `xcraft branch maint [<release>]`: the branch at the commit of the latest stable snapshot | `commands/branch.py` | done |
 | `--maintenance <branch>`, `$XCRAFT_MAINTENANCE`: the builds numbered against the target of the branch | `branches.py`, `commands/__init__.py` | done |
 | The workflows of the maintenance branches, fetching master, and of the release of an embargo, the ruleset denying the embargo branches | xcp-ng-dist | done |
 | The release tags of CI, master's CI fetching the maintenance branches | xcp-ng-dist's workflows | to do |
-| The commit of a release by its contents, for the snapshots published before | `commands/maint.py` | to do |
+| The commit of a release by its contents, for the snapshots published before | `commands/branch.py` | to do |
 
 ## Open questions
 

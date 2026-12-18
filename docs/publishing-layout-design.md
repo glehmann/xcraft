@@ -340,7 +340,7 @@ Compared to mirrorbits, which redirects each file of XCP-ng 8:
 
 What is published is the reference: the builds of everything a kept publication has are kept, and the rest is
 removed. Keeping them costs their manifests only, Garage sharing the blocks of the copies, and any published state is
-a starting point for a fix, `xcraft maint start --at <commit>` finding all its builds, so that a security fix
+a starting point for a fix, `xcraft branch maint --at <commit>` finding all its builds, so that a security fix
 rebuilds only the patched package.
 
 - **The stages of the pull requests** are removed when they close, with `xcraft unpublish`, which leaves nothing

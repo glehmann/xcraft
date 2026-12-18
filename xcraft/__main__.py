@@ -26,6 +26,7 @@ from xcraft.buildenv import buildlock, pinned, resolution
 from xcraft.buildenv.lock import LockedError
 from xcraft.commands import (
     boot,
+    branch,
     build,
     bump,
     clean,
@@ -43,7 +44,6 @@ from xcraft.commands import (
     log,
     login,
     lsp,
-    maint,
     mirror,
     patchset,
     prune,
@@ -183,7 +183,7 @@ for panel, commands in {
     "Distribution": [
         contents.contents_,
         publish.app,
-        maint.app,
+        branch.app,
         mirror.mirror,
         unpublish.unpublish,
         prune.prune,

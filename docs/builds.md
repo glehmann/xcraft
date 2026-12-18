@@ -215,7 +215,7 @@ final ones, numbered `+b<n>.<m>`: the number of the release's build, `n`, and a 
 greater epoch-version-release gives `+b0.1`. The branches of a maintenance branch get development builds of these
 numbers, `+b42.3~1.dev`.
 
-`xcraft maint start [<release>]` makes the branch at the commit of the latest snapshot of the stable stage of the
+`xcraft branch maint [<release>]` makes the branch at the commit of the latest snapshot of the stable stage of the
 release, `--stage` for another one, in the main remote storage, `--from` for another one, like the release one, or at
 that of `--at`: `maint/<release>`, of the first pattern, or the name of
 `--name`, like `embargo/xsa-123`, of one of them. The builds are numbered against it on it, git's current
@@ -263,7 +263,7 @@ the preview would bring: its changes land by branches of their own. The compiler
 
 The versions still supported but the next one have branches named after them, like `9.0`, while master makes the
 next one, like 9.1. Each is numbered against itself, the `main_branch` of its `xcraft.toml`, and its maintenance
-branches, of the same patterns, fork from it, are numbered against it, and are merged into it: `xcraft maint start`
+branches, of the same patterns, fork from it, are numbered against it, and are merged into it: `xcraft branch maint`
 names them after `[publish] release`, like `maint/9.0`. Their numbers may be master's for other builds: the dist tag
 of each version, of its macros, see `macro_files` in [How it works](how-it-works.md), tells their releases apart, and
 a version is upgraded to the next one by the installer, which installs its packages again. A fix of several versions

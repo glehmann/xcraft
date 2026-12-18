@@ -1,4 +1,4 @@
-"""xcraft maint."""
+"""xcraft branch."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from xcraft.process import git
 from xcraft.project import Project, StorageName
 from xcraft.storage import trees
 
-app = typer.Typer(name="maint", help="The maintenance branches of the releases, for their fixes.")
+app = typer.Typer(name="branch", help="Make the official branches: the maintenance branches of the releases.")
 
 
 def _released(project: Project, release: str, stage: str, source: StorageName) -> str:
@@ -23,7 +23,7 @@ def _released(project: Project, release: str, stage: str, source: StorageName) -
     its publication record it.
     """
     storage, latest = remote_storage(project, source, write=False), f"repos/{release}/{stage}/latest"
-    with project.tmp_dir("maint-inputs") as work:
+    with project.tmp_dir("branch-inputs") as work:
         if not trees.download_tree(storage, inputs_tree(latest), work / "inputs"):
             msg = f"no published snapshot in {latest}, signed by a key of remote.{source}"
             raise RuntimeError(msg)
@@ -48,7 +48,7 @@ def _released(project: Project, release: str, stage: str, source: StorageName) -
 
 
 @app.command()
-def start(
+def maint(
     release: Annotated[str | None, typer.Argument(help="The release, the one of \\[publish] by default.")] = None,
     stage: Annotated[str, typer.Option(help="Stage whose latest snapshot is the release users have.")] = "stable",
     from_: Annotated[
