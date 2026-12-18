@@ -127,7 +127,11 @@ def embargo(
 @app.command()
 def preview(
     name: Annotated[
-        str, typer.Argument(help="The name of the preview, like qcow2: lowercase letters and digits, from a letter.")
+        str,
+        typer.Argument(
+            help="The name of the preview, like qcow2: lowercase letters and numbers without leading zeros, from a "
+            "letter."
+        ),
     ],
     at: Annotated[
         str | None, typer.Option(help="The commit to start from, rather than the tip of the main branch.")
@@ -143,8 +147,8 @@ def preview(
         raise RuntimeError(msg)
     if not re.fullmatch(branches.PREVIEW_NAME, name):
         msg = (
-            f"the name of the preview, {name}, isn't lowercase letters and digits starting with a letter, so rpm can't "
-            "order its builds by it"
+            f"the name of the preview, {name}, isn't lowercase letters and numbers without leading zeros, "
+            "from a letter, so rpm can't order its builds by it"
         )
         raise RuntimeError(msg)
     branch, repo = project.config.preview_branches[0].replace("*", name), str(project.root)

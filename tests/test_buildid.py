@@ -337,7 +337,9 @@ def should_number_a_preview_after_the_builds_of_master_until_master_has_its_chan
     assert "created preview/qcow2" in output
     assert git(root, "log", "-1", "--format=%s", "preview/qcow2") == "Start the preview qcow2"
     assert "preview/qcow2 exists already" in xcraft("branch", "preview", "qcow2")[1]
-    assert "isn't lowercase letters and digits" in xcraft("branch", "preview", "QCow2")[1]
+    assert "isn't lowercase letters and numbers" in xcraft("branch", "preview", "QCow2")[1]
+    # which rpm sorts like qcow2
+    assert "without leading zeros" in xcraft("branch", "preview", "qcow02")[1]
     git(root, "checkout", "-q", "preview/qcow2")
     # a preview bumps its releases under master's: its build numbers tell its builds apart, after master's of the
     # same release, +b0 for a release master never built

@@ -21,9 +21,10 @@ if TYPE_CHECKING:
     from xcraft.project import Project
 
 
-PREVIEW_NAME = r"^[a-z][a-z0-9]*$"
+PREVIEW_NAME = r"^[a-z]+((0|[1-9][0-9]*)[a-z]+)*(0|[1-9][0-9]*)?$"
 """The names of the previews: rpm compares the punctuation of a release as a separator, and sorts the digits of the .0
-before a name above the letters of the dist tag only for a name starting with a letter."""
+before a name above the letters of the dist tag only for a name starting with a letter. It compares the digits as a
+number too, so a name has no leading zeros, which would sort it like another one: qcow02 like qcow2."""
 
 
 class BranchError(RuntimeError):

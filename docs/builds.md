@@ -247,8 +247,9 @@ master's build, `+b42`, or `+b42.1`, the name of the preview, which `preview` of
 its builds on that build of master, from 1. `1+b42.0.qcow2.3.xcpng8.99` upgrades master's `1+b42`, and master's next
 build, `1+b42.1` or `1+b43`, upgrades it. A release master never built, like one the preview bumped, gets
 `+b0.0.<name>.<c>`. The other packages keep the builds of master. The names of the previews
-are lowercase letters and digits, starting with a letter: rpm compares `foo_1` and `foo1` as equal, and sorts the digits
-of `.0` above the letters of the dist tag, which must start with one.
+are lowercase letters and numbers, starting with a letter: rpm compares `foo_1` and `foo1` as equal, and sorts the digits
+of `.0` above the letters of the dist tag, which must start with one. The numbers have no leading zeros: rpm compares
+`qcow02` and `qcow2` as equal too.
 
 The builds of a branch of a preview are development builds of its numbers, `+b42.0.qcow2.4~1.dev`. A preview is told
 by `preview = "qcow2"` in its `xcraft.toml`, which `xcraft branch preview qcow2` commits on its branch, and which its

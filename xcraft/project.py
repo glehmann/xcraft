@@ -377,8 +377,8 @@ class Config(BaseModel):
             raise ValueError(msg)
         if self.preview and not re.fullmatch(branches.PREVIEW_NAME, self.preview):
             msg = (
-                f"the preview {self.preview} isn't lowercase letters and digits starting with a letter, so rpm can't "
-                "order its builds by it"
+                f"the preview {self.preview} isn't lowercase letters and numbers without leading zeros, "
+                "from a letter, so rpm can't order its builds by it"
             )
             raise ValueError(msg)
         if self.preview and not self.preview_branches:
