@@ -72,6 +72,9 @@ class Request(TypedDict):
     builds: dict[str, Build]
     record: dict[str, Declared]
     wanted: list[str]
+    replacing: NotRequired[list[str]]
+    """The names of our binary packages, whose upstream packages of the same names ours replace, for the generated
+    capabilities to record."""
     versions: list[str]
     recorded: Recorded
     runtime: NotRequired[Runtime]

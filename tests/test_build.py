@@ -452,10 +452,8 @@ def should_put_ours_in_build_roots_instead_of_upstream_ones(root: Path) -> None:
     assert "ccache" in roots.shared["compiled"]
 
 
-def should_put_ours_in_build_roots_for_the_capabilities_rpm_generates(root: Path) -> None:
-    # toypc-user requires pkgconfig(toypc), which rpm generates for our toypc, from its pkg-config file: unknown to the
-    # metadata of ours, from the specs, the build root of toypc-consumer has the upstream toypc, until the build of ours
-    # records it, as an upstream package requires it
+def write_toypc(root: Path) -> None:
+    """Write the spec of our toypc, with a pkg-config file, for which rpm generates pkgconfig(toypc)."""
     write_spec(root, "toypc", "pkgconf-pkg-config", files="/usr/share/pkgconfig/toypc.pc")
     spec = root / "base/toypc/toypc.spec"
     pc = "%{buildroot}/usr/share/pkgconfig/toypc.pc"
@@ -464,6 +462,13 @@ def should_put_ours_in_build_roots_for_the_capabilities_rpm_generates(root: Path
             f"touch {pc}", f"printf 'Name: toypc\\nDescription: test\\nVersion: %{{version}}\\n' > {pc}"
         )
     )
+
+
+def should_put_ours_in_build_roots_for_the_capabilities_rpm_generates(root: Path) -> None:
+    # toypc-user requires pkgconfig(toypc), which rpm generates for our toypc, from its pkg-config file: unknown to the
+    # metadata of ours, from the specs, the build root of toypc-consumer has the upstream toypc, until the build of ours
+    # records it, as an upstream package requires it
+    write_toypc(root)
     write_spec(root, "toypc-consumer", "toypc-user")
     code, output = xcraft("build", "toypc", "toypc-consumer")
     assert code == 0, output
@@ -475,6 +480,16 @@ def should_put_ours_in_build_roots_for_the_capabilities_rpm_generates(root: Path
     assert load_builds(project).provides.of(ARCH)["toypc"] == ["pkgconfig(toypc) = %{version}"]
     log = project.log("toypc-consumer").read_text()
     assert re.search(r"^ toypc .* xcraft-[0-9a-f]{8}-toypc-consumer\s", log, re.MULTILINE), log
+
+
+def should_record_no_capabilities_for_the_upstream_packages_ours_replace(root: Path) -> None:
+    # the upstream toypc-user, the only package requiring pkgconfig(toypc), is replaced by ours, which does not: like
+    # iptables-legacy, of EPEL on some architectures only, its requirements would make the records differ by them
+    write_toypc(root)
+    write_spec(root, "toypc-user")
+    code, output = xcraft("build", "toypc")
+    assert code == 0, output
+    assert "toypc" not in load_builds(Project.find()).provides.of(ARCH)
 
 
 def should_say_what_ours_does_not_provide_that_upstream_packages_require(root: Path) -> None:

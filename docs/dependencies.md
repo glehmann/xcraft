@@ -61,8 +61,10 @@ and `jj log -r "diff_lines(regex:'^xen\.', 'xcraft.builds')"`, or `xcraft histor
 
 - `requires`, for each binary package of ours, the packages the requirements rpm generated for it resolve to, like
   `lzo` for `xen-dom0-libs`, which links against it: `xen.requires."xen-dom0-libs" = ["lzo"]`;
-- `provides`, the capabilities and files rpm generated for it that a spec of ours requires, but those its spec
-  declares, like its own name, with its version as `%{evr}`, or `%{version}`: `pkgconfig(xenctrl) = %{version}`;
+- `provides`, the capabilities and files rpm generated for it that a spec of ours requires, or the capabilities an
+  upstream package requires, but those its spec declares, like its own name, with its version as `%{evr}`, or
+  `%{version}`: `pkgconfig(xenctrl) = %{version}`. The upstream packages of the names of ours do not count: ours
+  replace them;
 - `buildrequires`, for each package with `%generate_buildrequires`, its dynamic `BuildRequires`.
 
 An architecture which finds others has its own entries, which replace the shared ones, like `xen.aarch64.requires`.

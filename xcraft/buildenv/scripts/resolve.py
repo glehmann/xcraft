@@ -83,7 +83,7 @@ def main() -> None:
     for name, declared in data["record"].items():
         try:
             result["requires"][name], result["provides"][name] = generated.dependencies(
-                candidates, pinning, root, name, declared, data["wanted"]
+                candidates, pinning, root, name, declared, data["wanted"], data.get("replacing", [])
             )
         except dnf.exceptions.Error as e:
             result["errors"][name] = str(e)

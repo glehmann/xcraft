@@ -63,6 +63,9 @@ RESOLVER = [
         "transactions.py",
         "buildroots.py",
         "images.py",
+        "generated.py",
+        "published.py",
+        "why.py",
     )
 ]
 """The files of the resolver, resolve.py and the modules it imports."""
@@ -863,6 +866,7 @@ def resolve_rpm_deps(project: Project, names: dict[str, str], rpms: list[Path]) 
             for built, name in names.items()
         },
         "wanted": _wanted(project),
+        "replacing": sorted({b.name for p in project.parsed.values() if not p.excluded for b in p.binaries}),
     }
     return _run(project, data, show="finding the dependencies rpm added to the builds", rpms=rpms)
 
