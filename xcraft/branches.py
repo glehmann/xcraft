@@ -142,22 +142,20 @@ def declared_preview(project: Project) -> str | None:
 
 
 def destination(project: Project) -> str | None:
-    """Return the branch the checkout goes to: in GitHub Actions, the target of the pull request, or the branch pushed;
-    in a pre-push hook of git, the remote branch; or else the only official branch the checkout is on, see _current();
-    None when unknown.
+    """Return the official branch the checkout goes to: in GitHub Actions, the target of the pull request, or the branch
+    pushed; in a pre-push hook of git, the remote branch; or else the only official branch the checkout is on, see
+    _current(); None when unknown, or when it goes to another branch, like the branch of a pull request.
     """
-    if base := os.environ.get("GITHUB_BASE_REF"):
-        return base
-    if os.environ.get("GITHUB_REF_TYPE") == "branch" and (pushed := os.environ.get("GITHUB_REF_NAME")):
-        return pushed
-    if remote := os.environ.get("PRE_COMMIT_REMOTE_BRANCH"):
-        return remote.removeprefix("refs/heads/")
     patterns = [*project.config.maintenance_branches, *project.config.preview_branches]
-    current = [
-        b
-        for b in _current(project)
-        if b == project.config.main_branch or any(fnmatch.fnmatchcase(b, p) for p in patterns)
-    ]
+
+    def listed(name: str) -> bool:
+        return name == project.config.main_branch or any(fnmatch.fnmatchcase(name, p) for p in patterns)
+
+    pushed = os.environ.get("GITHUB_REF_NAME") if os.environ.get("GITHUB_REF_TYPE") == "branch" else None
+    remote = os.environ.get("PRE_COMMIT_REMOTE_BRANCH", "").removeprefix("refs/heads/")
+    if explicit := os.environ.get("GITHUB_BASE_REF") or pushed or remote:
+        return explicit if listed(explicit) else None
+    current = [b for b in _current(project) if listed(b)]
     return current[0] if len(current) == 1 else None
 
 

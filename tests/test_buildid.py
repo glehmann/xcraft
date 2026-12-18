@@ -393,7 +393,9 @@ def should_number_a_preview_after_the_builds_of_master_until_master_has_its_chan
 
 
 @pytest.mark.usefixtures("me")
-def should_number_a_preview_after_the_builds_of_master_it_merged_below_the_current_commit(root: Path) -> None:
+def should_number_a_preview_after_the_builds_of_master_it_merged_below_the_current_commit(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit_base(root)
     assert xcraft("branch", "preview", "qcow2")[0] == 0
     git(root, "checkout", "-q", "preview/qcow2")
@@ -414,6 +416,13 @@ def should_number_a_preview_after_the_builds_of_master_it_merged_below_the_curre
     edit(root, "feature")
     assert update() == {"trivial": "0.0.qcow2.2", "with-deps": "2.0.qcow2.1"}
     git(root, "commit", "-qam", "feature")
+    # pushed as a branch of its own, for a pull request targeting the preview, which checks it then
+    monkeypatch.setenv("PRE_COMMIT_REMOTE_BRANCH", "refs/heads/feature")
+    locked()
+    monkeypatch.delenv("PRE_COMMIT_REMOTE_BRANCH")
+    monkeypatch.setenv("GITHUB_BASE_REF", "preview/qcow2")
+    locked()
+    monkeypatch.delenv("GITHUB_BASE_REF")
     git(root, "checkout", "-q", "preview/qcow2")
     git(root, "merge", "-q", "--no-ff", "feature")
     locked()
