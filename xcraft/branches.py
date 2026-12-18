@@ -375,6 +375,14 @@ def merged(project: Project) -> list[str]:
     return [c for c in [git(project, "rev-parse", "-q", "--verify", "MERGE_HEAD"), *jj] if c and owner(project, c)]
 
 
+def merged_main(project: Project, fork: str) -> list[str]:
+    """Return the commit of the main branch the checkout merged since `fork`, its fork point with a preview or a
+    maintenance branch, or none: its builds come before those of the checkout, as those of the commits it merges.
+    """
+    found = (main := _main(project)) and git(project, "merge-base", main, *heads(project))
+    return [found] if found and not _ancestor(project, found, fork) else []
+
+
 def preview(project: Project) -> str | None:
     """Return the preview line the checkout is on, or forks from, or None."""
     return fork.preview if (fork := fork_point(project)) else None

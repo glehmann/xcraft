@@ -393,6 +393,33 @@ def should_number_a_preview_after_the_builds_of_master_until_master_has_its_chan
 
 
 @pytest.mark.usefixtures("me")
+def should_number_a_preview_after_the_builds_of_master_it_merged_below_the_current_commit(root: Path) -> None:
+    commit_base(root)
+    assert xcraft("branch", "preview", "qcow2")[0] == 0
+    git(root, "checkout", "-q", "preview/qcow2")
+    xcraft("bump", "trivial", "-m", "Add the feature")
+    assert update() == {"trivial": "0.0.qcow2.1", "with-deps": "1.0.qcow2.1"}
+    git(root, "commit", "-qam", "qcow2")
+    git(root, "checkout", "-q", "master")
+    edit(root, "master", name="with-deps")
+    assert update() == {"trivial": 1, "with-deps": 2}
+    git(root, "commit", "-qam", "master")
+    # a branch of the preview merging master, then changing trivial, which with-deps is built with: with-deps is
+    # numbered after master's build, rather than after the preview's only, whose number master's would sort above
+    git(root, "checkout", "-q", "-b", "feature", "preview/qcow2")
+    with pytest.raises(subprocess.CalledProcessError):
+        git(root, "merge", "-q", "master")
+    assert update() == {"trivial": "0.0.qcow2.1", "with-deps": "2.0.qcow2.1"}
+    git(root, "commit", "-qam", "merge master")
+    edit(root, "feature")
+    assert update() == {"trivial": "0.0.qcow2.2", "with-deps": "2.0.qcow2.1"}
+    git(root, "commit", "-qam", "feature")
+    git(root, "checkout", "-q", "preview/qcow2")
+    git(root, "merge", "-q", "--no-ff", "feature")
+    locked()
+
+
+@pytest.mark.usefixtures("me")
 def should_refuse_numbers_given_again_before_they_reach_their_branch(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

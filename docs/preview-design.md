@@ -77,7 +77,8 @@ A build of a preview has the release:
 - `<Release>` is the one of the spec, which the preview bumps under master's, see
   [Changes and changelogs](#changes-and-changelogs).
 - `+b<n>` is the current build of master of the same epoch-version-release, as the preview last merged it: `+b5`, or
-  `+b5.1` for a maintenance build. A package whose epoch-version-release master has never built, like one the preview
+  `+b5.1` for a maintenance build. A branch of the preview that merged master counts the build of master it merged,
+  even under commits of its own. A package whose epoch-version-release master has never built, like one the preview
   bumped, or added, has `+b0`.
 - `.0` reserves a level below master's next builds. The maintenance numbers start at `.1`, so `.0` is never one
   of theirs: `+b5.0.qcow2.3` is above `+b5`, and below `+b5.1` and `+b6`. A preview anchored on the maintenance build
