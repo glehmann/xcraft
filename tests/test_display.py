@@ -190,6 +190,7 @@ def should_show_only_the_errors_and_warnings_of_build_output() -> None:
         "Failed to preset unit: Unit mpcount.service does not exist",
         "FAILED: test_foo",
         "make: *** [Makefile:60: test] Error 1",
+        "      --add-comments=TRANSLATORS: --flag=error:3:c-format --flag=error_at_line:5:c-format \\",
         "RPM build warnings:",
         "",
         "RPM build errors:",

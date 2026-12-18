@@ -120,11 +120,12 @@ _LOG_INTERVAL = 30
 _STILL_INTERVAL = 60
 
 _STEP_RE = re.compile(r"^Executing\(%(\w+)\):")
-_ERROR_RE = re.compile(r"\b(?:error|errors):|\bFAILED\b", re.IGNORECASE)
-_WARNING_RE = re.compile(r"\b(?:warning|warnings):", re.IGNORECASE)
+# error: and warning: count only before a space or the end of the line, not in options like --flag=error:3:c-format
+_ERROR_RE = re.compile(r"\b(?:error|errors):(?=\s|$)|\bFAILED\b", re.IGNORECASE)
+_WARNING_RE = re.compile(r"\b(?:warning|warnings):(?=\s|$)", re.IGNORECASE)
 _RPMBUILD_DIAGNOSTICS_RE = re.compile(r"^RPM build (?:warnings?|errors?):\s*$")
 # the errors, of rpm or the build tools, and rpm's warnings, not the many ones of the compilers
-_DIAGNOSTIC_RE = re.compile(r"\b(?:error|errors):|\bFAILED\b|^warning:")
+_DIAGNOSTIC_RE = re.compile(r"\b(?:error|errors):(?=\s|$)|\bFAILED\b|^warning:(?=\s|$)")
 _RULES = [
     (_ERROR_RE, "bold red"),
     (_WARNING_RE, "yellow"),
