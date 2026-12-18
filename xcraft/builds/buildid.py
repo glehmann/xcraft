@@ -151,20 +151,20 @@ def _check_destination(project: Project) -> str | None:
 
 def _previous(project: Project) -> tuple[str, list[str]] | None:
     """Return the official branch of the current commit and the commits its build IDs are checked against, see
-    _check_parents(), or None for none: for a commit of an official branch, its parents; for another one, the tip of the
-    branch it goes to, which it descends from, and its other parents.
+    _check_parents(), or None for none: for a commit going to another official branch than the one it is on, like the
+    tip of a maintenance branch pushed to master, the tip of that branch, which it descends from, and its other parents;
+    for a commit of an official branch, its parents.
     """
     target = _check_destination(project)
     if not (head := branches.git(project, "rev-parse", "-q", "--verify", "HEAD")):
         return None
-    if owner := branches.owner(project, head):
-        return owner, branches.parents(project, "HEAD")
-    if not target or not (tip := branches.tip(project, target)):
-        return None
-    if branches.git(project, "merge-base", "--is-ancestor", tip, head) is None:
+    owner = branches.owner(project, head)
+    if target and target != owner and (tip := branches.tip(project, target)):
+        if branches.git(project, "merge-base", "--is-ancestor", tip, head) is not None:
+            return target, [tip, *branches.parents(project, "HEAD")[1:]]
         warn(f"the checkout doesn't descend from {target}, so its build IDs can't be checked against it")
         return None
-    return target, [tip, *branches.parents(project, "HEAD")[1:]]
+    return (owner, branches.parents(project, "HEAD")) if owner else None
 
 
 def _check_parents(project: Project, ids: dict[str, BuildId]) -> None:

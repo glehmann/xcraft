@@ -620,7 +620,7 @@ def should_ask_which_of_the_maintenance_branches_merged_to_number_against(root: 
     assert buildid.read(Project.find())["trivial"].build == "1.1"
 
 
-def should_refuse_maintenance_numbers_merged_by_fast_forward(root: Path) -> None:
+def should_refuse_maintenance_numbers_merged_by_fast_forward(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     commit_base(root)
     git(root, "checkout", "-qb", "maint/9.0")
     git(root, "checkout", "-qb", "fix")
@@ -629,13 +629,16 @@ def should_refuse_maintenance_numbers_merged_by_fast_forward(root: Path) -> None
     git(root, "commit", "-qam", "fix")
     git(root, "checkout", "-q", "maint/9.0")
     git(root, "merge", "-q", "--no-ff", "fix")
+    refused = r"maintenance build numbers of trivial, with-deps on master don't come from the maintenance branches"
+    # pushed to master from the maintenance branch, checked as master's, not as the maintenance branch's
+    monkeypatch.setenv("PRE_COMMIT_REMOTE_BRANCH", "refs/heads/master")
+    with pytest.raises(buildid.BuildIdError, match=refused):
+        locked()
+    monkeypatch.delenv("PRE_COMMIT_REMOTE_BRANCH")
     # its commits on master's first-parent chain, with numbers master never gives
     git(root, "checkout", "-q", "master")
     git(root, "merge", "-q", "--ff-only", "maint/9.0")
-    with pytest.raises(
-        buildid.BuildIdError,
-        match=r"maintenance build numbers of trivial, with-deps on master don't come from the maintenance branches",
-    ):
+    with pytest.raises(buildid.BuildIdError, match=refused):
         locked()
 
 
