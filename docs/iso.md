@@ -124,8 +124,8 @@ unattended = "unattended.xml"
 ```
 
 QEMU itself serves it to the installer, at `http://10.0.2.100/unattended.xml` on its user network, which
-`rt_answerfile` on the kernel command line gives: for as long as the VM runs, even after `xcraft vm boot-iso --background`
-returned. `log_console=hvc1` writes the installer's log to a virtio console, which QEMU writes to `install.log` of
+`rt_answerfile` on the kernel command line gives: for as long as the installer runs, even after `xcraft vm boot-iso
+--background` returned. With `--start`, the installed system does not get it, with its root password. `log_console=hvc1` writes the installer's log to a virtio console, which QEMU writes to `install.log` of
 the session, as the installer runs on the screen: xcraft vm boot-iso fails unless it says the installation succeeded. Dom0
 drives the console itself, while the serial console goes through Xen, a byte at a time, which slowed the installation
 down by ~5 s. `--answer`, repeatable, changes it first: `NAME=VALUE` sets the text of the element `NAME` of the

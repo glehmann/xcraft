@@ -418,6 +418,20 @@ def should_read_the_root_password_of_the_answer_file(tmp_path: Path) -> None:
         assert vm.root_password(tmp_path) == password, text
 
 
+def should_stop_serving_the_answer_file_to_the_installed_system(tmp_path: Path) -> None:
+    vm.withdraw_answer(tmp_path)  # not installed unattended: nothing to withdraw
+    assert not (tmp_path / "unattended.http").exists()
+    response = vm.answer_response(tmp_path, "<installation><root-password>secret</root-password></installation>")
+    vm.withdraw_answer(tmp_path)
+    assert response.read_bytes() == b"HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n"
+    # still known to xcraft vm ssh, for ssh-copy-id
+    assert vm.root_password(tmp_path) == "secret"
+    # in a session of an older xcraft, only in the response
+    vm.answer_response(tmp_path, "<installation><root-password>secret</root-password></installation>")
+    (tmp_path / "unattended.xml").unlink()
+    assert vm.root_password(tmp_path) == "secret"
+
+
 # GRUB's editor, as it shows the default entry of host-installer's grub.cfg
 EDITOR = """
                                                        GRUB version 2.12

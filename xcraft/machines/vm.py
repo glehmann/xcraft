@@ -462,21 +462,36 @@ which answers with it."""
 
 
 def answer_response(directory: Path, text: str) -> Path:
-    """Write the HTTP response giving the answer file `text` in the session `directory`, and return it."""
+    """Write the HTTP response giving the answer file `text` in the session `directory`, and return it. The answer file
+    is kept there too, for its root password, see root_password().
+    """
     body = text.encode()
+    (directory / "unattended.xml").write_bytes(body)
     head = f"HTTP/1.0 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {len(body)}\r\n\r\n"
     (response := directory / "unattended.http").write_bytes(head.encode() + body)  # before QEMU starts
     return response
+
+
+def withdraw_answer(directory: Path) -> None:
+    """Make QEMU answer the requests of the answer file in the session `directory` with an error: the installed system
+    must not get it, with its root password. QEMU reads the response again at each request.
+    """
+    if (response := directory / "unattended.http").is_file():
+        write_atomically(response, "HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n")
 
 
 def root_password(directory: Path) -> str | None:
     """Return the root password of the unattended installation of `directory`, when its answer file gives it in
     clear.
     """
-    if not (response := directory / "unattended.http").is_file():
+    if (answer := directory / "unattended.xml").is_file():
+        text = answer.read_bytes()
+    elif (response := directory / "unattended.http").is_file():  # of a session of an older xcraft, still served
+        text = response.read_bytes().partition(b"\r\n\r\n")[2]
+    else:
         return None
     try:
-        root = ET.fromstring(response.read_bytes().partition(b"\r\n\r\n")[2])  # noqa: S314, written by answer_response()
+        root = ET.fromstring(text)  # noqa: S314, written by answer_response()
     except ET.ParseError:
         return None
     if (element := root.find("root-password")) is None or element.get("type", "plaintext") != "plaintext":
@@ -702,9 +717,10 @@ def stop(proc: subprocess.Popen[bytes], directory: Path) -> None:
 
 
 def boot_disk(directory: Path) -> None:
-    """Boot the installed disk in the VM of `directory`, paused once its installer asked to reboot: without the ISO,
-    rebooting and powering off like an installed host then, like after xcraft vm start.
+    """Boot the installed disk in the VM of `directory`, paused once its installer asked to reboot: without the ISO, nor
+    the answer file, rebooting and powering off like an installed host then, like after xcraft vm start.
     """
+    withdraw_answer(directory)
     with Monitor(directory) as monitor:
         monitor.execute("eject", {"id": _CD, "force": True})
         monitor.execute("set-action", {"reboot": "reset", "shutdown": "poweroff"})
