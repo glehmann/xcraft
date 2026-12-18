@@ -203,6 +203,9 @@ app.command("st", hidden=True)(status.status)
 app.command("boot", hidden=True)(boot.boot)
 app.command("keys", hidden=True)(build.keys)
 app.command("timings", hidden=True)(spent.timings)
+# short names, like xcraft st
+vm.app.command("st", hidden=True)(vm.status)
+vm.app.command("boot", hidden=True)(boot.boot_iso)
 
 
 def _stop_agents() -> None:

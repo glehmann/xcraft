@@ -180,6 +180,14 @@ def should_boot_the_iso_by_the_former_name_of_the_command_too(unprepared_root: P
     assert "--iso and --stage both give the ISO to boot" in " ".join(output.split())
 
 
+def should_take_the_short_names_of_the_vm_commands(unprepared_root: Path) -> None:
+    assert xcraft("vm", "st") == xcraft("vm", "status")
+    code, output = xcraft("vm", "boot", "--iso", "x.iso", "--stage", "s")
+    assert code == 2, output
+    assert "warning" not in output
+    assert "--iso and --stage both give the ISO to boot" in " ".join(output.split())
+
+
 def should_refuse_a_vm_directory_of_other_content(unprepared_root: Path, tmp_path: Path) -> None:
     (tmp_path / "mine").write_text("kept")
     code, output = xcraft("vm", "boot-iso", "--vm-dir", str(tmp_path))

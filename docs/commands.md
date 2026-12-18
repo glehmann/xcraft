@@ -80,9 +80,10 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 
 | Command | Description |
 |---|---|
-| `xcraft vm boot-iso [<pkg>...] [--iso f\|URL \| --stage s [--from storage]] [--netinstall] [--disk f] [--headless] [--start] [--dev NAME \| --final] [--nocheck] [--local]` | Build the ISO, on the builder of the architecture unless `--local`, and boot its installer in a local QEMU VM, creating a virtual disk if missing, then with `--start` its installed disk; with `--netinstall`, the netinstall ISO, made here, serving its repository to the VM over HTTP while it runs; `--iso` takes a URL too, and `--stage` boots the ISO published in a stage |
+| `xcraft vm boot-iso [<pkg>...] [--iso f\|URL \| --stage s [--from storage]] [--netinstall] [--disk f] [--headless] [--start] [--dev NAME \| --final] [--nocheck] [--local]`, or `vm boot` | Build the ISO, on the builder of the architecture unless `--local`, and boot its installer in a local QEMU VM, creating a virtual disk if missing, then with `--start` its installed disk; with `--netinstall`, the netinstall ISO, made here, serving its repository to the VM over HTTP while it runs; `--iso` takes a URL too, and `--stage` boots the ISO published in a stage |
 | `xcraft vm start [--foreground]` | Start the VM again from its installed disk, without the ISO, with the options of `xcraft vm boot-iso`, and return once it runs |
 | `xcraft vm <command>` | Inspect a VM, read its console, send input, save diagnostics, or stop it |
+| `xcraft vm status [--json]`, or `vm st` | Show whether the VM runs, what it boots, its machine and how to log in |
 | `xcraft vm wait [--reboot]` | Wait for the boot of the VM to finish, and show its state and failed units |
 | `xcraft vm stop [--force]` | Shut the guest down with the ACPI power button, stopping QEMU after `--timeout`, or at once with `--force` |
 | `xcraft vm destroy [--yes]` | Stop the VM and delete its session, with its disk, for a new installation |
