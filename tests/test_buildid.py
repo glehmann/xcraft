@@ -429,6 +429,19 @@ def should_number_a_preview_after_the_builds_of_master_it_merged_below_the_curre
 
 
 @pytest.mark.usefixtures("me")
+def should_refuse_to_number_a_preview_without_the_main_branch(root: Path) -> None:
+    commit_base(root)
+    assert xcraft("branch", "preview", "qcow2")[0] == 0
+    git(root, "checkout", "-q", "preview/qcow2")
+    git(root, "branch", "-qD", "master")  # like a clone of the preview only
+    code, output = xcraft("bump", "trivial", "-m", "Add the feature")
+    assert code != 0, output
+    assert "declares the preview qcow2, but master isn't fetched" in " ".join(output.split())
+    with pytest.raises(branches.BranchError, match="declares the preview qcow2, but master isn't fetched"):
+        update()
+
+
+@pytest.mark.usefixtures("me")
 def should_refuse_numbers_given_again_before_they_reach_their_branch(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

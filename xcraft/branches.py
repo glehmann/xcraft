@@ -264,12 +264,18 @@ def fork_point(project: Project) -> Fork | None:
     is the most recent fork point, which descends from the others, or else raise a BranchError; with a merge in
     progress, or a working copy of jj merging, where the merge forks from them, see heads(). The tip of a maintenance
     branch without commits of its own yet is one of its commits, but while the main branch is there too. The preview of
-    xcraft.toml, or else a named branch, see named(), gives the fork point instead.
+    xcraft.toml, or else a named branch, see named(), gives the fork point instead. Without the main branch, or the
+    history it shares with the checkout, it raises a BranchError in a git repository declaring a preview, whose builds
+    would get the numbers of the main branch.
     """
-    if not (main := _main(project)):
-        return None
     checkout = heads(project)
-    if not (fork := git(project, "merge-base", main, *checkout)):
+    if not (main := _main(project)) or not (fork := git(project, "merge-base", main, *checkout)):
+        if (preview := project.config.preview) and git(project, "rev-parse", "-q", "--verify", "HEAD"):
+            msg = (
+                f"xcraft.toml declares the preview {preview}, but {project.config.main_branch} isn't fetched, or "
+                "without the history it shares with the checkout, so its builds can't be numbered after its: fetch it"
+            )
+            raise BranchError(msg)
         return None
     declared = declared_preview(project)
     lines = _declared_line(project, declared) if declared else {}
