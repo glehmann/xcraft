@@ -464,6 +464,27 @@ def should_refuse_a_preview_build_numbered_below_master_at_the_tip_of_the_previe
 
 
 @pytest.mark.usefixtures("me")
+def should_number_a_preview_after_the_build_of_master_reverting_a_change(root: Path) -> None:
+    commit_base(root)
+    assert xcraft("branch", "preview", "qcow2")[0] == 0
+    edit(root, "temporary", name="with-deps")
+    assert update() == {"trivial": 1, "with-deps": 2}
+    git(root, "commit", "-qam", "change")
+    git(root, "revert", "--no-edit", "HEAD")
+    # the key of the first build again, under a number of its own, which hosts may have installed
+    assert update() == {"trivial": 1, "with-deps": 3}
+    git(root, "commit", "-qam", "numbered")
+    git(root, "checkout", "-q", "preview/qcow2")
+    # numbered before it is committed, like in a working copy of jj
+    git(root, "merge", "-q", "--no-commit", "master")
+    assert update() == {"trivial": 1, "with-deps": 3}
+    git(root, "commit", "-qm", "merge master")
+    locked()
+    xcraft("bump", "trivial", "-m", "Add the feature")
+    assert update() == {"trivial": "0.0.qcow2.1", "with-deps": "3.0.qcow2.1"}
+
+
+@pytest.mark.usefixtures("me")
 def should_refuse_to_number_a_preview_without_the_main_branch(root: Path) -> None:
     commit_base(root)
     assert xcraft("branch", "preview", "qcow2")[0] == 0

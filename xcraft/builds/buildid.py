@@ -397,8 +397,9 @@ def compute(
 
     A package keeps the build ID of the fork while it has its key, or reuses its build. It keeps one of a maintenance
     branch merged, a parent of the fork or an official commit merged, with the same key, when no other gave it to
-    another build. Otherwise, a package `reuse` takes reuses the build of the fork, and the others get the next number,
-    see _next(), after the highest of the fork and of the official commits merged.
+    another build. Of several with its key, it keeps the official one, then the latest. Otherwise, a package `reuse`
+    takes reuses the build of the fork, and the others get the next number, see _next(), after the highest of the fork
+    and of the official commits merged.
 
     The numbers the main branch gave since the fork do not count: giving one again conflicts on merge, in the lines of
     the package. A build ID of the fork giving the number of a parent to another build, which --locked refuses, see
@@ -431,8 +432,11 @@ def compute(
                 and (not known or i.order > known.order)
                 and not any(_given_again(i, p.get(name)) for p in (fork.parents if fork else ()))
             ]
-            # on a preview, the official build of the same key first, like once master has the changes of the preview
-            candidates = sorted([*filter(None, [known]), *reused, *merged], key=lambda i: i.preview is not None)
+            # on a preview, the official build of the same key first, like once master has the changes of the preview;
+            # the latest first, like the build of master reverting a change, which hosts may have, after the fork's
+            candidates = sorted(
+                [*filter(None, [known]), *reused, *merged], key=lambda i: (i.preview is not None, [-n for n in i.order])
+            )
             if found := next((i for i in candidates if i.matches(key)), None):
                 # with its epoch-version-release, if given before it was recorded: that of its spec, of the same key
                 ids[name] = found if found.evr else found.model_copy(update={"evr": _evr(project, name)})
