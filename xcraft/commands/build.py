@@ -20,13 +20,40 @@ from xcraft.machines import builders
 from xcraft.project import Project
 
 
-def _update_ids(packages: list[str] | None, *, dry_run: bool, locked: bool, arch: str | None, dev: str | None) -> None:
+def _update_ids(
+    packages: list[str] | None,
+    *,
+    dry_run: bool,
+    locked: bool,
+    arch: str | None,
+    dev: str | None,
+    against: str | None,
+    ids: bool,
+) -> None:
     """Update the build IDs of all the packages, for xcraft build --ids, or check them with `locked`, then warn about
     the dependencies the lock of the builds cannot check, with the builds of `dev` too, see scheduler.warn_unchecked().
+    With `against`, only check them going to the official branch at that commit, see buildid.check_against().
     """
     if packages or dry_run:
         msg = "--ids updates build IDs for all packages. Remove the package arguments and --dry-run."
         raise typer.BadParameter(msg)
+    if against is not None and not against.strip():
+        msg = "--check-against needs the commit of the branch, like origin/master."
+        raise typer.BadParameter(msg)
+    if not ids:
+        msg = "--check-against only checks the build IDs. Add --ids."
+        raise typer.BadParameter(msg)
+    if against is not None:
+        project = prepared_project(locked=True, arch=arch)
+        with project.exclusive():
+            if buildid.check_against(project, against):
+                console.print(
+                    f"the build IDs can rewrite the branch at {against}: they keep or upgrade its builds and history. "
+                    "Only the maintainers rewrite an official branch, and only work never published"
+                )
+            else:
+                console.print(f"the build IDs are up to date after {against}")
+        return
     project = prepared_project(locked=locked, arch=arch)
     with project.exclusive():
         if not scheduler.update_build_ids(project):
@@ -120,6 +147,16 @@ def build(
             "only check them.",
         ),
     ] = False,
+    check_against: Annotated[
+        str | None,
+        typer.Option(
+            "--check-against",
+            metavar="REV",
+            help="With --ids, only check the build IDs going to the official branch at REV, like origin/master: as "
+            "--locked does after a push from it, or for an exceptional rewrite, which doesn't descend from it, that "
+            "they keep or upgrade all its build numbers.",
+        ),
+    ] = None,
     fetch: Annotated[
         scheduler.Fetch,
         typer.Option(
@@ -182,8 +219,8 @@ def build(
     """
     ident = cli.dev_ident(ctx, dev, final=final, nocheck=nocheck)
     lint = _lint(lint_fail=lint_fail, no_lint=no_lint, final=final)
-    if ids:
-        _update_ids(packages, dry_run=dry_run, locked=locked, arch=arch, dev=ident)
+    if ids or check_against is not None:
+        _update_ids(packages, dry_run=dry_run, locked=locked, arch=arch, dev=ident, against=check_against, ids=ids)
         return
     if not local and (host := builders.builders().get((project := unprepared_project(packages, arch=arch)).arch)):
         options: dict[str, bool | str] = {"--no-deps": no_deps, "--dependents": with_dependents, "--dry-run": dry_run}

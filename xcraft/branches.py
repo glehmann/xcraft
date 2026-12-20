@@ -378,6 +378,36 @@ def _new_line(project: Project, fork: Fork, branch: str) -> str:
     return started
 
 
+def displaced(project: Project, fork: Fork) -> str | None:
+    """Return the tip of the official branch of the line that a push replaces without descending from it, an
+    exceptional rewrite, see buildid.check_rewrite(): the branch before the push, $XCRAFT_PREVIOUS, or in a pre-push
+    hook, the remote branch as last fetched. None for any other change: a pull request must descend from its target,
+    and a topic branch is rewritten freely. Raise a BranchError when the branch before the push isn't fetched.
+    """
+    pr, pushed, remote = _targets()
+    before = os.environ.get("XCRAFT_PREVIOUS", "")
+    if pr or ((target := pushed or remote) and target != fork.branch):
+        return None
+    if before.strip("0"):
+        old = fetched(project, before, "the branch before the push")
+    elif remote and not before:
+        old = git(project, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{remote}^{{commit}}")
+    else:
+        return None
+    return old if old and not _ancestor(project, old, "HEAD") else None
+
+
+def fetched(project: Project, rev: str, what: str) -> str:
+    """Return the commit of `rev`, `what`. Raise a BranchError when the checkout doesn't have it."""
+    if not (found := git(project, "rev-parse", "-q", "--verify", f"{rev}^{{commit}}")):
+        msg = (
+            f"{rev[:40]}, {what}, isn't fetched, so the builds can't be numbered from it: fetch the history of the "
+            "branch"
+        )
+        raise BranchError(msg)
+    return found
+
+
 def numbered_from(project: Project, fork: Fork) -> str:
     """Return the accepted commit whose xcraft.builds the builds of the checkout are numbered from, see
     docs/build-numbering-design.md: for a pull request going to the branch of its line, its tip, which the checkout
@@ -398,7 +428,7 @@ def numbered_from(project: Project, fork: Fork) -> str:
             raise BranchError(msg)
         return _descended(project, found, pr)
     if before.strip("0"):
-        return _before_push(project, before)
+        return before_push(project, before)
     if before:
         return _new_line(project, fork, pushed or fork.branch)
     if remote:
@@ -407,16 +437,11 @@ def numbered_from(project: Project, fork: Fork) -> str:
     return fork.commit
 
 
-def _before_push(project: Project, before: str) -> str:
+def before_push(project: Project, before: str) -> str:
     """Return the commit of the branch before a push, `before`, from $XCRAFT_PREVIOUS. Raise a BranchError when it
     isn't fetched, or the checkout doesn't descend from it: a push moves an official branch forward.
     """
-    if not (found := git(project, "rev-parse", "-q", "--verify", f"{before}^{{commit}}")):
-        msg = (
-            f"{before[:12]}, the branch before the push, isn't fetched, so the builds pushed can't be numbered from "
-            "it: fetch the history of the branch"
-        )
-        raise BranchError(msg)
+    found = fetched(project, before, "the branch before the push")
     if not _ancestor(project, found, "HEAD"):
         msg = f"the checkout doesn't descend from {before[:12]}, the branch before the push: a push moves it forward"
         raise BranchError(msg)

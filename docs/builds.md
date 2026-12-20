@@ -121,6 +121,31 @@ conflict resolved by keeping one side, a rebase keeping a stale `xcraft.builds`,
 from: the target of a pull request, or for a push, the branch before it, with the history since. A push of several
 commits is one update: the numbers of the commits in between, never built, are given again.
 
+Rewriting an official branch is an exception: prefer a revert. Only the maintainers rewrite one, and only work that was
+never published, on the main branch or a maintenance one. Branch protection and the maintainers enforce that, not
+xcraft, which neither scans the history nor reads the network. A topic branch is rewritten freely.
+
+Before a force push, `xcraft build --ids --check-against origin/<branch>` checks the build IDs of the checkout against
+the tip they replace, without changing them. CI does the same for a push that doesn't descend from
+`$XCRAFT_PREVIOUS`, and so does the `pre-push` hook against the branch as last fetched. When the checkout descends from
+the commit given, the check is that of `--locked` after a push from it. Once pushed, the rewrite is the commit the next
+builds are numbered from, as any tip.
+
+A rewrite isn't numbered again. Its build IDs keep or upgrade every number of the tip replaced, as its build IDs and its
+history have them, of its removed packages too. The numbers compare by RPM ordering, and the epoch-version-releases rpm
+compares as equal share them. The history of the rewrite is that of the tip replaced and of its build IDs.
+
+A number of the tip is only kept by the same build, with its key. It keeps the reuse the tip had, or reuses the build
+for the current key of a package unchanged since the tip, like after a change of its dependencies: a package changed
+itself gets a new build, as with `xcraft reuse`. A new number may skip some. It has the key of the sources and of the
+build IDs it depends on, and reuses nothing. It is one of the line: `+b<n>` on the main branch, `+b<n>.<m>` on a
+maintenance one, after its `+b<n>`. The epoch-version-releases are those of the specs.
+
+The check fails when the tip replaced isn't fetched, or has no `xcraft.builds`, which can't tell the numbers it gave.
+It fails too when that tip declares another line or another main branch, or shares no history with the checkout. It
+refuses to rewrite a preview, whose builds are above others', and an embargo branch, whose builds were tested in
+private.
+
 ## Merging the specs
 
 A branch bumping a package that its official line, like master, bumped too conflicts with it on the `Release:` of the
