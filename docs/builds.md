@@ -598,7 +598,7 @@ lint, to build faster while iterating: it takes nearly a minute on a large packa
 building: the development builds, or the final ones with `--final`.
 
 It runs in the lint image, the build environment image with rpmlint, of the versions pinned in the lock, see
-[lock-design.md](lock-design.md), and the static binary of rpmls, pinned by xcraft, see below, natively, for all the architectures: what it finds in the binary packages does not
+[lock-design.md](lock-design.md), and the static binary of specls, pinned by xcraft, see below, natively, for all the architectures: what it finds in the binary packages does not
 depend on theirs. The specs are parsed for the host's.
 
 xcraft adds its own checks to rpmlint's, in `xcraft/rpmlint/`, installed in the lint image:
@@ -630,7 +630,7 @@ Its configuration is in `lint/`, out of the package directories, which stay as i
 
 ### In the editors
 
-`xcraft lsp` runs [rpmls](https://github.com/glehmann/rpmls), the language server of the specs, in the lint image, on
+`xcraft lsp` runs [specls](https://github.com/glehmann/specls), the language server of the specs, in the lint image, on
 stdin and stdout, for the editors speaking LSP, from the directory of the project:
 
 - the findings of rpmlint as the spec is typed, with the same rules, explained on hover, and a fix filtering them in
@@ -647,7 +647,7 @@ stdin and stdout, for the editors speaking LSP, from the directory of the projec
   upstream packages and the capabilities specs require, like `pkgconfig(glib-2.0)`, and their version and summary on
   hover: those of the locked versions, and the latest of the others, which the lock gets once a spec requires them.
   xcraft lists them in `.xcraft/lsp/packages/` when the language server starts, again only when the lock changed;
-  rpmls offers them once listed.
+  specls offers them once listed.
 - the code actions of xcraft's commands on the specs, as they are in the editor:
   - "Bump the release of <package>", see `xcraft bump`, for you to fill in its changelog entry, with its warning when
     the branch bumped it already;
@@ -664,7 +664,7 @@ stdin and stdout, for the editors speaking LSP, from the directory of the projec
   one opened or changed, and `xcraft.bump` takes the new version, like `:lsp-workspace-command xcraft.bump "2.3.1"`
   in Helix.
 
-When rpmls can't start, like when the lint image can't be made, the language server shows the error, which is the
+When specls can't start, like when the lint image can't be made, the language server shows the error, which is the
 diagnostic of the specs opened too, and still offers the code actions of xcraft's commands.
 
 With Helix, in `.helix/languages.toml`:

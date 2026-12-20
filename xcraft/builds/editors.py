@@ -1,4 +1,4 @@
-"""The language server of the specs for the editors: rpmls, with the code actions of xcraft's commands on the specs."""
+"""The language server of the specs for the editors: specls, with the code actions of xcraft's commands on the specs."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from rpm_version import evr_compare
 
 from xcraft import process
 from xcraft.buildenv import resolution
-from xcraft.builds.lint import packages_file, rpmls_command
+from xcraft.builds.lint import packages_file, specls_command
 from xcraft.packaging import release
 from xcraft.packaging.specs import main_spec
 
@@ -152,7 +152,7 @@ def _path(uri: str) -> Path:
 
 
 class _Proxy:
-    """Pass the messages between the editor and rpmls, adding the code actions of xcraft's commands, which it runs."""
+    """Pass the messages between the editor and specls, adding the code actions of xcraft's commands, which it runs."""
 
     def __init__(self, project: Project, editor: IO[bytes], server: IO[bytes]) -> None:
         self.project, self.editor, self.server = project, editor, server
@@ -162,7 +162,7 @@ class _Proxy:
         """The spec the editor opened, changed or asked actions for last, which the commands naming none change."""
         self.initialize: JsonValue = None
         self.actions: dict[JsonValue, list[JsonValue]] = {}
-        """Ours, by request for code actions, added to the response of rpmls."""
+        """Ours, by request for code actions, added to the response of specls."""
         self.waiting: dict[str, queue.Queue[_Message]] = {}
         self.ids = itertools.count(1)
 
@@ -267,7 +267,7 @@ class _Proxy:
             self.opened.pop(document.uri, None)
 
     def from_editor(self, message: _Message) -> None:
-        """Track the specs the editor has open, run xcraft's commands, and pass the rest to rpmls."""
+        """Track the specs the editor has open, run xcraft's commands, and pass the rest to specls."""
         method, id_ = message.get("method"), message.get("id")
         if method is None:
             if isinstance(id_, str) and id_ in self.waiting:
@@ -280,7 +280,7 @@ class _Proxy:
         if document := params.textDocument:
             self.track(method, document, params.contentChanges)
         if document and method == "textDocument/codeAction":
-            with contextlib.suppress(RuntimeError, ValueError, OSError):  # like git failing: only those of rpmls then
+            with contextlib.suppress(RuntimeError, ValueError, OSError):  # like git failing: only those of specls then
                 self.actions[id_] = self.code_actions(document.uri, params.context.only)
         elif method == "workspace/executeCommand" and params.command in (BUMP, RESOLVE):
             args = (id_, params.command, params.arguments, dict(self.opened))
@@ -291,7 +291,7 @@ class _Proxy:
         self.to_server(message)
 
     def from_server(self, message: _Message) -> None:
-        """Add xcraft's commands to the capabilities of rpmls, and their actions to its code actions."""
+        """Add xcraft's commands to the capabilities of specls, and their actions to its code actions."""
         id_, result = message.get("id"), message.get("result")
         if "method" not in message and id_ == self.initialize and isinstance(result, dict):
             capabilities = result.get("capabilities")
@@ -303,16 +303,16 @@ class _Proxy:
         self.to_editor(message)
 
     def relay(self, server: IO[bytes]) -> None:
-        """Pass the messages of rpmls on `server` to the editor, see from_server()."""
+        """Pass the messages of specls on `server` to the editor, see from_server()."""
         while (message := _read(server)) is not None:
             self.from_server(message)
 
 
 def _unavailable(error: str, requests: IO[bytes], answers: IO[bytes]) -> None:
-    """Answer the messages on `requests` in place of rpmls, which `error` kept from starting, on `answers`: with the
+    """Answer the messages on `requests` in place of specls, which `error` kept from starting, on `answers`: with the
     error as a message and as the diagnostic of the specs opened, for the code actions of xcraft's commands to work.
     """
-    lock, text = threading.Lock(), f"rpmls isn't running: {error}"
+    lock, text = threading.Lock(), f"specls isn't running: {error}"
     while (message := _read(requests)) is not None:
         method, id_ = message.get("method"), message.get("id")
         document = _Params.model_validate(message.get("params") or {}).textDocument
@@ -337,7 +337,7 @@ def _unavailable(error: str, requests: IO[bytes], answers: IO[bytes]) -> None:
 
 
 def _write_packages(project: Project) -> None:
-    """Write the upstream packages rpmls completes the dependencies with, or show why not in the log of the editor."""
+    """Write the upstream packages specls completes the dependencies with, or show why not in the log of the editor."""
     try:
         resolution.write_packages(project.on_host(), packages_file(project))
     except (RuntimeError, ValueError, OSError) as e:
@@ -347,25 +347,25 @@ def _write_packages(project: Project) -> None:
 def serve(project: Project) -> int:
     """Run the language server of the specs on stdin and stdout, and return its exit status.
 
-    It is rpmls, see rpmls_command(), with xcraft bump and xcraft resolve as commands, and their code actions on the
+    It is specls, see specls_command(), with xcraft bump and xcraft resolve as commands, and their code actions on the
     spec as the editor has it:
 
     - "Resolve the conflicts" when it has conflict markers, see xcraft resolve;
     - "Update <package> to <version>" when its Version is not the one of its latest changelog entry, but newer;
     - "Bump the release" otherwise, with the warning of xcraft bump when the branch bumped it already.
 
-    When rpmls can't start, like when the lint image can't be made, the error is shown, and is the diagnostic of the
+    When specls can't start, like when the lint image can't be made, the error is shown, and is the diagnostic of the
     specs, but the code actions are still offered.
 
-    The upstream packages, which rpmls completes the dependencies with, are listed meanwhile, when the lock changed, for
-    rpmls to read them once listed.
+    The upstream packages, which specls completes the dependencies with, are listed meanwhile, when the lock changed,
+    for specls to read them once listed.
     """
     # the protocol's, while what xcraft and the commands it runs print goes to stderr
     editor = os.fdopen(os.dup(sys.stdout.fileno()), "wb")
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     try:
         server: subprocess.Popen[bytes] | None = subprocess.Popen(
-            rpmls_command(project), stdin=subprocess.PIPE, stdout=subprocess.PIPE
+            specls_command(project), stdin=subprocess.PIPE, stdout=subprocess.PIPE
         )
     except (RuntimeError, ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)  # noqa: T201, for the log of the editor

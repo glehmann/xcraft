@@ -165,22 +165,22 @@ def findings(
 
 
 SPEC_DOC = Path("/usr/share/doc/rpm/spec.md")
-"""rpm's manual of the specs, for rpmls's hovers: on the host, as the images are installed without documentation."""
+"""rpm's manual of the specs, for specls's hovers: on the host, as the images are installed without documentation."""
 
 
 def packages_file(project: Project) -> Path:
-    """Return the file of the upstream packages of the architecture of the host, with which rpmls completes the
+    """Return the file of the upstream packages of the architecture of the host, with which specls completes the
     dependencies, see resolution.write_packages().
     """
     return project.state / "lsp/packages" / project.on_host().arch
 
 
-def rpmls_command(project: Project) -> list[str]:
-    """Return the command running rpmls, the language server of the specs, on stdin and stdout, in the lint image.
+def specls_command(project: Project) -> list[str]:
+    """Return the command running specls, the language server of the specs, on stdin and stdout, in the lint image.
 
     The project is mounted read-only at its path, for the paths of the editor to be those of the container, but lint/,
-    where rpmls adds the filters of suppressed findings, and the copies of the macro files of the image, in
-    .xcraft/lsp/macros/, for the editor to open their definitions. rpmls reads the upstream packages in
+    where specls adds the filters of suppressed findings, and the copies of the macro files of the image, in
+    .xcraft/lsp/macros/, for the editor to open their definitions. specls reads the upstream packages in
     .xcraft/lsp/packages/, see packages_file(), again when they change. The changelog entries are those of git's user.
     """
     native = project.on_host()
@@ -199,7 +199,7 @@ def rpmls_command(project: Project) -> list[str]:
         process.run(["git", "config", k], check=False, capture=True).stdout.strip() for k in ("user.name", "user.email")
     )
     packager = f"%packager {name} <{email}>\n" if name and email else ""
-    script = f"printf %s {shlex.quote(packager)} > ~/.rpmmacros && exec {shlex.join(['rpmls', *args])}"
+    script = f"printf %s {shlex.quote(packager)} > ~/.rpmmacros && exec {shlex.join(['specls', *args])}"
     return [
         "podman", "run", "--rm", "--interactive", "--platform", native.platform, "--userns=keep-id:uid=1000,gid=1000",
         "--security-opt", "label=disable", "--network", "none", *(a for v in volumes for a in ("--volume", v)),

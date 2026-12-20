@@ -461,7 +461,7 @@ def should_tell_the_editors_why_the_specs_cannot_be_linted(root: Path) -> None:
     spec = root / "base/trivial/trivial.spec"
     editor = _Editor(root, spec)
     [diagnostic] = editor.diagnostics()
-    assert diagnostic.message.startswith("rpmls isn't running: xcraft.lock isn't valid TOML, so it can't be read"), (
+    assert diagnostic.message.startswith("specls isn't running: xcraft.lock isn't valid TOML, so it can't be read"), (
         diagnostic
     )
     # xcraft's actions still offered

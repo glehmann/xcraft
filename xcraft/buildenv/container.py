@@ -76,19 +76,19 @@ class Tool(NamedTuple):
 
 SIDE_TOOLS = {
     "lint": {
-        "rpmls": {
+        "specls": {
             "x86_64": Tool(
-                "https://github.com/glehmann/rpmls/releases/download/0.4.0/rpmls-0.4.0-x86_64-unknown-linux-musl.tar.gz",
-                "c719ec437833301685368cb9fa9d6e00cdf39ebe6fe0627b4245eaf518558c38",
+                "https://github.com/glehmann/specls/releases/download/0.5.0/specls-0.5.0-x86_64-unknown-linux-musl.tar.gz",
+                "0868192abf5abbbd589adfcedad3441d0b16d28fea08e4bd1e5fa761ae6fc36a",
             ),
             "aarch64": Tool(
-                "https://github.com/glehmann/rpmls/releases/download/0.4.0/rpmls-0.4.0-aarch64-unknown-linux-musl.tar.gz",
-                "f0481c9c605b4f1a6aaa0ff093599209ad9c5386b5bd455baf952b1c52c5ed91",
+                "https://github.com/glehmann/specls/releases/download/0.5.0/specls-0.5.0-aarch64-unknown-linux-musl.tar.gz",
+                "0372ef81c1ece87523ef3a6bd0792a3947896bad0bfff19d1a00493a33e85ea8",
             ),
         },
     }
 }
-"""The static binaries of the side images, by kind, name and architecture of the host, which runs them natively: rpmls,
+"""The static binaries of the side images, by kind, name and architecture of the host, which runs them natively: specls,
 the language server of the specs, in the lint image."""
 
 
