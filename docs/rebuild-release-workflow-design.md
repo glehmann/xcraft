@@ -3,6 +3,9 @@
 Status: implemented: per-package build IDs, in `xcraft.builds`, and development builds by default. The earlier
 spec-bump proposal is summed up at the end.
 
+For review: [Build numbers on official branches](build-numbering-design.md) revises how xcraft selects the previous
+builds, numbers proposals and checks them in CI on master, maintenance branches and previews.
+
 ## Goal
 
 Make release handling follow the rebuilds xcraft already computes, both for upstream lock updates and changes to our

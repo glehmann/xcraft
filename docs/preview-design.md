@@ -4,6 +4,10 @@ Status: implemented in xcraft; rehearsed with the splash of plymouth in a first 
 changelogs kept the release of master, then tried with a preview bumping as master does, which a sub-number now
 replaces; the changes of xcp-ng-dist are to update.
 
+For review: [Build numbers on official branches](build-numbering-design.md) revises the rules below for choosing
+the branch and sharing builds. In particular, reverting a feature can require one more preview build so hosts
+can upgrade without `distro-sync`.
+
 ## The problem
 
 A preview gives users a feature before its release, like the support of qcow2, which changed blktap, sm and xapi.
