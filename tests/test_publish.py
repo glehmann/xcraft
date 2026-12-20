@@ -635,6 +635,40 @@ def should_publish_to_the_stable_stage_only_the_promotions_of_commits(root: Path
     assert "republished" not in output
 
 
+def should_keep_the_numbers_of_the_stable_repositories_when_publishing_only_isos(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commit_base(root, fetched=True)
+    base = git(root, "rev-parse", "HEAD")
+    git(root, "commit", "-q", "--allow-empty", "-m", "side")
+    side = git(root, "rev-parse", "HEAD")
+    git(root, "checkout", "-q", "--detach", base)
+    project = Project.find()
+    uploader = upload.Uploader(project, project.config.remote["main"], None, build=False)
+    commits, checked = {"repos": side, "isos": base}, []
+
+    def read(latest: str) -> tuple[released.SnapshotInputs, dict[str, str]]:
+        return released.SnapshotInputs(keys={}, files={}, commit=commits[latest.split("/", maxsplit=1)[0]]), {}
+
+    monkeypatch.setattr(uploader, "_read_latest", read)
+    monkeypatch.setattr(remote, "listing", lambda *_: {"file": 1})
+    monkeypatch.setattr(buildid, "check_published_numbers", lambda _, commit: checked.append(commit))
+    # the ancestry is that of the ISOs published, the numbers those of the repositories, even divergent
+    uploader.check_history(["isos"], [], stable=True)
+    uploader.check_history(["repos", "isos"], [side], stable=True)
+    assert checked == [side, side]
+    with pytest.raises(BuildError, match="which the checkout doesn't descend from"):
+        uploader.check_history(["repos"], [], stable=True)
+    for commit, error in ((f"{base}-dirty", f"records {base}-dirty, so"), (None, "records no commit, so")):
+        monkeypatch.setitem(commits, "repos", commit)
+        uploader.check_history(["repos"], [])
+        with pytest.raises(BuildError, match=error):
+            uploader.check_history(["isos"], [], stable=True)
+    assert checked == [side, side]
+    monkeypatch.setattr(remote, "listing", lambda *_: {})
+    uploader.check_history(["isos"], [], stable=True)  # the first publication of the repositories
+
+
 def should_keep_the_stable_stage_from_downgrades_and_complete_its_interrupted_publications(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

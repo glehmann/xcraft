@@ -317,11 +317,10 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
         dest = (Path(output) if output else project.used("publish")).absolute()
         build = only != "isos" and project.config.publish.build
         uploader = Uploader(project, storage, signer, build, dev=dev is not None) if storage else None
-        if uploader and dev is None and to != "dev":  # but in the storage of the developers
+        if uploader and dev is None:  # the latest snapshot republished too
             kinds = [*(["repos"] if only != "isos" else []), *(["isos"] if with_isos else [])]
-            uploader.check_history(kinds, diverge_from or [])
-        if uploader and stable:  # even a divergent promotion, or the latest snapshot republished
-            uploader.check_stable()
+            # any history in the storage of the developers
+            uploader.check_history(kinds if to != "dev" else [], diverge_from or [], stable=stable)
         # the latest snapshot republished, but in dev mode: each run makes its development builds
         if uploader and output is None and dev is None and _republished(uploader, platforms, only, with_isos, summary):
             uploader.expire()

@@ -13,7 +13,8 @@ from xcraft.project import INTERNAL
 from xcraft.storage import remote, trees
 
 if TYPE_CHECKING:
-    from xcraft.project import Project, StorageName
+    from xcraft.project import Project, Remote, StorageName
+    from xcraft.signing import Signer
 
 INPUTS = "inputs.json"
 """What the latest snapshot of a stage was made from, a SnapshotInputs, in its inputs_tree()."""
@@ -67,6 +68,16 @@ class UnrecordedReleaseError(ReleaseError):
     """Raised for a release published before the commits of snapshots were recorded, whose commit is known otherwise."""
 
 
+def read_inputs(
+    project: Project, storage: Remote, latest: str, *, trusted: Signer | None = None
+) -> SnapshotInputs | None:
+    """Return the inputs of the snapshot `latest`, or None unless signed by a key of the storage, or `trusted`."""
+    with project.tmp_dir("snapshot-inputs") as work:
+        if not trees.download_tree(storage, inputs_tree(latest), work / "inputs", trusted=trusted):
+            return None
+        return SnapshotInputs.model_validate_json((work / "inputs" / INPUTS).read_bytes())
+
+
 def released_commit(project: Project, source: StorageName, release: str, stage: str) -> str:
     """Return the full commit ID the latest snapshot of `stage` of `release` in the remote storage `source` was
     published from, as its inputs, signed by a key of the storage, record it, for the files of its signed manifest.
@@ -79,15 +90,14 @@ def released_commit(project: Project, source: StorageName, release: str, stage: 
     except remote.RemoteError as e:
         raise ReleaseError(str(e)) from None
     latest = f"repos/{release}/{stage}/latest"
-    with project.tmp_dir("release-inputs") as work:
-        if not trees.download_tree(storage, inputs_tree(latest), work / "inputs"):
-            msg = f"no published snapshot in {latest} has inputs signed by a key of remote.{source}"
-            raise ReleaseError(msg)
-        try:
-            inputs = SnapshotInputs.model_validate_json((work / "inputs" / INPUTS).read_bytes())
-        except (OSError, ValidationError):
-            msg = f"the signed inputs of {latest} are missing or malformed: publish the stage again to write them"
-            raise ReleaseError(msg) from None
+    try:
+        inputs = read_inputs(project, storage, latest)
+    except (FileNotFoundError, ValidationError):
+        msg = f"the signed inputs of {latest} are missing or malformed: publish the stage again to write them"
+        raise ReleaseError(msg) from None
+    if not inputs:
+        msg = f"no published snapshot in {latest} has inputs signed by a key of remote.{source}"
+        raise ReleaseError(msg)
     # written after the manifest: those of the previous snapshot, the publication interrupted between them
     if not (manifest := trees.read_manifest(storage, latest)) or published(inputs, manifest)[1]:
         pending = f", from {inputs.pending[:12]}," if inputs.pending else ""
