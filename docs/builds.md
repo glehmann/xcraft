@@ -75,7 +75,8 @@ line keeps its own build IDs, whose keys `--locked` still checks: only a pull re
 checks the change from the commit before. A build with no commit before, like a scheduled one, keeps the build IDs
 of the tip. A new branch pushed, which CI tells by `$XCRAFT_PREVIOUS` of zeros, is numbered from the commit its line starts
 from: the parent of the first commit declaring the line, which `xcraft branch` makes, or which lifts an embargo. A
-new preview starts from the tip of master. A pull request or a push fails when the checkout doesn't descend from that
+new maintenance or embargo branch of a project with `[publish.stable]` is numbered from the release. A new preview
+starts from the tip of master. A pull request or a push fails when the checkout doesn't descend from that
 commit, when CI didn't fetch it, or when its `xcraft.builds` can't be read. `$XCRAFT_PREVIOUS` only counts for a push
 to a branch of the line, and a push to a topic branch needs no main branch fetched.
 
@@ -344,10 +345,11 @@ read again by the check of the pull request and by that of the push: a newer rel
 merge doesn't have, changes the build IDs, and fails the push.
 
 A push to a maintenance or embargo branch, whose builds are final ones, reads the release too. A new branch must start
-from its commit, as `xcraft branch` does, and an existing one must have merged it, before the final tests of its
-builds. A rewrite of an existing branch must have merged it too. It keeps the builds the numbering would keep, against
-the tip replaced and the release it newly merges: a build of the tip that the release supersedes, or has the number of
-for another build, gets a higher number. The lift of an embargo is exempt: it keeps the builds tested in private.
+from its commit, as `xcraft branch` does, even under the name of the deleted branch the release was made from: merging
+the release isn't enough. An existing one must have merged it, before the final tests of its builds. A rewrite of an
+existing branch must have merged it too. It keeps the builds the numbering would keep, against the tip replaced and the
+release it newly merges: a build of the tip that the release supersedes, or has the number of for another build, gets a
+higher number. The lift of an embargo is exempt: it keeps the builds tested in private.
 
 The ordinary pull requests and commits, the previews, and the projects without `[publish.stable]` never read the
 release, offline. The commits merging another line read it, those of a pull request too. `--check-against`, which only

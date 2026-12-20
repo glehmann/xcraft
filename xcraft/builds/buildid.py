@@ -156,11 +156,14 @@ def history(snapshots: tuple[Builds, ...], ids: dict[str, BuildId]) -> dict[str,
 def base(project: Project, previous: str | None = None) -> Base | None:
     """Return what the build IDs are numbered against, or None out of a git repository, without the main branch, or
     for a promotion, whose build IDs are those recorded, see Project.promoted: from `previous`, a commit the checkout
-    descends from, if given, or else see branches.numbered_from().
+    descends from, if given, or else see branches.numbered_from(), and the release for a new maintenance or embargo
+    branch pushed, see _check_released().
     """
     if project.promoted or not (fork := branches.fork_point(project)):
         return None
     numbered = previous or branches.numbered_from(project, fork)
+    if not previous and branches.pushed_to_line(project, fork):
+        numbered = _check_released(project, fork, numbered) or numbered
     commits = [numbered, *branches.incorporated(project, fork, numbered)]
     commits += filter(None, [_adopted(project, fork, numbered)])
     return Base(
@@ -269,15 +272,20 @@ def _check_released(project: Project, fork: branches.Fork, numbered: str) -> str
     """Check that a push to a maintenance or embargo branch, whose builds are final ones, has the release users have,
     see _release(), and return it: a new branch starts from its commit, as xcraft branch does, with the settings of the
     main branch, as last fetched, see _trusted_main(); an existing one, with the settings of `numbered`, the branch
-    before the push, merged it, before the final tests of its builds. The lift of an embargo keeps the builds tested in
-    private, see _check_lift(). Pull requests, and the projects without a stable stage, need no remote storage.
+    before the push, merged it, before the final tests of its builds. The release of an older branch of the same name
+    declares the line already: `numbered` is then before it, on the same first-parent chain. The lift of an embargo
+    keeps the builds tested in private, see _check_lift(). Pull requests, and the projects without a stable stage, need
+    no remote storage.
     """
     if not fork.maintenance or (new := branches.pushed_to_line(project, fork)) is None or _lifting(project):
         return None
     trusted = _trusted_main(project, fork.branch) if new else numbered
     if not (release := _release(project, trusted, f"this goes to {fork.branch}")):
         return None
-    if new and numbered != release:
+    head = branches.git(project, "rev-parse", "HEAD") or ""
+    if new and not (
+        branches.on_first_parent(project, numbered, release) and branches.on_first_parent(project, release, head)
+    ):
         msg = (
             f"{fork.branch} is a new branch starting from {numbered[:12]}, but the release, the latest snapshot of the "
             f"stable stage, is {release[:12]}: start it from the release, with xcraft branch"

@@ -350,6 +350,59 @@ def should_check_that_the_pushes_of_maintenance_branches_have_the_release(
     locked()
 
 
+def should_number_a_maintenance_branch_made_again_from_the_release_of_the_deleted_one(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, release = released_fix(root)
+    git(root, "checkout", "-q", "master")
+    git(root, "branch", "-qD", "maint/9.0")
+    git(root, "update-ref", "-d", "refs/remotes/origin/maint/9.0")
+    maintenance(root, "9.0")
+    # the release declares the line already
+    assert git(root, "rev-parse", "HEAD^") == release
+    assert git(root, "diff", "HEAD^", "HEAD") == ""
+    edit(root, "again")
+    edit(root, "again", name="with-deps")
+    assert update() == {"trivial": "1.2", "with-deps": "1.2"}
+    git(root, "commit", "-qam", "again")
+    made = git(root, "rev-parse", "HEAD")
+    push(monkeypatch, "maint/9.0", "0" * 40)
+    locked()
+    assert (base := buildid.base(Project.find()))
+    assert base.commits == (release,)
+    # the same in the pre-push hook, for a branch origin doesn't have
+    for name in ("GITHUB_REF_TYPE", "GITHUB_REF_NAME", "XCRAFT_PREVIOUS"):
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("PRE_COMMIT_REMOTE_BRANCH", "refs/heads/maint/9.0")
+    locked()
+    monkeypatch.delenv("PRE_COMMIT_REMOTE_BRANCH")
+    # a pull request going to it reads nothing
+    git(root, "update-ref", "refs/remotes/origin/maint/9.0", made)
+    publish(release, signed=False)
+    monkeypatch.setenv("GITHUB_BASE_REF", "maint/9.0")
+    locked()
+    monkeypatch.delenv("GITHUB_BASE_REF")
+    publish(release)
+    # refused from before the release, even merging it, and from a later commit, under another name
+    git(root, "update-ref", "-d", "refs/remotes/origin/maint/9.0")
+    git(root, "checkout", "-q", "master")
+    git(root, "branch", "-qD", "maint/9.0")
+    maintenance(root, "9.0", "--at", a)
+    edit(root, "stale", name="with-deps")
+    git(root, "commit", "-qam", "stale")
+    merge(root, release)
+    update()
+    git(root, "commit", "-qam", "merge the release")
+    push(monkeypatch, "maint/9.0", "0" * 40)
+    with pytest.raises(buildid.BuildIdError, match=f"maint/9.0 is a new branch starting from {a[:12]}, but the rel"):
+        locked()
+    push(monkeypatch, "", "")
+    maintenance(root, "later", "--at", made)
+    push(monkeypatch, "maint/later", "0" * 40)
+    with pytest.raises(buildid.BuildIdError, match=f"maint/later is a new branch starting from {made[:12]}, but the r"):
+        locked()
+
+
 def should_start_the_maintenance_branches_from_the_stable_stage(root: Path) -> None:
     _, release = released_fix(root)
     git(root, "checkout", "-q", "master")
