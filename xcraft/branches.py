@@ -18,6 +18,8 @@ from pydantic import TypeAdapter
 from xcraft import process
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from xcraft.project import Project
 
 
@@ -98,13 +100,17 @@ def commit(project: Project) -> str | None:
     return head and (f"{head}-dirty" if git(project, "status", "--porcelain") else head)
 
 
-def main_tip(project: Project, branch: str | None = None) -> str | None:
-    """Return the commit of the main branch, or `branch`, origin's as last fetched, or else the local one: never a
-    tag.
+def _resolve(project: Project, rev: str) -> str | None:
+    """Return the commit of `rev`, a revision of git, or None."""
+    return git(project, "rev-parse", "-q", "--verify", f"{rev}^{{commit}}")
+
+
+def tip(project: Project, branch: str | None = None) -> str | None:
+    """Return the commit of `branch`, the main one by default, origin's as last fetched, or else the local one, or None:
+    never a tag.
     """
     branch = branch or project.config.main_branch
-    refs = (f"refs/remotes/origin/{branch}", f"refs/heads/{branch}")
-    return next(filter(None, (git(project, "rev-parse", "-q", "--verify", f"{r}^{{commit}}") for r in refs)), None)
+    return _resolve(project, f"refs/remotes/origin/{branch}") or _resolve(project, f"refs/heads/{branch}")
 
 
 def _branches(project: Project, patterns: list[str]) -> dict[str, str]:
@@ -172,17 +178,19 @@ def config_at(project: Project, commit: str) -> dict[str, object]:
         return {}
 
 
+def main_branch_at(project: Project, commit: str) -> str:
+    """Return the main branch the xcraft.toml of `commit` names, see config_at()."""
+    return str(config_at(project, commit).get("main_branch", type(project.config).model_fields["main_branch"].default))
+
+
 def trusted_main(project: Project, branch: str) -> str:
     """Return the main branch of the project as xcraft.toml has it on `branch` before the checkout goes to it: at the
-    commit before the push, $XCRAFT_PREVIOUS, or else at the branch, the remote's as last fetched, or else the local
-    one. The checkout's tells nothing, which a proposal may change. The checkout's for a branch not fetched.
+    commit before the push, $XCRAFT_PREVIOUS, or else at the branch. The checkout's tells nothing, which a proposal may
+    change. The checkout's for a branch not fetched.
     """
-    before = os.environ.get("XCRAFT_PREVIOUS", "").strip("0") and os.environ["XCRAFT_PREVIOUS"]
-    for ref in filter(None, (before, f"refs/remotes/origin/{branch}", f"refs/heads/{branch}")):
-        if found := git(project, "rev-parse", "-q", "--verify", f"{ref}^{{commit}}"):
-            default = type(project.config).model_fields["main_branch"].default
-            return str(config_at(project, found).get("main_branch", default))
-    return project.config.main_branch
+    before = os.environ.get("XCRAFT_PREVIOUS", "")
+    found = (_resolve(project, before) if before.strip("0") else None) or tip(project, branch)
+    return main_branch_at(project, found) if found else project.config.main_branch
 
 
 def expected(project: Project, branch: str) -> dict[str, str] | None:
@@ -194,31 +202,23 @@ def expected(project: Project, branch: str) -> dict[str, str] | None:
     return {} if branch == trusted_main(project, branch) else None
 
 
-def _targets() -> tuple[str, str, str]:
+def _targets() -> tuple[str, str]:
     """Return the branches the checkout goes to, as CI or git name them, or empty: the target of a pull request in
-    GitHub Actions, the branch pushed there, and the remote branch in a pre-push hook of git.
+    GitHub Actions, and the branch pushed, there or in a pre-push hook of git.
     """
     pushed = os.environ.get("GITHUB_REF_NAME", "") if os.environ.get("GITHUB_REF_TYPE") == "branch" else ""
     remote = os.environ.get("PRE_COMMIT_REMOTE_BRANCH", "").removeprefix("refs/heads/")
-    return os.environ.get("GITHUB_BASE_REF", ""), pushed, remote
+    return os.environ.get("GITHUB_BASE_REF", ""), pushed or remote
 
 
 def destination(project: Project) -> str | None:
-    """Return the official branch the checkout goes to: in GitHub Actions, the target of the pull request, or the branch
-    pushed; in a pre-push hook of git, the remote branch; None when unknown, or when it goes to another branch, like the
-    branch of a pull request. The branches of the checkout tell nothing: the commit of `jj new master preview/qcow2`
-    may go to either.
+    """Return the official branch the checkout goes to, see _targets(), or None when unknown, or when it goes to another
+    branch, like the branch of a pull request. The branches of the checkout tell nothing: the commit of
+    `jj new master preview/qcow2` may go to either.
     """
-    if explicit := next(filter(None, _targets()), None):
-        return explicit if expected(project, explicit) is not None else None
-    return None
-
-
-def tip(project: Project, branch: str) -> str | None:
-    """Return the commit of the official `branch`, the remote's as last fetched, or else the local one, or None."""
-    if branch == project.config.main_branch:
-        return main_tip(project)
-    return {**maintenance(project), **previews(project)}.get(branch)
+    pr, pushed = _targets()
+    target = pr or pushed
+    return target if target and expected(project, target) is not None else None
 
 
 _chains: dict[tuple[str, str], frozenset[str]] = {}
@@ -241,7 +241,7 @@ def owner(project: Project, commit: str) -> str | None:
     """Return the official branch whose first-parent chain brought `commit`: the main branch, else a maintenance or
     embargo branch, else a preview; None for no official branch.
     """
-    if (main := main_tip(project)) and commit in _chain(project, main):
+    if (main := tip(project)) and commit in _chain(project, main):
         return project.config.main_branch
     lines = {**maintenance(project), **previews(project)}
     return next((name for name, c in lines.items() if commit in _chain(project, c)), None)
@@ -252,9 +252,7 @@ def in_official(project: Project, entry: str, path: str | None = None, *, previe
     `entry`, in the pathspec `path` only, if given: the same entry elsewhere tells nothing.
     """
     tips = (
-        [*previews(project).values()]
-        if preview
-        else [c for c in [main_tip(project), *maintenance(project).values()] if c]
+        [*previews(project).values()] if preview else [c for c in [tip(project), *maintenance(project).values()] if c]
     )
     header = entry.split("\n", 1)[0]
     found = git(project, "grep", "-l", "-F", "-e", header, *tips, "--", path or "*.spec") if tips and entry else None
@@ -302,9 +300,9 @@ def promoted_stage() -> tuple[str, str] | None:
     """Return the release and the stage of the stage branch the checkout goes to, as CI or git name it, like ("9.0",
     "testing") for stage/9.0/testing, or None: its publication promotes its commit, selected on its line.
     """
-    _, pushed, remote = _targets()
-    release, _, stage = (pushed or remote).removeprefix("stage/").partition("/")
-    return (release, stage) if re.fullmatch(r"stage/[^/]+/[^/]+", pushed or remote) else None
+    _, pushed = _targets()
+    release, _, stage = pushed.removeprefix("stage/").partition("/")
+    return (release, stage) if re.fullmatch(r"stage/[^/]+/[^/]+", pushed) else None
 
 
 def pushed_commit() -> str | None:
@@ -318,9 +316,8 @@ def _official(main_branch: str) -> bool:
     """Return whether the checkout goes to `main_branch` and its build IDs must be checked: in a pull request, or
     pushed to it, or with $XCRAFT_PREVIOUS and no other destination. A push to a topic branch checks nothing.
     """
-    pr, pushed, remote = _targets()
-    target = pushed or remote
-    return bool(pr) or target == main_branch or (not target and bool(os.environ.get("XCRAFT_PREVIOUS")))
+    pr, pushed = _targets()
+    return bool(pr) or pushed == main_branch or (not pushed and bool(os.environ.get("XCRAFT_PREVIOUS")))
 
 
 def fork_point(project: Project) -> Fork | None:
@@ -331,7 +328,7 @@ def fork_point(project: Project) -> Fork | None:
     branch, whose builds those of a preview are numbered after.
     """
     checkout, main_branch = heads(project), project.config.main_branch
-    fork = (main := main_tip(project)) and _accepted(project, main, checkout)
+    fork = (main := tip(project)) and _accepted(project, main, checkout)
     if not (line := declared(project)):
         if not fork and git(project, "rev-parse", "-q", "--verify", "HEAD") and _official(main_branch):
             msg = (
@@ -349,75 +346,80 @@ def fork_point(project: Project) -> Fork | None:
             "shares with the checkout, so its builds can't be numbered after its: fetch it"
         )
         raise BranchError(msg)
-    if not (tip := {**maintenance(project), **previews(project)}.get(line)):
+    if not (official := tip(project, line)):
         msg = f"{line}, the line of xcraft.toml, isn't fetched, so its builds can't be numbered: fetch it"
         raise BranchError(msg)
-    if not (forked := _accepted(project, tip, checkout)):
+    if not (forked := _accepted(project, official, checkout)):
         msg = f"the checkout shares no history with {line}, the line of xcraft.toml, so its builds can't be numbered"
         raise BranchError(msg)
     return Fork(forked, maintenance=not preview, branch=line, preview=preview)
 
 
-def _started(project: Project) -> str | None:
-    """Return the commit the line of the checkout starts from: the first parent of the first commit on the first-parent
-    chain of HEAD declaring it, which xcraft branch makes, or which lifts an embargo; on the main branch, naming it,
-    like a version branch. None without such a commit, like on master.
+def _declaring(project: Project, declares: Callable[[dict[str, object]], bool]) -> str | None:
+    """Return the first commit on the first-parent chain of HEAD since which its xcraft.toml `declares` the line, or
+    None when it doesn't, or without xcraft.toml.
     """
-    kind, name = next(iter(declarations(project).items()), ("main_branch", project.config.main_branch))
-    default = type(project.config).model_fields["main_branch"].default if kind == "main_branch" else None
     for c in (git(project, "rev-list", "--first-parent", "HEAD", "--", "xcraft.toml") or "").split():
-        if config_at(project, c).get(kind, default) != name or not (
-            parent := git(project, "rev-parse", "-q", "--verify", f"{c}^")
-        ):
+        if not declares(config_at(project, c)):
             return None
-        if config_at(project, parent).get(kind, default) != name:
-            return parent
+        if not (parent := _resolve(project, f"{c}^")) or not declares(config_at(project, parent)):
+            return c
     return None
 
 
 def _descended(project: Project, commit: str, what: str) -> str:
     """Return `commit`, checking that the checkout descends from it, `what`. Raise a BranchError otherwise."""
-    if not any(_ancestor(project, commit, h) for h in heads(project)):
+    if not has(project, commit):
         msg = f"the checkout doesn't descend from {what}: merge it"
         raise BranchError(msg)
     return commit
 
 
-def _new_line(project: Project, fork: Fork, branch: str) -> str:
-    """Return the commit a new official `branch` is numbered from: for a preview, the tip of the main branch, as last
-    fetched, which the checkout descends from; for another line, the commit it starts from, see _started(). Raise a
-    BranchError without it.
+def _new_line(project: Project, fork: Fork) -> str:
+    """Return the commit the new official branch of `fork` is numbered from: for a preview, the tip of the main branch,
+    which the checkout descends from; for another line, the parent of the commit declaring it, which xcraft branch
+    makes, or which lifts an embargo, or on the main branch, like a version branch, naming it. Raise a BranchError
+    without it.
     """
-    if fork.preview and (main := main_tip(project)):
+    if fork.preview and (main := tip(project)):
         return _descended(project, main, f"{project.config.main_branch}, which a new preview starts from")
-    if not (started := _started(project)):
-        msg = f"{branch} is a new branch, but the checkout has no commit its line starts from to number it from"
+    kind, name = next(iter(declarations(project).items()), ("main_branch", project.config.main_branch))
+    default = type(project.config).model_fields["main_branch"].default if kind == "main_branch" else None
+    declaring = _declaring(project, lambda config: config.get(kind, default) == name)
+    if not declaring or not (started := _resolve(project, f"{declaring}^")):
+        msg = f"{fork.branch} is a new branch, but the checkout has no commit its line starts from to number it from"
         raise BranchError(msg)
     return started
 
 
+def _before(project: Project, fork: Fork) -> str | None:
+    """Return the commit of the branch of `fork` before the push to it, $XCRAFT_PREVIOUS, or in a pre-push hook, the
+    remote branch as last fetched; empty for a new branch, which $XCRAFT_PREVIOUS gives as zeros. None when it goes
+    elsewhere, or when nothing tells it. $XCRAFT_PREVIOUS counts without a destination too, to check a push of several
+    commits. Raise a BranchError when the commit isn't fetched.
+    """
+    pr, pushed = _targets()
+    if pr or pushed not in ("", fork.branch):
+        return None
+    if before := os.environ.get("XCRAFT_PREVIOUS", ""):
+        return fetched(project, before, "the branch before the push") if before.strip("0") else ""
+    if os.environ.get("PRE_COMMIT_REMOTE_BRANCH"):
+        return _resolve(project, f"refs/remotes/origin/{fork.branch}") or ""
+    return None
+
+
 def displaced(project: Project, fork: Fork) -> str | None:
     """Return the tip of the official branch of the line that a push replaces without descending from it, an
-    exceptional rewrite, see buildid.check_rewrite(): the branch before the push, $XCRAFT_PREVIOUS, or in a pre-push
-    hook, the remote branch as last fetched. None for any other change: a pull request must descend from its target,
-    and a topic branch is rewritten freely. Raise a BranchError when the branch before the push isn't fetched.
+    exceptional rewrite, see buildid.check_rewrite() and _before(), or None for any other change: a pull request must
+    descend from its target, and a topic branch is rewritten freely.
     """
-    pr, pushed, remote = _targets()
-    before = os.environ.get("XCRAFT_PREVIOUS", "")
-    if pr or ((target := pushed or remote) and target != fork.branch):
-        return None
-    if before.strip("0"):
-        old = fetched(project, before, "the branch before the push")
-    elif remote and not before:
-        old = git(project, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{remote}^{{commit}}")
-    else:
-        return None
-    return old if old and not _ancestor(project, old, "HEAD") else None
+    before = _before(project, fork)
+    return before if before and not _ancestor(project, before, "HEAD") else None
 
 
 def fetched(project: Project, rev: str, what: str) -> str:
     """Return the commit of `rev`, `what`. Raise a BranchError when the checkout doesn't have it."""
-    if not (found := git(project, "rev-parse", "-q", "--verify", f"{rev}^{{commit}}")):
+    if not (found := _resolve(project, rev)):
         msg = (
             f"{rev[:40]}, {what}, isn't fetched, so the builds can't be numbered from it: fetch the history of the "
             "branch"
@@ -429,41 +431,21 @@ def fetched(project: Project, rev: str, what: str) -> str:
 def numbered_from(project: Project, fork: Fork) -> str:
     """Return the accepted commit whose xcraft.builds the builds of the checkout are numbered from, see
     docs/build-numbering-design.md: for a pull request going to the branch of its line, its tip, which the checkout
-    descends from; for a push to it, the branch before the push, $XCRAFT_PREVIOUS, or for a new branch, which
-    $XCRAFT_PREVIOUS gives as zeros, the commit it starts from, see _new_line(); in a pre-push hook, the remote branch
-    as last fetched, or that commit for a new one. $XCRAFT_PREVIOUS counts too without a destination, to check a push
-    of several commits. Otherwise, like a scheduled build of the branch, or going to another branch, the fork point,
-    see fork_point(): the tip of the branch the checkout is, as fetched, has its accepted build IDs. Raise a
-    BranchError when the commit is missing, or the checkout doesn't descend from it.
+    descends from; for a push to it, the branch before the push, see _before(), or the commit a new branch starts from,
+    see _new_line(), or HEAD for a rewrite, see displaced(). Otherwise, like a scheduled build of the branch, or going
+    to another branch, the fork point: the tip of the branch the checkout is, as fetched, has its accepted build IDs.
+    Raise a BranchError when the commit is missing, or the checkout of a pull request doesn't descend from it.
     """
-    pr, pushed, remote = _targets()
-    before = os.environ.get("XCRAFT_PREVIOUS", "")
-    if (target := pr or pushed or remote) and target != fork.branch:
-        return fork.commit
-    if pr:
+    if (pr := _targets()[0]) == fork.branch:
         if not (found := tip(project, pr)):
             msg = f"{pr}, which the pull request goes to, isn't fetched, so its build IDs can't be checked: fetch it"
             raise BranchError(msg)
         return _descended(project, found, pr)
-    if before.strip("0"):
-        return before_push(project, before)
-    if before:
-        return _new_line(project, fork, pushed or fork.branch)
-    if remote:
-        found = git(project, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{remote}^{{commit}}")
-        return _descended(project, found, remote) if found else _new_line(project, fork, remote)
-    return fork.commit
-
-
-def before_push(project: Project, before: str) -> str:
-    """Return the commit of the branch before a push, `before`, from $XCRAFT_PREVIOUS. Raise a BranchError when it
-    isn't fetched, or the checkout doesn't descend from it: a push moves an official branch forward.
-    """
-    found = fetched(project, before, "the branch before the push")
-    if not _ancestor(project, found, "HEAD"):
-        msg = f"the checkout doesn't descend from {before[:12]}, the branch before the push: a push moves it forward"
-        raise BranchError(msg)
-    return found
+    if (before := _before(project, fork)) is None:
+        return fork.commit
+    if not before:
+        return _new_line(project, fork)
+    return before if _ancestor(project, before, "HEAD") else _output(project, "rev-parse", "HEAD")
 
 
 def incorporated(project: Project, fork: Fork, numbered: str) -> list[str]:
@@ -472,7 +454,7 @@ def incorporated(project: Project, fork: Fork, numbered: str) -> list[str]:
     descends from it, a merge in progress too, and `numbered` doesn't yet. Neither an older commit of the main branch,
     nor one of a topic branch it merged, counts: their build IDs were never accepted as the main branch's tip.
     """
-    return [main] if fork.preview and (main := main_tip(project)) and incorporates(project, main, numbered) else []
+    return [main] if fork.preview and (main := tip(project)) and incorporates(project, main, numbered) else []
 
 
 def incorporates(project: Project, commit: str, numbered: str) -> bool:
@@ -495,7 +477,13 @@ def merges_other_lines(project: Project, fork: Fork, numbered: str) -> bool:
     be read, or a line without its declaring commit, counts. Offline, and once for the same commits.
     """
     checkout = tuple(_output(project, "rev-parse", *heads(project)).split())
-    declaring = _declaring(project) if fork.maintenance else ""
+    name = next(iter(declarations(project).values()), None)
+    # the embargo of a line lifting it declares it too
+    declaring = (
+        _declaring(project, lambda config: name in (config.get("maintenance"), config.get("embargo")))
+        if fork.maintenance
+        else ""
+    )
     if (key := (str(project.root), numbered, checkout, declaring)) not in _brought:
         commits = _output(project, "rev-list", *checkout, f"^{numbered}").split()
         if not fork.maintenance:
@@ -514,23 +502,6 @@ def merges_other_lines(project: Project, fork: Fork, numbered: str) -> bool:
 
 _brought: dict[tuple[str, str, tuple[str, ...], str | None], bool] = {}
 """Whether the checkout brings commits of other lines, see merges_other_lines(), by project, commits and line."""
-
-
-def _declaring(project: Project) -> str | None:
-    """Return the commit declaring the maintenance or embargo line of the checkout on the first-parent chain of HEAD,
-    which xcraft branch makes: that of the embargo of a line lifting it. None without one.
-    """
-    name = next(iter(declarations(project).values()), None)
-
-    def declares(commit: str) -> bool:
-        return name in (config_at(project, commit).get("maintenance"), config_at(project, commit).get("embargo"))
-
-    for c in (git(project, "rev-list", "--first-parent", "HEAD", "--", "xcraft.toml") or "").split():
-        if not declares(c):
-            return None
-        if not (parent := git(project, "rev-parse", "-q", "--verify", f"{c}^")) or not declares(parent):
-            return c
-    return None
 
 
 def _declare_lines(project: Project, commits: list[str]) -> bool:
@@ -558,15 +529,10 @@ def _declare_lines(project: Project, commits: list[str]) -> bool:
 
 def pushed_to_line(project: Project, fork: Fork) -> bool | None:
     """Return whether the checkout goes to the official branch of its line by a push, in CI or a pre-push hook: True
-    for a new branch, which $XCRAFT_PREVIOUS gives as zeros, or which origin doesn't have, False for one that exists,
-    and None otherwise, like in a pull request.
+    for a new branch, see _before(), False for one that exists, and None otherwise, like in a pull request.
     """
-    pr, pushed, remote = _targets()
-    if pr or not (pushed or remote) or (pushed or remote) != fork.branch:
-        return None
-    if before := os.environ.get("XCRAFT_PREVIOUS", ""):
-        return not before.strip("0")
-    return bool(remote) and not git(project, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{remote}^{{commit}}")
+    pr, pushed = _targets()
+    return None if pr or pushed != fork.branch else _before(project, fork) == ""
 
 
 def _public(project: Project) -> dict[str, str]:

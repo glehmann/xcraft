@@ -155,19 +155,12 @@ def history(snapshots: tuple[Builds, ...], ids: dict[str, BuildId]) -> dict[str,
 
 def base(project: Project, previous: str | None = None) -> Base | None:
     """Return what the build IDs are numbered against, or None out of a git repository, without the main branch, or
-    for a promotion, whose build IDs are those recorded, see Project.promoted:
-    from `previous`, the commit before a push, if given, see branches.before_push(); from the checkout rewriting the
-    official branch, see branches.displaced(), whose build IDs check_rewrite() checks; otherwise see
-    branches.numbered_from().
+    for a promotion, whose build IDs are those recorded, see Project.promoted: from `previous`, a commit the checkout
+    descends from, if given, or else see branches.numbered_from().
     """
     if project.promoted or not (fork := branches.fork_point(project)):
         return None
-    if previous:
-        numbered = branches.before_push(project, previous)
-    elif branches.displaced(project, fork):
-        numbered = branches.git(project, "rev-parse", "HEAD") or fork.commit
-    else:
-        numbered = branches.numbered_from(project, fork)
+    numbered = previous or branches.numbered_from(project, fork)
     commits = [numbered, *branches.incorporated(project, fork, numbered)]
     commits += filter(None, [_adopted(project, fork, numbered)])
     return Base(
@@ -256,17 +249,14 @@ def _trusted_main(project: Project, branch: str) -> str:
     the hook gives, or else master, never one the checkout names, which a proposal may change. Raise unless it is
     fetched, and its xcraft.toml and the checkout's name it so too.
     """
-    default = str(type(project.config).model_fields["main_branch"].default)
-    name = os.environ.get("XCRAFT_MAIN_BRANCH") or default
-    if not (tip := branches.main_tip(project, name)):
+    name = os.environ.get("XCRAFT_MAIN_BRANCH") or type(project.config).model_fields["main_branch"].default
+    if not (tip := branches.tip(project, name)):
         msg = (
             f"{branch} is a new branch, but {name}, whose settings tell the release it starts from, isn't fetched: "
             "fetch it, or give the main branch with $XCRAFT_MAIN_BRANCH"
         )
         raise BuildIdError(msg)
-    if (named := branches.config_at(project, tip).get("main_branch", default)) != name or (
-        project.config.main_branch != name
-    ):
+    if (named := branches.main_branch_at(project, tip)) != name or project.config.main_branch != name:
         msg = (
             f"{branch} is a new branch, but the main branch is {name}, which $XCRAFT_MAIN_BRANCH or the default tell, "
             f"while its xcraft.toml names {named}, and the checkout {project.config.main_branch}"
@@ -334,15 +324,6 @@ def _check_declaration(project: Project, branch: str) -> None:
     raise BuildIdError(msg)
 
 
-def _check_destination(project: Project) -> str | None:
-    """Check that xcraft.toml declares the line of the official branch the checkout goes to, see
-    branches.destination(), and return that branch, or None when unknown.
-    """
-    if target := branches.destination(project):
-        _check_declaration(project, target)
-    return target
-
-
 def _check_lift(project: Project) -> None:
     """Check that the current commit, when it declares a maintenance branch with a parent declaring an embargo, lifts
     that embargo: its only parent is the tip tested in private, and it only changes the declaration of xcraft.toml,
@@ -380,15 +361,13 @@ def _check_lift(project: Project) -> None:
 
 
 def _check_line(project: Project, ids: dict[str, BuildId]) -> None:
-    """Check that xcraft.toml declares the line of the official branch the checkout goes to, see _check_destination(),
+    """Check that xcraft.toml declares the line of the official branch the checkout goes to, see branches.destination(),
     or else of the official commit it is, and, out of a preview, that no build ID is of a preview.
     """
-    target = _check_destination(project)
     head = branches.git(project, "rev-parse", "-q", "--verify", "HEAD")
-    if not (owner := target or (head and branches.owner(project, head))):
+    if not (owner := branches.destination(project) or (head and branches.owner(project, head))):
         return
-    if not target:
-        _check_declaration(project, owner)
+    _check_declaration(project, owner)
     if owner not in branches.previews(project) and (previewed := sorted(n for n, i in ids.items() if i.preview)):
         msg = (
             f"the build IDs of {', '.join(previewed)} on {owner} are of a preview, whose builds are above "
@@ -405,7 +384,7 @@ def _check_same_line(project: Project, old: str) -> None:
     ):
         msg = f"{old[:12]}, the branch the checkout goes to, declares {_setting(was)}, but the checkout {_setting(now)}"
         raise BuildIdError(msg)
-    if (was_main := before.get("main_branch", type(project.config).model_fields["main_branch"].default)) != main:
+    if (was_main := branches.main_branch_at(project, old)) != main:
         msg = f'{old[:12]}, the branch the checkout goes to, has main_branch = "{was_main}", but the checkout "{main}"'
         raise BuildIdError(msg)
 
@@ -511,7 +490,8 @@ def update(
     if project.promoted:
         check_recorded(project)
         return []
-    if not previous and (point := branches.fork_point(project)) and (old := branches.displaced(project, point)):
+    point = branches.fork_point(project)
+    if not previous and point and (old := branches.displaced(project, point)):
         check_rewrite(project, point, old, _check_released(project, point, old))
         return []
     fork, builds, restores = base(project, previous), load_builds(project), Restores(project)
@@ -526,7 +506,7 @@ def update(
     if project.frozen:
         _check_lift(project)
         _check_line(project, builds.ids)
-        if fork and (point := branches.fork_point(project)):
+        if fork and point:
             _check_released(project, point, fork.commits[0])
         if changed:
             msg = f"the build IDs would change, but --locked forbids it: {', '.join(changed)}"
