@@ -289,3 +289,23 @@ def cache_build(project: Project, name: str, key: str, signer: Signer, rpms: tup
     (build / KEY_FILE).write_text(signer.public_key())
     write_build_manifest(project, name, key, build, signer)
     return build
+
+
+def update() -> dict[str, int | str]:
+    """Update the build IDs, and return their numbers, like 2, or "1.1" for maintenance ones."""
+    project = Project.find()
+    buildid.update(project)
+    return {name: i.build for name, i in buildid.read(project).items()}
+
+
+def locked() -> None:
+    """Check the build IDs as CI does, with --locked."""
+    project = Project.find()
+    project.frozen = True
+    buildid.update(project)
+
+
+def undeclare(root: Path) -> None:
+    """Remove the line xcraft.toml declares, like a merge of a maintenance branch into master must."""
+    config = root / "xcraft.toml"
+    config.write_text(re.sub(r"^(preview|maintenance|embargo) = .*\n", "", config.read_text(), flags=re.MULTILINE))

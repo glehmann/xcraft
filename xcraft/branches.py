@@ -98,35 +98,30 @@ def commit(project: Project) -> str | None:
     return head and (f"{head}-dirty" if git(project, "status", "--porcelain") else head)
 
 
-def _main(project: Project) -> str | None:
-    """Return the commit of the main branch, origin's as last fetched, or else the local one: never a tag."""
-    branch = project.config.main_branch
+def main_tip(project: Project, branch: str | None = None) -> str | None:
+    """Return the commit of the main branch, or `branch`, origin's as last fetched, or else the local one: never a
+    tag.
+    """
+    branch = branch or project.config.main_branch
     refs = (f"refs/remotes/origin/{branch}", f"refs/heads/{branch}")
     return next(filter(None, (git(project, "rev-parse", "-q", "--verify", f"{r}^{{commit}}") for r in refs)), None)
 
 
-_RELEASE_TAGS = "refs/tags/release/"
-"""The tags of the published releases, which keep the commits of the maintenance branches removed since."""
-
-
-def _branches(project: Project, patterns: list[str], *refs: str) -> dict[str, str]:
-    """Return the commits of the branches of `patterns`, and of the `refs`, by name: the remote's, as last fetched, or
-    else the local ones.
+def _branches(project: Project, patterns: list[str]) -> dict[str, str]:
+    """Return the commits of the branches of `patterns`, by name: the remote's, as last fetched, or else the local
+    ones.
     """
-    named = [*(f"refs/{p}/{pattern}" for pattern in patterns for p in ("heads", "remotes/origin")), *refs]
+    named = [f"refs/{p}/{pattern}" for pattern in patterns for p in ("heads", "remotes/origin")]
     found: dict[str, str] = {}
-    listed = git(project, "for-each-ref", "--format=%(refname) %(*objectname) %(objectname)", *named)
-    for line in (listed or "").splitlines():
-        ref, commit = line.split()[:2]  # the commit of an annotated tag, else of the ref
+    for line in (git(project, "for-each-ref", "--format=%(refname) %(objectname)", *named) or "").splitlines():
+        ref, commit = line.split()
         found[ref.removeprefix("refs/heads/").removeprefix("refs/remotes/origin/")] = commit
     return found
 
 
 def maintenance(project: Project) -> dict[str, str]:
-    """Return the commits of the maintenance and embargo branches, and of the release tags, which keep the commits of
-    the maintenance branches removed since, by name, see _branches(). The release tags select no line.
-    """
-    return _branches(project, [f"{PREFIXES['maintenance']}*", f"{PREFIXES['embargo']}*"], _RELEASE_TAGS)
+    """Return the commits of the maintenance and embargo branches, by name, see _branches()."""
+    return _branches(project, [f"{PREFIXES['maintenance']}*", f"{PREFIXES['embargo']}*"])
 
 
 def previews(project: Project) -> dict[str, str]:
@@ -222,7 +217,7 @@ def destination(project: Project) -> str | None:
 def tip(project: Project, branch: str) -> str | None:
     """Return the commit of the official `branch`, the remote's as last fetched, or else the local one, or None."""
     if branch == project.config.main_branch:
-        return _main(project)
+        return main_tip(project)
     return {**maintenance(project), **previews(project)}.get(branch)
 
 
@@ -238,10 +233,10 @@ def _chain(project: Project, commit: str) -> frozenset[str]:
 
 
 def owner(project: Project, commit: str) -> str | None:
-    """Return the official branch whose first-parent chain brought `commit`: the main branch, else a maintenance branch
-    or a release tag, else a preview; None for no official branch.
+    """Return the official branch whose first-parent chain brought `commit`: the main branch, else a maintenance or
+    embargo branch, else a preview; None for no official branch.
     """
-    if (main := _main(project)) and commit in _chain(project, main):
+    if (main := main_tip(project)) and commit in _chain(project, main):
         return project.config.main_branch
     lines = {**maintenance(project), **previews(project)}
     return next((name for name, c in lines.items() if commit in _chain(project, c)), None)
@@ -252,7 +247,9 @@ def in_official(project: Project, entry: str, path: str | None = None, *, previe
     `entry`, in the pathspec `path` only, if given: the same entry elsewhere tells nothing.
     """
     tips = (
-        [*previews(project).values()] if preview else [c for c in [_main(project), *maintenance(project).values()] if c]
+        [*previews(project).values()]
+        if preview
+        else [c for c in [main_tip(project), *maintenance(project).values()] if c]
     )
     header = entry.split("\n", 1)[0]
     found = git(project, "grep", "-l", "-F", "-e", header, *tips, "--", path or "*.spec") if tips and entry else None
@@ -313,7 +310,7 @@ def fork_point(project: Project) -> Fork | None:
     branch, whose builds those of a preview are numbered after.
     """
     checkout, main_branch = heads(project), project.config.main_branch
-    fork = (main := _main(project)) and _accepted(project, main, checkout)
+    fork = (main := main_tip(project)) and _accepted(project, main, checkout)
     if not (line := declared(project)):
         if not fork and git(project, "rev-parse", "-q", "--verify", "HEAD") and _official(main_branch):
             msg = (
@@ -370,7 +367,7 @@ def _new_line(project: Project, fork: Fork, branch: str) -> str:
     fetched, which the checkout descends from; for another line, the commit it starts from, see _started(). Raise a
     BranchError without it.
     """
-    if fork.preview and (main := _main(project)):
+    if fork.preview and (main := main_tip(project)):
         return _descended(project, main, f"{project.config.main_branch}, which a new preview starts from")
     if not (started := _started(project)):
         msg = f"{branch} is a new branch, but the checkout has no commit its line starts from to number it from"
@@ -454,9 +451,101 @@ def incorporated(project: Project, fork: Fork, numbered: str) -> list[str]:
     descends from it, a merge in progress too, and `numbered` doesn't yet. Neither an older commit of the main branch,
     nor one of a topic branch it merged, counts: their build IDs were never accepted as the main branch's tip.
     """
-    if not fork.preview or not (main := _main(project)) or _ancestor(project, main, numbered):
-        return []
-    return [main] if any(_ancestor(project, main, h) for h in heads(project)) else []
+    return [main] if fork.preview and (main := main_tip(project)) and incorporates(project, main, numbered) else []
+
+
+def incorporates(project: Project, commit: str, numbered: str) -> bool:
+    """Return whether the checkout newly incorporates `commit`: descends from it, through any parent, a merge in
+    progress too, while `numbered`, the commit it is numbered from, doesn't.
+    """
+    return not _ancestor(project, commit, numbered) and has(project, commit)
+
+
+def has(project: Project, commit: str) -> bool:
+    """Return whether the checkout descends from `commit`, through any parent, a merge in progress too."""
+    return any(_ancestor(project, commit, h) for h in heads(project))
+
+
+def merges_other_lines(project: Project, fork: Fork, numbered: str) -> bool:
+    """Return whether the checkout brings commits of another line, which `numbered` doesn't have: work a release may
+    have numbered. On the main branch, those whose xcraft.toml declares a maintenance or embargo line, even once its
+    branch is deleted; on a maintenance or embargo line, those that don't descend from the commit declaring it, see
+    _declaring(), like those of the main branch, or of an older line of the same name. A commit whose xcraft.toml can't
+    be read, or a line without its declaring commit, counts. Offline, and once for the same commits.
+    """
+    checkout = tuple(_output(project, "rev-parse", *heads(project)).split())
+    declaring = _declaring(project) if fork.maintenance else ""
+    if (key := (str(project.root), numbered, checkout, declaring)) not in _brought:
+        commits = _output(project, "rev-list", *checkout, f"^{numbered}").split()
+        if not fork.maintenance:
+            _brought[key] = _declare_lines(project, commits)
+        elif not declaring:
+            _brought[key] = True
+        else:
+            within = {
+                c
+                for h in checkout
+                for c in _output(project, "rev-list", "--ancestry-path", f"{declaring}..{h}").split()
+            }
+            _brought[key] = bool(set(commits) - within - {declaring})
+    return _brought[key]
+
+
+_brought: dict[tuple[str, str, tuple[str, ...], str | None], bool] = {}
+"""Whether the checkout brings commits of other lines, see merges_other_lines(), by project, commits and line."""
+
+
+def _declaring(project: Project) -> str | None:
+    """Return the commit declaring the maintenance or embargo line of the checkout on the first-parent chain of HEAD,
+    which xcraft branch makes: that of the embargo of a line lifting it. None without one.
+    """
+    name = next(iter(declarations(project).values()), None)
+
+    def declares(commit: str) -> bool:
+        return name in (config_at(project, commit).get("maintenance"), config_at(project, commit).get("embargo"))
+
+    for c in (git(project, "rev-list", "--first-parent", "HEAD", "--", "xcraft.toml") or "").split():
+        if not declares(c):
+            return None
+        if not (parent := git(project, "rev-parse", "-q", "--verify", f"{c}^")) or not declares(parent):
+            return c
+    return None
+
+
+def _declare_lines(project: Project, commits: list[str]) -> bool:
+    """Return whether one of `commits` has an xcraft.toml declaring a maintenance or embargo line, or one that can't
+    be read.
+    """
+    if not commits:
+        return False
+    path = _output(project, "rev-parse", "--show-prefix") + "xcraft.toml"
+    found = process.run(
+        ["git", "-C", str(project.root), "cat-file", "--batch-check=%(objectname)"],
+        capture=True,
+        input="".join(f"{c}:{path}\n" for c in commits),
+    )
+    # one object by commit, or "<commit>:<path> missing" for those without xcraft.toml
+    for blob in {line for line in found.stdout.splitlines() if " " not in line}:
+        try:
+            config = _SETTINGS.validate_python(tomllib.loads(_output(project, "cat-file", "blob", blob)))
+        except (tomllib.TOMLDecodeError, BranchError, UnicodeDecodeError, ValueError):
+            return True
+        if config.get("maintenance") is not None or config.get("embargo") is not None:
+            return True
+    return False
+
+
+def pushed_to_line(project: Project, fork: Fork) -> bool | None:
+    """Return whether the checkout goes to the official branch of its line by a push, in CI or a pre-push hook: True
+    for a new branch, which $XCRAFT_PREVIOUS gives as zeros, or which origin doesn't have, False for one that exists,
+    and None otherwise, like in a pull request.
+    """
+    pr, pushed, remote = _targets()
+    if pr or not (pushed or remote) or (pushed or remote) != fork.branch:
+        return None
+    if before := os.environ.get("XCRAFT_PREVIOUS", ""):
+        return not before.strip("0")
+    return bool(remote) and not git(project, "rev-parse", "-q", "--verify", f"refs/remotes/origin/{remote}^{{commit}}")
 
 
 def _public(project: Project) -> dict[str, str]:

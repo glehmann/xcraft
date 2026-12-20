@@ -14,7 +14,22 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import ARCH, TOML, commit_base, config, edit, git, needs_toyrun, ours, streams, write_spec, xcraft
+from tests import (
+    ARCH,
+    TOML,
+    commit_base,
+    config,
+    edit,
+    git,
+    locked,
+    needs_toyrun,
+    ours,
+    streams,
+    undeclare,
+    update,
+    write_spec,
+    xcraft,
+)
 from xcraft import branches
 from xcraft.buildenv import container, resolution
 from xcraft.buildenv.buildlock import BuildId, builds_path, drop_gone, load_builds, parse_builds, save_builds
@@ -56,13 +71,6 @@ def built_on_all_architectures() -> None:
         for name in project.packages:
             if (build := cached_build(project, name, keys[name])).exists():
                 shutil.copytree(build, cached_build(other, name, keys[name]), dirs_exist_ok=True)
-
-
-def update() -> dict[str, int | str]:
-    """Update the build IDs, and return their numbers, like 2, or "1.1" for maintenance ones."""
-    project = Project.find()
-    buildid.update(project)
-    return {name: i.build for name, i in buildid.read(project).items()}
 
 
 def _development_rpms() -> set[Path]:
@@ -263,24 +271,11 @@ def should_number_against_the_configured_main_branch(root: Path) -> None:
     assert update() == {"trivial": 2, "with-deps": 2}
 
 
-def locked() -> None:
-    """Check the build IDs as CI does, with --locked."""
-    project = Project.find()
-    project.frozen = True
-    buildid.update(project)
-
-
 def start_maintenance(root: Path, at: str, name: str = "9.0", kind: str = "maint") -> None:
     """Start the maintenance branch maint/<name>, or the embargo branch of `kind` embargo, at `at`, and check it out."""
     code, output = xcraft("branch", kind, name, "--at", at)
     assert code == 0, output
     git(root, "checkout", "-q", f"{'embargo' if kind == 'embargo' else 'maint'}/{name}")
-
-
-def undeclare(root: Path) -> None:
-    """Remove the line xcraft.toml declares, like a merge of a maintenance branch into master must."""
-    config = root / "xcraft.toml"
-    config.write_text(re.sub(r"^(preview|maintenance|embargo) = .*\n", "", config.read_text(), flags=re.MULTILINE))
 
 
 def version(name: str) -> str:
@@ -341,9 +336,8 @@ def should_number_maintenance_fixes_between_releases(root: Path, monkeypatch: py
     # and the next one, after
     edit(root, "after the merge")
     assert update() == {"trivial": 3, "with-deps": 4}
-    # still maintenance commits, the branch removed, with the release tag of its last release
+    # the branch removed: the same
     git(root, "stash", "-q")
-    git(root, "tag", "release/9.0/stable/1", "maint/9.0")
     git(root, "branch", "-qD", "maint/9.0")
     locked()
 

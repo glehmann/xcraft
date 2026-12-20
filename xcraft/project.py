@@ -208,6 +208,19 @@ class Stage(BaseModel):
     otherwise, unless asked, for a stage the hosts must always upgrade in, like the release."""
 
 
+class Stable(BaseModel):
+    """The stable stage, whose latest snapshot is the release users have, see docs/build-numbering-design.md: the
+    maintenance branches start from its commit, and the main branch adopts the builds of the release it merges.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    stage: str
+    """The name of the stage, which must not withdraw packages."""
+    storage: StorageName = "main"
+    """The remote storage of its snapshots, by name, whose trusted keys sign them."""
+
+
 class Publish(BaseModel):
     """What xcraft publish makes."""
 
@@ -226,6 +239,18 @@ class Publish(BaseModel):
     """Whether to publish the build repository too: the upstream packages the builds need, not in the base one."""
     stages: dict[str, Stage] = {}
     """What the stages keep of their snapshots, by name: the others keep them all, and are exact."""
+    stable: Stable | None = None
+    """The stable stage, whose release the builds are numbered after, see Stable; none for a project without one."""
+
+    @model_validator(mode="after")
+    def _stable(self) -> Publish:
+        if self.stable and self.stages.get(self.stable.stage, Stage()).withdrawals:
+            msg = (
+                f"publish.stable names the stage {self.stable.stage}, which may withdraw packages: set withdrawals = "
+                f"false in [publish.stages.{self.stable.stage}]"
+            )
+            raise ValueError(msg)
+        return self
 
     def current(self) -> Stage:
         """Return what the stage published to keeps of its snapshots."""

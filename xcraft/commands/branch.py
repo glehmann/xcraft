@@ -10,12 +10,10 @@ from typing import Annotated
 import typer
 
 from xcraft import branches
-from xcraft.commands import remote_storage
 from xcraft.display import console
-from xcraft.distribution.upload import INPUTS, SnapshotInputs, inputs_tree
+from xcraft.distribution.released import ReleaseError, UnrecordedReleaseError, released_commit
 from xcraft.process import git, run
 from xcraft.project import Project, StorageName
-from xcraft.storage import trees
 
 app = typer.Typer(
     name="branch",
@@ -23,32 +21,22 @@ app = typer.Typer(
 )
 
 
-def _released(project: Project, release: str, stage: str, source: StorageName) -> str:
+def _released(project: Project, release: str, stage: str | None, source: StorageName | None) -> str:
     """Return the commit the latest snapshot of `stage` of `release` in `source` was made from, as the signed inputs of
-    its publication record it.
+    its publication record it, see released_commit(): by default, of the stable stage, see Publish.stable.
     """
-    storage, latest = remote_storage(project, source, write=False), f"repos/{release}/{stage}/latest"
-    with project.tmp_dir("branch-inputs") as work:
-        if not trees.download_tree(storage, inputs_tree(latest), work / "inputs"):
-            msg = f"no published snapshot in {latest}, signed by a key of remote.{source}"
-            raise RuntimeError(msg)
-        inputs = SnapshotInputs.model_validate_json((work / "inputs" / INPUTS).read_bytes())
-        # written after the manifest: those of the previous snapshot, the publication interrupted between them
-        if inputs.files != trees.read_manifest(storage, latest):
-            msg = (
-                f"the publication of {latest} was interrupted, so what it was made from isn't recorded: give its "
-                "commit with --at"
-            )
-            raise RuntimeError(msg)
-        if not (commit := inputs.commit):
-            msg = (
-                f"{latest} was published before the commits of snapshots were recorded, so its commit is unknown: give "
-                "it with --at"
-            )
-            raise RuntimeError(msg)
-        if commit.endswith("-dirty"):
-            msg = f"{latest} was published from a checkout with changes, {commit}: give its commit with --at"
-            raise RuntimeError(msg)
+    stable = project.config.publish.stable
+    stage, source = stage or (stable.stage if stable else "stable"), source or (stable.storage if stable else "main")
+    try:
+        commit = released_commit(project, source, release, stage)
+    except UnrecordedReleaseError as e:
+        msg = f"{e}: give its commit with --at"
+        raise RuntimeError(msg) from None
+    except ReleaseError as e:
+        raise RuntimeError(str(e)) from None
+    if branches.git(project, "rev-parse", "-q", "--verify", f"{commit}^{{commit}}") != commit:
+        msg = f"{commit}, the commit of the release, isn't in the repository: fetch it"
+        raise RuntimeError(msg)
     return commit
 
 
@@ -56,10 +44,19 @@ _Release = Annotated[
     str | None,
     typer.Option(help="The release whose latest snapshot it starts from, the one of \\[publish] by default."),
 ]
-_Stage = Annotated[str, typer.Option(help="Stage whose latest snapshot is the release users have.")]
+_Stage = Annotated[
+    str | None,
+    typer.Option(
+        help="Stage whose latest snapshot is the release users have: that of \\[publish.stable] by default, or stable."
+    ),
+]
 _From = Annotated[
-    StorageName,
-    typer.Option("--from", help="Remote storage of the stage, by its name in xcraft.toml, \\[remote.<name>]."),
+    StorageName | None,
+    typer.Option(
+        "--from",
+        help="Remote storage of the stage, by its name in xcraft.toml, \\[remote.<name>]: that of \\[publish.stable] "
+        "by default, or main.",
+    ),
 ]
 _At = Annotated[str | None, typer.Option(help="The commit of the release, rather than that of its latest snapshot.")]
 
@@ -112,8 +109,8 @@ def maint(
         str | None, typer.Argument(help="The name of the branch, like 9.0 or xsa-123: the release by default.")
     ] = None,
     release: _Release = None,
-    stage: _Stage = "stable",
-    from_: _From = "main",
+    stage: _Stage = None,
+    from_: _From = None,
     at: _At = None,
 ) -> None:
     """Make the maintenance branch maint/<name> of a release, at the commit its latest snapshot was made from, with a
@@ -139,8 +136,8 @@ def maint(
 def embargo(
     name: Annotated[str, typer.Argument(help="The name of the embargo, like xsa-123.")],
     release: _Release = None,
-    stage: _Stage = "stable",
-    from_: _From = "main",
+    stage: _Stage = None,
+    from_: _From = None,
     at: _At = None,
 ) -> None:
     """Make the embargo branch embargo/<name> of a release, at the commit its latest snapshot was made from, with a

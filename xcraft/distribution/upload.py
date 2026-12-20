@@ -10,7 +10,6 @@ from datetime import UTC, date, datetime
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel
 from rich.markup import escape
 from rpm_version import evr_compare
 
@@ -31,8 +30,8 @@ from xcraft.distribution.publish import (
     snapshot_tree,
     trusted_key,
 )
+from xcraft.distribution.released import INPUTS, SnapshotInputs, inputs_tree
 from xcraft.process import sha256_of, thread_pool
-from xcraft.project import INTERNAL
 from xcraft.signing import KEY_FILE, Signer, key_fingerprints, key_signer, repo_keys, signer_key_file
 from xcraft.storage import pages, remote, trees
 
@@ -46,31 +45,6 @@ SUMS = "SHA256SUMS"
 """The checksums of the published ISOs, as sha256sum writes them, next to them."""
 _VARIANTS = {"full": ".iso", "netinstall": "-netinstall.iso"}
 """The ends of the names of the ISOs of each variant, after their architecture."""
-INPUTS = "inputs.json"
-"""What the latest snapshot of a stage was made from, a SnapshotInputs, in its inputs_tree()."""
-
-
-class SnapshotInputs(BaseModel):
-    """The input keys of the latest snapshot, by architecture or ISO variant, and its files with their SHA-256: it is
-    republished while they are the same.
-    """
-
-    keys: dict[str, str]
-    files: dict[str, str]
-    commit: str | None = None
-    """The git commit of its publication, which a maintenance branch of the release starts from: <commit>-dirty for a
-    checkout with changes, none for the snapshots published before it was recorded."""
-    snapshot: str | None = None
-    """The name of the dated snapshot of a cumulative stage, whose latest one has the older versions too."""
-    left: dict[str, str] = {}
-    """When each older version of the latest snapshot of a cumulative stage left it, by path."""
-    retired: dict[str, str] = {}
-    """When each public key kept for the older versions of a cumulative stage left it, by path."""
-
-
-def inputs_tree(latest: str) -> str:
-    """Return the tree of what the latest snapshot `latest` was made from, out of it, in the storage."""
-    return f"{INTERNAL}/inputs/{latest}"
 
 
 def repo_file(project: Project) -> str:

@@ -75,7 +75,15 @@ tells a number given to two builds, like by two maintenance branches of a releas
 ```toml
 [publish.stages.release]
 withdrawals = false
+
+# the release users have, which the maintenance branches start from and master adopts the builds of
+[publish.stable]
+stage = "release"
+storage = "release"
 ```
+
+`[publish.stable]` names the stage whose latest snapshot is the release users have, and the remote storage of its
+snapshots, `main` by default. That stage must have `withdrawals = false`. See [Maintenance branches](builds.md#maintenance-branches).
 
 Each repository has a metalink, `repodata/metalink.xml`, for the `metalink=` of the hosts' repository files: the URL
 of its `repomd.xml` on each server, with its size and SHA-256, and for `latest`, those of its last three previous

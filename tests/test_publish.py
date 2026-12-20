@@ -439,14 +439,16 @@ def should_start_maintenance_and_embargo_branches_at_the_latest_published_commit
         trees.upload_tree(storage, upload.inputs_tree(latest), work, [upload.INPUTS], signer=signer)
     code, output = xcraft("branch", "embargo", "xsa-456", "--stage", STAGE)
     assert code == 1
-    assert "was interrupted, so what it was made from isn't recorded: give its commit with --at" in " ".join(
+    assert "was interrupted, so what it was made from isn't recorded: publish the stage again" in " ".join(
         output.split()
     )
     assert "no published snapshot in repos/9.0/nothing/latest" in xcraft("branch", "maint", "--stage", "nothing")[1]
     # of the stage of another remote storage, like the release one
     code, output = xcraft("branch", "maint", "--stage", STAGE, "--from", "dev")
     assert code == 1
-    assert f"no published snapshot in repos/9.0/{STAGE}/latest, signed by a key of remote.dev" in output
+    assert f"no published snapshot in repos/9.0/{STAGE}/latest has inputs signed by a key of remote.dev" in " ".join(
+        output.split()
+    )
 
 
 def should_copy_the_metadata_of_the_latest_snapshot(

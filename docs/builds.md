@@ -157,8 +157,8 @@ those of `%prep` or the patches, marked, ours first. A branch that changed the v
 it, as its newest entry tells when it names a version, keeps its release, reset by the update. Entries of the same author and day are told
 apart by their text, there and in finding the official side. A `Release:` that both sides changed without both adding an entry is left marked.
 
-The official side is the one whose latest changelog entry is in the same spec of the main branch, of a maintenance
-branch or of a release tag: theirs when master is merged into a branch, ours when a branch is merged into master or
+The official side is the one whose latest changelog entry is in the same spec of the main branch or of a maintenance
+branch: theirs when master is merged into a branch, ours when a branch is merged into master or
 rebased on it.
 
 - `xcraft merge-spec BASE OURS THEIRS [-o OUTPUT] [--path PATH]` merges a spec, at `PATH` in the repository. It is
@@ -260,16 +260,60 @@ and master's next build, `1+b43`, upgrades it. A greater epoch-version-release g
 maintenance branch get development builds of these numbers, `+b42.3~1.dev`.
 
 `xcraft branch maint [<name>]` makes `maint/<name>`, the release of `[publish]` by default, `--release` for another
-one, at the commit of the latest snapshot of the stable stage of the release, `--stage` for another one, in the main
-remote storage, `--from` for another one, like the release one, or at that of `--at`, with a first commit declaring
-it. A snapshot of the release of another fix declares that fix's branch, which the first commit replaces.
+one, at the commit of the latest snapshot of the stable stage of the release, `--stage` for another one, in its
+remote storage, `--from` for another one, or at that of `--at`, with a first commit declaring it. The stable stage and
+its storage are those of `[publish.stable]`, or else `stable` in the main storage. Its signed inputs tell the commit.
+`--at` is for a release published before they recorded it: it only starts the branch, and proves no release. A snapshot of the release of another fix declares that fix's branch, which the first commit replaces.
 `xcraft branch embargo <name>`, with the same options, makes an embargo branch the same way, like `embargo/xsa-123`.
 The branch of the line must be fetched to number its builds. A commit is a maintenance branch's when it is on its
 first-parent chain, but not on master's: so the maintenance branches must be merged into master with merge commits,
 not fast-forwarded nor squashed. The merge into master removes the declaration, which `--locked` refuses on a commit
-going to master. Master numbers the builds of a fix it merges as its own: taking the released builds needs the signed
-release, see [the design](build-numbering-design.md). The release tags, `release/...`, keep the commits of a
-maintenance branch removed since.
+going to master.
+
+The release users have is the latest snapshot of the stable stage, which `[publish.stable]` names, with the remote
+storage of its snapshots. That stage never withdraws packages, `withdrawals = false`. Its inputs, signed by a key the
+storage trusts, tell the full commit ID of the release, for the files of its signed manifest. xcraft reads the release
+once for the command, only when a commit brings work of another line, which `xcraft.toml` tells offline:
+
+- on master, commits declaring a maintenance or embargo line, even after the branch was deleted;
+- on a maintenance or embargo branch, commits that don't descend from the commit declaring its line, like those of
+  master, of another fix, or of an older branch of the same name.
+
+When the commit merges the commit of the release, newly, through any parent, a merge in progress too, it adopts the
+builds and the history of the release, as a preview does master's:
+
+- the builds of the release whose keys match are adopted, like `+b42.1` on master at `+b42`, or `+b43` on a
+  maintenance branch merging master released;
+- a higher number master or the line already has wins, and a package changed gets the next number after both;
+- the history of the release, of its removed packages too, joins the line's;
+- a number the release and the line both give to different builds of the same epoch-version-release is the release's
+  build: a fix concurrent with a released one, merging it before its final tests, numbers after it.
+
+So master merges a released fix by a branch of master merging the commit of the release, and numbers the work of the
+maintenance branch after it as its own. A maintenance or embargo branch merges the release the same way. The release is
+read again by the check of the pull request and by that of the push: a newer release between them, whose commit the
+merge doesn't have, changes the build IDs, and fails the push.
+
+A push to a maintenance or embargo branch, whose builds are final ones, reads the release too. A new branch must start
+from its commit, as `xcraft branch` does, and an existing one must have merged it, before the final tests of its
+builds. A rewrite of an existing branch must have merged it too. It keeps the builds the numbering would keep, against
+the tip replaced and the release it newly merges: a build of the tip that the release supersedes, or has the number of
+for another build, gets a higher number. The lift of an embargo is exempt: it keeps the builds tested in private.
+
+The ordinary pull requests and commits, the previews, and the projects without `[publish.stable]` never read the
+release, offline. The commits merging another line read it, those of a pull request too. `--check-against`, which only
+checks a rewrite, stays offline, while the push of a rewrite, or a push descending from the tip, reads it.
+
+The settings telling what the release is are those of a commit already accepted. For an existing branch, it is the tip
+before the push, or the tip replaced. For a new branch, it is the tip of master, or of the branch `$XCRAFT_MAIN_BRANCH`
+names, which CI or the `pre-push` hook set for a project whose main branch is another one: origin's as fetched, or else
+the local one. The checkout never chooses it. The `xcraft.toml` of that branch, and the checkout's, must name it as the
+main branch. The push of a new maintenance or embargo branch fails when that branch isn't fetched, so CI fetches it. The settings
+are `[publish.stable]`, the release, and the remote storage of the stable stage, with its trusted keys. A commit
+reading the release that changes them fails: they change in a commit of their own. A release that can't be verified fails the command too: unsigned
+inputs, missing or malformed ones, an interrupted publication, whose manifest isn't that of its inputs, a commit
+unknown, of a checkout with changes, a ref or a short commit ID, or a commit not fetched. Neither a commit given, like
+with `--at`, nor a branch authorizes the adoption.
 
 The embargo branches, and the branches with their commits, are those of fixes under embargo: their builds go to the
 private remote storage only, see [Remote storage](remote-storage.md), and [the design](embargo-design.md), for their

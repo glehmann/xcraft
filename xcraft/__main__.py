@@ -24,6 +24,7 @@ from typer.core import TyperCommand, TyperGroup, TyperOption
 from xcraft import process, timings
 from xcraft.buildenv import buildlock, pinned, resolution
 from xcraft.buildenv.lock import LockedError
+from xcraft.builds import buildid
 from xcraft.commands import (
     boot,
     branch,
@@ -253,6 +254,7 @@ def options(
     trees.forget()
     resolution.forget()
     pinned.forget()
+    buildid.forget()
     ctx.call_on_close(_stop_agents)
     ctx.call_on_close(_check_locked)
     _warn_of_another_xcraft()

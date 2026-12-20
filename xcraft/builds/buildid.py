@@ -4,6 +4,9 @@ but excludes its own number. See docs/builds.md, docs/embargo-design.md and docs
 
 from __future__ import annotations
 
+import json
+import os
+import tomllib
 from functools import cmp_to_key
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -23,6 +26,7 @@ from xcraft.buildenv.buildlock import (
 from xcraft.buildenv.graph import components
 from xcraft.buildenv.lock import LockedError, load_lock, lock_path, parse_lock
 from xcraft.builds import buildkey
+from xcraft.distribution.released import ReleaseError, released_commit
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -157,6 +161,7 @@ def base(project: Project, previous: str | None = None) -> Base | None:
     else:
         numbered = branches.numbered_from(project, fork)
     commits = [numbered, *branches.incorporated(project, fork, numbered)]
+    commits += filter(None, [_adopted(project, fork, numbered)])
     return Base(
         _at(project, fork.commit),
         fork.maintenance,
@@ -164,6 +169,128 @@ def base(project: Project, previous: str | None = None) -> Base | None:
         fork.preview,
         numbered,
     )
+
+
+_releases: dict[tuple[str, str, str, str], str] = {}
+"""The commits of the releases verified, by project, storage, release and stage: one for all the command does."""
+
+
+def forget() -> None:
+    """Forget the releases verified, for the next command, in the same process like the tests."""
+    _releases.clear()
+
+
+def _trust(config: dict[str, object]) -> str | None:
+    """Return the settings of the project `config` telling which release users have, to compare: [publish.stable], the
+    release, and the remote storage of the stable stage, with the keys it trusts. None without a stable stage.
+    """
+    publish = config.get("publish")
+    publish = publish if isinstance(publish, dict) else {}
+    if not isinstance(stable := publish.get("stable"), dict):
+        return None
+    remotes = config.get("remote")
+    storage = remotes.get(stable.get("storage", "main")) if isinstance(remotes, dict) else None
+    return json.dumps([stable, publish.get("release"), storage], sort_keys=True)
+
+
+def _release(project: Project, numbered: str, why: str) -> str | None:
+    """Return the commit of the release users have, see Publish.stable, read once for the command, and verified, see
+    released_commit(), or None for a project without a stable stage, as the accepted commit `numbered` is, rather than
+    the checkout, which may change it. Raise when its settings differ in the checkout, when the release can't be
+    verified, or isn't fetched, telling `why` it is needed.
+    """
+    if not (trusted := _trust(branches.config_at(project, numbered))):
+        return None
+    if _trust(tomllib.loads((project.root / "xcraft.toml").read_text())) != trusted:
+        msg = (
+            f"{why}, but it changes [publish.stable], the release, or the remote storage of the stable stage, which "
+            f"tell what the release is, from {numbered[:12]}: change them in a commit of their own"
+        )
+        raise BuildIdError(msg)
+    if not (stable := project.config.publish.stable):  # as the trusted settings
+        return None
+    release = project.config.publish.release
+    if (pinned := (str(project.root), stable.storage, release, stable.stage)) not in _releases:
+        try:
+            commit = released_commit(project, stable.storage, release, stable.stage)
+        except ReleaseError as e:
+            msg = f"{why}, but the release, the latest snapshot of {stable.stage}, can't be verified: {e}"
+            raise BuildIdError(msg) from None
+        _releases[pinned] = branches.fetched(project, commit, f"the commit of the release in {stable.stage}")
+    return _releases[pinned]
+
+
+def _adopted(project: Project, fork: branches.Fork, numbered: str) -> str | None:
+    """Return the commit of the release users have, see _release(), when the checkout newly incorporates it, besides
+    `numbered`: the main branch adopts its builds and history, and a maintenance or embargo line those of the release of
+    another fix, or of the main branch. Only read when the checkout brings commits of another line, see
+    branches.merges_other_lines(): the other changes, and a project without a stable stage, need no remote storage.
+    """
+    if fork.preview or not branches.merges_other_lines(project, fork, numbered):
+        return None
+    commit = _release(project, numbered, "the checkout merges the work of another line")
+    return commit if commit and branches.incorporates(project, commit, numbered) else None
+
+
+def _lifting(project: Project) -> bool:
+    """Return whether the current commit lifts an embargo, see _check_lift(): its only parent declares the embargo whose
+    name the commit declares as a maintenance branch.
+    """
+    parents = (branches.git(project, "rev-parse", "HEAD^@") or "").split()
+    lifted = branches.declarations(project).get("maintenance")
+    return len(parents) == 1 and lifted is not None and branches.config_at(project, parents[0]).get("embargo") == lifted
+
+
+def _trusted_main(project: Project, branch: str) -> str:
+    """Return the tip of the main branch, origin's as last fetched, or else the local one, whose settings the new
+    maintenance or embargo `branch` is checked with, see _check_released(): that of $XCRAFT_MAIN_BRANCH, which CI or
+    the hook gives, or else master, never one the checkout names, which a proposal may change. Raise unless it is
+    fetched, and its xcraft.toml and the checkout's name it so too.
+    """
+    default = str(type(project.config).model_fields["main_branch"].default)
+    name = os.environ.get("XCRAFT_MAIN_BRANCH") or default
+    if not (tip := branches.main_tip(project, name)):
+        msg = (
+            f"{branch} is a new branch, but {name}, whose settings tell the release it starts from, isn't fetched: "
+            "fetch it, or give the main branch with $XCRAFT_MAIN_BRANCH"
+        )
+        raise BuildIdError(msg)
+    if (named := branches.config_at(project, tip).get("main_branch", default)) != name or (
+        project.config.main_branch != name
+    ):
+        msg = (
+            f"{branch} is a new branch, but the main branch is {name}, which $XCRAFT_MAIN_BRANCH or the default tell, "
+            f"while its xcraft.toml names {named}, and the checkout {project.config.main_branch}"
+        )
+        raise BuildIdError(msg)
+    return tip
+
+
+def _check_released(project: Project, fork: branches.Fork, numbered: str) -> str | None:
+    """Check that a push to a maintenance or embargo branch, whose builds are final ones, has the release users have,
+    see _release(), and return it: a new branch starts from its commit, as xcraft branch does, with the settings of the
+    main branch, as last fetched, see _trusted_main(); an existing one, with the settings of `numbered`, the branch
+    before the push, merged it, before the final tests of its builds. The lift of an embargo keeps the builds tested in
+    private, see _check_lift(). Pull requests, and the projects without a stable stage, need no remote storage.
+    """
+    if not fork.maintenance or (new := branches.pushed_to_line(project, fork)) is None or _lifting(project):
+        return None
+    trusted = _trusted_main(project, fork.branch) if new else numbered
+    if not (release := _release(project, trusted, f"this goes to {fork.branch}")):
+        return None
+    if new and numbered != release:
+        msg = (
+            f"{fork.branch} is a new branch starting from {numbered[:12]}, but the release, the latest snapshot of the "
+            f"stable stage, is {release[:12]}: start it from the release, with xcraft branch"
+        )
+        raise BuildIdError(msg)
+    if not new and not branches.has(project, release):
+        msg = (
+            f"this goes to {fork.branch}, but doesn't merge {release[:12]}, the release, the latest snapshot of the "
+            "stable stage: merge it before the final builds"
+        )
+        raise BuildIdError(msg)
+    return release
 
 
 def _setting(declaration: dict[str, str]) -> str:
@@ -282,11 +409,11 @@ def _kept(project: Project, name: str, i: BuildId, key: str, was: BuildId, old: 
     return None
 
 
-def _rewritten(name: str, i: BuildId, key: str, old: Builds, fork: branches.Fork) -> str | None:
+def _rewritten(name: str, i: BuildId, key: str, old: tuple[Builds, ...], fork: branches.Fork) -> str | None:
     """Return what is wrong with the build ID `i` of `name`, of build `key`, a build the build IDs and history `old`
     don't have, rewriting them, see check_rewrite(), or None.
     """
-    top = _top(_numbers((old,), name, i.evr), i.evr or "")
+    top = _top(_numbers(old, name, i.evr), i.evr or "")
     if top and _ORDER(str(i.build)) <= _ORDER(top):
         return (
             f"{name} +b{i.build} of {i.evr} doesn't upgrade +b{top}, which the branch rewritten has, as its build or "
@@ -330,18 +457,22 @@ def _check_rewritable(project: Project, fork: branches.Fork, old: str) -> None:
         raise BuildIdError(msg)
 
 
-def check_rewrite(project: Project, fork: branches.Fork, old: str) -> None:
+def check_rewrite(project: Project, fork: branches.Fork, old: str, release: str | None = None) -> None:
     """Check the build IDs of the working tree, which replace the official branch of `fork` at `old` without descending
     from it, an exceptional rewrite of unpublished work on the main branch or a maintenance one, see
     docs/build-numbering-design.md: rather than numbered again, they keep or upgrade every number `old` has, and its
     history, of the removed packages too, never giving one to another build; their keys are those of the sources and
     of the build IDs they depend on, or a build of `old` is reused as it was, or for a package unchanged since, see
-    _kept(); and a new number is of the line. They may skip numbers. Raise a BuildIdError
-    otherwise, or for a preview, an embargo, or another line than `old`'s.
+    _kept(); and a new number is of the line. They may skip numbers. The `release` the checkout newly merges, if any,
+    counts as `old` does, and keeps the builds compute() would keep. Raise a
+    BuildIdError otherwise, or for a preview, an embargo, or another line than `old`'s.
     """
     _check_rewritable(project, fork, old)
     _check_lift(project)
-    builds, snapshot = load_builds(project), _snapshot(project, old)
+    # with the release the push merges, whose numbers count too, see _check_released()
+    incorporated = [release] if release and branches.incorporates(project, release, old) else []
+    commits = [old, *incorporated]
+    builds, snapshots = load_builds(project), tuple(_snapshot(project, c) for c in commits)
     _check_line(project, builds.ids)
     inputs = buildkey.Inputs(project, buildkey.directories(project, source_trees=False))
     if missing := sorted(inputs.deps.keys() ^ builds.ids.keys()):
@@ -356,11 +487,15 @@ def check_rewrite(project: Project, fork: branches.Fork, old: str) -> None:
                 problems.append(
                     f"{name} has the epoch-version-release {i.evr or 'none'} rather than {evr}, of its spec"
                 )
-            elif (was := snapshot.ids.get(name)) and was.same(i) and _alike(was.evr or i.evr, i.evr):
-                problems += filter(None, [_kept(project, name, i, key, was, old)])
+            elif was := next(
+                (w for w in _keepable(snapshots, name, i.evr, snapshots[0].ids.get(name))[2] if w.same(i)), None
+            ):
+                # of the tip replaced, or else of the release
+                commit = next(c for c, s in zip(commits, snapshots, strict=True) if was.same(s.ids.get(name)))
+                problems += filter(None, [_kept(project, name, i, key, was, commit)])
             else:
-                problems += filter(None, [_rewritten(name, i, key, snapshot, fork)])
-    numbered = history((snapshot,), builds.ids)
+                problems += filter(None, [_rewritten(name, i, key, snapshots, fork)])
+    numbered = history(snapshots, builds.ids)
     if moved := sorted(n for n in numbered.keys() | builds.history.keys() if numbered.get(n) != builds.history.get(n)):
         problems.append(
             f"the history of the build numbers of {', '.join(moved)} isn't that of {old[:12]}, the branch rewritten, "
@@ -400,11 +535,12 @@ def update(
     return the packages whose build IDs or history changed: the history changes neither the keys nor the builds. Fail
     when the project is frozen and they would change, or their history, which --locked computes again from the accepted
     commits, never trusting the file's; or when it lifts an embargo with other changes, see _check_lift(), or goes to
-    another line, see _check_line(). `previous` is the commit before a push, see base(). A rewrite of the official
+    another line, see _check_line(), or a maintenance or embargo branch without the release, see _check_released().
+    `previous` is the commit before a push, see base(). A rewrite of the official
     branch, see branches.displaced(), only checks them, see check_rewrite().
     """
     if not previous and (point := branches.fork_point(project)) and (old := branches.displaced(project, point)):
-        check_rewrite(project, point, old)
+        check_rewrite(project, point, old, _check_released(project, point, old))
         return []
     fork, builds = base(project, previous), load_builds(project)
     if ids is None:
@@ -415,6 +551,8 @@ def update(
     if project.frozen:
         _check_lift(project)
         _check_line(project, builds.ids)
+        if fork and fork.numbered and (point := branches.fork_point(project)):
+            _check_released(project, point, fork.numbered)
         if changed:
             msg = f"the build IDs would change, but --locked forbids it: {', '.join(changed)}"
             raise LockedBuildIdError(msg)
@@ -561,6 +699,29 @@ def reproduced(project: Project, name: str, hashes: dict[str, str]) -> dict[str,
     return compute(project, base(project), hashes, reuse=_Reuses(project, [name], [], None, identical=True))
 
 
+def _keepable(
+    snapshots: tuple[Builds, ...], name: str, evr: str, known: BuildId | None
+) -> tuple[str | None, bool, list[BuildId]]:
+    """Return the highest number of `name` at `evr` in `snapshots`, whether `known`, the build of the first one, is
+    kept, and the builds kept: that one, then those of the other snapshots at the highest number, see compute().
+    """
+    top = _top(_numbers(snapshots, name, evr), evr)
+    # the builds of the other snapshots at the highest number, like a release
+    at_top = [i for s in snapshots[1:] if (i := s.ids.get(name)) and _alike(i.evr or evr, evr) and str(i.build) == top]
+    # the build of the line, at the highest number or below, unless another snapshot raised it, or has that number too,
+    # for another build: that of a release is the one hosts may have
+    own = bool(
+        known
+        and _alike(known.evr or evr, evr)
+        and _top(_numbers(snapshots[:1], name, evr), evr) == top
+        and (
+            _top(_numbers(snapshots[1:], name, evr), evr) != top
+            or any(known.same(s.ids.get(name)) for s in snapshots[1:])
+        )
+    )
+    return top, own, [*filter(None, [known if own else None]), *at_top]
+
+
 def compute(
     project: Project,
     fork: Base | None,
@@ -596,13 +757,7 @@ def compute(
                 number, sub = (known.number, known.sub) if known else (1, 0)
                 ids[name] = found or BuildId(number=number, sub=sub, key=key, evr=evr or None)
             else:
-                top = _top(_numbers(snapshots, name, evr), evr)
-                at_top = [
-                    i for s in snapshots if (i := s.ids.get(name)) and _alike(i.evr or evr, evr) and str(i.build) == top
-                ]
-                # the build of the line, below the highest number, unless another snapshot raised it
-                own = known and _alike(known.evr or evr, evr) and _top(_numbers(snapshots[:1], name, evr), evr) == top
-                kept = [*filter(None, [known if own else None]), *at_top]
+                top, own, kept = _keepable(snapshots, name, evr, known)
                 # still a reuse of the line's build, which only takes the key it accepts, and how, while the package
                 # didn't change itself since the commit it is numbered from
                 if (
