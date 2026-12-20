@@ -33,7 +33,8 @@ def bump(
         typer.Option(
             "--version",
             help="New version, also given to the packages of its same_version group in xcraft.toml, with the archive "
-            "of their Source0, which must be a URL, downloaded, and their release reset to 1.",
+            "of their Source0, which must be a URL, downloaded. Their release is reset to 1 when the epoch and version "
+            "of all their binaries advance, and bumped when some keep theirs.",
             show_default=False,
         ),
     ] = "",

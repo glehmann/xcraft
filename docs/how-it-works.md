@@ -55,8 +55,10 @@ A `Release` still equal to the one of the latest import of upstream merged, see 
 its end instead, before its macros: `3.5` becomes `3.5.1`, rather than `3.6`, which upstream would take next. The
 import is the latest commit with an `Imported-from` trailer changing the spec, in the history of the checkout, or of
 the parents of the working copy of jj.
-With `--version`, it sets the `Version`, or the macro it is made of, like `%{usver}`, sets the `Release` to 1, with
-the macros it ends with, like `%{?dist}`, downloads the archive of the new `Source0`, which must be its URL, and
+With `--version`, it sets the `Version`, or the macro it is made of, like `%{usver}`. It sets the `Release` to 1, with
+the macros it ends with, like `%{?dist}`, when the epoch and version of all the binaries advance, on all the platforms.
+When some binaries keep theirs, like device-mapper in lvm2, it bumps the `Release` instead, and it refuses a version
+that lowers one. It then downloads the archive of the new `Source0`, which must be its URL, and
 replaces the old one in `sources`. The packages of the same archive, listed together in `same_version` in
 `xcraft.toml`, like `kernel` and `kernel-headers`, get the same version.
 

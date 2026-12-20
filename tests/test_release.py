@@ -134,7 +134,9 @@ def _spec(name: str, lines: str, release: str = "Release: 1%{?dist}\n") -> str:
 def should_refuse_a_bump_which_does_not_increase_the_release(tmp_path: Path, build_environment: Path) -> None:
     spec = _spec("a", "", "%if 0\nRelease: 1%{?dist}\n%else\nRelease: 7%{?dist}\n%endif\n")
     project = _project(tmp_path, build_environment, {"a": spec})
-    with pytest.raises(ValueError, match="a: its version and release did not increase, 1-7 then 1-7"):
+    with pytest.raises(
+        ValueError, match="a: the version and release of its binaries did not increase: a, 1-7 then 1-7"
+    ):
         _bump(project, ["a"])
     assert (project.root / "base/a/a.spec").read_text() == spec
 
@@ -151,6 +153,34 @@ def should_keep_the_archives_a_new_version_still_uses(tmp_path: Path, build_envi
         _bump(project, [name], "2")
     assert read_manifest(project.root / "base/a/sources").keys() == {"a-1.tar.gz", "a-2.tar.gz"}
     assert read_manifest(project.root / "base/b/sources").keys() == {"b-2.tar.gz"}
+
+
+def should_reset_the_release_on_a_new_version_only_when_all_the_binaries_advance(
+    tmp_path: Path, build_environment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a-2.tar.gz").write_text("a")
+    source = f"Source0: file://{tmp_path}/a-%{{version}}.tar.gz\n"
+    lowered = '%if "%{version}" == "1"\nVersion: 9\n%else\nVersion: 8\n%endif'
+    # on a preview whose latest entry is master's, under master's next release, like a plain bump
+    preview = ("Version: 9", "%{?xsrel}.3.1", "p")
+    cases = (("Version: %{version}", "1", ""), ("Version: 9", "%{?xsrel}.4", ""), (lowered, None, ""), preview)
+    monkeypatch.setattr(release.branches, "in_official", lambda *_, **__: True)
+    for case, (sub, bumped, line) in enumerate(cases):
+        monkeypatch.setattr(release.branches, "preview", lambda *_, line=line: line or None)
+        package = f"%package sub\nSummary: sub\n{sub}\n%description sub\nsub\n%files sub\n/sub\n"
+        spec = _spec("a", f"%global xsrel 5\n{source}", "Release: %{?xsrel}.3%{?dist}\n").replace(
+            "%changelog", f"{package}%changelog"
+        )
+        project = _project(tmp_path / str(case), build_environment, {"a": spec})
+        if bumped is None:
+            with pytest.raises(
+                ValueError, match=r"a: the new version lowers the epoch and version of its binaries: a-sub, 9 then 8"
+            ):
+                _bump(project, ["a"], "2")
+            assert (project.root / "base/a/a.spec").read_text() == spec
+        else:
+            _bump(project, ["a"], "2")
+            assert f"Release: {bumped}%{{?dist}}" in (project.root / "base/a/a.spec").read_text()
 
 
 def should_bump_the_file_of_a_linked_spec(tmp_path: Path, build_environment: Path) -> None:

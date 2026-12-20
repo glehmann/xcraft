@@ -388,13 +388,40 @@ def _check_parsed(packages: dict[str, Package], names: list[str]) -> None:
         raise RuntimeError(msg)
 
 
-def _check_increased(before: dict[str, Package], after: dict[str, Package], names: list[str]) -> None:
-    """Raise when the EVR of one of `names` did not increase, like with a Release in an %if not taken."""
+def _continuing(
+    before: list[dict[str, Package]], after: list[dict[str, Package]], name: str
+) -> list[tuple[str, str, str]]:
+    """Return the binaries of `name` before and after, by platform, as their name and EVRs without the dist tag: matched
+    by name and compatible architecture, the same or one of them noarch.
+    """
+    return [
+        (old.name, old.evr.removesuffix(b[name].dist), new.evr.removesuffix(a[name].dist))
+        for b, a in zip(before, after, strict=True)
+        for old in b[name].binaries
+        for new in a[name].binaries
+        if old.name == new.name and (old.arch == new.arch or "noarch" in (old.arch, new.arch))
+    ]
+
+
+def _check_increased(before: list[dict[str, Package]], after: list[dict[str, Package]], names: list[str]) -> None:
+    """Raise when the EVR of a binary of `names` did not increase, like with a Release in an %if not taken."""
     for name in names:
-        old, new = before[name].binaries, after[name].binaries
-        if old and new and evr_compare(new[0].evr, old[0].evr) <= 0:
-            msg = f"{name}: its version and release did not increase, {evr(before[name])} then {evr(after[name])}"
+        if stale := [
+            f"{b}, {old} then {new}" for b, old, new in _continuing(before, after, name) if evr_compare(new, old) <= 0
+        ]:
+            msg = f"{name}: the version and release of its binaries did not increase: {'; '.join(stale)}"
             raise ValueError(msg)
+
+
+def _advanced(before: list[dict[str, Package]], after: list[dict[str, Package]], name: str) -> bool:
+    """Return whether the epoch and version of all the continuing binaries of `name` advanced, for a release reset to 1,
+    rather than bumped like for a release shared with a subpackage of its own version. Raise when one went back.
+    """
+    pairs = [(b, old.rsplit("-", 1)[0], new.rsplit("-", 1)[0]) for b, old, new in _continuing(before, after, name)]
+    if lower := [f"{b}, {old} then {new}" for b, old, new in pairs if evr_compare(new, old) < 0]:
+        msg = f"{name}: the new version lowers the epoch and version of its binaries: {'; '.join(lower)}"
+        raise ValueError(msg)
+    return all(evr_compare(new, old) > 0 for _, old, new in pairs)
 
 
 def evr(package: Package) -> str:
@@ -493,18 +520,32 @@ def updated_files(
     texts = texts or {}
     # the files of links, which stay links
     specs = {package: main_spec(project.package_dirs[package]).resolve() for package in names}
-    preview = not version and branches.preview(project)
+    preview = bool(branches.preview(project))
     current = {package: texts[spec] if spec in texts else spec.read_text() for package, spec in specs.items()}
-    bumped = {
-        package: reset_release(set_version(current[package], version))
+    # on all the platforms for a new version, whose binaries may differ by architecture
+    others = [p for p in project.all_platforms() if p.platform != project.platform] if version else []
+    platforms, befores = [project, *others], [before, *(load_packages(p, texts) for p in others)]
+    versioned = {package: set_version(current[package], version) if version else current[package] for package in specs}
+    probed = (
+        [load_packages(p, texts | {specs[package]: text for package, text in versioned.items()}) for p in platforms]
         if version
-        else bumped_text(project, spec, current[package], preview=bool(preview))
+        else []
+    )
+    # the packages of the other platforms, and of the new version, parsed the first time here
+    for packages in [*befores[1:], *probed]:
+        _check_parsed(packages, names)
+    bumped = {
+        package: reset_release(versioned[package])
+        if version and _advanced(befores, probed, package)
+        else bumped_text(project, spec, versioned[package], preview=preview)
         for package, spec in specs.items()
     }
     # parsed again, for their new releases with their macros expanded
-    after = load_packages(project, texts | {spec: bumped[package] for package, spec in specs.items()})
-    _check_parsed(after, names)
-    _check_increased(before, after, names)
+    afters = [load_packages(p, texts | {spec: bumped[package] for package, spec in specs.items()}) for p in platforms]
+    for packages in afters:
+        _check_parsed(packages, names)
+    _check_increased(befores, afters, names)
+    after = afters[0]
     entries = {
         spec: add_changelog_entry(bumped[package], evr=evr(after[package]), author=author, message=message, day=day)
         for package, spec in specs.items()

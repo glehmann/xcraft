@@ -651,7 +651,7 @@ stdin and stdout, for the editors speaking LSP, from the directory of the projec
   - "Bump the release of <package>", see `xcraft bump`, for you to fill in its changelog entry, with its warning when
     the branch bumped it already;
   - "Update <package> to <version>", once you typed a newer version in its `Version`, or the macro it is, than the one
-    of its latest changelog entry: `xcraft bump --version`, which resets the release, adds the changelog entry, updates
+    of its latest changelog entry: `xcraft bump --version`, which resets or bumps the release, adds the changelog entry, updates
     the packages of the same version, and downloads the archive of their `Source0`;
   - "Resolve the conflicts of the release and changelog of <package>", when it has conflict markers, see
     `xcraft resolve`.
