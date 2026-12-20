@@ -1,8 +1,9 @@
 # Design: security fixes under embargo
 
-Status: xcraft implements the private storage, `xcraft branch embargo`, `xcraft push --from private` and the check
-of the lift. xcp-ng-dist has `embargo-release.yml`, and its public repository forbids `embargo/**`. The ruleset of
-the private repository and the switch of the storage guard to the stage branches remain.
+Status: xcraft implements the private storage, `xcraft branch embargo`, `xcraft push --from private`, the check
+of the lift and the storage guard on the public branches below. xcp-ng-dist has `embargo-release.yml`, and its
+public repository forbids `embargo/**`. The ruleset of the private repository remains, and must be in place before
+xcp-ng-dist takes the xcraft with this guard.
 
 ## The problem
 

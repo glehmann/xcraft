@@ -9,8 +9,11 @@ import re
 import shlex
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
+
+from pydantic import TypeAdapter
 
 from xcraft import process
 from xcraft.display import warn
@@ -31,6 +34,10 @@ LINE_NAME = r"^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$"
 PREFIXES = {"preview": "preview/", "maintenance": "maint/", "embargo": "embargo/"}
 """The prefixes of the official branches of each line xcraft.toml declares, by setting: the main branch has none."""
 DECLARATIONS = tuple(PREFIXES)
+PUBLIC = r"master|[0-9]+\.[0-9]+|maint/[^/]+|stage/[^/]+/[^/]+"
+"""The branches of origin whose history is public in both official repositories, see the repository rules of
+docs/embargo-design.md: the main and version branches, then the maintenance and stage ones, which the private one
+forbids."""
 OLD_SETTINGS = ("maintenance_branches", "embargo_branches", "preview_branches")
 """The settings of the patterns of the official branches, which the fixed prefixes replace."""
 
@@ -154,13 +161,52 @@ def declared(project: Project) -> str | None:
     return next((PREFIXES[kind] + name for kind, name in declarations(project).items()), None)
 
 
+def _output(project: Project, *args: str) -> str:
+    """Return the stripped output of git in the project. Raise a BranchError when it fails."""
+    if (found := git(project, *args)) is None:
+        msg = f"git {args[0]} failed"
+        raise BranchError(msg)
+    return found
+
+
+_SETTINGS = TypeAdapter(dict[str, object])
+
+
+def config_at(project: Project, commit: str) -> dict[str, object]:
+    """Return the settings of the xcraft.toml of the project at `commit`, empty when it has none, or an invalid one.
+    Raise a BranchError when git cannot read it, like a blob missing from a partial clone.
+    """
+    if (text := git(project, "show", f"{commit}:./xcraft.toml")) is None:
+        if _output(project, "ls-tree", commit, "--", "xcraft.toml"):
+            msg = f"the xcraft.toml of {commit[:12]} can't be read: fetch it"
+            raise BranchError(msg)
+        return {}
+    try:
+        return _SETTINGS.validate_python(tomllib.loads(text))
+    except tomllib.TOMLDecodeError:
+        return {}
+
+
+def trusted_main(project: Project, branch: str) -> str:
+    """Return the main branch of the project as xcraft.toml has it on `branch` before the checkout goes to it: at the
+    commit before the push, $XCRAFT_PREVIOUS, or else at the branch, the remote's as last fetched, or else the local
+    one. The checkout's tells nothing, which a proposal may change. The checkout's for a branch not fetched.
+    """
+    before = os.environ.get("XCRAFT_PREVIOUS", "").strip("0") and os.environ["XCRAFT_PREVIOUS"]
+    for ref in filter(None, (before, f"refs/remotes/origin/{branch}", f"refs/heads/{branch}")):
+        if found := git(project, "rev-parse", "-q", "--verify", f"{ref}^{{commit}}"):
+            default = type(project.config).model_fields["main_branch"].default
+            return str(config_at(project, found).get("main_branch", default))
+    return project.config.main_branch
+
+
 def expected(project: Project, branch: str) -> dict[str, str] | None:
     """Return the declaration of xcraft.toml on the official `branch`, by setting, like {"preview": "qcow2"} on
-    preview/qcow2 and {} on the main branch, or None for another branch.
+    preview/qcow2 and {} on the main branch, see trusted_main(), or None for another branch.
     """
-    if branch == project.config.main_branch:
-        return {}
-    return next(({kind: branch.removeprefix(p)} for kind, p in PREFIXES.items() if branch.startswith(p)), None)
+    if prefixed := next(({k: branch.removeprefix(p)} for k, p in PREFIXES.items() if branch.startswith(p)), None):
+        return prefixed
+    return {} if branch == trusted_main(project, branch) else None
 
 
 def destination(project: Project) -> str | None:
@@ -278,46 +324,80 @@ def fork_point(project: Project) -> Fork | None:
     return Fork(forked, maintenance=not preview, branch=line, preview=preview)
 
 
+def _public(project: Project) -> dict[str, str]:
+    """Return the commits of the branches of origin whose history is public, see PUBLIC, by name, as last fetched: not
+    the local ones, nor the tags, which anyone may make, like a maintenance branch lifting an embargo before its push.
+    """
+    listed = _output(project, "for-each-ref", "--format=%(refname:lstrip=3) %(objectname)", "refs/remotes/origin/")
+    return {n: c for line in listed.splitlines() for n, c in [line.split()] if re.fullmatch(PUBLIC, n)}
+
+
+def _under_embargo(project: Project) -> bool:
+    """Return whether the history the public branches don't have, see _public(), has a commit of an embargo branch, or
+    one declaring an embargo, even renamed or lifted since. Raise a BranchError when the history fetched cannot tell:
+    when a commit the checkout descends from, see heads(), shares no history with the main or a version branch of
+    origin, when a shallow boundary hides history out of the public one, or when git fails.
+    """
+    public, checkout = _public(project), heads(project)
+    bases = [c for n, c in public.items() if not n.startswith(("maint/", "stage/"))]
+    if not all(any(git(project, "merge-base", b, c) for b in bases) for c in checkout):
+        msg = "the checkout shares no history with the main or a version branch of origin"
+        raise BranchError(msg)
+
+    def unpublished(*commits: str, path: str | None = None) -> set[str]:
+        args = ["--full-history", "--", path] if path else []  # both sides of a merge
+        return set(_output(project, "rev-list", *commits, "--not", *public.values(), *args).split())
+
+    private = unpublished(*checkout)
+    shallow = Path(project.root, _output(project, "rev-parse", "--git-path", "shallow"))
+    if shallow.is_file() and set(shallow.read_text().split()) & private:
+        msg = "a shallow boundary hides history the public branches don't have"
+        raise BranchError(msg)
+    # those of all the remotes, and the local ones, which may have more commits
+    refs = [f"{r}/{PREFIXES['embargo']}*" for r in ("refs/heads", "refs/remotes/*")]
+    if (tips := _output(project, "for-each-ref", "--format=%(objectname)", *refs).split()) and private & unpublished(
+        *tips
+    ):
+        return True
+    return any(config_at(project, c).get("embargo") is not None for c in unpublished(*checkout, path="xcraft.toml"))
+
+
 def embargoed(project: Project) -> bool | None:
-    """Return whether the checkout is under embargo, its builds going to the private storage only: on an embargo branch,
-    which xcraft.toml declares, or with commits of one that no other official branch has. None when the history
-    fetched cannot tell.
+    """Return whether the checkout is under embargo, its builds going to the private storage only: when xcraft.toml
+    declares an embargo, or when its history tells it, see _under_embargo(). None when that history cannot tell.
     """
     if project.config.embargo is not None:
         return True
     if not git(project, "rev-parse", "-q", "--verify", "HEAD"):
         return False  # nothing committed yet
-    prefix = PREFIXES["embargo"]
-    main = _main(project)
-    public = {name: c for name, c in maintenance(project).items() if not name.startswith(prefix)}
-    public |= {project.config.main_branch: main} if main else {}
-    checkout = heads(project)
-    if not any(git(project, "merge-base", c, *checkout) for c in public.values()):
+    try:
+        return _under_embargo(project)
+    except BranchError:
         return None
-    # those of all the remotes, and the local ones, which may have more commits
-    refs = [f"{r}/{prefix}*" for r in ("refs/heads", "refs/remotes/*")]
-    tips = (git(project, "for-each-ref", "--format=%(objectname)", *refs) or "").split()
 
-    def unpublished(*commits: str) -> set[str]:
-        return set((git(project, "rev-list", *commits, "--not", *public.values()) or "").split())
 
-    return bool(tips and unpublished(*checkout) & unpublished(*tips))
+def _merging(project: Project) -> list[str]:
+    """Return the other parents of a merge in progress: all those of git's, an octopus merge too, in the worktree of the
+    checkout, and those of the working copy of jj, which git does not have.
+    """
+    found = []
+    if git(project, "rev-parse", "--git-dir") is not None:  # out of git, none
+        path = Path(project.root, _output(project, "rev-parse", "--git-path", "MERGE_HEAD"))
+        found = path.read_text().split() if path.is_file() else []
+    jj = (_jj(project, "@", 'parents.map(|c| c.commit_id()).join(" ")') or "").split()[1:]
+    return [*found, *jj]
 
 
 def heads(project: Project) -> list[str]:
-    """Return the commits the checkout descends from: HEAD, and the other parents of a merge in progress, git's, or of
-    the working copy of jj, which git does not have.
+    """Return the commits the checkout descends from: HEAD, and the other parents of a merge in progress, see
+    _merging().
     """
-    jj = (_jj(project, "@", 'parents.map(|c| c.commit_id()).join(" ")') or "").split()[1:]
-    return ["HEAD", *filter(None, [git(project, "rev-parse", "-q", "--verify", "MERGE_HEAD"), *jj])]
+    return ["HEAD", *_merging(project)]
 
 
 def merged(project: Project) -> list[str]:
-    """Return the commits of official branches the checkout merges: the other parents of a merge in progress, git's, or
-    of the working copy of jj, which git does not have.
-    """
-    jj = (_jj(project, "@", 'parents.map(|c| c.commit_id()).join(" ")') or "").split()[1:]
-    return [c for c in [git(project, "rev-parse", "-q", "--verify", "MERGE_HEAD"), *jj] if c and owner(project, c)]
+    """Return the commits of official branches the checkout merges, see _merging()."""
+    return [c for c in _merging(project) if owner(project, c)]
 
 
 def merged_main(project: Project, fork: str, *, preview: bool = False) -> list[str]:

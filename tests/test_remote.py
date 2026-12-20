@@ -1146,7 +1146,7 @@ def should_keep_the_compiler_caches_of_a_preview_beside_the_release_ones(root: P
     cache = root / f".xcraft/ccache/{name}"
     (cache / "0").mkdir(parents=True)
     (cache / "0/released").write_text("released")
-    commit_base(root)
+    commit_base(root, fetched=True)
     assert xcraft("push", "ccache", name, "--to", "main")[0] == 0
     # the preview's, which leaves the release's as it is
     git(root, "checkout", "-qb", "preview/qcow2")
@@ -1211,7 +1211,7 @@ def should_keep_embargoed_builds_in_the_private_storage(
     archive.write_text(archive.name)
     cache_source(Project.find().source_cache, archive)
     write_manifest(root / "base/trivial/sources", {archive.name: sha256_of(archive)})
-    commit_base(root)
+    commit_base(root, fetched=True)
     monkeypatch.setenv("GNUPGHOME", str(build_signer[1]))
     # not used off the embargo branches
     assert [s.bucket for s in remote.storages(Project.find())] == ["xcraft", "xcraft-dev"]
@@ -1374,6 +1374,10 @@ def should_keep_from_the_public_storages_what_has_commits_under_embargo(
     unknown = (
         "whether the checkout is under embargo is unknown, so nothing can go to the main remote storage: fetch master"
     )
+    # nothing fetched from origin: the local branches tell nothing
+    assert refusal()[: len(unknown)] == unknown
+    git(root, "update-ref", "refs/remotes/origin/master", "master")
+    assert refusal() == ""
     assert xcraft("branch", "embargo", "xsa-123", "--at", "master")[0] == 0
     git(root, "checkout", "-q", "embargo/xsa-123")
     assert refusal() == under
@@ -1404,6 +1408,30 @@ def should_keep_from_the_public_storages_what_has_commits_under_embargo(
     config.write_text(config.read_text().replace('embargo = "xsa-123"\n', ""))
     git(root, "commit", "-qam", "undeclared")
     assert refusal() == under
+    # the embargo branch renamed, or tagged like a release: told by the commits declaring it
+    git(root, "branch", "-m", "embargo/xsa-123", "renamed")
+    git(root, "tag", "release/9.0/stable/1", "renamed")
+    assert refusal() == under
+    git(root, "tag", "-d", "release/9.0/stable/1")
+    # its declaration removed, and merged with another branch in one merge in progress
+    git(root, "checkout", "-qb", "second", "renamed")
+    config.write_text(config.read_text().replace('embargo = "xsa-123"\n', ""))
+    git(root, "commit", "-qam", "second")
+    git(root, "checkout", "-qb", "first", "master")
+    commit("first")
+    git(root, "checkout", "-q", "--detach", "master")
+    git(root, "merge", "-q", "--no-ff", "--no-commit", "first", "second")
+    assert refusal() == under
+    git(root, "merge", "--abort")
+    # its declaration unreadable, like a blob missing from a partial clone: unknown
+    git(root, "checkout", "-q", "second")
+    blob = git(root, "rev-parse", "renamed:xcraft.toml")
+    stored = root / git(root, "rev-parse", "--git-path", f"objects/{blob[:2]}/{blob[2:]}")
+    stored.rename(missing := tmp_path / "blob")
+    assert refusal()[: len(unknown)] == unknown
+    missing.rename(stored)
+    git(root, "checkout", "-q", "undeclared")
+    git(root, "branch", "-m", "renamed", "embargo/xsa-123")
     # checkouts without master, or the history since: told by the declaration, or not
     git(root, "branch", "other", "undeclared")
     clones = [["-b", "developer"], ["-b", "other"], ["-b", "other", "--depth=1", "--no-single-branch"]]
@@ -1412,11 +1440,13 @@ def should_keep_from_the_public_storages_what_has_commits_under_embargo(
     assert refusal(tmp_path / "0/xcraft") == under
     assert [refusal(tmp_path / f"{i}/xcraft")[: len(unknown)] for i in (1, 2)] == [unknown] * 2
     assert remote.named_storage(Project.find(), "main", remove=True)  # nothing goes there
-    # released: the commits are public, by another name, and the branch declares the maintenance branch
+    # lifted: the branch declares the maintenance branch, but its commits are public only once pushed, by that name
     git(root, "checkout", "-q", "embargo/xsa-123")
     git(root, "checkout", "-qb", "maint/xsa-123")
     config.write_text(config.read_text().replace('embargo = "xsa-123"', 'maintenance = "xsa-123"'))
     git(root, "commit", "-qam", "Lift the embargo")
+    assert refusal() == under
+    git(root, "update-ref", "refs/remotes/origin/maint/xsa-123", "HEAD")  # pushed, and fetched
     assert refusal() == ""
 
 
@@ -1436,6 +1466,7 @@ def should_keep_from_the_public_storages_a_jj_merge_of_a_branch_under_embargo(
     git(root, "commit", "-q", "--allow-empty", "-m", "developer")
     git(root, "checkout", "-q", "master")
     git(root, "commit", "-q", "--allow-empty", "-m", "master")
+    git(root, "update-ref", "refs/remotes/origin/master", "master")
     for args in (["git", "init", "--colocate"], ["new", "master", "developer"]):
         subprocess.run(["jj", *args], cwd=root, capture_output=True, check=True)
     # the second parent of the working copy, which git does not have
@@ -1451,7 +1482,7 @@ def should_copy_to_the_private_storage_what_the_main_one_has(
     private = f'[remote.private]\ns3_endpoint = "http://localhost:{S3_PORT}"\nbucket = "{bucket}"\n'
     (root / "xcraft.toml").write_text(f'{unsigned(REMOTE)}{private}trusted_keys = ["{build_signer[0]}"]\n')
     (root / ".gitignore").write_text(".xcraft/\n")
-    commit_base(root)
+    commit_base(root, fetched=True)
     monkeypatch.setenv("GNUPGHOME", str(build_signer[1]))
     # the release, in the main bucket
     assert xcraft("build")[0] == 0
@@ -2539,7 +2570,7 @@ def should_list_the_signing_keys_in_a_page(root: Path, tmp_path: Path) -> None:
 
 
 def should_neither_push_nor_fetch_development_builds(root: Path) -> None:
-    commit_base(root)
+    commit_base(root, fetched=True)
     git(root, "checkout", "-qb", "feature")
     spec = root / "base/trivial/trivial.spec"
     spec.write_text(f"# {secrets.token_hex(4)}\n{spec.read_text()}")
@@ -2569,7 +2600,7 @@ def should_neither_push_nor_fetch_development_builds(root: Path) -> None:
 
 def should_fetch_the_builds_reused_from_the_main_branch(root: Path) -> None:
     assert xcraft("build")[0] == 0
-    commit_base(root)
+    commit_base(root, fetched=True)
     assert xcraft("push", "builds", "--to", "main")[0] == 0
     # on a branch, with-deps reuses the build of the main branch, built against the previous trivial
     git(root, "checkout", "-qb", "feature")

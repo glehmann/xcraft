@@ -140,6 +140,12 @@ def _check_declaration(project: Project, branch: str) -> None:
     """
     if (expected := branches.expected(project, branch)) is None:
         return
+    if expected == {} and project.config.main_branch != branch:
+        msg = (
+            f"this goes to {branch}, the main branch, but its xcraft.toml names {project.config.main_branch}: keep "
+            f'main_branch = "{branch}"'
+        )
+        raise BuildIdError(msg)
     if (declared := branches.declarations(project)) == expected:
         return
     if not expected:
@@ -181,6 +187,42 @@ def _previous(project: Project) -> tuple[str, list[str]] | None:
         warn(f"the checkout doesn't descend from {target}, so its build IDs can't be checked against it")
         return None
     return (owner, branches.parents(project, "HEAD")) if owner else None
+
+
+def _check_lift(project: Project) -> None:
+    """Check that the current commit, when it declares a maintenance branch with a parent declaring an embargo, lifts
+    that embargo: its only parent is the tip tested in private, and it only changes the declaration of xcraft.toml,
+    embargo to maintenance of the same name, with the same files, other settings and builds.
+    """
+    if not (parents := (branches.git(project, "rev-parse", "HEAD^@") or "").split()):
+        return  # out of git, or without parents
+    head = branches.config_at(project, "HEAD")
+    lifted, tested = head.get("maintenance"), [p for p in parents if branches.config_at(project, p).get("embargo")]
+    if lifted is None or not tested:
+        return
+    before = branches.config_at(project, tested[0])
+    if (embargo := before["embargo"]) != lifted:
+        msg = (
+            f'this declares maintenance = "{lifted}", but its parent {tested[0][:12]} declares embargo = "{embargo}": '
+            f'lifting an embargo keeps its name, maintenance = "{embargo}"'
+        )
+        raise BuildIdError(msg)
+    changes = ["it merges other commits"] if len(parents) > 1 else []
+    if (diff := branches.git(project, "diff", "--name-only", "--relative", tested[0], "HEAD")) is None:
+        msg = (
+            f"the changes of the lift of the embargo of {lifted} since {tested[0][:12]} can't be read: git diff failed"
+        )
+        raise BuildIdError(msg)
+    if files := sorted(set(diff.split()) - {"xcraft.toml"}):
+        changes.append(f"it changes {', '.join(files)}")
+    if head != {k: v for k, v in before.items() if k != "embargo"} | {"maintenance": lifted}:
+        changes.append("it changes other settings of xcraft.toml")
+    if changes:
+        msg = (
+            f"lifting the embargo of {lifted} changes more than its declaration since {tested[0][:12]}, tested in "
+            f"private: {'; '.join(changes)}. The lift is a child of the tested tip only changing embargo to maintenance"
+        )
+        raise BuildIdError(msg)
 
 
 def _check_parents(project: Project, ids: dict[str, BuildId]) -> None:
@@ -237,8 +279,9 @@ def update(
     ids: dict[str, BuildId] | None = None,
 ) -> list[str]:
     """Write the build IDs `ids`, or computed, see compute(), and return the packages changed. Fail when the project is
-    frozen and they would change, or reuse the numbers of previous commits, see _check_parents(), and when a changed
-    package gets a lower epoch-version-release than the main branch's, whose numbers may have been given before.
+    frozen and they would change, reuse the numbers of previous commits, see _check_parents(), or lift an embargo with
+    other changes, see _check_lift(), and when a changed package gets a lower epoch-version-release than the main
+    branch's, whose numbers may have been given before.
     """
     fork, current = base(project), read(project)
     if ids is None:
@@ -254,6 +297,7 @@ def update(
         )
         raise BuildIdError(msg)
     if project.frozen:
+        _check_lift(project)
         _check_parents(project, current)  # first: compute() numbers those it refuses again
         if changed:
             msg = f"the build IDs would change, but --locked forbids it: {', '.join(changed)}"

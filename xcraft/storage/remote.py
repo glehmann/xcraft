@@ -581,7 +581,7 @@ def named_storage(project: Project, name: StorageName, *, write: bool = True, re
         if embargoed is None and not remove:
             msg = (
                 f"whether the checkout is under embargo is unknown, so nothing can go to the {name} remote storage: "
-                f"fetch {project.config.main_branch}, and the history since the checkout forked from it"
+                "fetch master or a version branch from origin, and the history since the checkout forked from it"
             )
             raise RemoteError(msg)
     if not (found := project.config.remote.get(name)):

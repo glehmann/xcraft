@@ -230,7 +230,10 @@ removed since.
 
 The embargo branches, and the branches with their commits, are those of fixes under embargo: their builds go to the
 private remote storage only, see [Remote storage](remote-storage.md), and [the design](embargo-design.md), for their
-release. See [the design of the build numbers](build-numbering-design.md).
+release. The embargo is lifted by a child of the tip tested in private, which only changes `embargo = "<name>"` to
+`maintenance = "<name>"` in `xcraft.toml`: `--locked` refuses a commit declaring a maintenance branch with a parent
+declaring an embargo when it gives another name, merges other commits, or changes other files or settings, so it keeps
+the builds tested in private. See [the design of the build numbers](build-numbering-design.md).
 
 ## Previews
 
@@ -251,8 +254,10 @@ The builds of a branch of a preview are development builds of its numbers, `+b42
 by `preview = "qcow2"` in its `xcraft.toml`, which `xcraft branch preview qcow2` commits on its branch, and which its
 branches have: `--locked` refuses it on a commit going to another branch, and its absence on one going to a preview,
 the branch being the target of the pull request or the branch pushed in CI, or the remote branch in a pre-push hook.
-Each official branch declares its line the same way, and none on master. A merge of master into a preview conflicts
-like one into a branch of master: `xcraft build --ids` numbers `xcraft.builds` again, and the merge driver of the specs
+Each official branch declares its line the same way, and none on master. Whether that branch is the main branch is
+read from the `xcraft.toml` of the branch before the push, or as fetched, rather than from the checkout, which a
+proposal may change: `--locked` refuses a checkout going to the main branch that names another one. A merge of master
+into a preview conflicts like one into a branch of master: `xcraft build --ids` numbers `xcraft.builds` again, and the merge driver of the specs
 moves the entries of the preview above master's, under master's new release. The entries master has too, with the same items, like a change of the
 preview landed on master by a copy, are master's: once master has all the changes of a package, the preview takes
 master's build of it. `--locked` refuses the build IDs of a preview on master or a maintenance branch, which a merge of

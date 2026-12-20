@@ -393,7 +393,7 @@ def should_start_maintenance_and_embargo_branches_at_the_latest_published_commit
     (root / ".gitignore").write_text(".xcraft/\n")
     code, output = xcraft("publish", "repos", "--to", "main")  # of the platforms of the test, locking them
     assert code == 0, output
-    commit_base(root)
+    commit_base(root, fetched=True)
     release = git(root, "rev-parse", "HEAD")
     # published again, from the commit: the same snapshot, republished, with the commit
     code, output = xcraft("publish", "repos", "--to", "main", "--locked")
@@ -1536,7 +1536,7 @@ def should_publish_pull_requests_to_a_stage_of_their_own(
 ) -> None:
     # master's builds in the main bucket, signed by the key of [sign], CI's
     assert xcraft("build")[0] == 0
-    commit_base(root)
+    commit_base(root, fetched=True)
     code, output = xcraft("push", "builds", "--to", "main")
     assert code == 0, output
     ci = key_signer(Project.find())

@@ -85,10 +85,16 @@ local cache, main bucket, developer bucket, then the spec URL against the commit
 omitted. Uploads to an unconfigured bucket fail with a configuration error.
 
 **The private storage**, for the fixes under embargo (see [the design](embargo-design.md)), is a bucket of the same
-S3 server, read through S3, with the credentials of the server, rather than publicly, without `url`. It is used on the
-embargo branches only, `embargo/<name>`, whose `xcraft.toml` declares `embargo = "<name>"`, and on the branches with
-their commits, master merged into them or not (see [Maintenance branches](builds.md#maintenance-branches)): elsewhere,
-it is neither read nor written.
+S3 server, read through S3, with the credentials of the server, rather than publicly, without `url`. xcraft uses it
+only in a checkout under embargo (see [Maintenance branches](builds.md#maintenance-branches)). A checkout is under
+embargo when its `xcraft.toml` declares `embargo = "<name>"`. It is also under embargo when its history has commits
+that the public branches don't have, and one of them is on an `embargo/<name>` branch or declares an embargo. So a
+renamed embargo branch stays private, and so does an embargo lifted only locally. Elsewhere, xcraft neither reads
+nor writes the private storage.
+
+The public branches are those of `origin`, as last fetched: `master`, the version branches like `9.0`, `maint/*` and
+`stage/<release>/<stage>`. Local branches, tags and the `main_branch` setting don't count. These branches are public
+only if the repositories enforce the rules of [the embargo design](embargo-design.md#repository-rules).
 
 ```toml
 [remote.private]
@@ -100,8 +106,10 @@ trusted_keys = ["<fingerprint of the key of the private CI>"]
 
 There, the builds, the sources, the resolutions and the compiler caches are fetched from it after main and dev, and the
 commands write to it only, configured or not: `push`, `publish` and `unpublish` to main or dev fail.
-So do they, but for `unpublish` and `prune`, in a checkout whose history cannot tell whether it is under embargo, like
-a shallow one, or without master. At the end of the embargo, `xcraft push --from private --to main` copies to main, server-side, as they are, the source archives and the
+The same commands fail, except `unpublish` and `prune`, when the history cannot tell whether the checkout is under
+embargo. That happens when a parent of the checkout shares no history with `master` or a version branch of
+`origin`, when a shallow clone hides history the public branches don't have, or when git fails.
+At the end of the embargo, `xcraft push --from private --to main` copies to main, server-side, as they are, the source archives and the
 final builds of the checkout it does not have, those signed by a key it trusts, for each architecture: the release
 of the builds tested in private, without a rebuild.
 

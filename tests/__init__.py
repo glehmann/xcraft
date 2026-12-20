@@ -215,12 +215,16 @@ def git(repo: Path, *args: str, input: str | None = None) -> str:  # noqa: A002,
     ).stdout.strip()
 
 
-def commit_base(root: Path, branch: str = "master") -> None:
-    """Make `root` a git repository, whose main branch, `branch`, has the build IDs."""
+def commit_base(root: Path, branch: str = "master", *, fetched: bool = False) -> None:
+    """Make `root` a git repository, whose main branch, `branch`, has the build IDs. With `fetched`, origin has it too,
+    as last fetched, which makes its history public for the commands writing to the public storages.
+    """
     git(root, "init", "-q", "-b", branch)
     buildid.update(Project.find())
     git(root, "add", "-A")
     git(root, "commit", "-qm", "base")
+    if fetched:
+        git(root, "update-ref", f"refs/remotes/origin/{branch}", branch)
 
 
 def garage(*args: str) -> str:

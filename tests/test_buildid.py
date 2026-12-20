@@ -325,6 +325,12 @@ def should_number_maintenance_fixes_between_releases(root: Path, monkeypatch: py
     monkeypatch.setenv("GITHUB_BASE_REF", "master")
     with pytest.raises(buildid.BuildIdError, match=r'goes to master, but its xcraft\.toml keeps maintenance = "9.0"'):
         locked()
+    # nor by naming another main branch: master is the main branch it has
+    config = root / "xcraft.toml"
+    config.write_text(f'main_branch = "next"\n{config.read_text()}')
+    with pytest.raises(buildid.BuildIdError, match=r"goes to master, the main branch, but its xcraft\.toml names next"):
+        locked()
+    config.write_text(config.read_text().replace('main_branch = "next"\n', ""))
     undeclare(root)
     assert update() == {"trivial": "1.2", "with-deps": 3}
     assert version("trivial") == "1.0-1+b1.2.xcpng8.99"
@@ -339,6 +345,42 @@ def should_number_maintenance_fixes_between_releases(root: Path, monkeypatch: py
     git(root, "tag", "release/9.0/stable/1", "maint/9.0")
     git(root, "branch", "-qD", "maint/9.0")
     locked()
+
+
+@pytest.mark.usefixtures("me")
+def should_keep_the_builds_of_an_embargo_lifted(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    commit_base(root)
+    start_maintenance(root, git(root, "rev-parse", "HEAD"), "xsa-1", kind="embargo")
+    edit(root, "fix")
+    assert update() == {"trivial": "1.1", "with-deps": "1.1"}
+    git(root, "commit", "-qam", "fix")
+    config = root / "xcraft.toml"
+
+    def lift(name: str = "xsa-1", extra: str = "") -> None:
+        git(root, "checkout", "-q", "-B", f"maint/{name}", "embargo/xsa-1")
+        config.write_text(config.read_text().replace('embargo = "xsa-1"', f'maintenance = "{name}"') + extra)
+        git(root, "commit", "-qam", "Lift the embargo")
+        monkeypatch.setenv("PRE_COMMIT_REMOTE_BRANCH", f"refs/heads/maint/{name}")
+
+    # lifted: the declaration only, the same builds
+    lift()
+    locked()
+    # with another build, which wasn't tested in private
+    edit(root, "untested")
+    update()
+    git(root, "commit", "-q", "--amend", "-am", "Lift the embargo")
+    with pytest.raises(
+        buildid.BuildIdError, match=r"changes more .*: it changes base/trivial/trivial\.spec, xcraft\.b"
+    ):
+        locked()
+    # or another setting
+    lift(extra='[publish]\nrelease = "9.1"\n')
+    with pytest.raises(buildid.BuildIdError, match=r"changes more .*: it changes other settings of xcraft\.toml\."):
+        locked()
+    # or another name, which would make it a public branch of its own
+    lift("other")
+    with pytest.raises(buildid.BuildIdError, match='declares embargo = "xsa-1": lifting an embargo keeps its name'):
+        locked()
 
 
 @pytest.mark.usefixtures("me")
