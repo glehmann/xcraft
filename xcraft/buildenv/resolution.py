@@ -559,6 +559,30 @@ def resolve_image(project: Project) -> Resolved:
     return resolved
 
 
+def write_packages(project: Project, path: Path) -> None:
+    """Write to `path` the upstream packages dnf may choose from for the architecture of `project`, as rpmls reads them,
+    see scripts/packages.py: again only when the lock, the repositories or the script changed, as told by its key, in
+    `path`.key.
+    """
+    data = {**_image_data(project), "rpms": [], "pins": _contents(project)}
+    inputs = [*(f.read_text() for f in [*RESOLVER, BUILDENV / "packages.py"]), repo_file(project), data]
+    key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+    if (stamp := path.with_name(f"{path.name}.key")).exists() and stamp.read_text() == key:
+        return
+    with project.tmp_dir(f"packages-{project.arch}") as work:
+        (work / "input.json").write_text(json.dumps(data))
+        run_natively(
+            project,
+            f"packages-{project.arch}",
+            ["python3", "/xcraft/packages.py", "/work/input.json", "/work/packages"],
+            volumes=[f"{work}:/work"],
+            show=f"listing the upstream packages of {project.arch}",
+            quiet=True,
+        )
+        (work / "packages").replace(path)  # at once, for rpmls to read it whole
+    write_atomically(stamp, key)
+
+
 def _ours(project: Project) -> list[dict[str, object]]:
     return [
         {**binary.model_dump(), "package": name}

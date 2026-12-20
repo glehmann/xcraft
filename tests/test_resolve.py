@@ -13,6 +13,8 @@ import pytest
 
 from tests import TOYS, config
 from xcraft.buildenv.container import run_natively
+from xcraft.buildenv.lock import load_lock, save_lock
+from xcraft.buildenv.resolution import write_packages
 from xcraft.buildenv.scripts.metadata import canonical, entry, primary, versioned_names, write_repo
 from xcraft.project import Project
 
@@ -121,3 +123,25 @@ def should_resolve_the_build_roots_dnf_installs_on_the_root(root: Path) -> None:
         assert "toyrec-1-1.noarch" not in found[case]["dnf"]
         assert "toyobs-1-1.noarch" in found[case]["dnf"]
     assert "toyrec-1-1.noarch" in found["rec"]["dnf"]
+
+
+def should_list_the_upstream_packages_in_their_locked_versions_for_the_editors(root: Path) -> None:
+    project = Project.find().on_host()
+    lock = load_lock(project)
+    lock.sources["toyrun"] = "1-1"
+    save_lock(project, lock)
+    packages = root / ".xcraft/packages"
+    write_packages(project, packages)
+    text = packages.read_text()
+    # toyrun in its locked version, without the subpackage of the next one, and toypc, not locked, with its provides
+    assert "toyrun\t1-1\tAn interpreter of the tests\ttoyrun = 1-1\n" in text, text
+    assert "toyrun-bin" not in text
+    assert "toypc\t1-1\tA library of the tests, which ours replaces\tpkgconfig(toypc) = 1\ntoypc = 1-1\n" in text, text
+    # listed again once the lock changes only
+    packages.write_text("")
+    write_packages(project, packages)
+    assert not packages.read_text()
+    lock.sources["toyrun"] = "2-1"
+    save_lock(project, lock)
+    write_packages(project, packages)
+    assert "toyrun-bin\t2-1\tThe interpreter of toyrun\t" in packages.read_text()

@@ -14,6 +14,7 @@ class Package:
     epoch: int
     arch: str
     evr: str
+    summary: str
     reponame: str
     location: str
     source_name: str | None
