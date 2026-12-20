@@ -410,8 +410,8 @@ def _before(project: Project, fork: Fork) -> str | None:
 
 def displaced(project: Project, fork: Fork) -> str | None:
     """Return the tip of the official branch of the line that a push replaces without descending from it, an
-    exceptional rewrite, see buildid.check_rewrite() and _before(), or None for any other change: a pull request must
-    descend from its target, and a topic branch is rewritten freely.
+    exceptional rewrite, see buildid._check_rewritable() and _before(), or None for any other change: a pull request
+    must descend from its target, and a topic branch is rewritten freely.
     """
     before = _before(project, fork)
     return before if before and not _ancestor(project, before, "HEAD") else None
@@ -431,8 +431,8 @@ def fetched(project: Project, rev: str, what: str) -> str:
 def numbered_from(project: Project, fork: Fork) -> str:
     """Return the accepted commit whose xcraft.builds the builds of the checkout are numbered from, see
     docs/build-numbering-design.md: for a pull request going to the branch of its line, its tip, which the checkout
-    descends from; for a push to it, the branch before the push, see _before(), or the commit a new branch starts from,
-    see _new_line(), or HEAD for a rewrite, see displaced(). Otherwise, like a scheduled build of the branch, or going
+    descends from; for a push to it, the branch before the push, see _before(), even for a rewrite, see displaced(), or
+    the commit a new branch starts from, see _new_line(). Otherwise, like a scheduled build of the branch, or going
     to another branch, the fork point: the tip of the branch the checkout is, as fetched, has its accepted build IDs.
     Raise a BranchError when the commit is missing, or the checkout of a pull request doesn't descend from it.
     """
@@ -443,9 +443,7 @@ def numbered_from(project: Project, fork: Fork) -> str:
         return _descended(project, found, pr)
     if (before := _before(project, fork)) is None:
         return fork.commit
-    if not before:
-        return _new_line(project, fork)
-    return before if _ancestor(project, before, "HEAD") else _output(project, "rev-parse", "HEAD")
+    return before or _new_line(project, fork)
 
 
 def incorporated(project: Project, fork: Fork, numbered: str) -> list[str]:

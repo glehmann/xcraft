@@ -76,8 +76,9 @@ checks the change from the commit before. A build with no commit before, like a 
 of the tip. A new branch pushed, which CI tells by `$XCRAFT_PREVIOUS` of zeros, is numbered from the commit its line starts
 from: the parent of the first commit declaring the line, which `xcraft branch` makes, or which lifts an embargo. A
 new maintenance or embargo branch of a project with `[publish.stable]` is numbered from the release. A new preview
-starts from the tip of master. A pull request or a push fails when the checkout doesn't descend from that
-commit, when CI didn't fetch it, or when its `xcraft.builds` can't be read. `$XCRAFT_PREVIOUS` only counts for a push
+starts from the tip of master. A pull request fails when the checkout doesn't descend from that
+commit, and a push that doesn't descend from it rewrites the branch, see below. Both fail when CI didn't fetch that
+commit, or when its `xcraft.builds` can't be read. `$XCRAFT_PREVIOUS` only counts for a push
 to a branch of the line, and a push to a topic branch needs no main branch fetched.
 
 For each package and epoch-version-release, without `%{dist}`, the line remembers the highest number it gave. The
@@ -123,26 +124,21 @@ from: the target of a pull request, or for a push, the branch before it, with th
 commits is one update: the numbers of the commits in between, never built, are given again.
 
 Rewriting an official branch is an exception: prefer a revert. Only the maintainers rewrite one, and only work that was
-never published, on the main branch or a maintenance one. Branch protection and the maintainers enforce that, not
-xcraft, which neither scans the history nor reads the network. A topic branch is rewritten freely.
+never published, on the main branch or a maintenance one. The maintainers make sure the work was never published,
+and branch protection limits who may rewrite: xcraft doesn't scan the history for that. A rewrite still reads the
+release where any push would, see [Maintenance branches](#maintenance-branches). A topic branch is rewritten freely.
 
-Before a force push, `xcraft build --ids --check-against origin/<branch>` checks the build IDs of the checkout against
-the tip they replace, without changing them. CI does the same for a push that doesn't descend from
-`$XCRAFT_PREVIOUS`, and so does the `pre-push` hook against the branch as last fetched. When the checkout descends from
-the commit given, the check is that of `--locked` after a push from it. Once pushed, the rewrite is the commit the next
-builds are numbered from, as any tip.
+A rewrite is numbered as any push, from the tip it replaces: its build IDs and their history are those it would have
+if it descended from that tip. So a build of the tip keeps its number while it has its key, and so does a restore of
+one. A changed build takes the next number: on master, `+b43` when the highest number of its source
+epoch-version-release is `+b42`, never a higher one; on a maintenance branch, the next `+b<n>.<m>`. Before a force push,
+`XCRAFT_PREVIOUS=origin/<branch> xcraft build --ids` numbers the checkout after the tip it replaces, and
+`xcraft build --ids --check-against origin/<branch>` checks its build IDs, without changing them, as `--locked` after a
+push from that tip. CI does the same for a push that doesn't descend from `$XCRAFT_PREVIOUS`, and so does the
+`pre-push` hook against the branch as last fetched. Once pushed, the rewrite is the commit the next builds are
+numbered from, as any tip.
 
-A rewrite isn't numbered again. Its build IDs keep or upgrade every number of the tip replaced, as its build IDs and its
-history have them, of its removed packages too. The numbers compare by RPM ordering, and the epoch-version-releases rpm
-compares as equal share them. The history of the rewrite is that of the tip replaced and of its build IDs.
-
-A number of the tip is only kept by the same build, with its key. It keeps the reuse the tip had, or reuses the build
-for the current key of a package unchanged since the tip, like after a change of its dependencies: a package changed
-itself gets a new build, as with `xcraft reuse`. A new number may skip some. It has the key of the sources and of the
-build IDs it depends on, and reuses nothing. It is one of the line: `+b<n>` on the main branch, `+b<n>.<m>` on a
-maintenance one, after its `+b<n>`. The epoch-version-releases are those of the specs.
-
-The check fails when the tip replaced isn't fetched, or has no `xcraft.builds`, which can't tell the numbers it gave.
+The rewrite fails when the tip replaced isn't fetched, or has no `xcraft.builds`, which can't tell the numbers it gave.
 It fails too when that tip declares another line or another main branch, or shares no history with the checkout. It
 refuses to rewrite a preview, whose builds are above others', and an embargo branch, whose builds were tested in
 private.
@@ -347,13 +343,11 @@ merge doesn't have, changes the build IDs, and fails the push.
 A push to a maintenance or embargo branch, whose builds are final ones, reads the release too. A new branch must start
 from its commit, as `xcraft branch` does, even under the name of the deleted branch the release was made from: merging
 the release isn't enough. An existing one must have merged it, before the final tests of its builds. A rewrite of an
-existing branch must have merged it too. It keeps the builds the numbering would keep, against the tip replaced and the
-release it newly merges: a build of the tip that the release supersedes, or has the number of for another build, gets a
-higher number. The lift of an embargo is exempt: it keeps the builds tested in private.
+existing branch must have merged it too, and is numbered as a push merging it. The lift of an embargo is exempt: it keeps the builds tested in private.
 
 The ordinary pull requests and commits, the previews, and the projects without `[publish.stable]` never read the
-release, offline. The commits merging another line read it, those of a pull request too. `--check-against`, which only
-checks a rewrite, stays offline, while the push of a rewrite, or a push descending from the tip, reads it.
+release, offline. The commits merging another line read it, those of a pull request, and those `--check-against` checks, too. A push
+to a maintenance or embargo branch reads it, even when it rewrites the branch.
 
 The settings telling what the release is are those of a commit already accepted. For an existing branch, it is the tip
 before the push, or the tip replaced. For a new branch, it is the tip of master, or of the branch `$XCRAFT_MAIN_BRANCH`

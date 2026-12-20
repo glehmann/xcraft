@@ -197,10 +197,13 @@ Protect official branches against bypassing this check. Check the transition aga
 ### Exceptional force pushes
 
 Rewrite topic branches freely. Prefer a revert on official branches. Only maintainers may rewrite an official
-line, and only unpublished work on master or maintenance. Check against the displaced tip with
-`xcraft build --ids --check-against <old-tip>` and in push CI. Stop if it is unavailable. Preserve or advance
-every stored number, including inactive EVRs and removed packages. Verify keys and build identities even
-when skipping numbers. The replacement becomes the next baseline.
+line, and only unpublished work on master or maintenance. Number the replacement as an ordinary update from
+the displaced tip: compute its IDs and history from that tip, as if the replacement descended from it. For
+example, if master's highest number for a source EVR is `+b42`, a changed build of that EVR takes `+b43`, never a
+higher number. An active build of its key, or a restore of one, keeps its number. A maintenance line numbers
+`+b42.<m>` the same way. Regenerate the IDs against the displaced tip with
+`XCRAFT_PREVIOUS=<old-tip> xcraft build --ids`. Check them with `xcraft build --ids --check-against <old-tip>`
+and in push CI. Stop if the displaced tip is unavailable. The replacement becomes the next baseline.
 
 ## Release procedure
 

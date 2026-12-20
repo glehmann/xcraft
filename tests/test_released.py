@@ -500,7 +500,9 @@ def should_check_that_the_rewrites_of_maintenance_branches_have_the_release(
     # which number the release has, as the branch rewritten would
     builds = root / "xcraft.builds"
     builds.write_text(builds.read_text().replace(load_builds(Project.find()).ids["trivial"].key, "0" * 64))
-    with pytest.raises(buildid.BuildIdError, match=r"trivial has key 0{64} rather than"):
+    with pytest.raises(
+        buildid.LockedBuildIdError, match="the build IDs would change, but --locked forbids it: trivial"
+    ):
         locked()
 
 
@@ -561,7 +563,9 @@ def should_refuse_a_rewrite_keeping_a_build_the_release_superseded(root: Path, m
     git(root, "commit", "-qam", "replacement")
     git(root, "update-ref", "refs/remotes/origin/maint/waiting", "HEAD")
     push(monkeypatch, "maint/waiting", old)
-    with pytest.raises(buildid.BuildIdError, match=r"trivial has build 1\.1 rather than 1\.2"):
+    with pytest.raises(
+        buildid.LockedBuildIdError, match="the build IDs would change, but --locked forbids it: trivial"
+    ):
         locked()
     # the builds of the release
     git(root, "checkout", release, "--", "base", "xcraft.builds")

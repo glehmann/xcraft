@@ -1961,9 +1961,9 @@ def should_keep_only_the_key_accepted_from_the_worktree_for_a_reused_build(root:
 
 
 def renumber(root: Path, old: str, numbers: dict[str, str]) -> None:
-    """Give the build numbers `numbers`, like {"trivial": "3"}, rewriting the branch at `old`: with the keys of the
-    sources and of those numbers, and the history of `old` and of the build IDs, as a maintainer would. The
-    epoch-version-releases are those xcraft build --ids gave.
+    """Give the build numbers `numbers`, like {"trivial": "3"}, by hand, rewriting the branch at `old`: with the keys
+    of the sources and of those numbers, and the history of `old` and of the build IDs. The epoch-version-releases are
+    those xcraft build --ids gave.
     """
     project = Project.find()
     builds, inputs = load_builds(project), buildkey.Inputs(project, buildkey.directories(project, source_trees=False))
@@ -2008,50 +2008,48 @@ def check_against(rev: str) -> tuple[int, str]:
     return code, " ".join(output.split())
 
 
-def should_check_a_rewrite_of_master_against_the_tip_it_replaces(root: Path) -> None:
+def numbered_after(monkeypatch: pytest.MonkeyPatch, old: str) -> dict[str, int | str]:
+    """Update the build IDs after `old`, the tip a rewrite replaces, as $XCRAFT_PREVIOUS tells, and return their
+    numbers.
+    """
+    with monkeypatch.context() as m:
+        m.setenv("XCRAFT_PREVIOUS", old)
+        return update()
+
+
+def should_number_a_rewrite_of_master_after_the_tip_it_replaces(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _, c = rewrite_of(root)
-    # the numbers of B, taken again for other builds, and 1.0-1 +b2, which C only has in its history
+    # numbered from A, the numbers of B, given again
     code, output = check_against(c)
     assert code == 1
-    assert "trivial has build 2 rather than 3;" in output
-    assert "with-deps has build 2 rather than 4," in output
-    # above them: fine, skipping numbers too
-    for numbers in ({"trivial": "3", "with-deps": "4"}, {"trivial": "5", "with-deps": "9"}):
-        renumber(root, c, numbers)
-        code, output = check_against(c)
-        assert code == 0, output
-        assert f"the build IDs can rewrite the branch at {c}" in output
-    # never a maintenance build on master, nor a number below
-    for numbers, error in (
-        ({"trivial": "3.1"}, "trivial has build 3.1 rather than 3;"),
-        ({"trivial": "1"}, "trivial has build 1 rather than 3;"),
-    ):
+    assert "the build IDs would change, but --locked forbids it: trivial, with-deps" in output
+    # after C, as a commit descending from it: the next numbers, with the history of C, of 1.0-2 of trivial too
+    assert numbered_after(monkeypatch, c) == {"trivial": 3, "with-deps": 4}
+    project = Project.find()
+    assert load_builds(project).history["trivial"] == {"1.0-2": "1"}
+    code, output = check_against(c)
+    assert code == 0, output
+    assert f"the build IDs are up to date after {c}, which they rewrite" in output
+    # never skipping numbers, nor a maintenance build on master, nor a number below
+    good = builds_path(project).read_text()
+    for numbers in ({"trivial": "5"}, {"trivial": "3.1"}, {"trivial": "1"}):
         renumber(root, c, numbers)
         code, output = check_against(c)
         assert code == 1
-        assert error in output
-    renumber(root, c, {"trivial": "3", "with-deps": "4"})
-    builds = load_builds(Project.find())
-    # the history of C, 1.0-2 of trivial, which the rewrite no longer builds, kept
-    assert builds.history["trivial"] == {"1.0-2": "1"}
-    # without it, or with numbers not those of the build IDs, refused
-    good = builds_path(Project.find()).read_text()
-    builds_path(Project.find()).write_text(good.replace('trivial.previous."1.0-2" = 1\n', ""))
+        assert "the build IDs would change, but --locked forbids it: trivial" in output
+    # nor another history, key or source epoch-version-release
+    builds_path(project).write_text(good.replace('trivial.previous."1.0-2" = 1\n', ""))
     code, output = check_against(c)
     assert code == 1
-    assert "the history of the build numbers of trivial isn't that of" in output
-    builds.ids["with-deps"] = builds.ids["with-deps"].model_copy(update={"key": "ab" * 32})
-    save_builds(Project.find(), builds)
-    code, output = check_against(c)
-    assert code == 1
-    assert f"with-deps has key {'ab' * 32} rather than" in output
-    # nor a source epoch-version-release other than the spec's
-    builds_path(Project.find()).write_text(good.replace('trivial.evr = "1.0-1"', 'trivial.evr = "1.0-3"'))
-    code, output = check_against(c)
-    assert code == 1
-    assert "trivial has evr 1.0-3 rather than 1.0-1" in output
+    assert "the history of the build numbers would change, but --locked forbids it: trivial" in output
+    key = parse_builds(good).ids["with-deps"].key
+    for old, new in ((key, "ab" * 32), ('trivial.evr = "1.0-1"', 'trivial.evr = "1.0-3"')):
+        builds_path(project).write_text(good.replace(old, new))
+        code, output = check_against(c)
+        assert code == 1
+        assert "the build IDs would change, but --locked forbids it" in output
     # a commit it doesn't have
-    builds_path(Project.find()).write_text(good)
+    builds_path(project).write_text(good)
     code, output = check_against("1" * 40)
     assert code == 1
     assert "the branch rewritten, isn't fetched" in output
@@ -2060,65 +2058,26 @@ def should_check_a_rewrite_of_master_against_the_tip_it_replaces(root: Path) -> 
     assert "Add --ids" in output
 
 
-def should_keep_the_build_of_the_tip_replaced_only_with_its_key(root: Path) -> None:
+def should_keep_the_build_of_the_tip_replaced_with_its_key(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _, c = rewrite_of(root)
     project = Project.find()
-    # trivial as in C, 1.0-2: with-deps keeps its build of C
+    # trivial as in C, 1.0-2: both keep their builds of C
     git(root, "checkout", c, "--", "base/trivial")
-    update()
-    renumber(root, c, {"trivial": "1", "with-deps": "3"})
-    snapshot = parse_builds(git(root, "show", f"{c}:xcraft.builds"))
-    assert load_builds(project).ids == snapshot.ids
+    assert numbered_after(monkeypatch, c) == {"trivial": 1, "with-deps": 3}
+    assert load_builds(project).ids == parse_builds(git(root, "show", f"{c}:xcraft.builds")).ids
     assert check_against(c)[0] == 0
-    # or takes a new one all the same, the next or above
-    kept = builds_path(project).read_text()
-    for number in ("4", "5"):
-        renumber(root, c, {"with-deps": number})
-        assert check_against(c)[0] == 0
-    builds_path(project).write_text(kept)
-    # but no reuse for other keys, of its sources already
-    builds = load_builds(project)
-    builds.ids["with-deps"] = snapshot.ids["with-deps"].model_copy(update={"accepts": "ab" * 32, "reused": "manual"})
-    save_builds(project, builds)
+    # rather than a new build
+    renumber(root, c, {"with-deps": "4"})
     code, output = check_against(c)
     assert code == 1
-    assert f"with-deps has accepts {'ab' * 32} rather than none" in output
-    # a reuse after a change of its dependencies: fine, for its unchanged package
-    edit(root, "trivial changed")
-    renumber(root, c, {"trivial": "2"})
-    builds = load_builds(project)
-    key = builds.ids["with-deps"].key
-    assert key != snapshot.ids["with-deps"].key
-    builds.ids["with-deps"] = snapshot.ids["with-deps"].model_copy(update={"accepts": key, "reused": "manual"})
-    save_builds(project, builds)
-    reused = builds_path(project).read_text()
-    assert check_against(c)[0] == 0
-    # for any other key, or for a package changed itself, refused
-    builds_path(project).write_text(reused.replace(key, "ab" * 32))
-    code, output = check_against(c)
-    assert code == 1
-    assert "with-deps has build 3 rather than 4," in output
-    builds_path(project).write_text(reused)
-    edit(root, "with-deps changed", name="with-deps")
-    builds = load_builds(project)
-    key = buildkey.key(buildkey.Inputs(project).of({"with-deps"}, builds.ids), "with-deps")
-    builds.ids["with-deps"] = builds.ids["with-deps"].model_copy(update={"accepts": key})
-    save_builds(project, builds)
-    code, output = check_against(c)
-    assert code == 1
-    assert "with-deps has build 3 rather than 4," in output
-    # nor for a new number
-    builds.ids["with-deps"] = builds.ids["with-deps"].model_copy(update={"number": 4})
-    builds.history = buildid.history((snapshot,), builds.ids)
-    save_builds(project, builds)
-    code, output = check_against(c)
-    assert code == 1
-    assert re.search(r"with-deps has key \w+ rather than \w+, accepts \w+ rather than none, reused manual", output)
+    assert "the build IDs would change, but --locked forbids it: with-deps" in output
 
 
-def should_refuse_a_rewrite_of_another_main_branch_or_without_its_build_ids(root: Path) -> None:
-    rewrite_of(root)
-    renumber(root, "origin/master", {"trivial": "3", "with-deps": "4"})
+def should_refuse_a_rewrite_of_another_main_branch_or_without_its_build_ids(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, c = rewrite_of(root)
+    numbered_after(monkeypatch, c)
     assert check_against("origin/master")[0] == 0
     # its xcraft.toml naming another main branch, like a version branch, whose build IDs it has
     toml = root / "xcraft.toml"
@@ -2158,23 +2117,20 @@ def should_check_a_rewrite_pushed_in_ci_and_number_after_it(root: Path, monkeypa
     for name, value in (("GITHUB_REF_TYPE", "branch"), ("GITHUB_REF_NAME", "topic"), ("XCRAFT_PREVIOUS", c)):
         monkeypatch.setenv(name, value)
     locked()
-    # master is not: its numbers given again
+    # master is not: numbered after the tip it replaces, as by any push, without the numbers it gave again
     monkeypatch.setenv("GITHUB_REF_NAME", "master")
-    with pytest.raises(buildid.BuildIdError, match=r"can't rewrite master at .*: trivial has build 2 rather than 3;"):
+    with pytest.raises(buildid.LockedBuildIdError, match="the build IDs would change, but --locked forbids it: tri"):
         locked()
-    # nor in the pre-push hook, against the branch as last fetched
+    # in the pre-push hook too, against the branch as last fetched, which xcraft build --ids numbers after
     monkeypatch.delenv("GITHUB_REF_NAME")
     monkeypatch.delenv("XCRAFT_PREVIOUS")
     monkeypatch.setenv("PRE_COMMIT_REMOTE_BRANCH", "refs/heads/master")
-    with pytest.raises(buildid.BuildIdError, match=r"can't rewrite master at"):
+    with pytest.raises(buildid.LockedBuildIdError, match="the build IDs would change"):
         locked()
-    renumber(root, c, {"trivial": "3", "with-deps": "4"})
+    assert update() == {"trivial": 3, "with-deps": 4}
     git(root, "commit", "-qam", "renumbered")
     locked()
-    # nor xcraft build --ids, which numbers nothing then
     rewritten = builds_path(Project.find()).read_text()
-    assert update() == {"trivial": 3, "with-deps": 4}
-    assert builds_path(Project.find()).read_text() == rewritten
     monkeypatch.delenv("PRE_COMMIT_REMOTE_BRANCH")
     monkeypatch.setenv("GITHUB_REF_NAME", "master")
     monkeypatch.setenv("XCRAFT_PREVIOUS", c)
@@ -2195,7 +2151,7 @@ def should_check_a_rewrite_pushed_in_ci_and_number_after_it(root: Path, monkeypa
     git(root, "commit", "-qam", "after")
     monkeypatch.setenv("XCRAFT_PREVIOUS", tip)
     locked()
-    # skipping a number only rewrites can: refused on a fast-forward, by xcraft build --ids --check-against too
+    # skipping a number: refused, by xcraft build --ids --check-against too
     renumber(root, tip, {"trivial": "6"})
     with pytest.raises(buildid.LockedBuildIdError, match="the build IDs would change"):
         locked()
@@ -2212,7 +2168,7 @@ def should_check_a_rewrite_pushed_in_ci_and_number_after_it(root: Path, monkeypa
 
 
 @pytest.mark.usefixtures("me")
-def should_refuse_to_rewrite_a_preview_an_embargo_or_another_line(root: Path) -> None:
+def should_refuse_to_rewrite_a_preview_an_embargo_or_another_line(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     commit_base(root)
     a = git(root, "rev-parse", "HEAD")
     git(root, "update-ref", "refs/remotes/origin/master", a)
@@ -2222,23 +2178,20 @@ def should_refuse_to_rewrite_a_preview_an_embargo_or_another_line(root: Path) ->
     git(root, "commit", "-qam", "fix")
     fixed = git(root, "rev-parse", "HEAD")
     git(root, "update-ref", "refs/remotes/origin/maint/9.0", fixed)
-    # a maintenance branch rewritten: after its numbers, of its own
+    # a maintenance branch rewritten: numbered after its tip, with numbers of its own
     git(root, "checkout", "-q", "-b", "rewrite", "HEAD^")
     edit(root, "fix rewritten")
     assert update() == {"trivial": "1.1", "with-deps": "1.1"}
     code, output = check_against(fixed)
     assert code == 1
-    assert "trivial has build 1.1 rather than 1.2;" in output
-    renumber(root, fixed, {"trivial": "1.3", "with-deps": "1.2"})
+    assert "the build IDs would change, but --locked forbids it: trivial, with-deps" in output
+    assert numbered_after(monkeypatch, fixed) == {"trivial": "1.2", "with-deps": "1.2"}
     assert check_against(fixed)[0] == 0, check_against(fixed)[1]
-    for numbers, error in (
-        ({"trivial": "2"}, "trivial has build 2 rather than 1.2"),
-        ({"trivial": "2.1"}, "trivial has build 2.1 rather than 1.2"),
-    ):
+    for numbers in ({"trivial": "1.3"}, {"trivial": "2"}, {"trivial": "2.1"}):
         renumber(root, fixed, numbers)
         code, output = check_against(fixed)
         assert code == 1
-        assert error in output
+        assert "the build IDs would change, but --locked forbids it: trivial" in output
     # against another line
     code, output = check_against("master")
     assert code == 1

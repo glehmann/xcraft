@@ -47,7 +47,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft build <pkg> -v` | Show the build log while building |
 | `xcraft build <pkg> --locked` | Fail the builds that would change the lock of upstream packages, and at the end, the command when the builds found dependencies that the lock of the builds does not have, with the commands recording them, for CI |
 | `xcraft build --ids [--locked]` | Only update the build IDs in `xcraft.builds`, without building, or check them |
-| `xcraft build --ids --check-against REV` | Only check the build IDs going to the official branch at `REV`: as `--locked` after a push from it, or for an exceptional rewrite, that they keep or upgrade all its numbers (see [Build IDs](builds.md#build-ids)) |
+| `xcraft build --ids --check-against REV` | Only check the build IDs going to the official branch at `REV`: as `--locked` after a push from it, even for an exceptional rewrite, which doesn't descend from it (see [Build IDs](builds.md#build-ids)) |
 | `xcraft build [<pkg>...] --dev NAME` / `--final` | Development builds with another name than `dev`, or `$XCRAFT_DEV`; or final builds, without development suffixes (see [Development builds](builds.md#development-builds)) |
 | `xcraft build [<pkg>...] --lint` | Fail the development builds on the errors of rpmlint, as the final builds do, rather than only showing them (see [Lint](builds.md#lint)) |
 | `xcraft build [<pkg>...] --no-lint` | Do not lint the development builds, to build faster while iterating; the final builds always are (see [Lint](builds.md#lint)) |

@@ -48,8 +48,8 @@ def _update_ids(
         with project.exclusive():
             if buildid.check_against(project, against):
                 console.print(
-                    f"the build IDs can rewrite the branch at {against}: they keep or upgrade its builds and history. "
-                    "Only the maintainers rewrite an official branch, and only work never published"
+                    f"the build IDs are up to date after {against}, which they rewrite. Only the maintainers rewrite "
+                    "an official branch, and only work never published"
                 )
             else:
                 console.print(f"the build IDs are up to date after {against}")
@@ -153,8 +153,7 @@ def build(
             "--check-against",
             metavar="REV",
             help="With --ids, only check the build IDs going to the official branch at REV, like origin/master: as "
-            "--locked does after a push from it, or for an exceptional rewrite, which doesn't descend from it, that "
-            "they keep or upgrade all its build numbers.",
+            "--locked does after a push from it, even for an exceptional rewrite, which doesn't descend from it.",
         ),
     ] = None,
     fetch: Annotated[
