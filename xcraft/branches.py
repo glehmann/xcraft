@@ -293,6 +293,22 @@ def _accepted(project: Project, tip: str, checkout: list[str]) -> str | None:
     return next((c for c in chain if c in has), None)
 
 
+def promoted_stage() -> tuple[str, str] | None:
+    """Return the release and the stage of the stage branch the checkout goes to, as CI or git name it, like ("9.0",
+    "testing") for stage/9.0/testing, or None: its publication promotes its commit, selected on its line.
+    """
+    _, pushed, remote = _targets()
+    release, _, stage = (pushed or remote).removeprefix("stage/").partition("/")
+    return (release, stage) if re.fullmatch(r"stage/[^/]+/[^/]+", pushed or remote) else None
+
+
+def pushed_commit() -> str | None:
+    """Return the commit pushed, as CI or the pre-push hook of git give it, or None."""
+    if os.environ.get("GITHUB_REF_TYPE") == "branch" and (sha := os.environ.get("GITHUB_SHA")):
+        return sha
+    return os.environ.get("PRE_COMMIT_TO_REF") if os.environ.get("PRE_COMMIT_REMOTE_BRANCH") else None
+
+
 def _official(main_branch: str) -> bool:
     """Return whether the checkout goes to `main_branch` and its build IDs must be checked: in a pull request, or
     pushed to it, or with $XCRAFT_PREVIOUS and no other destination. A push to a topic branch checks nothing.

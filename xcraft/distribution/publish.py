@@ -20,7 +20,7 @@ from xcraft.buildenv.buildlock import builds_path, load_builds
 from xcraft.buildenv.container import BUILDENV, run_natively, source_repos
 from xcraft.buildenv.localrepo import extra_rpms, fresh_dir
 from xcraft.buildenv.lock import load_lock, lock_path
-from xcraft.buildenv.rpmsign import check_signatures
+from xcraft.buildenv.rpmsign import check_signatures, sign_rpms
 from xcraft.builds import buildid, buildkey, devbuilds, scheduler
 from xcraft.builds.cache import (
     BUILD_FILES,
@@ -35,6 +35,8 @@ from xcraft.builds.cache import (
     is_dev_build,
     latest_build,
     signed_build,
+    write_build_manifest,
+    write_build_repodata,
 )
 from xcraft.display import activity, console
 from xcraft.distribution import upstream_signed
@@ -224,6 +226,15 @@ def _srpm_names(project: Project, names: list[str]) -> dict[str, str]:
         msg = f"no source package for: {', '.join(unknown)}"
         raise BuildError(msg)
     return srpms
+
+
+def main_signer(project: Project, main: Remote, name: str, key: str) -> str | None:
+    """Return the key signing the build of `name` with `key` that a promotion publishes: the first trusted key of the
+    main remote storage `main` that signs a whole build of it there, or None.
+    """
+    return next(
+        (f for f in main.trusted_keys if trees.tree_complete(main, build_path(project, name, key, f), signer=f)), None
+    )
 
 
 def _signed_build(project: Project, signer: Signer, name: str, key: str, *, storage: Remote | None) -> Path:
@@ -618,6 +629,8 @@ class _Assembler:
             root, files = trees.read_tree(self.storage, path, trusted=trusted, signer=self.signer.key)
             if files:
                 return root, files, None
+        if project.promoted and self.storage and self.signer and not self.keep:
+            return *self._promoted_build(project, self.storage, self.signer, name, key), None
         if not cached_build(project, name, key).exists() and not scheduler.fetch_build(project, name, key):
             msg = f"the build of {name} is neither cached nor in the remote storage"
             raise BuildError(msg)
@@ -627,6 +640,34 @@ class _Assembler:
             else cached_build(project, name, key)
         )
         return local, build_packages(local), None
+
+    def _promoted_build(
+        self, project: Project, storage: Remote, signer: Signer, name: str, key: str
+    ) -> tuple[str, dict[str, str]]:
+        """Return the directory of the build of `name` with `key` signed by `signer` in `storage`, with its files and
+        SHA-256, signed again from the build of the main remote storage a promotion publishes, see main_signer():
+        downloaded, checked against its signed manifest, whatever the local cache has, which it leaves.
+        """
+        main = remote.named_storage(project, "main", write=False)
+        if not (fingerprint := main_signer(project, main, name, key)):
+            msg = (
+                f"the main remote storage has no build of {name} signed by a key it trusts, which a promotion publishes"
+            )
+            raise BuildError(msg)
+        path = build_path(project, name, key, signer.key)
+        with project.tmp_dir("promoted") as work:
+            build = work / key
+            if not trees.download_tree(main, build_path(project, name, key, fingerprint), build, signer=fingerprint):
+                msg = f"the build of {name} of the main remote storage can't be downloaded, or isn't the one signed"
+                raise BuildError(msg)
+            sign_rpms(signer, project, build / "RPMS", build / "SRPMS")
+            (build / KEY_FILE).write_text(signer.public_key())
+            write_build_repodata(project, build)
+            write_build_manifest(project, name, key, build, signer)
+            rpms = [p.relative_to(build).as_posix() for p in build.rglob("*.rpm")]
+            check_signatures(project, build, rpms, what="packages of ours", public_key=signer.public_key())
+            trees.upload_tree(storage, path, build, BUILD_FILES, signer=signer)
+        return trees.read_tree(storage, path, trusted=trusted_key(project, signer), signer=signer.key)
 
     def add_upstream(
         self, project: Project, names: list[str], repo: str, source: str, extra: list[Path] | None = None

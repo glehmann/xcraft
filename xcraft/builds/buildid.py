@@ -147,12 +147,13 @@ def history(snapshots: tuple[Builds, ...], ids: dict[str, BuildId]) -> dict[str,
 
 
 def base(project: Project, previous: str | None = None) -> Base | None:
-    """Return what the build IDs are numbered against, or None out of a git repository, or without the main branch:
+    """Return what the build IDs are numbered against, or None out of a git repository, without the main branch, or
+    for a promotion, whose build IDs are those recorded, see Project.promoted:
     from `previous`, the commit before a push, if given, see branches.before_push(); from the checkout rewriting the
     official branch, see branches.displaced(), whose build IDs check_rewrite() checks; otherwise see
     branches.numbered_from().
     """
-    if not (fork := branches.fork_point(project)):
+    if project.promoted or not (fork := branches.fork_point(project)):
         return None
     if previous:
         numbered = branches.before_push(project, previous)
@@ -537,8 +538,12 @@ def update(
     commits, never trusting the file's; or when it lifts an embargo with other changes, see _check_lift(), or goes to
     another line, see _check_line(), or a maintenance or embargo branch without the release, see _check_released().
     `previous` is the commit before a push, see base(). A rewrite of the official
-    branch, see branches.displaced(), only checks them, see check_rewrite().
+    branch, see branches.displaced(), only checks them, see check_rewrite(), and so does a promotion, see
+    check_recorded().
     """
+    if project.promoted:
+        check_recorded(project)
+        return []
     if not previous and (point := branches.fork_point(project)) and (old := branches.displaced(project, point)):
         check_rewrite(project, point, old, _check_released(project, point, old))
         return []
@@ -568,6 +573,36 @@ def update(
             builds.ids, builds.history = ids, numbered
             save_builds(project, builds)
     return sorted({*changed, *moved})
+
+
+def check_recorded(project: Project) -> None:
+    """Check the build IDs of the checkout as recorded, for a promotion, which numbers nothing, see Project.promoted:
+    one for each package, of the key of its sources and of the build IDs it depends on, or reusing a build for it, of
+    the epoch-version-release of its spec, and of the preview xcraft.toml declares, if any.
+    """
+    builds = load_builds(project)
+    inputs = buildkey.Inputs(project, buildkey.directories(project, source_trees=False))
+    if missing := sorted(inputs.deps.keys() ^ builds.ids.keys()):
+        msg = f"the build IDs don't match the packages: {', '.join(missing)}. Run xcraft build --ids on their line"
+        raise BuildIdError(msg)
+    problems = []
+    for component in components(inputs.deps):
+        of = inputs.of(component, builds.ids)
+        for name in sorted(component):
+            i, evr = builds.ids[name], _evr(project, name)
+            if not i.matches(buildkey.key(of, name)):
+                problems.append(f"{name} +b{i.build} is the build of other sources, or other dependencies")
+            if evr and i.evr != evr:
+                problems.append(
+                    f"{name} has the epoch-version-release {i.evr or 'none'} rather than {evr}, of its spec"
+                )
+            if i.preview and i.preview != project.config.preview:
+                problems.append(f"{name} +b{i.build} is of the preview {i.preview}, which xcraft.toml doesn't declare")
+    if problems:
+        msg = "the build IDs aren't those of the checkout, which a promotion publishes as recorded: " + "; ".join(
+            problems
+        )
+        raise BuildIdError(msg)
 
 
 def directory_changed(project: Project, name: str, commit: str) -> bool:

@@ -35,11 +35,24 @@ class SnapshotInputs(BaseModel):
     """When each older version of the latest snapshot of a cumulative stage left it, by path."""
     retired: dict[str, str] = {}
     """When each public key kept for the older versions of a cumulative stage left it, by path."""
+    pending: str | None = None
+    """The commit of the publication replacing the snapshot, recorded before it changes what hosts may get: they may
+    have it, or a part of it, while the manifest isn't that of `files`, see published()."""
 
 
 def inputs_tree(latest: str) -> str:
     """Return the tree of what the latest snapshot `latest` was made from, out of it, in the storage."""
     return f"{INTERNAL}/inputs/{latest}"
+
+
+def published(inputs: SnapshotInputs, manifest: dict[str, str] | None) -> tuple[str | None, bool]:
+    """Return the commit of what hosts may get from the latest snapshot whose signed inputs are `inputs`, and trusted
+    manifest `manifest`, and whether its publication was interrupted: that of the inputs, or, once the publication
+    replacing it may have changed it, which the inputs aren't of, its commit, see SnapshotInputs.pending.
+    """
+    if inputs.files == manifest:
+        return inputs.commit, False
+    return inputs.pending or inputs.commit, True
 
 
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -76,10 +89,11 @@ def released_commit(project: Project, source: StorageName, release: str, stage: 
             msg = f"the signed inputs of {latest} are missing or malformed: publish the stage again to write them"
             raise ReleaseError(msg) from None
     # written after the manifest: those of the previous snapshot, the publication interrupted between them
-    if not (manifest := trees.read_manifest(storage, latest)) or inputs.files != manifest:
+    if not (manifest := trees.read_manifest(storage, latest)) or published(inputs, manifest)[1]:
+        pending = f", from {inputs.pending[:12]}," if inputs.pending else ""
         msg = (
-            f"the publication of {latest} was interrupted, so what it was made from isn't recorded: publish the stage "
-            "again to complete it"
+            f"the publication of {latest}{pending} was interrupted, so what it was made from isn't recorded: publish "
+            "the stage again to complete it"
         )
         raise ReleaseError(msg)
     if not (commit := inputs.commit):

@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import time
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -49,7 +49,7 @@ from xcraft.buildenv.resolution import resolve_image
 from xcraft.buildenv.rpmsign import check_signatures
 from xcraft.builds import buildid, scheduler
 from xcraft.builds.cache import BuildError, build_path, cache_keys, signed_build_dir, write_build_manifest
-from xcraft.distribution import metalink, mirror, prune, upload, upstream_signed
+from xcraft.distribution import metalink, mirror, prune, released, upload, upstream_signed
 from xcraft.distribution import publish as publisher
 from xcraft.distribution.iso import (
     REPOSITORY,
@@ -271,16 +271,38 @@ def should_publish_releases_with_the_builds_of_main_signed_again_by_the_release_
             f'{REMOTE}[remote.release-9]\nurl = "http://{bucket}.web.garage.localhost:{WEB_PORT}"\n'
             f's3_endpoint = "http://localhost:{S3_PORT}"\nbucket = "{bucket}"\ntrusted_keys = ["{release.key}"]\n'
         )
-        # from the builds of the main bucket alone, without building
-        shutil.rmtree(root / ".xcraft/cache/builds")
+        # from the builds of the main bucket alone, without building, as tested there: not from another local build of
+        # the same key, signed, here the packages of with-deps as those of trivial
+        signer = release_signer(project)
+        assert signer
+        keys = cache_keys(project, ids=buildid.read(project))
+        local = signed_build_dir(project, signer.key, "trivial", keys["trivial"])
+        (rpm,) = local.glob("RPMS/*/trivial-*.rpm")
+        (other,) = signed_build_dir(project, signer.key, "with-deps", keys["with-deps"]).glob("RPMS/*/*.rpm")
+        shutil.copyfile(other, rpm)
+        write_build_manifest(project, "trivial", keys["trivial"], local, signer)
+        tested_root, tested = trees.read_tree(main, build_path(project, "trivial", keys["trivial"], signer.key))
+        tested_rpm = next(f for f in tested if f.endswith(rpm.name))
+        assert remote.download(main, f"{tested_root}/{tested_rpm}", root / "tested.rpm")
         stage = f"{STAGE}-release"
         code, output = xcraft("publish", "repos", "--to", "nope", "--dev-key", "--stage", stage)
         assert code == 2
         assert "no nope remote storage: see [remote.nope] in xcraft.toml" in " ".join(output.replace("│", "").split())
-        code, output = xcraft("publish", "repos", "--to", "release-9", "--dev-key", "--stage", stage, "--fetch-only")
+        code, output = xcraft(
+            "publish", "repos", "--to", "release-9", "--dev-key", "--stage", stage, "--fetch-only", "--locked"
+        )
         assert code == 0, output
         storage = Project.find().config.remote["release-9"]
         assert trees.tree_exists(storage, f"repos/9.0/{stage}/latest", trusted=release)
+        promoted = next(f for f in trees.read_manifest(storage, f"repos/9.0/{stage}/latest") if f.endswith(rpm.name))
+        assert remote.download(storage, f"repos/9.0/{stage}/latest/{promoted}", root / "promoted.rpm")
+
+        def header(path: Path) -> str:  # which signing again keeps
+            return subprocess.run(
+                ["rpm", "-qp", "--qf", "%{SHA256HEADER}", str(path)], check=True, capture_output=True, text=True
+            ).stdout
+
+        assert header(root / "promoted.rpm") == header(root / "tested.rpm") != header(rpm)
         # the release bucket has the builds and the upstream packages signed by the release key only
         assert {f.split("/")[0] for f in remote.listing(storage, ".xcraft/builds/")} == {release.key}
         assert {f.split("/")[0] for f in remote.listing(storage, ".xcraft/upstream-signed/")} <= {release.key}
@@ -387,6 +409,163 @@ def should_sign_published_packages_and_metadata(root: Path) -> None:
         )
     finally:
         subprocess.run(["gpgconf", "--homedir", str(signer.gnupghome), "--kill", "gpg-agent"], check=False)
+
+
+def should_keep_the_published_history_of_a_stage_through_interrupted_publications(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (root / ".gitignore").write_text(".xcraft/\n")
+    assert xcraft("publish", "repos", "--to", "main")[0] == 0  # out of git, locking the platforms of the test
+    commit_base(root, fetched=True)
+    project = Project.find()
+
+    def recorded() -> str:
+        return released.released_commit(Project.find(), "main", "9.0", STAGE)
+
+    # the same builds, from a later commit: republished, with its commit
+    git(root, "commit", "-q", "--allow-empty", "-m", "later")
+    later = git(root, "rev-parse", "HEAD")
+    code, output = xcraft("publish", "repos", "--to", "main")
+    assert code == 0, output
+    assert "republished the matching snapshot" in output
+    assert recorded() == later
+    # from a commit dropping it: refused, but once the fixes it omits are reviewed, and acknowledged
+    git(root, "checkout", "-q", "-b", "other", "HEAD^")
+    edit(root, "other")
+    assert xcraft("build")[0] == 0  # which records what the builds find
+    git(root, "commit", "-qam", "other")
+    code, output = xcraft("publish", "repos", "--to", "main")
+    assert code == 1
+    assert f"is of {later[:12]}, which the checkout doesn't descend from" in " ".join(output.split())
+    assert f"--diverge-from {later}" in " ".join(output.split())
+    code, output = xcraft("publish", "repos", "--to", "main", "--diverge-from", later)
+    assert code == 0, output
+    other = git(root, "rev-parse", "HEAD")
+    assert recorded() == other
+    # interrupted once hosts may have a part of it: its commit is the published one, which the next publications keep
+    git(root, "checkout", "-q", "master")
+    edit(root, "fix")
+    assert xcraft("build")[0] == 0  # which records what the builds find
+    git(root, "commit", "-qam", "fix")
+    fix = git(root, "rev-parse", "HEAD")
+    latest = f"repos/9.0/{STAGE}/latest"
+    transfer = remote.transfer
+
+    def interrupted(
+        storage: Remote,
+        files: Mapping[str, str | Path | remote.Located],
+        on_line: Callable[[str], None] = lambda _: None,
+        *,
+        requests: int | None = None,
+        moved: Callable[[int], None] | None = None,
+    ) -> None:
+        if any(f.startswith(f"{latest}/") for f in files):
+            msg = "interrupted"
+            raise remote.RemoteError(msg)
+        transfer(storage, files, on_line, requests=requests, moved=moved)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(remote, "transfer", interrupted)
+        code, output = xcraft("publish", "repos", "--to", "main", "--diverge-from", other)
+    assert code == 1
+    assert not trees.read_manifest(project.config.remote["main"], latest)
+    with pytest.raises(released.ReleaseError, match=f"the publication of {latest}, from {fix[:12]}, was interrupted"):
+        recorded()
+    git(root, "checkout", "-q", "other")
+    code, output = xcraft("publish", "repos", "--to", "main", "--diverge-from", fix)
+    assert code == 1
+    interrupting = f"the publication of {latest} from {fix} was interrupted, and hosts may have a part of it"
+    assert f"{interrupting}: publish that commit again first" in " ".join(output.split())
+    # published again, which completes it
+    git(root, "checkout", "-q", "master")
+    code, output = xcraft("publish", "repos", "--to", "main")
+    assert code == 0, output
+    assert recorded() == fix
+    # a commit recorded as a ref, which moves, or not fetched, can't be verified, even acknowledged
+    storage, signer = project.config.remote["main"], release_signer(project)
+    assert signer
+    for commit, error in (
+        ("master", "which isn't a full commit ID"),
+        ("1" * 40, "which isn't a commit of the checkout"),
+    ):
+        with project.tmp_dir("inputs") as work:
+            assert trees.download_tree(storage, upload.inputs_tree(latest), work)
+            inputs = upload.SnapshotInputs.model_validate_json((work / upload.INPUTS).read_bytes())
+            (work / upload.INPUTS).write_text(inputs.model_copy(update={"commit": commit}).model_dump_json())
+            trees.upload_tree(storage, upload.inputs_tree(latest), work, [upload.INPUTS], signer=signer)
+        trees.forget()
+        code, output = xcraft("publish", "repos", "--to", "main", "--diverge-from", commit)
+        assert code == 1
+        assert error in " ".join(output.split())
+
+
+def should_promote_the_recorded_builds_of_a_commit_even_once_its_branch_is_deleted(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (root / ".gitignore").write_text(".xcraft/\n")
+    commit_base(root, fetched=True)
+    code, output = xcraft("branch", "maint", "9.0", "--at", git(root, "rev-parse", "HEAD"))
+    assert code == 0, output
+    git(root, "checkout", "-q", "maint/9.0")
+    edit(root, "fix", top=False)
+    assert xcraft("build", "--ids")[0] == 0
+    git(root, "commit", "-qam", "fix")
+    fix = git(root, "rev-parse", "HEAD")
+    assert xcraft("publish", "repos", "--to", "main")[0] == 0
+    # selected for another stage by its stage branch, without the maintenance branch, nor the builds made
+    git(root, "checkout", "-q", "--detach")
+    git(root, "branch", "-q", "-D", "maint/9.0")
+    shutil.rmtree(root / ".xcraft/cache/builds")
+    stage = f"{STAGE}-ci"
+    for name, value in (("GITHUB_REF_TYPE", "branch"), ("GITHUB_REF_NAME", f"stage/9.0/{stage}")):
+        monkeypatch.setenv(name, value)
+    # of the stage of the branch, by a promotion only
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", STAGE, "--locked", "--fetch-only")
+    assert code == 2
+    assert f"promotes to the stage {stage} of the release 9.0, but this publishes to {STAGE}" in " ".join(
+        output.replace("│", "").split()
+    )
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked")
+    assert code == 2
+    assert "which is published with --locked --fetch-only" in " ".join(output.replace("│", "").split())
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked", "--fetch-only")
+    assert code == 0, output
+    assert "built" not in output
+    assert released.released_commit(Project.find(), "main", "9.0", stage) == fix
+    project = Project.find()
+    storage = project.config.remote["main"]
+    assert "trivial-1.0-1+b1.1.xcpng8.99.noarch.rpm" in " ".join(
+        trees.read_manifest(storage, f"repos/9.0/{stage}/latest")
+    )
+    # of the commit pushed only
+    monkeypatch.setenv("GITHUB_SHA", "1" * 40)
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked", "--fetch-only")
+    assert code == 2
+    assert f"promotes {'1' * 12}, the commit pushed, but the checkout is {fix[:12]}" in " ".join(
+        output.replace("│", "").split()
+    )
+    monkeypatch.delenv("GITHUB_SHA")
+    # of the signed builds of the storage, which the local ones fetched don't stand for, even republished
+    signer = release_signer(project)
+    assert signer
+    build = build_path(project, "trivial", cache_keys(project, ids=buildid.read(project))["trivial"], signer.key)
+    remote.delete(storage, [f"{build}/{trees.MANIFEST}"])
+    trees.forget()
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked", "--fetch-only")
+    assert code == 1
+    assert f"has no build of trivial +b1.1 on {ARCH} signed by a key it trusts" in " ".join(output.split())
+    # its build IDs as recorded, of its sources, from a commit
+    builds = root / "xcraft.builds"
+    builds.write_text(builds.read_text().replace(buildid.read(Project.find())["trivial"].key, "0" * 64))
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked", "--fetch-only")
+    assert code == 2
+    assert "a promotion publishes a commit as it is, but the checkout has changes" in " ".join(
+        output.replace("│", "").split()
+    )
+    git(root, "commit", "-qam", "renumbered")
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked", "--fetch-only")
+    assert code == 1
+    assert "trivial +b1.1 is the build of other sources, or other dependencies" in " ".join(output.split())
 
 
 def should_start_maintenance_and_embargo_branches_at_the_latest_published_commit(root: Path) -> None:
@@ -1049,8 +1228,8 @@ def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> No
     with pytest.raises(BuildError, match=r"manifest.asc can't be read"):  # listed, but not read, by another URL
         prune.pruned(storage.model_copy(update={"url": f"{web}/elsewhere"}), 0, datetime.now(UTC))
     inputs = upload.inputs_tree(latest)
-    files = remote.listing(storage, f"{inputs}/")
-    moved = next(f for f in files if f.endswith(upload.INPUTS))
+    # of the generation its manifest names, rather than of an earlier one, like that of the pending publication
+    moved = f"{trees.read_tree(storage, inputs)[0].removeprefix(f'{inputs}/')}/{upload.INPUTS}"
     assert remote.download(storage, f"{inputs}/{moved}", tmp_path / upload.INPUTS)
     remote.delete(storage, [f"{inputs}/{moved}"])
     code, output = xcraft("prune", "--to", "main", "--keep-days", "0")

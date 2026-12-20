@@ -436,6 +436,9 @@ class Project:
     """The platform xcraft works on, one of the configuration's: see find()."""
     frozen: bool = False
     """Whether the lock cannot change, with --locked."""
+    promoted: bool = False
+    """Whether the build IDs are those recorded, which a promotion checks, see buildid.check_recorded(), rather than
+    numbered against the branches, like those of a maintenance branch deleted since."""
     readonly: bool = False
     """Whether the command only reads the project, like xcraft status: the locks it updates change in memory only, and
     it never holds the project exclusively."""

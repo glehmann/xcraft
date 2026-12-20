@@ -260,6 +260,42 @@ cannot lock it:
   run at once.
 - `xcraft prune` and `xcraft unpublish` remove what a publication may be copying.
 
+### Promotions and the published history
+
+`xcraft publish --locked --fetch-only` promotes a commit, selected on its line, to a stage. It publishes the builds of
+its build IDs as recorded. It numbers nothing, so it works once the maintenance branch of the commit is deleted. Each
+build ID must have the key of the sources and of the build IDs it depends on, or reuse a build for it. It must have the
+epoch-version-release of its spec, and the preview `xcraft.toml` declares, if any. The main remote storage must have
+the whole build of each of them, on each architecture, signed by a key it trusts, before anything is written: the
+local cache doesn't stand for it, nor does the latest snapshot republished. A promotion to another storage, like the
+release one, signs those builds of main again, downloaded and checked against their signed manifests, whatever the
+local cache has. Its ISOs are only taken from the storage it publishes to. The lock can't change,
+and the checkout must have no changes.
+
+A stage branch, `stage/<release>/<stage>`, selects the commit of a stage in CI. Its publication must be such a
+promotion, to the stage and the `[publish] release` of its name, from a git checkout of the commit pushed, without
+changes: `$GITHUB_SHA` in CI, or `$PRE_COMMIT_TO_REF` in a `pre-push` hook. It keeps the declaration and the build IDs
+of the commit selected.
+
+A publication of final builds, but to the `dev` remote storage, keeps the published history of the stage. The checkout
+must descend from the commit of what hosts may get from its latest snapshot, which its signed inputs and manifest
+record, rather than from a branch, which moves. That commit must be a full commit ID, and a commit of the checkout:
+otherwise, the publication fails, and so it does when the latest snapshot has no inputs a trusted key signs, which only
+the first publication of a stage lacks. When the checkout drops published fixes, `--diverge-from <commit>`, with the
+commit recorded, acknowledges it once they are reviewed: a newer RPM can still lack a security fix. It waives the
+ancestry only. The repositories and the ISOs are checked apart, as they can be published from different commits. Out
+of git, and for a snapshot published out of git, or before the commits were recorded, there is no history to keep.
+
+A publication records its commit in the signed inputs of the latest snapshot, as `pending`, before it changes what
+hosts may get. It then writes the files, the manifest, and the inputs of the new snapshot. Once it changes the
+manifest, and until it writes those inputs, the manifest isn't that of the inputs, and hosts may have the new snapshot,
+or a part of it. Its publication is then interrupted, and only a publication of the pending commit completes it: the
+others fail, acknowledged or not, so the pending commit is never replaced while hosts may have a part of it. A
+publication interrupted by an older xcraft, which records no pending commit, makes them all fail, until its signed
+inputs are repaired. Meanwhile, the stable stage has no release, see
+[Maintenance branches](builds.md#maintenance-branches): `xcraft branch` and the build IDs of the branches that need it
+fail. A republication of the same builds from another commit records that commit the same way.
+
 ## Signing
 
 Our packages are signed with the host's gpg, which holds the key, by rpmsign in a container of its own: it uses the

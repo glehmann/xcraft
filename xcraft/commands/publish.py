@@ -8,9 +8,10 @@ from urllib.parse import quote
 
 import typer
 
+from xcraft import branches
 from xcraft.buildenv import buildlock
 from xcraft.buildenv.resolution import ISO_ARCHES
-from xcraft.builds.cache import cache_keys, cached_build, is_dev_build
+from xcraft.builds.cache import BuildError, cache_keys, cached_build, is_dev_build
 from xcraft.builds.scheduler import update_build_ids
 from xcraft.commands import (
     VERSIONS,
@@ -32,7 +33,7 @@ from xcraft.distribution.upload import Uploader, check_architectures, repo_file,
 from xcraft.packaging import links
 from xcraft.project import Project, Remote, StorageName
 from xcraft.signing import SigningError, snapshot_signer
-from xcraft.storage import trees
+from xcraft.storage import remote, trees
 
 app = typer.Typer(name="publish", subcommand_metavar="[COMMAND] [ARGS]...")
 
@@ -85,7 +86,18 @@ FetchOnly = Annotated[
     typer.Option(
         "--fetch-only",
         help="Fail rather than build a package, or make an ISO, the remote storage misses: for a promotion, which "
-        "publishes the builds of another stage.",
+        "publishes the builds of another stage. With --locked, the build IDs are those recorded, checked, never "
+        "numbered again, like those of a maintenance branch deleted since.",
+    ),
+]
+DivergeFrom = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--diverge-from",
+        metavar="COMMIT",
+        help="Publish though the checkout doesn't descend from COMMIT, that of the latest snapshot of the stage, as "
+        "its signed inputs record it, once the fixes it omits are reviewed. Only the ancestry is waived.",
+        show_default=False,
     ),
 ]
 Withdraw = Annotated[
@@ -180,6 +192,55 @@ def _republished(
     return True
 
 
+def _check_promotion(project: Project, *, promotion: bool) -> None:
+    """Check a promotion, which publishes a commit as it is, its build IDs as recorded, see Project.promoted: from a
+    checkout without changes; and a publication from a stage branch, stage/<release>/<stage>, which is one, of its
+    release and stage.
+    """
+    if promotion and (commit := branches.commit(project)) and commit.endswith("-dirty"):
+        msg = "a promotion publishes a commit as it is, but the checkout has changes"
+        raise typer.BadParameter(msg)
+    if not (target := branches.promoted_stage()):
+        return
+    branch = f"stage/{target[0]}/{target[1]}"
+    if not promotion:
+        msg = f"{branch} promotes its commit, which is published with --locked --fetch-only, without --dev"
+        raise typer.BadParameter(msg)
+    head = branches.git(project, "rev-parse", "-q", "--verify", "HEAD")
+    if not head or branches.git(project, "status", "--porcelain") != "":
+        msg = f"{branch} promotes its commit, but the checkout isn't a git checkout of it without changes"
+        raise typer.BadParameter(msg)
+    if (pushed := branches.pushed_commit()) and pushed != head:
+        msg = f"{branch} promotes {pushed[:12]}, the commit pushed, but the checkout is {head[:12]}"
+        raise typer.BadParameter(msg)
+    if target != (project.config.publish.release, project.config.publish.stage):
+        msg = (
+            f"{branch} promotes to the stage {target[1]} of the release {target[0]}, but this publishes to "
+            f"{project.config.publish.stage} of {project.config.publish.release}: see --stage, and [publish] release"
+        )
+        raise typer.BadParameter(msg)
+
+
+def _check_promoted_builds(platforms: list[Project]) -> None:
+    """Check that the main remote storage has the builds a promotion publishes, of the build IDs as recorded, on each
+    of the `platforms`: whole, and signed by one of its trusted keys, whatever the local cache has. Its builds are those
+    published, signed again by the key of another storage, like the release one.
+    """
+    main = remote.named_storage(platforms[0], "main", write=False)
+    missing = [
+        f"{name} +{key.partition('+')[2]} on {p.arch}"
+        for p in platforms
+        for name, key in cache_keys(p).items()
+        if not publisher.main_signer(p, main, name, key)
+    ]
+    if missing:
+        msg = (
+            f"the main remote storage has no build of {', '.join(missing)} signed by a key it trusts, which a "
+            "promotion publishes: push them, or promote a commit whose builds it has"
+        )
+        raise BuildError(msg)
+
+
 def _publish(  # noqa: C901, PLR0912, PLR0915
     only: str | None,
     *,
@@ -195,15 +256,20 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
     summary: Path | None,
     fetch_only: bool,
     withdraw: bool = False,
+    diverge_from: list[str] | None = None,
 ) -> None:
     """Publish the repositories and the ISOs of a snapshot, or `only` one of them, with a `summary`; only of what the
-    storage has with `fetch_only`; even withdrawing packages of the latest one with `withdraw`.
+    storage has with `fetch_only`, a promotion with `locked` too, see _check_promotion(); even withdrawing packages of
+    the latest one with `withdraw`; even from a checkout that doesn't descend from the commit of the latest one, of
+    `diverge_from`, see Uploader.check_history().
     """
     if dev is not None:
         check_dev_ident(dev, "--dev")
     links.check_none(project := prepared_project(locked=locked, arch=None if arch == "all" else arch), "publishing")
     if stage is not None:
         project = staged(project, stage)
+    project.promoted = fetch_only and locked and dev is None
+    _check_promotion(project, promotion=project.promoted)
     # signed always: by --key, [sign] or the developer's key, which a local snapshot, or one of the dev bucket, makes
     # when there is none
     try:
@@ -226,12 +292,17 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
         raise typer.BadParameter(msg)
     with_isos = _iso_platforms(project, platforms, only)
     with project.exclusive():
-        update_build_ids(project)  # the final builds are numbered by them
+        update_build_ids(project)  # the final builds are numbered by them, or checked as recorded for a promotion
+        if project.promoted and storage:  # before anything is written, the latest snapshot republished too
+            _check_promoted_builds(platforms)
         check_emulated_isos(with_isos, storage, signer=signer, dev=dev)  # before the snapshot, long to make for nothing
         # of ctx.params, which typer does not convert
         dest = (Path(output) if output else project.used("publish")).absolute()
         build = only != "isos" and project.config.publish.build
         uploader = Uploader(project, storage, signer, build, dev=dev is not None) if storage else None
+        if uploader and dev is None and to != "dev":  # but in the storage of the developers
+            kinds = [*(["repos"] if only != "isos" else []), *(["isos"] if with_isos else [])]
+            uploader.check_history(kinds, diverge_from or [])
         # the latest snapshot republished, but in dev mode: each run makes its development builds
         if uploader and output is None and dev is None and _republished(uploader, platforms, only, with_isos, summary):
             uploader.expire()
@@ -309,6 +380,7 @@ def everything(
     summary: Summary = None,
     fetch_only: FetchOnly = False,
     withdraw: Withdraw = False,
+    diverge_from: DivergeFrom = None,
 ) -> None:
     r"""Publish a snapshot of the distribution in the remote storage, as the latest one, for all the architectures.
 
@@ -337,6 +409,7 @@ def isos(
     dev: PublishDev = None,
     summary: Summary = None,
     fetch_only: FetchOnly = False,
+    diverge_from: DivergeFrom = None,
 ) -> None:
     """Publish full and netinstall installer ISOs as isos/<release>/<stage>/<date>/, and as the stage's latest ones.
 

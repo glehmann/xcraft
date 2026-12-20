@@ -117,7 +117,9 @@ def no_destination(monkeypatch: pytest.MonkeyPatch) -> None:
         "GITHUB_BASE_REF",
         "GITHUB_REF_NAME",
         "GITHUB_REF_TYPE",
+        "GITHUB_SHA",
         "PRE_COMMIT_REMOTE_BRANCH",
+        "PRE_COMMIT_TO_REF",
         "XCRAFT_PREVIOUS",
     ):
         monkeypatch.delenv(name, raising=False)

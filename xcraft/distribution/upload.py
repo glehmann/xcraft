@@ -30,7 +30,7 @@ from xcraft.distribution.publish import (
     snapshot_tree,
     trusted_key,
 )
-from xcraft.distribution.released import INPUTS, SnapshotInputs, inputs_tree
+from xcraft.distribution.released import COMMIT, INPUTS, SnapshotInputs, inputs_tree, published
 from xcraft.process import sha256_of, thread_pool
 from xcraft.signing import KEY_FILE, Signer, key_fingerprints, key_signer, repo_keys, signer_key_file
 from xcraft.storage import pages, remote, trees
@@ -296,6 +296,68 @@ class Uploader:
         msg = f"too many snapshots on {day}"
         raise BuildError(msg)
 
+    def check_history(self, kinds: list[str], diverging: list[str]) -> None:
+        """Check that the checkout descends from the commit of what hosts may get from the latest snapshot of the stage,
+        of each of `kinds`, see _published_commit(): the published history is kept, by reverts or corrections. Only a
+        commit of `diverging`, acknowledged once the fixes the checkout omits are reviewed, waives the ancestry, and
+        nothing else. Out of git, there is no history to keep.
+        """
+        if not (head := branches.git(self.project, "rev-parse", "-q", "--verify", "HEAD")):
+            return
+        for kind in kinds:
+            latest = snapshot_tree(self.project, kind, "latest")
+            if not (commit := self._published_commit(latest)):
+                continue
+            if commit in diverging:
+                warn(f"{latest} is of {commit[:12]}, which the checkout may not descend from, as acknowledged")
+            elif branches.git(self.project, "merge-base", "--is-ancestor", commit.removesuffix("-dirty"), head) is None:
+                msg = (
+                    f"{latest} is of {commit[:12]}, which the checkout doesn't descend from: the published history is "
+                    "kept, by reverts or corrections, or the fixes the checkout omits are reviewed, and acknowledged "
+                    f"with --diverge-from {commit}"
+                )
+                raise BuildError(msg)
+
+    def _published_commit(self, latest: str) -> str | None:
+        """Return the commit of what hosts may get from the latest snapshot `latest`, as its signed inputs and manifest
+        record it, see released.published(): a full commit ID, a commit of the checkout. None for a first publication,
+        or one out of git, or before the commits were recorded. A publication interrupted, whose commit hosts may have
+        a part of, is only completed, by a publication of its commit. Raise otherwise, like for one whose commit isn't
+        recorded, by an older xcraft, and when the latest snapshot has no trusted inputs.
+        """
+        if not (inputs := self._read_inputs(latest)):
+            if remote.listing(self.storage, f"{latest}/") or remote.listing(self.storage, f"{inputs_tree(latest)}/"):
+                msg = (
+                    f"{latest} has no inputs that a trusted key signs, or readable ones, so the commit hosts may have "
+                    "can't be verified: restore them, or publish the stage from a storage that has them"
+                )
+                raise BuildError(msg)
+            return None
+        commit, interrupted = published(inputs, trees.read_manifest(self.storage, latest, trusted=self._trusted))
+        if interrupted and not inputs.pending:
+            msg = (
+                f"the publication of {latest} was interrupted, and its signed inputs don't record its commit, which "
+                "hosts may have a part of, so it can't be verified: repair its inputs, signed, with the commit and the "
+                "manifest of what it has"
+            )
+            raise BuildError(msg)
+        if interrupted and branches.commit(self.project) != commit:
+            msg = (
+                f"the publication of {latest} from {commit} was interrupted, and hosts may have a part of it: publish "
+                "that commit again first, to complete it"
+            )
+            raise BuildError(msg)
+        if not commit:
+            warn(f"{latest} records no commit, published out of git, or before the commits were recorded")
+            return None
+        if not COMMIT.fullmatch(base := commit.removesuffix("-dirty")):
+            msg = f"{latest} records {commit!r} as its commit, which isn't a full commit ID, so it can't be verified"
+            raise BuildError(msg)
+        if branches.git(self.project, "rev-parse", "-q", "--verify", f"{base}^{{commit}}") != base:
+            msg = f"{latest} is of {commit}, which isn't a commit of the checkout, so it can't be verified: fetch it"
+            raise BuildError(msg)
+        return commit
+
     def check_withdrawals(self, dest: Path) -> None:
         """Raise when the snapshot in `dest` withdraws packages of the latest one on a stage without withdrawals, or
         when the latest one cannot be read to check it.
@@ -408,6 +470,21 @@ class Uploader:
         tree = snapshot_tree(self.project, kind, inputs.snapshot)
         return (tree, dated) if (dated := trees.read_manifest(self.storage, tree, trusted=self._trusted)) else None
 
+    def _record_pending(self, latest: str) -> None:
+        """Record the commit of the checkout as that of the publication replacing the latest snapshot `latest`, in its
+        signed inputs, before it changes what hosts may get, see SnapshotInputs.pending: after that of a publication
+        interrupted, which hosts may have, see released.published(). Inputs that no trusted key signs stay, which the
+        publication of a cumulative stage refuses, see _previous().
+        """
+        if not (inputs := self._read_inputs(latest)):
+            if remote.exists(self.storage, f"{inputs_tree(latest)}/{trees.MANIFEST}"):
+                return
+            inputs = SnapshotInputs(keys={}, files={})
+        commit = published(inputs, trees.read_manifest(self.storage, latest, trusted=self._trusted))[0]
+        self._upload_inputs(
+            latest, inputs.model_copy(update={"commit": commit, "pending": branches.commit(self.project)})
+        )
+
     def _write_inputs(
         self,
         latest: str,
@@ -420,15 +497,18 @@ class Uploader:
         """Write what the latest snapshot `latest` was made from, and, of a cumulative stage, its dated `snapshot`, when
         each older version `left` it, and when each key kept for them was `retired`.
         """
+        inputs = SnapshotInputs(
+            keys=keys,
+            files=manifest,
+            commit=branches.commit(self.project),
+            snapshot=snapshot,
+            left=left or {},
+            retired=retired or {},
+        )
+        self._upload_inputs(latest, inputs)
+
+    def _upload_inputs(self, latest: str, inputs: SnapshotInputs) -> None:
         with self.project.tmp_dir("snapshot-inputs") as work:
-            inputs = SnapshotInputs(
-                keys=keys,
-                files=manifest,
-                commit=branches.commit(self.project),
-                snapshot=snapshot,
-                left=left or {},
-                retired=retired or {},
-            )
             (work / INPUTS).write_text(inputs.model_dump_json())
             trees.upload_tree(self.storage, inputs_tree(latest), work, [INPUTS], signer=self._signing)
 
@@ -790,6 +870,7 @@ class Uploader:
 
         def make_latest() -> None:
             with activity(f"making {tree} the latest {kind}", log=True) as on_line:
+                self._record_pending(latest)
                 if kind == "repos" and (retention := self.project.config.publish.current().retention):
                     self._update_cumulative(tree, name, manifest, inputs, retention, on_line)
                 else:
