@@ -47,6 +47,7 @@ from xcraft.storage import remote, trees
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from xcraft.buildenv.buildlock import BuildId
     from xcraft.buildenv.lock import Pin
     from xcraft.buildenv.repodata import Entry
     from xcraft.builds.scheduler import Fetch
@@ -235,6 +236,22 @@ def main_signer(project: Project, main: Remote, name: str, key: str) -> str | No
     return next(
         (f for f in main.trusted_keys if trees.tree_complete(main, build_path(project, name, key, f), signer=f)), None
     )
+
+
+def unsigned_builds(platforms: list[Project], ids: dict[str, BuildId]) -> list[str]:
+    """Return the builds of the build IDs `ids` the main remote storage hasn't whole, signed by a key it trusts, see
+    main_signer(), like "xen +b42 on x86_64": on those of the `platforms` their specs build them for, whatever the local
+    caches have. Without any `ids`, the project needs no remote storage.
+    """
+    if not ids:
+        return []
+    main = remote.named_storage(platforms[0], "main", write=False)
+    return [
+        f"{name} +b{i.build} on {p.arch}"
+        for p in platforms
+        for name, i in ids.items()
+        if name in p.packages and not main_signer(p, main, name, f"{i.key}+b{i.build}")
+    ]
 
 
 def _signed_build(project: Project, signer: Signer, name: str, key: str, *, storage: Remote | None) -> Path:

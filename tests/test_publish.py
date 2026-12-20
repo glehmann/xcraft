@@ -43,6 +43,7 @@ from tests import (
     pushed_iso,
     unsigned,
     update,
+    write_spec,
     xcraft,
 )  # fmt: skip
 from xcraft.buildenv import repodata, upstream_copy
@@ -52,6 +53,7 @@ from xcraft.buildenv.resolution import resolve_image
 from xcraft.buildenv.rpmsign import check_signatures
 from xcraft.builds import buildid, scheduler
 from xcraft.builds.cache import BuildError, build_path, cache_keys, signed_build_dir, write_build_manifest
+from xcraft.commands.publish import _check_promoted_builds
 from xcraft.distribution import metalink, mirror, prune, released, upload, upstream_signed
 from xcraft.distribution import publish as publisher
 from xcraft.distribution.iso import (
@@ -735,6 +737,8 @@ def should_restore_the_builds_of_a_commit_of_the_main_branch(root: Path) -> None
     assert xcraft("publish", "repos", "--to", "main")[0] == 0  # the builds of master, as its CI pushes them
     commit_base(root, fetched=True)
     good = git(root, "rev-parse", "HEAD")
+    git(root, "commit", "-q", "--allow-empty", "-m", "the same builds")
+    same = git(root, "rev-parse", "HEAD")
     before = buildid.read(Project.find())
     # a broken update of trivial, and of with-deps, built against it
     edit(root, "broken")
@@ -770,9 +774,15 @@ def should_restore_the_builds_of_a_commit_of_the_main_branch(root: Path) -> None
     trees.forget()
     code, output = xcraft("reuse", "--check")
     assert code == 1
-    assert "the main remote storage has no build signed by a key it trusts of with-deps +b1 for" in " ".join(
+    assert "the main remote storage has no build signed by a key it trusts of with-deps +b1 on" in " ".join(
         output.split()
     )
+    # nor kept from another commit than the one asked, when neither's is there
+    code, output = xcraft("reuse", "--from", same)
+    assert code == 1, output
+    assert f"with-deps: the main remote storage has no build of {same[:12]} signed" in " ".join(output.split())
+    assert "which the build IDs restore, and a restored build is never rebuilt" in " ".join(output.split())
+    assert (root / "xcraft.builds").read_text() == builds
     code, output = xcraft("reuse", "--from", good)
     assert code == 0, output
     assert f"with-deps: the main remote storage has no build of {good[:12]} signed" in " ".join(output.split())
@@ -866,6 +876,23 @@ def should_restore_the_builds_of_a_commit_of_the_main_branch(root: Path) -> None
     edit(root, "next")
     assert update() == {"trivial": 3, "with-deps": 3}
     assert not buildid.read(Project.find())["trivial"].restored_from
+
+
+def should_need_the_signed_builds_of_the_packages_of_each_architecture_only(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    foreign = "linux/arm64" if PLATFORM != "linux/arm64" else "linux/amd64"
+    config, other = root / "xcraft.toml", {"linux/arm64": "aarch64", "linux/amd64": "x86_64"}[foreign]
+    config.write_text(config.read_text().replace(f'["{PLATFORM}"]', f'["{PLATFORM}", "{foreign}"]'))
+    write_spec(root, "elsewhere")
+    spec = root / "base/elsewhere/elsewhere.spec"
+    spec.write_text(spec.read_text().replace("BuildArch: noarch\n", f"ExclusiveArch: {other}\n"))
+    update()
+    monkeypatch.setattr(publisher, "main_signer", lambda *_: None)
+    with pytest.raises(BuildError) as error:
+        _check_promoted_builds(Project.find().all_platforms())
+    required = set(re.findall(r"(\S+) \+b1 on (\w+)", str(error.value)))
+    assert required == {(n, a) for n in ("trivial", "with-deps") for a in (ARCH, other)} | {("elsewhere", other)}
 
 
 def should_restore_a_build_accepting_a_key_only_when_named(root: Path) -> None:

@@ -733,17 +733,16 @@ class Restores:
     """The restores of the builds of the main branch's history, see docs/build-numbering-design.md, for compute():
     those the build IDs record, see BuildId.restored_from, and, with a `commit`, its builds of `names`, or of all the
     packages, those of their keys, which `available` tells the storage has. Its builds accepting the keys are only
-    restored for `names`. Why the build IDs recorded, or `names`, restore no build goes in `refused`, the packages
-    whose builds of `commit` accept their keys in `accepting`, and those it lacks in `unavailable`.
+    restored for `names`. Why the build IDs recorded, or `names`, restore no build goes in `refused`, and the packages
+    whose builds of `commit` accept their keys in `accepting`.
     """
 
     project: Project
     commit: str | None = None
-    names: list[str] | None = None
+    names: list[str] = field(default_factory=list)
     available: Callable[[str, BuildId], bool] | None = None
     refused: dict[str, str] = field(default_factory=dict)
     accepting: set[str] = field(default_factory=set)
-    unavailable: set[str] = field(default_factory=set)
 
     def __call__(
         self, fork: Base, name: str, recorded: BuildId | None, key: str, evr: str, top: str | None
@@ -753,39 +752,27 @@ class Restores:
         """
         if fork.maintenance or fork.preview or not fork.point:
             return None
-        if found := self._chosen(fork.point, name, key, evr, top):
-            return found
+        if self.commit and name in (self.names or [name]) and (old := _at(self.project, self.commit).get(name)):
+            reuse = {"accepts": None, "reused": None} if old.key == key or not old.accepts else {"reused": "manual"}
+            chosen = old.model_copy(update={"restored_from": self.commit, **reuse})
+            why = self._problem(fork.point, name, chosen, key, evr, top, approved=bool(self.names))
+            if why and self.names:
+                self.refused[name] = why
+            elif not why and (not self.available or self.available(name, chosen)):
+                return chosen
+            elif not why and recorded and recorded.restored_from == self.commit:  # the build the storage lacks
+                return None
         if not recorded or not recorded.restored_from:
             return None
-        if recorded.restored_from == self.commit and name in self.unavailable:  # chosen again, lacking
+        if why := self._problem(fork.point, name, recorded, key, evr, top, approved=recorded.reused == "manual"):
+            self.refused[name] = why
             return None
-        found = self._restored(fork.point, name, recorded, key, evr, top, approved=recorded.reused == "manual")
-        if isinstance(found, str):
-            self.refused[name] = found
-        return found if isinstance(found, BuildId) else None
+        return recorded
 
-    def _chosen(self, point: str, name: str, key: str, evr: str, top: str | None) -> BuildId | None:
-        """Return the build of `commit` that `name` restores, when chosen, and the storage has it."""
-        if not self.commit or (self.names is not None and name not in self.names):
-            return None
-        if not (old := _at(self.project, self.commit).get(name)):
-            return None
-        reuse = {"accepts": None, "reused": None} if old.key == key or not old.accepts else {"reused": "manual"}
-        candidate = old.model_copy(update={"restored_from": self.commit, **reuse})
-        found = self._restored(point, name, candidate, key, evr, top, approved=bool(self.names))
-        if isinstance(found, str):
-            if self.names:
-                self.refused[name] = found
-            return None
-        if self.available and not self.available(name, found):
-            self.unavailable.add(name)
-            return None
-        return found
-
-    def _restored(
+    def _problem(
         self, point: str, name: str, i: BuildId, key: str, evr: str, top: str | None, *, approved: bool
-    ) -> BuildId | str:
-        """Return the build ID `i` restoring a build of `name`, or why it doesn't: `approved` by a maintainer for a
+    ) -> str | None:
+        """Return why the build ID `i` doesn't restore a build of `name`, or None: `approved` by a maintainer for a
         build accepting the key, while the package is the same.
         """
         if why := restore_problem(self.project, name, i, point):
@@ -800,7 +787,7 @@ class Restores:
             return f"+b{i.build} only accepts its key, which a maintainer approves by name"
         if i.accepts and directory_changed(self.project, name, i.restored_from or ""):
             return f"it changed since {(i.restored_from or '')[:12]}, so a build accepting its key can't be restored"
-        return i
+        return None
 
 
 def _keepable(

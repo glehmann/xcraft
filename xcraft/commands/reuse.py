@@ -15,7 +15,6 @@ from xcraft.commands import BuiltAgainst, package_argument, prepared_project
 from xcraft.display import console, hint, warn
 from xcraft.distribution import publish as publisher
 from xcraft.packaging import links
-from xcraft.storage import remote
 
 if TYPE_CHECKING:
     from xcraft.buildenv.buildlock import BuildId
@@ -40,32 +39,13 @@ def _show_refused(refused: dict[str, str], branch: str | None) -> None:
         )
 
 
-def _unsigned(project: Project, ids: dict[str, BuildId], names: list[str]) -> dict[str, list[str]]:
-    """Return the architectures whose builds of `names`, of the build IDs `ids`, the main remote storage hasn't whole,
-    signed by a key it trusts, by name: on those their specs build them for, whatever the local caches have.
-    """
-    if not names:  # without the remote storage
-        return {}
-    main, missing = remote.named_storage(project, "main", write=False), dict[str, list[str]]()
-    for platform in project.all_platforms():
-        for name in names:
-            if (
-                name in platform.parsed
-                and not platform.parsed[name].excluded
-                and not publisher.main_signer(platform, main, name, f"{ids[name].key}+b{ids[name].build}")
-            ):
-                missing.setdefault(name, []).append(platform.arch)
-    return missing
-
-
-def _check_restored(project: Project, ids: dict[str, BuildId], names: list[str]) -> None:
-    """Check that the main remote storage has the builds of `names` the build IDs `ids` restore, see _unsigned()."""
-    if missing := _unsigned(project, ids, names):
-        builds = ", ".join(f"{n} +b{ids[n].build} for {', '.join(a)}" for n, a in sorted(missing.items()))
+def _check_restored(platforms: list[Project], ids: dict[str, BuildId]) -> None:
+    """Check that the main remote storage has the builds the build IDs `ids` restore, see unsigned_builds()."""
+    if missing := publisher.unsigned_builds(platforms, ids):
         msg = (
-            f"the main remote storage has no build signed by a key it trusts of {builds}, which the build IDs restore, "
-            "and a restored build is never rebuilt: put it back in the storage, or change the package, like its "
-            "release, for a new build"
+            f"the main remote storage has no build signed by a key it trusts of {', '.join(missing)}, which the build "
+            "IDs restore, and a restored build is never rebuilt: put it back in the storage, or change the package, "
+            "like its release, for a new build"
         )
         raise BuildIdError(msg)
 
@@ -107,20 +87,24 @@ def _restore(names: list[str], revision: str) -> None:
                 "fetch it, with git fetch --unshallow in a shallow clone"
             )
             raise typer.BadParameter(msg)
-        before, lacking = buildid.read(project), dict[str, list[str]]()
+        before, platforms = buildid.read(project), project.all_platforms()
+        checked: dict[str, BuildId] = {}
 
         def available(name: str, i: BuildId) -> bool:
-            lacking[name] = _unsigned(project, {name: i}, [name]).get(name, [])
-            return not lacking[name]
+            if missing := publisher.unsigned_builds(platforms, {name: i}):
+                warn(
+                    f"{name}: the main remote storage has no build of {commit[:12]} signed by a trusted key: "
+                    f"{', '.join(missing)}"
+                )
+                return False
+            checked[name] = i
+            return True
 
         # the dependencies first: the packages built against a build the storage lacks aren't restored either
-        restores = buildid.Restores(project, commit, names or None, available)
+        restores = buildid.Restores(project, commit, names, available)
         ids = buildid.compute(project, fork, restores=restores)
-        for name in sorted(restores.unavailable):
-            arches = ", ".join(lacking[name])
-            warn(f"{name}: the main remote storage has no build of {commit[:12]} signed by a trusted key on {arches}")
-        # those restored already, accepted ones too
-        _check_restored(project, ids, sorted(n for n, i in ids.items() if i.restored_from and n not in lacking))
+        # the other builds restored already, accepted ones too
+        _check_restored(platforms, {n: i for n, i in ids.items() if i.restored_from and i != checked.get(n)})
         restored = sorted(n for n, i in ids.items() if i.restored_from == commit)
         for name, why in sorted(restores.refused.items()):
             warn(f"{name}: not restoring a build: {why}")
@@ -142,9 +126,8 @@ def _check() -> None:
     project = prepared_project(locked=True)
     with project.exclusive():
         buildid.update(project)
-        ids = buildid.read(project)
-        restored = sorted(n for n, i in ids.items() if i.restored_from)
-        _check_restored(project, ids, restored)
+        restored = {n: i for n, i in sorted(buildid.read(project).items()) if i.restored_from}
+        _check_restored(project.all_platforms(), restored)
     console.print(f"the main remote storage has the restored builds: {', '.join(restored) or 'none'}")
 
 

@@ -11,6 +11,7 @@ import typer
 from xcraft import branches
 from xcraft.buildenv import buildlock
 from xcraft.buildenv.resolution import ISO_ARCHES
+from xcraft.builds import buildid
 from xcraft.builds.cache import BuildError, cache_keys, cached_build, is_dev_build
 from xcraft.builds.scheduler import update_build_ids
 from xcraft.commands import (
@@ -33,7 +34,7 @@ from xcraft.distribution.upload import Uploader, check_architectures, repo_file,
 from xcraft.packaging import links
 from xcraft.project import Project, Remote, StorageName
 from xcraft.signing import SigningError, snapshot_signer
-from xcraft.storage import remote, trees
+from xcraft.storage import trees
 
 app = typer.Typer(name="publish", subcommand_metavar="[COMMAND] [ARGS]...")
 
@@ -227,14 +228,7 @@ def _check_promoted_builds(platforms: list[Project]) -> None:
     of the `platforms`: whole, and signed by one of its trusted keys, whatever the local cache has. Its builds are those
     published, signed again by the key of another storage, like the release one.
     """
-    main = remote.named_storage(platforms[0], "main", write=False)
-    missing = [
-        f"{name} +{key.partition('+')[2]} on {p.arch}"
-        for p in platforms
-        for name, key in cache_keys(p).items()
-        if not publisher.main_signer(p, main, name, key)
-    ]
-    if missing:
+    if missing := publisher.unsigned_builds(platforms, buildid.read(platforms[0])):
         msg = (
             f"the main remote storage has no build of {', '.join(missing)} signed by a key it trusts, which a "
             "promotion publishes: push them, or promote a commit whose builds it has"
