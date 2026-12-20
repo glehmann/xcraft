@@ -104,23 +104,30 @@ _ORDER = cmp_to_key(lambda a, b: evr_compare(f"0-{a}", f"0-{b}"))
 _EVR_ORDER = cmp_to_key(evr_compare)
 
 
+def _given(snapshots: tuple[Builds, ...], name: str, unknown: str | None) -> list[tuple[str, str]]:
+    """Return the epoch-version-releases and build numbers of `name` in `snapshots`, of their history, then of their
+    build IDs. A build ID without its epoch-version-release, given before it was recorded, counts as of `unknown`, if
+    any.
+    """
+    numbers = [(e, b) for s in snapshots for e, b in s.history.get(name, {}).items()]
+    return numbers + [(e, str(i.build)) for s in snapshots if (i := s.ids.get(name)) and (e := i.evr or unknown)]
+
+
+def _highest(snapshots: tuple[Builds, ...], name: str, evr: str) -> str | None:
+    """Return the highest build number of `name` at `evr` in `snapshots`, see _given(), or None without one."""
+    return max((b for e, b in _given(snapshots, name, evr) if _alike(e, evr)), key=_ORDER, default=None)
+
+
 def _numbers(snapshots: tuple[Builds, ...], name: str, unknown: str | None) -> dict[str, str]:
-    """Return the highest build number of `name` by epoch-version-release in `snapshots`, of their build IDs and
-    history, those rpm compares as equal under the first one found. A build ID without its epoch-version-release, given
-    before it was recorded, counts as of `unknown`, if any.
+    """Return the highest build number of `name` by epoch-version-release in `snapshots`, see _given(), those rpm
+    compares as equal under the first one found.
     """
     found: dict[str, str] = {}
-    numbers = [(e, b) for s in snapshots for e, b in s.history.get(name, {}).items()]
-    numbers += [(e, str(i.build)) for s in snapshots if (i := s.ids.get(name)) and (e := i.evr or unknown)]
-    for evr, build in numbers:
+    for evr, build in _given(snapshots, name, unknown):
         alike = next((e for e in found if _alike(e, evr)), evr)
         if alike not in found or _ORDER(build) > _ORDER(found[alike]):
             found[alike] = build
     return found
-
-
-def _top(numbers: dict[str, str], evr: str) -> str | None:
-    return next((b for e, b in numbers.items() if _alike(e, evr)), None)
 
 
 def _next(top: str | None, fork: Base) -> BuildId:
@@ -140,14 +147,16 @@ def _next(top: str | None, fork: Base) -> BuildId:
 
 def history(snapshots: tuple[Builds, ...], ids: dict[str, BuildId]) -> dict[str, dict[str, str]]:
     """Return the history of the build numbers after the build IDs `ids`, numbered against `snapshots`: for each
-    package, the removed ones too, the highest number of each epoch-version-release, but the one its build ID has.
+    package, the removed ones too, the highest number of each epoch-version-release, but that of its build ID, unless
+    higher than its own.
     """
     found: dict[str, dict[str, str]] = {}
-    for name in sorted({n for s in snapshots for n in (*s.ids, *s.history)} | ids.keys()):
+    for name in sorted({n for s in snapshots for n in (*s.ids, *s.history)}):
         i = ids.get(name)
-        numbers = _numbers((*snapshots, Builds(ids={name: i} if i else {})), name, i.evr if i else None)
+        numbers = _numbers(snapshots, name, i.evr if i else None)
         if i and i.evr:
-            numbers = {e: b for e, b in numbers.items() if not (_alike(e, i.evr) and b == str(i.build))}
+            own = _ORDER(str(i.build))
+            numbers = {e: b for e, b in numbers.items() if not _alike(e, i.evr) or _ORDER(b) > own}
         if numbers:
             found[name] = {e: numbers[e] for e in sorted(numbers, key=_EVR_ORDER)}
     return found
@@ -546,7 +555,8 @@ def check_published_numbers(project: Project, commit: str) -> None:
     for package in sorted(published.ids.keys() | published.history.keys()):
         numbers = _numbers((builds,), package, None)
         for evr, number in _numbers((published,), package, None).items():
-            if (top := _top(numbers, evr)) is None or _ORDER(top) < _ORDER(number):
+            top = next((b for e, b in numbers.items() if _alike(e, evr)), None)
+            if top is None or _ORDER(top) < _ORDER(number):
                 lost.append(f"{package} {evr} +b{number}" + (f" (+b{top})" if top else ""))
     if lost:
         msg = (
@@ -804,7 +814,7 @@ def _keepable(
     """Return the highest number of `name` at `evr` in `snapshots`, whether `known`, the build of the first one, is
     kept, and the builds kept: that one, then those of the other snapshots at the highest number, see compute().
     """
-    top = _top(_numbers(snapshots, name, evr), evr)
+    top = _highest(snapshots, name, evr)
     # the builds of the other snapshots at the highest number, like a release
     at_top = [i for s in snapshots[1:] if (i := s.ids.get(name)) and _alike(i.evr or evr, evr) and str(i.build) == top]
     # the build of the line, at the highest number or below, unless another snapshot raised it, or has that number too,
@@ -812,11 +822,8 @@ def _keepable(
     own = bool(
         known
         and _alike(known.evr or evr, evr)
-        and _top(_numbers(snapshots[:1], name, evr), evr) == top
-        and (
-            _top(_numbers(snapshots[1:], name, evr), evr) != top
-            or any(known.same(s.ids.get(name)) for s in snapshots[1:])
-        )
+        and _highest(snapshots[:1], name, evr) == top
+        and (_highest(snapshots[1:], name, evr) != top or any(known.same(s.ids.get(name)) for s in snapshots[1:]))
     )
     return top, own, [*filter(None, [known if own else None]), *at_top]
 
@@ -843,7 +850,7 @@ def compute(
     directories, by default those of now. The inputs of the keys go in `shown`, if given.
 
     For the epoch-version-release of its spec, a package keeps or takes a build ID of the snapshots of `fork` at the
-    highest number they have, see _numbers(), while it has its key, or reuses its build; or the build ID of the first
+    highest number they have, see _highest(), while it has its key, or reuses its build; or the build ID of the first
     snapshot, below, while no other snapshot raised that number, like one restored. Otherwise, on the main branch, it
     restores an older build of its history, of its key, see Restores, by default those the build IDs record; a package
     `reuse` takes reuses that build, and the others get the next number, see _next(). So the numbers never depend on
@@ -868,17 +875,18 @@ def compute(
                 ids[name] = found or BuildId(number=number, sub=sub, key=key, evr=evr or None)
             else:
                 top, own, kept = _keepable(snapshots, name, evr, known)
-                # still a reuse of a build kept, which only takes the key it accepts, and how, while the package didn't
-                # change itself since the commit of that build
+                found = next((i for i in kept if i.matches(key)), None)
+                # or still a reuse of a build kept, which only takes the key it accepts, and how, while the package
+                # didn't change itself since the commit of that build
                 if (
-                    (i := current.get(name))
-                    and i.accepts
+                    not found
+                    and (i := current.get(name))
+                    and i.accepts == key
                     and (k := next((k for k in kept if i.same(k)), None))
                     and (c := next(c for c, s in zip(fork.commits, snapshots, strict=True) if k.same(s.ids.get(name))))
                     and not directory_changed(project, name, c)
                 ):
-                    kept.append(k.model_copy(update={"accepts": i.accepts, "reused": i.reused}))
-                found = next((i for i in kept if i.matches(key)), None)
+                    found = k.model_copy(update={"accepts": key, "reused": i.reused})
                 if found and fork.point and (why := restore_problem(project, name, found, fork.point)):
                     msg = f"{name} +b{found.build}, accepted, restores a build that can't be verified: {why}"
                     raise BuildIdError(msg)
