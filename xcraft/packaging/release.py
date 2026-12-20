@@ -392,11 +392,13 @@ def _continuing(
     before: list[dict[str, Package]], after: list[dict[str, Package]], name: str
 ) -> list[tuple[str, str, str]]:
     """Return the binaries of `name` before and after, by platform, as their name and EVRs without the dist tag: matched
-    by name and compatible architecture, the same or one of them noarch.
+    by name and compatible architecture, the same or one of them noarch. A platform `name` is excluded on, before or
+    after, counts for nothing: its spec has binaries there too, which are never built.
     """
     return [
         (old.name, old.evr.removesuffix(b[name].dist), new.evr.removesuffix(a[name].dist))
         for b, a in zip(before, after, strict=True)
+        if not (b[name].excluded or a[name].excluded)
         for old in b[name].binaries
         for new in a[name].binaries
         if old.name == new.name and (old.arch == new.arch or "noarch" in (old.arch, new.arch))
@@ -522,9 +524,9 @@ def updated_files(
     specs = {package: main_spec(project.package_dirs[package]).resolve() for package in names}
     preview = bool(branches.preview(project))
     current = {package: texts[spec] if spec in texts else spec.read_text() for package, spec in specs.items()}
-    # on all the platforms for a new version, whose binaries may differ by architecture
-    others = [p for p in project.all_platforms() if p.platform != project.platform] if version else []
-    platforms, befores = [project, *others], [before, *(load_packages(p, texts) for p in others)]
+    # on all the platforms: the binaries may differ by architecture, and the package be excluded on this one
+    others = [p for p in project.all_platforms() if p.platform != project.platform]
+    platforms, original = [project, *others], [before, *(load_packages(p, texts) for p in others)]
     versioned = {package: set_version(current[package], version) if version else current[package] for package in specs}
     probed = (
         [load_packages(p, texts | {specs[package]: text for package, text in versioned.items()}) for p in platforms]
@@ -532,20 +534,20 @@ def updated_files(
         else []
     )
     # the packages of the other platforms, and of the new version, parsed the first time here
-    for packages in [*befores[1:], *probed]:
+    for packages in [*original[1:], *probed]:
         _check_parsed(packages, names)
     bumped = {
         package: reset_release(versioned[package])
-        if version and _advanced(befores, probed, package)
+        if version and _advanced(original, probed, package)
         else bumped_text(project, spec, versioned[package], preview=preview)
         for package, spec in specs.items()
     }
     # parsed again, for their new releases with their macros expanded
-    afters = [load_packages(p, texts | {spec: bumped[package] for package, spec in specs.items()}) for p in platforms]
-    for packages in afters:
+    updated = [load_packages(p, texts | {spec: bumped[package] for package, spec in specs.items()}) for p in platforms]
+    for packages in updated:
         _check_parsed(packages, names)
-    _check_increased(befores, afters, names)
-    after = afters[0]
+    _check_increased(original, updated, names)
+    after = updated[0]
     entries = {
         spec: add_changelog_entry(bumped[package], evr=evr(after[package]), author=author, message=message, day=day)
         for package, spec in specs.items()

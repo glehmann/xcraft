@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import config, copy_project, git
+from tests import ARCH, config, copy_project, git
 from xcraft.packaging import release
 from xcraft.packaging.release import (
     add_changelog_entry,
@@ -120,6 +120,15 @@ def _project(tmp_path: Path, build_environment: Path, specs: dict[str, str]) -> 
     return Project(root, config()).on_host()
 
 
+def _on_two_platforms(project: Project) -> Project:
+    """Return `project` building for its platform and for another architecture."""
+    project.config.platforms = [
+        project.platform,
+        "linux/amd64" if project.platform == "linux/arm64" else "linux/arm64",
+    ]
+    return project
+
+
 def _bump(project: Project, names: list[str], version: str = "") -> None:
     update_specs(project, project.parsed, names, version=version, author="Me", message="", day=date(2026, 10, 19))
 
@@ -132,13 +141,16 @@ def _spec(name: str, lines: str, release: str = "Release: 1%{?dist}\n") -> str:
 
 
 def should_refuse_a_bump_which_does_not_increase_the_release(tmp_path: Path, build_environment: Path) -> None:
-    spec = _spec("a", "", "%if 0\nRelease: 1%{?dist}\n%else\nRelease: 7%{?dist}\n%endif\n")
-    project = _project(tmp_path, build_environment, {"a": spec})
-    with pytest.raises(
-        ValueError, match="a: the version and release of its binaries did not increase: a, 1-7 then 1-7"
-    ):
-        _bump(project, ["a"])
-    assert (project.root / "base/a/a.spec").read_text() == spec
+    untaken = "%if 0\nRelease: 1%{?dist}\n%else\nRelease: 7%{?dist}\n%endif\n"
+    # built on this platform, or on the other one only
+    for case, lines in enumerate(("", f"ExcludeArch: {ARCH.removesuffix('_v2')}\n")):
+        spec = _spec("a", lines, untaken)
+        project = _on_two_platforms(_project(tmp_path / str(case), build_environment, {"a": spec}))
+        with pytest.raises(
+            ValueError, match="a: the version and release of its binaries did not increase: a, 1-7 then 1-7"
+        ):
+            _bump(project, ["a"])
+        assert (project.root / "base/a/a.spec").read_text() == spec
 
 
 def should_keep_the_archives_a_new_version_still_uses(tmp_path: Path, build_environment: Path) -> None:
@@ -181,6 +193,26 @@ def should_reset_the_release_on_a_new_version_only_when_all_the_binaries_advance
         else:
             _bump(project, ["a"], "2")
             assert f"Release: {bumped}%{{?dist}}" in (project.root / "base/a/a.spec").read_text()
+
+
+def should_reset_the_release_whatever_the_binaries_of_the_platforms_the_package_is_excluded_on(
+    tmp_path: Path, build_environment: Path
+) -> None:
+    (tmp_path / "a-2.tar.gz").write_text("a")
+    arch = ARCH.removesuffix("_v2")
+    # the subpackage keeps its version on the other platform only
+    sub = f"%ifarch {arch}\nVersion: %{{version}}\n%else\nVersion: 9\n%endif\n"
+    package = f"%package sub\nSummary: sub\n{sub}%description sub\nsub\n%files sub\n/sub\n"
+    exclusive = f"ExclusiveArch: {arch}\n"
+    # excluded there before and after, by one of the versions only, or built there
+    by_version = '%if "%{{version}}" == "{}"\n' + exclusive + "%endif\n"
+    cases = ((exclusive, "1"), (by_version.format(1), "1"), (by_version.format(2), "1"), ("", "4"))
+    for case, (lines, bumped) in enumerate(cases):
+        source = f"Source0: file://{tmp_path}/a-%{{version}}.tar.gz\n"
+        spec = _spec("a", f"{source}{lines}", "Release: 3%{?dist}\n").replace("%changelog", f"{package}%changelog")
+        project = _on_two_platforms(_project(tmp_path / str(case), build_environment, {"a": spec}))
+        _bump(project, ["a"], "2")
+        assert f"Release: {bumped}%{{?dist}}" in (project.root / "base/a/a.spec").read_text()
 
 
 def should_bump_the_file_of_a_linked_spec(tmp_path: Path, build_environment: Path) -> None:
