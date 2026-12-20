@@ -34,7 +34,7 @@ _HEADER = "# written by xcraft: the builds of our packages, and what they found 
 
 Reused = Literal["identical", "manual"]
 """How a reused build is accepted, see BuildId.reused."""
-_BUILD = re.compile(r"(\d+)(?:\.(\d+))?(?:\.0\.([a-z][a-z0-9]*)\.(\d+))?")
+BUILD = re.compile(r"(\d+)(?:\.(\d+))?(?:\.0\.([a-z][a-z0-9]*)\.(\d+))?")
 """A build number of xcraft.builds, see BuildId.build."""
 
 
@@ -92,6 +92,11 @@ class BuildId(BaseModel):
         """Return it on one line: <number> <key>, and accepts <key> (<reused>) for a reused build."""
         return f"{self.build} {self.key}" + (f" accepts {self.accepts} ({self.reused})" if self.accepts else "")
 
+    def entries(self) -> dict[str, object]:
+        """Return its settings in xcraft.builds, by name."""
+        reused = {"accepts": self.accepts, "reused": self.reused} if self.accepts else {}
+        return {"build": self.build, "key": self.key, **reused, **({"evr": self.evr} if self.evr else {})}
+
     def matches(self, key: str) -> bool:
         """Return whether a package of build `key` has this build ID: built from it, or reusing it for it."""
         return key in (self.key, self.accepts)
@@ -107,6 +112,10 @@ class Builds(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ids: dict[str, BuildId] = {}
+    history: dict[str, dict[str, str]] = {}
+    """For each package, removed ones too, the highest build number of the line, like "42.1", by epoch-version-release
+    without %dist: of those its build ID doesn't have, the other epoch-version-releases, or a higher number than its
+    own. See docs/build-numbering-design.md."""
     buildrequires: Recorded = Recorded()
     """For each package of ours with dynamic BuildRequires, those requirements."""
     requires: Recorded = Recorded()
@@ -160,8 +169,13 @@ def parse_builds(text: str) -> Builds:
     """
     builds = Builds()
     for package, entries in tomllib.loads(_unconflicted(text)).items():
+        for evr, build in entries.get("previous", {}).items():
+            if not BUILD.fullmatch(str(build)):
+                msg = f"the previous build number of {package} {evr} is malformed: {build}"
+                raise ValueError(msg)
+            builds.history.setdefault(package, {})[evr] = str(build)
         if "build" in entries:
-            if not (m := _BUILD.fullmatch(str(entries["build"]))):
+            if not (m := BUILD.fullmatch(str(entries["build"]))):
                 msg = f"the build number of {package} is malformed: {entries['build']}"
                 raise ValueError(msg)
             builds.ids[package] = BuildId(
@@ -176,7 +190,7 @@ def parse_builds(text: str) -> Builds:
             )
         for arch, found in [
             ("", entries),
-            *((a, v) for a, v in entries.items() if isinstance(v, dict) and a not in FIELDS),
+            *((a, v) for a, v in entries.items() if isinstance(v, dict) and a not in (*FIELDS, "previous")),
         ]:
             for field in FIELDS:
                 if field in found:
@@ -236,13 +250,10 @@ def render(project: Project, builds: Builds) -> str:
         lines.setdefault(package, []).append(f"{toml_key(package)}.{key} = {json.dumps(value)}")
 
     for name, i in builds.ids.items():
-        add(name, "build", i.build)
-        add(name, "key", i.key)
-        if i.accepts:
-            add(name, "accepts", i.accepts)
-            add(name, "reused", i.reused)
-        if i.evr:
-            add(name, "evr", i.evr)
+        for key, value in i.entries().items():
+            add(name, key, value)
+    for name, evr, build in ((n, e, b) for n, previous in builds.history.items() for e, b in previous.items()):
+        add(name, f"previous.{json.dumps(evr)}", int(build) if build.isdigit() else build)
     arches = sorted({a for field in FIELDS for a in getattr(builds, field).arches})
     for arch in ["", *arches]:
         for field in FIELDS:

@@ -223,7 +223,7 @@ def status(
             "",
             f"xcraft build --ids{f' --arch {arch}' if arch else ''}",
             f" saves the changes of {' and '.join(changed)}"
-            + (f": the build IDs of {', '.join(renumbered)}" if renumbered else "")
+            + (f": the build numbers of {', '.join(renumbered)}" if renumbered else "")
             + (
                 f", numbered again for the merge conflicts of xcraft.builds, of {', '.join(conflicted)}"
                 if conflicted

@@ -192,7 +192,7 @@ def should_change_nothing_with_xcraft_status_nor_dry_runs(root: Path) -> None:
     spec.write_text(changed)
     # but tells how to save them, the build IDs too, with the keys it gets then
     hinted = (
-        "hint: xcraft build --ids saves the changes of xcraft.builds and xcraft.lock: the build IDs of trivial, "
+        "hint: xcraft build --ids saves the changes of xcraft.builds and xcraft.lock: the build numbers of trivial, "
         "with-deps\n"
     )
     assert shown.endswith(hinted)
@@ -317,8 +317,8 @@ def should_number_maintenance_fixes_between_releases(root: Path, monkeypatch: py
     git(root, "checkout", "-q", "maint/9.0")
     git(root, "merge", "-q", "--no-ff", "revised")
     locked()
-    # merged into master: trivial keeps its build, master changed none of its inputs; with-deps, which master changed,
-    # gets master's next number. The merge brings the declaration of the maintenance branch, which master refuses
+    # merged into master before its release: master's next numbers, which a release would let it adopt. The merge
+    # brings the declaration of the maintenance branch, which master refuses
     git(root, "checkout", "-q", "master")
     with pytest.raises(subprocess.CalledProcessError):
         git(root, "merge", "-q", "--no-ff", "maint/9.0")
@@ -332,14 +332,14 @@ def should_number_maintenance_fixes_between_releases(root: Path, monkeypatch: py
         locked()
     config.write_text(config.read_text().replace('main_branch = "next"\n', ""))
     undeclare(root)
-    assert update() == {"trivial": "1.2", "with-deps": 3}
-    assert version("trivial") == "1.0-1+b1.2.xcpng8.99"
+    assert update() == {"trivial": 2, "with-deps": 3}
+    assert version("trivial") == "1.0-1+b2~1.dev.xcpng8.99"
     git(root, "commit", "-qam", "merge")
     locked()
     monkeypatch.delenv("GITHUB_BASE_REF")
     # and the next one, after
     edit(root, "after the merge")
-    assert update() == {"trivial": 2, "with-deps": 4}
+    assert update() == {"trivial": 3, "with-deps": 4}
     # still maintenance commits, the branch removed, with the release tag of its last release
     git(root, "stash", "-q")
     git(root, "tag", "release/9.0/stable/1", "maint/9.0")
@@ -524,6 +524,7 @@ def should_refuse_a_preview_build_numbered_below_master_at_the_tip_of_the_previe
     # below
     monkeypatch.setenv("GITHUB_REF_TYPE", "branch")
     monkeypatch.setenv("GITHUB_REF_NAME", "preview/qcow2")
+    monkeypatch.setenv("XCRAFT_PREVIOUS", git(root, "rev-parse", "HEAD^"))
     with pytest.raises(buildid.BuildIdError):
         locked()
     assert update() == {"trivial": "0.0.qcow2.1", "with-deps": "2.0.qcow2.1"}
@@ -536,10 +537,10 @@ def should_number_a_preview_after_the_build_of_master_reverting_a_change(root: P
     edit(root, "temporary", name="with-deps")
     assert update() == {"trivial": 1, "with-deps": 2}
     git(root, "commit", "-qam", "change")
-    git(root, "revert", "--no-edit", "HEAD")
+    git(root, "revert", "--no-commit", "HEAD")
     # the key of the first build again, under a number of its own, which hosts may have installed
     assert update() == {"trivial": 1, "with-deps": 3}
-    git(root, "commit", "-qam", "numbered")
+    git(root, "commit", "-qam", "Revert")
     git(root, "checkout", "-q", "preview/qcow2")
     # numbered before it is committed, like in a working copy of jj
     git(root, "merge", "-q", "--no-commit", "master")
@@ -609,13 +610,13 @@ def should_refuse_numbers_given_again_before_they_reach_their_branch(
     with pytest.raises(buildid.LockedBuildIdError, match="build IDs would change, but --locked forbids it: trivial"):
         locked()
     monkeypatch.setenv("PRE_COMMIT_REMOTE_BRANCH", "refs/heads/preview/qcow2")
-    with pytest.raises(buildid.BuildIdError, match="build numbers of trivial are given again to other builds"):
+    with pytest.raises(buildid.BuildIdError, match="the build IDs would change, but --locked forbids it: trivial"):
         locked()
     monkeypatch.delenv("PRE_COMMIT_REMOTE_BRANCH")
     git(root, "checkout", "-q", "--detach", "preview/qcow2")
     git(root, "merge", "-q", "--no-ff", "feature", "-m", "merge")
     monkeypatch.setenv("GITHUB_BASE_REF", "preview/qcow2")
-    with pytest.raises(buildid.BuildIdError, match="build numbers of trivial are given again to other builds"):
+    with pytest.raises(buildid.BuildIdError, match="the build IDs would change, but --locked forbids it: trivial"):
         locked()
     # and to master, which a preview never goes to
     monkeypatch.setenv("GITHUB_BASE_REF", "master")
@@ -812,76 +813,10 @@ def should_refuse_maintenance_numbers_merged_by_fast_forward(root: Path, monkeyp
     git(root, "merge", "-q", "--ff-only", "maint/9.0")
     undeclare(root)
     git(root, "commit", "-qam", "undeclare")
-    refused = r"maintenance build numbers of trivial, with-deps on master don't come from the maintenance branches"
-    with pytest.raises(buildid.BuildIdError, match=refused):
-        locked()
-
-
-def should_number_after_the_release_of_a_concurrent_maintenance_branch(root: Path) -> None:
-    commit_base(root)
-    release = git(root, "rev-parse", "HEAD")
-    edit(root, "master", name="with-deps")
-    git(root, "commit", "-qam", "master")
-    # a zero-day on maint/a, released while maint/b, of the same release, fixes the same package
-    for name in ("a", "b"):
-        start_maintenance(root, release, name)
-        edit(root, name)
-        assert update() == {"trivial": "1.1", "with-deps": "1.1"}
-        git(root, "commit", "-qam", name)
-    # maint/b integrates maint/a's release, keeping its own side, and its declaration: numbered after maint/a's, not
-    # given again
-    with pytest.raises(subprocess.CalledProcessError):
-        git(root, "merge", "-q", "maint/a")
-    git(root, "checkout", "-q", "--ours", "--", ".")
-    assert 'maintenance = "b"' in (root / "xcraft.toml").read_text()
-    assert update() == {"trivial": "1.2", "with-deps": "1.2"}
-    # committed with its numbers kept, which --locked refuses, and the next update numbers again
-    git(root, "checkout", "-q", "--ours", "--", builds_path(Project.find()).name)
-    git(root, "commit", "-qam", "merged")
     with pytest.raises(
-        buildid.BuildIdError,
-        match=r"the build numbers of trivial, with-deps are given again to other builds since the previous commits: ",
+        buildid.BuildIdError, match="the build IDs would change, but --locked forbids it: trivial, with-deps"
     ):
         locked()
-    assert update() == {"trivial": "1.2", "with-deps": "1.2"}
-    git(root, "commit", "-qam", "numbered again")
-    locked()
-
-
-def should_number_a_package_a_merged_maintenance_branch_added_after_its_build(root: Path) -> None:
-    commit_base(root)
-    release = git(root, "rev-parse", "HEAD")
-    edit(root, "master", name="with-deps")
-    git(root, "commit", "-qam", "master")
-    # maint/a adds a package, which maint/b, without it, merges with a change of the same epoch-version-release
-    start_maintenance(root, release, "a")
-    write_spec(root, "added")
-    assert update()["added"] == "0.1"
-    git(root, "add", "-A")
-    git(root, "commit", "-qm", "added")
-    start_maintenance(root, release, "b")
-    with pytest.raises(subprocess.CalledProcessError):  # on the declarations
-        git(root, "merge", "-q", "--no-ff", "--no-commit", "maint/a")
-    git(root, "checkout", "-q", "--ours", "--", "xcraft.toml")
-    # unchanged, it keeps its build
-    assert update()["added"] == "0.1"
-    edit(root, "changed in the merge", name="added")
-    assert update()["added"] == "0.2"
-    git(root, "commit", "-qam", "merged")
-    locked()
-    # numbered after the parents of its epoch-version-release, rather than after a higher number of a lower one
-    fork = buildid.Base({}, maintenance=True, others=(), parents=(
-        {"added": BuildId(number=0, sub=9, key="ab" * 32, evr="0.9-1")},
-        {"added": BuildId(number=0, sub=1, key="cd" * 32, evr="1.0-1")},
-    ))  # fmt: skip
-    assert buildid.compute(Project.find(), fork)["added"].build == "0.2"
-    # nor kept from a parent when another one gave its number to another build of its epoch-version-release
-    key = buildid.read(Project.find())["added"].key
-    fork = buildid.Base({}, maintenance=True, others=(), parents=(
-        {"added": BuildId(number=0, sub=1, key=key, evr="1.0-1")},
-        {"added": BuildId(number=0, sub=1, key="cd" * 32, evr="1.0-1")},
-    ))  # fmt: skip
-    assert buildid.compute(Project.find(), fork)["added"].build == "0.2"
 
 
 def should_skip_spec_tests_only_for_development_builds(root: Path) -> None:
@@ -1128,7 +1063,7 @@ def should_cache_builds_under_the_suffix_of_their_rpms(root: Path) -> None:
     assert (rpm.name, rpm.parents[2].name[64:]) == ("trivial-1.0-1+b2~1.dev.xcpng8.99.noarch.rpm", "+b2~1.dev")
 
 
-def should_refuse_numbers_given_again_on_the_main_branch(root: Path) -> None:
+def should_refuse_numbers_given_again_on_the_main_branch(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     commit_base(root)
     git(root, "checkout", "-qb", "feature")
     edit(root, "feature")
@@ -1139,21 +1074,23 @@ def should_refuse_numbers_given_again_on_the_main_branch(root: Path) -> None:
     assert update() == {"trivial": 2, "with-deps": 2}
     git(root, "commit", "-qam", "master")
     locked()
-    # the branch merged, its conflict resolved by keeping its side: the numbers of the previous commit, for other keys
+    # the branch merged, its conflict resolved by keeping its side: the numbers of the previous commit, for other keys,
+    # which a push checks against the branch before it
+    monkeypatch.setenv("XCRAFT_PREVIOUS", git(root, "rev-parse", "HEAD"))
     with pytest.raises(subprocess.CalledProcessError):
         git(root, "merge", "-q", "feature")
     git(root, "checkout", "-q", "--theirs", "--", ".")
     git(root, "commit", "-qam", "merged")
     with pytest.raises(
-        buildid.BuildIdError,
-        match=r"the build numbers of trivial, with-deps are given again to other builds since the previous commits: ",
+        buildid.BuildIdError, match="the build IDs would change, but --locked forbids it: trivial, with-deps"
     ):
         locked()
-    # which xcraft status names, and the next update numbers after those of the previous commit, to commit
+    # which xcraft status names, and the next update numbers after those of the previous commit, to commit: the push of
+    # both is one update
     code, output = xcraft("status", "--local")
     assert code == 0, output
     assert output.endswith(
-        "hint: xcraft build --ids saves the changes of xcraft.builds: the build IDs of trivial, with-deps\n"
+        "hint: xcraft build --ids saves the changes of xcraft.builds: the build numbers of trivial, with-deps\n"
     )
     assert update() == {"trivial": 3, "with-deps": 3}
     git(root, "commit", "-qam", "numbered again")
@@ -1172,21 +1109,30 @@ def should_check_against_the_commit_built_before_when_given(root: Path, monkeypa
     assert update() == {"trivial": 2, "with-deps": 2}
     git(root, "commit", "-qam", "second")
     locked()
-    # both pushed at once on master: CI built none of the numbers of the first
+    # both pushed at once on master: CI built none of the numbers of the first, and checks them from the branch before
+    # the push; the tip of master has its own numbers, never replayed from its first parent
     git(root, "checkout", "-q", "master")
     git(root, "merge", "-q", "--ff-only", "feature")
-    with pytest.raises(buildid.BuildIdError, match=r"the build numbers of trivial, with-deps are given again"):
-        locked()
+    locked()
     monkeypatch.setenv("XCRAFT_PREVIOUS", base)
     locked()
-    # the first built, or a new branch, whose previous commit is zeros, or one not fetched: against the first parent
-    for previous in (first, "0" * 40, "1" * 40):
-        monkeypatch.setenv("XCRAFT_PREVIOUS", previous)
-        with pytest.raises(buildid.BuildIdError, match=r"the build numbers of trivial, with-deps are given again"):
-            locked()
+    # the first built
+    monkeypatch.setenv("XCRAFT_PREVIOUS", first)
+    with pytest.raises(
+        buildid.BuildIdError, match="the build IDs would change, but --locked forbids it: trivial, with-deps"
+    ):
+        locked()
+    # a new branch, whose previous commit is zeros, of the main one, which starts from no commit
+    monkeypatch.setenv("XCRAFT_PREVIOUS", "0" * 40)
+    with pytest.raises(branches.BranchError, match="master is a new branch, but the checkout has no commit its line"):
+        locked()
+    # one not fetched, which it can't be checked against
+    monkeypatch.setenv("XCRAFT_PREVIOUS", "1" * 40)
+    with pytest.raises(branches.BranchError, match="the branch before the push, isn't fetched"):
+        locked()
 
 
-def should_number_a_revert_after_the_reverted_builds(root: Path) -> None:
+def should_number_a_revert_after_the_reverted_builds(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def evrs() -> dict[str, str]:
         return {n: f"{i.evr}+b{i.build}" for n, i in buildid.read(Project.find()).items()}
 
@@ -1194,31 +1140,32 @@ def should_number_a_revert_after_the_reverted_builds(root: Path) -> None:
     edit(root, "change")
     update()
     git(root, "commit", "-qam", "change")
-    # its old numbers back, below those of the reverted builds: the hosts would not upgrade to them
+    # its old numbers back, below those of the reverted builds: the hosts would not upgrade to them, which a push checks
+    monkeypatch.setenv("XCRAFT_PREVIOUS", git(root, "rev-parse", "HEAD"))
     git(root, "revert", "--no-edit", "HEAD")
     with pytest.raises(
-        buildid.BuildIdError,
-        match=r"the build numbers of trivial, .* are given again to other builds since the previous",
+        buildid.BuildIdError, match="the build IDs would change, but --locked forbids it: trivial, with-deps"
     ):
         locked()
     assert update() == {"trivial": 3, "with-deps": 3}
     git(root, "commit", "-qam", "numbered again")
     locked()
-    # a release bump reverted: the package back to the older epoch-version-release keeps its build, but not those built
-    # against it, of the same one
+    monkeypatch.delenv("XCRAFT_PREVIOUS")
+    # a release bump reverted: the package back to the older epoch-version-release resumes after its highest number,
+    # which the history keeps without its key, and so do those built against it
     spec = root / "base/trivial/trivial.spec"
     spec.write_text(spec.read_text().replace("Release: 1%", "Release: 2%"))
     update()
     git(root, "commit", "-qam", "release bump")
     assert evrs() == {"trivial": "1.0-2+b1", "with-deps": "1.0-1+b4"}
+    monkeypatch.setenv("XCRAFT_PREVIOUS", git(root, "rev-parse", "HEAD"))
     git(root, "revert", "--no-edit", "HEAD")
     with pytest.raises(
-        buildid.BuildIdError,
-        match=r"the build numbers of with-deps are given again to other builds since the previous commits: ",
+        buildid.BuildIdError, match="the build IDs would change, but --locked forbids it: trivial, with-deps"
     ):
         locked()
     update()
-    assert evrs() == {"trivial": "1.0-1+b3", "with-deps": "1.0-1+b5"}
+    assert evrs() == {"trivial": "1.0-1+b4", "with-deps": "1.0-1+b5"}
 
 
 def should_number_from_1_again_for_a_new_release(root: Path) -> None:
@@ -1248,12 +1195,176 @@ def should_number_from_1_again_for_a_new_release(root: Path) -> None:
     project = Project.find()
     project.frozen = True
     buildid.update(project)  # on the main branch, checked against the previous commit
-    # back to a lower one, whose numbers were given before, like 1.0-1+b2: refused
+    # back to a lower one, whose numbers were given before: after them
     release(1)
-    with pytest.raises(buildid.BuildIdError, match=r"goes down from that of master: trivial 1\.0-2 to 1\.0-1, so "):
-        buildid.update(Project.find())
+    assert update()["trivial"] == 3
     release(3)
     assert update()["trivial"] == 1
+
+
+def set_spec(root: Path, field: str, value: str) -> None:
+    """Set the `field` of the spec of trivial, like Release, to `value`."""
+    spec = root / "base/trivial/trivial.spec"
+    spec.write_text(re.sub(rf"^{field}: \S+", f"{field}: {value}", spec.read_text(), flags=re.MULTILINE))
+
+
+def numbered(name: str = "trivial") -> tuple[str, dict[str, str]]:
+    """Return the epoch-version-release and build number of `name`, like 1.0-1+b2, and its history."""
+    builds = load_builds(Project.find())
+    i = builds.ids[name]
+    return f"{i.evr}+b{i.build}", builds.history.get(name, {})
+
+
+def should_resume_the_numbers_of_an_epoch_version_release_reverted_to(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commit_base(root)
+    a = git(root, "rev-parse", "HEAD")
+    for release in ("2", "3"):  # B and C, each of its own epoch-version-release
+        set_spec(root, "Release", f"{release}%{{?dist}}")
+        update()
+        git(root, "commit", "-qam", f"release {release}")
+    b, c = git(root, "rev-parse", "HEAD~"), git(root, "rev-parse", "HEAD")
+    assert numbered() == ("1.0-3+b1", {"1.0-1": "1", "1.0-2": "1"})
+    assert 'trivial.previous."1.0-1" = 1\n' in (root / "xcraft.builds").read_text()
+    # one pull request reverting both: after the highest number of 1.0-1, never given again, whatever the history of
+    # the branch, and however often numbered
+    git(root, "checkout", "-qb", "revert")
+    git(root, "revert", "--no-commit", c, b)
+    update()
+    assert numbered() == ("1.0-1+b2", {"1.0-2": "1", "1.0-3": "1"})
+    reverted = (root / "xcraft.builds").read_text()
+    update()
+    assert (root / "xcraft.builds").read_text() == reverted
+    git(root, "commit", "-qam", "Revert B and C")
+    git(root, "checkout", "-qb", "stepwise", "master")
+    git(root, "revert", "--no-commit", c)
+    update()
+    git(root, "commit", "-qam", "Revert C")
+    git(root, "checkout", a, "--", "base/trivial")
+    update()
+    assert (root / "xcraft.builds").read_text() == reverted
+    git(root, "commit", "-qam", "Revert B")
+    # reverted cleanly by git, xcraft.builds back to that of A: refused
+    monkeypatch.setenv("GITHUB_BASE_REF", "master")
+    git(root, "checkout", "-q", "-b", "clean", "master")
+    git(root, "revert", "--no-edit", c, b)
+    with pytest.raises(buildid.LockedBuildIdError, match="build IDs would change, but --locked forbids it: trivial"):
+        locked()
+    # its history edited, the build IDs the same: refused, and written again by xcraft build --ids
+    git(root, "checkout", "-q", "revert")
+    locked()
+    (root / "xcraft.builds").write_text(reverted.replace('trivial.previous."1.0-3" = 1\n', ""))
+    git(root, "commit", "-q", "--amend", "-am", "Revert B and C")
+    with pytest.raises(buildid.LockedBuildIdError, match=r"history of the build numbers would change, .*: trivial"):
+        locked()
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
+    assert "updated the build IDs: trivial history\n" in output
+    assert (root / "xcraft.builds").read_text() == reverted
+    monkeypatch.delenv("GITHUB_BASE_REF")
+    # pushed to master with the commit in between, whose numbers CI never gave: one update from C
+    git(root, "checkout", "-q", "-f", "master")
+    git(root, "merge", "-q", "--ff-only", "stepwise")
+    monkeypatch.setenv("XCRAFT_PREVIOUS", c)
+    locked()
+    monkeypatch.delenv("XCRAFT_PREVIOUS")
+    # its tip, fetched, in a clean checkout: its own build IDs, rather than numbered again from the commit in between,
+    # and their keys checked still
+    git(root, "update-ref", "refs/remotes/origin/master", "master")
+    git(root, "checkout", "-q", "--detach", "master")
+    code, output = xcraft("build", "--ids", "--locked")
+    assert code == 0, output
+    update()
+    assert (root / "xcraft.builds").read_text() == reverted
+    edit(root, "unreviewed")
+    with pytest.raises(buildid.LockedBuildIdError, match="build IDs would change, but --locked forbids it: trivial"):
+        locked()
+    git(root, "checkout", "-q", "-f", "master")
+    # B corrected: after its own build
+    set_spec(root, "Release", "2%{?dist}")
+    update()
+    assert numbered()[0] == "1.0-2+b2"
+    git(root, "commit", "-qam", "release 2 corrected")
+    git(root, "update-ref", "refs/remotes/origin/master", "master")
+    # a pull request that doesn't have its target
+    monkeypatch.setenv("GITHUB_BASE_REF", "master")
+    git(root, "checkout", "-q", "revert")
+    with pytest.raises(branches.BranchError, match="the checkout doesn't descend from master: merge it"):
+        update()
+
+
+def should_number_the_epoch_version_releases_rpm_compares_as_equal_together(root: Path) -> None:
+    commit_base(root)
+    edit(root, "change")
+    update()
+    git(root, "commit", "-qam", "change")
+    set_spec(root, "Version", "2.0")
+    update()
+    git(root, "commit", "-qam", "2.0")
+    assert numbered() == ("2.0-1+b1", {"1.0-1": "2"})
+    # 1.00 is 1.0 for rpm
+    set_spec(root, "Version", "1.00")
+    update()
+    assert numbered() == ("1.00-1+b3", {"2.0-1": "1"})
+
+
+@pytest.mark.usefixtures("me")
+def should_keep_the_numbers_of_a_package_removed_and_number_it_after_them_when_back(root: Path) -> None:
+    write_spec(root, "added")
+    commit_base(root)
+    edit(root, "change", name="added")
+    update()
+    git(root, "commit", "-qam", "change")
+    shutil.rmtree(root / "base/added")
+    assert "added" not in update()
+    assert load_builds(Project.find()).history["added"] == {"1.0-1": "2"}
+    git(root, "commit", "-qam", "removed")
+    locked()
+    # back as it was: no key in the history, so after its last number, which hosts may have
+    git(root, "checkout", "-q", "HEAD~", "--", "base/added")
+    update()
+    assert numbered("added") == ("1.0-1+b3", {})
+
+
+def should_number_a_new_branch_pushed_from_the_commit_its_line_starts_from(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commit_base(root)
+    start_maintenance(root, "master")
+    git(root, "checkout", "-qb", "fix")
+    for change in ("fix", "fix again"):
+        edit(root, change)
+        assert update() == {"trivial": "1.1", "with-deps": "1.1"}
+        git(root, "commit", "-qam", change)
+    git(root, "checkout", "-q", "maint/9.0")
+    git(root, "merge", "-q", "--ff-only", "fix")
+    # pushed as a new branch: one update from the release, rather than from the first parent of the commit pushed
+    for name, value in (("GITHUB_REF_TYPE", "branch"), ("GITHUB_REF_NAME", "maint/9.0"), ("XCRAFT_PREVIOUS", "0" * 40)):
+        monkeypatch.setenv(name, value)
+    locked()
+    assert not devbuilds.developed(Project.find())
+
+
+@pytest.mark.usefixtures("me")
+def should_take_no_builds_of_master_on_a_preview_merging_a_topic_branch_master_merged(root: Path) -> None:
+    commit_base(root)
+    assert xcraft("branch", "preview", "qcow2")[0] == 0
+    git(root, "checkout", "-qb", "topic")
+    edit(root, "topic", name="with-deps")
+    assert update() == {"trivial": 1, "with-deps": 2}
+    git(root, "commit", "-qam", "topic")
+    git(root, "checkout", "-q", "master")
+    git(root, "merge", "-q", "--no-ff", "topic")
+    locked()
+    # the topic commit master merged gives the preview none of master's builds: its own number
+    git(root, "checkout", "-q", "preview/qcow2")
+    git(root, "merge", "-q", "--no-commit", "topic")
+    assert update() == {"trivial": 1, "with-deps": "1.0.qcow2.1"}
+    git(root, "commit", "-qm", "topic")
+    # master merged: its build, of the same key
+    git(root, "merge", "-q", "--no-commit", "master")
+    assert update() == {"trivial": 1, "with-deps": 2}
 
 
 def should_reuse_the_main_branch_build_until_its_inputs_change(root: Path) -> None:
@@ -1711,3 +1822,96 @@ def should_keep_the_dune_cache_of_development_builds_asking_for_it(root: Path) -
     assert (caches / "trivial/entry").exists()
     assert xcraft("clean", "trivial", "--keep-days", "0")[0] == 0
     assert not (caches / "trivial").exists()
+
+
+@pytest.mark.usefixtures("me")
+def should_number_a_preview_from_the_fetched_tip_of_master_only(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    commit_base(root)
+    a = git(root, "rev-parse", "HEAD")
+    assert xcraft("branch", "preview", "qcow2")[0] == 0
+    # master fast-forwarded to B through X, a commit whose numbers CI never gave
+    git(root, "checkout", "-qb", "topic")
+    for message in ("X", "B"):
+        edit(root, message, name="with-deps")
+        assert update() == {"trivial": 1, "with-deps": 2}
+        git(root, "commit", "-qam", message)
+    x = git(root, "rev-parse", "HEAD^")
+    git(root, "checkout", "-q", "master")
+    git(root, "merge", "-q", "--ff-only", "topic")
+    monkeypatch.setenv("XCRAFT_PREVIOUS", a)
+    locked()
+    monkeypatch.delenv("XCRAFT_PREVIOUS")
+    # pushed as a new preview, which CI tells by zeros, it starts from the tip of master, which it must have
+    git(root, "checkout", "-q", "preview/qcow2")
+    monkeypatch.setenv("GITHUB_REF_TYPE", "branch")
+    monkeypatch.setenv("GITHUB_REF_NAME", "preview/qcow2")
+    monkeypatch.setenv("XCRAFT_PREVIOUS", "0" * 40)
+    with pytest.raises(branches.BranchError, match="the checkout doesn't descend from master, which a new preview"):
+        locked()
+    monkeypatch.delenv("XCRAFT_PREVIOUS")
+    monkeypatch.delenv("GITHUB_REF_NAME")
+    # X, behind the tip of master, gives its build to none: the preview numbers it
+    git(root, "merge", "-q", "--no-commit", x)
+    with pytest.raises(buildid.LockedBuildIdError, match="build IDs would change, but --locked forbids it: with-deps"):
+        locked()
+    assert update() == {"trivial": 1, "with-deps": "1.0.qcow2.1"}
+    git(root, "reset", "-q", "--hard")
+    # the tip of master gives its own
+    git(root, "merge", "-q", "--no-commit", "master")
+    assert update() == {"trivial": 1, "with-deps": 2}
+    git(root, "commit", "-qm", "merge master")
+    locked()
+    # whatever master becomes after
+    git(root, "checkout", "-q", "master")
+    edit(root, "C", name="with-deps")
+    assert update() == {"trivial": 1, "with-deps": 3}
+    git(root, "commit", "-qam", "C")
+    # a scheduled build of master, or of the preview, without the branch before: their own build IDs
+    monkeypatch.setenv("GITHUB_REF_NAME", "master")
+    locked()
+    git(root, "checkout", "-q", "preview/qcow2")
+    monkeypatch.setenv("GITHUB_REF_NAME", "preview/qcow2")
+    before = (root / "xcraft.builds").read_text()
+    locked()
+    update()
+    assert (root / "xcraft.builds").read_text() == before
+
+
+def should_refuse_to_number_without_the_inputs_it_needs(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    commit_base(root)
+    git(root, "checkout", "-qb", "feature")
+    edit(root, "feature")
+    # the xcraft.builds of master, which the checkout has, unreadable
+    blob = git(root, "rev-parse", "master:xcraft.builds")
+    (root / ".git/objects" / blob[:2] / blob[2:]).unlink()
+    with pytest.raises(branches.BranchError, match="can't be read"):
+        update()
+    # a push of a topic branch without master, like a shallow clone, checks nothing; a push to master, or a pull
+    # request to it, needs it
+    git(root, "branch", "-qD", "master")
+    monkeypatch.setenv("GITHUB_REF_TYPE", "branch")
+    monkeypatch.setenv("GITHUB_REF_NAME", "feature")
+    update()
+    monkeypatch.setenv("GITHUB_REF_NAME", "master")
+    with pytest.raises(branches.BranchError, match="master isn't fetched"):
+        update()
+    monkeypatch.delenv("GITHUB_REF_NAME")
+    monkeypatch.setenv("GITHUB_BASE_REF", "master")
+    with pytest.raises(branches.BranchError, match="master isn't fetched"):
+        update()
+
+
+def should_keep_only_the_key_accepted_from_the_worktree_for_a_reused_build(root: Path) -> None:
+    commit_base(root)
+    project = Project.find()
+    base = buildid.read(project)["with-deps"]
+    git(root, "checkout", "-qb", "feature")
+    edit(root, "feature")
+    assert update() == {"trivial": 2, "with-deps": 2}
+    key = buildid.read(project)["with-deps"].key
+    builds = load_builds(project)
+    builds.ids["with-deps"] = base.model_copy(update={"accepts": key, "reused": "manual", "evr": "9.9-9"})
+    save_builds(project, builds)
+    assert update() == {"trivial": 2, "with-deps": 1}
+    i = buildid.read(project)["with-deps"]
+    assert (i.key, i.accepts, i.reused, i.evr) == (base.key, key, "manual", base.evr)

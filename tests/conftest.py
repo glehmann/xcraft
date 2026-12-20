@@ -110,10 +110,16 @@ def _ended(run: Path, home: Path) -> bool:
 
 @pytest.fixture(autouse=True)
 def no_destination(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Hide the branch the CI running the tests builds, or pushes, which xcraft takes for that of the test project, see
-    branches.destination().
+    """Hide the branch the CI running the tests builds, or pushes, and the commit before the push, which xcraft takes
+    for those of the test project, see branches.destination() and branches.numbered_from().
     """
-    for name in ("GITHUB_BASE_REF", "GITHUB_REF_NAME", "GITHUB_REF_TYPE", "PRE_COMMIT_REMOTE_BRANCH"):
+    for name in (
+        "GITHUB_BASE_REF",
+        "GITHUB_REF_NAME",
+        "GITHUB_REF_TYPE",
+        "PRE_COMMIT_REMOTE_BRANCH",
+        "XCRAFT_PREVIOUS",
+    ):
         monkeypatch.delenv(name, raising=False)
 
 

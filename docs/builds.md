@@ -66,19 +66,44 @@ lines, like `xen.build = 42` and `xen.key = "3f1c…e2a0"`. The number is in the
 `%{?autorev}` for the package defining `%{dist}`. `xcraft build`, `repo` and `publish` update the build IDs, before
 building, and after, with what the builds found.
 
-A package keeps the build ID of the main branch, `main_branch` of `xcraft.toml`, `master` by default, where the
-current branch forks from it, as long as its key is the same. Otherwise it gets the next number, or 1 when its
-epoch-version-release, without `%{dist}`, is greater than there, like after `xcraft bump`: `xcraft.builds` records it,
-as `xen.evr = "4.17.5-1"`, and its RPMs tell the builds of the new one apart already. A lower one than there fails, as
-its builds could get the numbers of earlier ones, and the hosts would not upgrade to them: raise the epoch instead.
-Without its `evr` line, which the build IDs given before it lack, the number is the next one: `xcraft build --ids`
-adds those lines, to commit on the main branch. A branch keeps the
-same number however many times it changes the package, whatever the main branch got since, and once another branch got
-that number on the main branch, merging it conflicts, and computing the build IDs again gives the next one, even while
-the merge is in progress. The packages built against it get new numbers too. The reason of a new number is in
-the same commit: a change of the package, of the lock, or of another build ID; or a reuse, see
-[Reusing builds](#reusing-builds). Out of a git repository, or without the
-main branch, there is nothing to number against: the numbers stay those of the working tree, 1 for new packages. The
+The build IDs are numbered from the accepted commit of the line, never from the checkout's `xcraft.builds`. That
+commit is the tip of the branch a pull request goes to, or the branch before a push, `$XCRAFT_PREVIOUS`, or the
+branch a `pre-push` hook pushes to, as fetched. Otherwise, it is the latest commit of the line's first-parent chain
+that the checkout has, like the tip of the main branch, `main_branch` of `xcraft.toml`, `master` by default, where the
+current branch forks from it. The commits of a topic branch, even merged by the line, count for nothing. A tip of the
+line keeps its own build IDs, whose keys `--locked` still checks: only a pull request, a push, or a `pre-push` hook
+checks the change from the commit before. A build with no commit before, like a scheduled one, keeps the build IDs
+of the tip. A new branch pushed, which CI tells by `$XCRAFT_PREVIOUS` of zeros, is numbered from the commit its line starts
+from: the parent of the first commit declaring the line, which `xcraft branch` makes, or which lifts an embargo. A
+new preview starts from the tip of master. A pull request or a push fails when the checkout doesn't descend from that
+commit, when CI didn't fetch it, or when its `xcraft.builds` can't be read. `$XCRAFT_PREVIOUS` only counts for a push
+to a branch of the line, and a push to a topic branch needs no main branch fetched.
+
+For each package and epoch-version-release, without `%{dist}`, the line remembers the highest number it gave. The
+build ID has the current one, as `xen.evr = "4.17.5-1"`, and its number. The history of `xcraft.builds` has the
+others, and the highest number of the current one when the build ID has a lower one:
+
+```toml
+xen.build = 1
+xen.key = "3f1c…e2a0"
+xen.evr = "4.17.5-2"
+xen.previous."4.17.5-1" = 5
+```
+
+A package keeps the build ID it has at the highest number of its epoch-version-release, as long as its key is the same,
+or a reuse accepts its key, see [Reusing builds](#reusing-builds). Otherwise it gets the next number after that highest
+one, or 1 for an epoch-version-release the line never built, like after `xcraft bump`: its RPMs tell the builds of each
+one apart already. A lower one is fine: a revert to an older release resumes after the highest number it had, and a
+package removed then brought back resumes after its last number too, which the history keeps. rpm compares some
+epoch-version-releases as equal, like `1.0-1` and `1.00-1`: they share their numbers. The history has no keys, so a
+build is never taken back from it. Without its `evr` line, which the build IDs given before it lack, a build ID counts
+as of the current epoch-version-release: `xcraft build --ids` adds those lines, to commit.
+
+So a branch keeps the same numbers however many times it changes the package, and however often they are computed, and
+once its line gave those numbers to other builds, computing the build IDs again gives the next ones, even while a merge
+is in progress. The packages built against it get new numbers too. The reason of a new number is in the same commit: a
+change of the package, of the lock, or of another build ID; or a reuse. Out of a git repository, or without the main
+branch, there is nothing to number against: the numbers stay those of the working tree, 1 for new packages. The
 packages in a merge conflict of `xcraft.builds`, git's or jj's, get their lines written again, which the update of the
 build IDs names; with git, `git add xcraft.builds` then marks the conflict resolved. Those left with nothing recorded by
 their builds get what the builds of the main branch recorded, which those they keep or reuse have, and those built again
@@ -89,18 +114,12 @@ package or resolving a merge conflict, to commit them; `xcraft status` shows the
 warns of a package whose changelog changed since the main branch, but not its release, like after a rebase on a main
 branch which bumped it too: its builds would have the release of those of the main branch, for other changes.
 
-With `--locked`, the builds fail instead of changing the build IDs; on an official branch, they also fail when a
-package gets the number of the previous commit, its first parent, or of another parent of an official branch, like the
-release of another maintenance branch, for another key, or a lower number than theirs: like when a merge conflict is
-resolved by keeping one side, or by a rebase keeping a stale `xcraft.builds`. CI needs those commits, with
-`fetch-depth: 2` for `actions/checkout`, and the official branches, or the release tags, of the other parents. Such
-numbers are not kept by the next commits: they are numbered after the highest of those parents, so that
-`xcraft build --ids` fixes them, to commit, and `xcraft status` names them, in its hint. A merge in progress is
-numbered after the official commits it merges already. Official builds are
-only made by CI on the main branch, so the history of its build IDs is the record of the official numbers. A push of
-several commits builds only the last one, though: `$XCRAFT_PREVIOUS`, which CI sets to the branch before the push,
-replaces the first parent of HEAD, so the numbers of the commits in between, never built, may be given again. It is
-ignored when it is zeros, for a new branch, and HEAD's first parent is used, with a warning, when it isn't fetched.
+With `--locked`, the builds fail instead of changing the build IDs or their history, which it computes again from the
+accepted commit, even when git merged `xcraft.builds` cleanly, like a revert restoring an older one. So a merge
+conflict resolved by keeping one side, a rebase keeping a stale `xcraft.builds`, or an edited history fail, and
+`xcraft build --ids` fixes them, to commit, and `xcraft status` names them, in its hint. CI needs the commit it numbers
+from: the target of a pull request, or for a push, the branch before it, with the history since. A push of several
+commits is one update: the numbers of the commits in between, never built, are given again.
 
 ## Merging the specs
 
@@ -222,11 +241,10 @@ it. A snapshot of the release of another fix declares that fix's branch, which t
 `xcraft branch embargo <name>`, with the same options, makes an embargo branch the same way, like `embargo/xsa-123`.
 The branch of the line must be fetched to number its builds. A commit is a maintenance branch's when it is on its
 first-parent chain, but not on master's: so the maintenance branches must be merged into master with merge commits,
-not fast-forwarded nor squashed, which `--locked` checks on master. The merge into master removes the declaration,
-which `--locked` refuses on a commit going to master. Master then keeps their build IDs when the key is the same, and
-its number greater, as when master changed none of the inputs of the package since the release: the users get the
-same build at the next release of master. The release tags, `release/...`, keep the commits of a maintenance branch
-removed since.
+not fast-forwarded nor squashed. The merge into master removes the declaration, which `--locked` refuses on a commit
+going to master. Master numbers the builds of a fix it merges as its own: taking the released builds needs the signed
+release, see [the design](build-numbering-design.md). The release tags, `release/...`, keep the commits of a
+maintenance branch removed since.
 
 The embargo branches, and the branches with their commits, are those of fixes under embargo: their builds go to the
 private remote storage only, see [Remote storage](remote-storage.md), and [the design](embargo-design.md), for their
@@ -241,9 +259,11 @@ A preview gives users a feature before its release, on a branch `preview/<name>`
 merging it. It is developed as master is,
 with `xcraft bump`, changelog entries and pull requests. Its first bump of a package adds a sub-number to master's
 Release, `1.1.12` to `1.1.12.1`, which its next bumps increment, so that its releases are never master's. Its builds are final ones, of the packages it changes and of
-those built against them, numbered after master's build of the same epoch-version-release: `+b<n>.0.<name>.<c>`,
-master's build, `+b42`, or `+b42.1`, the name of the preview, which `preview` of its `xcraft.toml` declares, and a counter of
-its builds on that build of master, from 1. `1+b42.0.qcow2.3.xcpng8.99` upgrades master's `1+b42`, and master's next
+those built against them, numbered after the highest number of master the preview merged for the same
+epoch-version-release: `+b<n>.0.<name>.<c>`, master's number, `+b42`, or `+b42.1`, the name of the preview, which
+`preview` of its `xcraft.toml` declares, and a counter of its builds on that number, from 1. The preview takes master's
+numbers and builds only by merging the tip of master, as fetched: merging an older commit of master, or a topic
+branch master merged, changes nothing, and neither does fetching a newer master once merged. `1+b42.0.qcow2.3.xcpng8.99` upgrades master's `1+b42`, and master's next
 build, `1+b42.1` or `1+b43`, upgrades it. A release master never built, like one the preview bumped, gets
 `+b0.0.<name>.<c>`. The other packages keep the builds of master. The names of the previews
 are lowercase letters and numbers, starting with a letter: rpm compares `foo_1` and `foo1` as equal, and sorts the digits

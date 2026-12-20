@@ -256,17 +256,21 @@ def _warn_unbumped(project: Project, names: list[str], ids: dict[str, BuildId]) 
 
 
 def update_build_ids(project: Project) -> list[str]:
-    """Update the build IDs, see xcraft.builds.buildid, and show and return the packages changed."""
+    """Update the build IDs, see xcraft.builds.buildid, and show and return the packages changed, those whose history of
+    the build numbers only changed too.
+    """
     before, conflicted = buildid.read(project), sorted(project.conflicted)
     if changed := buildid.update(project):
         ids = buildid.read(project)
-        shown = (f"{name} +b{ids[name].build}" if name in ids else f"{name} removed" for name in changed)
+        renumbered = [n for n in changed if ids.get(n) != before.get(n)]
+        shown = [f"{n} +b{ids[n].build}" if n in ids else f"{n} removed" for n in renumbered]
+        shown += [f"{n} history" for n in changed if n not in renumbered]
         console.print(f"updated the build IDs: {', '.join(shown)}")
         if conflicted:
             console.print(f"resolved the merge conflicts of xcraft.builds: {', '.join(conflicted)} numbered again")
             project.conflicted.clear()
         _hint_ended_reuses(project, before, ids)
-        _warn_unbumped(project, changed, ids)
+        _warn_unbumped(project, renumbered, ids)
     return changed
 
 
