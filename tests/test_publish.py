@@ -46,6 +46,7 @@ from tests import (
     xcraft,
 )  # fmt: skip
 from xcraft.buildenv import repodata, upstream_copy
+from xcraft.buildenv.buildlock import load_builds, save_builds
 from xcraft.buildenv.lock import Pin, load_lock
 from xcraft.buildenv.resolution import resolve_image
 from xcraft.buildenv.rpmsign import check_signatures
@@ -803,7 +804,15 @@ def should_restore_the_builds_of_a_commit_of_the_main_branch(root: Path) -> None
     git(root, "commit", "-qam", "rewritten without the restores")
     code, output = xcraft("build", "--ids", "--check-against", merged)
     assert code == 1
-    assert "trivial +b1 changes the commit whose build it restores, or drops it" in " ".join(output.split())
+    assert f"trivial has restored_from none rather than {good}" in " ".join(output.split())
+    git(root, "checkout", merged, "--", "xcraft.builds")
+    builds = load_builds(Project.find())
+    builds.ids["trivial"] = builds.ids["trivial"].model_copy(update={"restored_from": side})
+    save_builds(Project.find(), builds)
+    git(root, "commit", "-qam", "rewritten with another commit to restore")
+    code, output = xcraft("build", "--ids", "--check-against", merged)
+    assert code == 1
+    assert f"trivial has restored_from {side} rather than {good}" in " ".join(output.split())
     # nor promoted with another commit than the one it restores, with the same builds
     git(root, "checkout", "-q", "--detach", merged)
     (root / "xcraft.builds").write_text((root / "xcraft.builds").read_text().replace(good, side))

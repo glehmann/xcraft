@@ -2013,8 +2013,8 @@ def should_check_a_rewrite_of_master_against_the_tip_it_replaces(root: Path) -> 
     # the numbers of B, taken again for other builds, and 1.0-1 +b2, which C only has in its history
     code, output = check_against(c)
     assert code == 1
-    assert "trivial +b2 of 1.0-1 doesn't upgrade +b2, which the branch rewritten has" in output
-    assert "with-deps +b2 of 1.0-1 doesn't upgrade +b3" in output
+    assert "trivial has build 2 rather than 3;" in output
+    assert "with-deps has build 2 rather than 4," in output
     # above them: fine, skipping numbers too
     for numbers in ({"trivial": "3", "with-deps": "4"}, {"trivial": "5", "with-deps": "9"}):
         renumber(root, c, numbers)
@@ -2023,8 +2023,8 @@ def should_check_a_rewrite_of_master_against_the_tip_it_replaces(root: Path) -> 
         assert f"the build IDs can rewrite the branch at {c}" in output
     # never a maintenance build on master, nor a number below
     for numbers, error in (
-        ({"trivial": "3.1"}, "trivial +b3.1 isn't a build number of master, +b<n>"),
-        ({"trivial": "1"}, "trivial +b1 of 1.0-1 doesn't upgrade +b2"),
+        ({"trivial": "3.1"}, "trivial has build 3.1 rather than 3;"),
+        ({"trivial": "1"}, "trivial has build 1 rather than 3;"),
     ):
         renumber(root, c, numbers)
         code, output = check_against(c)
@@ -2044,12 +2044,12 @@ def should_check_a_rewrite_of_master_against_the_tip_it_replaces(root: Path) -> 
     save_builds(Project.find(), builds)
     code, output = check_against(c)
     assert code == 1
-    assert "with-deps +b4 is a new build, whose key is that of its sources" in output
+    assert f"with-deps has key {'ab' * 32} rather than" in output
     # nor a source epoch-version-release other than the spec's
     builds_path(Project.find()).write_text(good.replace('trivial.evr = "1.0-1"', 'trivial.evr = "1.0-3"'))
     code, output = check_against(c)
     assert code == 1
-    assert "trivial has the epoch-version-release 1.0-3 rather than 1.0-1" in output
+    assert "trivial has evr 1.0-3 rather than 1.0-1" in output
     # a commit it doesn't have
     builds_path(Project.find()).write_text(good)
     code, output = check_against("1" * 40)
@@ -2070,13 +2070,19 @@ def should_keep_the_build_of_the_tip_replaced_only_with_its_key(root: Path) -> N
     snapshot = parse_builds(git(root, "show", f"{c}:xcraft.builds"))
     assert load_builds(project).ids == snapshot.ids
     assert check_against(c)[0] == 0
+    # or takes a new one all the same, the next or above
+    kept = builds_path(project).read_text()
+    for number in ("4", "5"):
+        renumber(root, c, {"with-deps": number})
+        assert check_against(c)[0] == 0
+    builds_path(project).write_text(kept)
     # but no reuse for other keys, of its sources already
     builds = load_builds(project)
     builds.ids["with-deps"] = snapshot.ids["with-deps"].model_copy(update={"accepts": "ab" * 32, "reused": "manual"})
     save_builds(project, builds)
     code, output = check_against(c)
     assert code == 1
-    assert "with-deps +b3 is built from its sources, but accepts another key" in output
+    assert f"with-deps has accepts {'ab' * 32} rather than none" in output
     # a reuse after a change of its dependencies: fine, for its unchanged package
     edit(root, "trivial changed")
     renumber(root, c, {"trivial": "2"})
@@ -2091,7 +2097,7 @@ def should_keep_the_build_of_the_tip_replaced_only_with_its_key(root: Path) -> N
     builds_path(project).write_text(reused.replace(key, "ab" * 32))
     code, output = check_against(c)
     assert code == 1
-    assert "with-deps +b3 is the build of other sources, or other dependencies" in output
+    assert "with-deps has build 3 rather than 4," in output
     builds_path(project).write_text(reused)
     edit(root, "with-deps changed", name="with-deps")
     builds = load_builds(project)
@@ -2100,14 +2106,14 @@ def should_keep_the_build_of_the_tip_replaced_only_with_its_key(root: Path) -> N
     save_builds(project, builds)
     code, output = check_against(c)
     assert code == 1
-    assert "with-deps +b3 is reused, but the package changed since" in output
+    assert "with-deps has build 3 rather than 4," in output
     # nor for a new number
     builds.ids["with-deps"] = builds.ids["with-deps"].model_copy(update={"number": 4})
     builds.history = buildid.history((snapshot,), builds.ids)
     save_builds(project, builds)
     code, output = check_against(c)
     assert code == 1
-    assert "with-deps +b4 is a new build, whose key is that of its sources, reusing none" in output
+    assert re.search(r"with-deps has key \w+ rather than \w+, accepts \w+ rather than none, reused manual", output)
 
 
 def should_refuse_a_rewrite_of_another_main_branch_or_without_its_build_ids(root: Path) -> None:
@@ -2154,7 +2160,7 @@ def should_check_a_rewrite_pushed_in_ci_and_number_after_it(root: Path, monkeypa
     locked()
     # master is not: its numbers given again
     monkeypatch.setenv("GITHUB_REF_NAME", "master")
-    with pytest.raises(buildid.BuildIdError, match=r"can't rewrite master at .*: trivial \+b2 of 1\.0-1 doesn't"):
+    with pytest.raises(buildid.BuildIdError, match=r"can't rewrite master at .*: trivial has build 2 rather than 3;"):
         locked()
     # nor in the pre-push hook, against the branch as last fetched
     monkeypatch.delenv("GITHUB_REF_NAME")
@@ -2222,12 +2228,12 @@ def should_refuse_to_rewrite_a_preview_an_embargo_or_another_line(root: Path) ->
     assert update() == {"trivial": "1.1", "with-deps": "1.1"}
     code, output = check_against(fixed)
     assert code == 1
-    assert "trivial +b1.1 of 1.0-1 doesn't upgrade +b1.1" in output
+    assert "trivial has build 1.1 rather than 1.2;" in output
     renumber(root, fixed, {"trivial": "1.3", "with-deps": "1.2"})
     assert check_against(fixed)[0] == 0, check_against(fixed)[1]
     for numbers, error in (
-        ({"trivial": "2"}, r"trivial +b2 isn't a build number of maint/9.0, +b1.<m>"),
-        ({"trivial": "2.1"}, r"trivial +b2.1 isn't a build number of maint/9.0, +b1.<m>"),
+        ({"trivial": "2"}, "trivial has build 2 rather than 1.2"),
+        ({"trivial": "2.1"}, "trivial has build 2.1 rather than 1.2"),
     ):
         renumber(root, fixed, numbers)
         code, output = check_against(fixed)

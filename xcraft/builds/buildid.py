@@ -54,12 +54,15 @@ class Base(NamedTuple):
     snapshots: tuple[Builds, ...]
     """The build IDs and history the builds are numbered from: first those of the accepted commit of the line, see
     branches.numbered_from(), then those of the commits of other lines it incorporates, see branches.incorporated()."""
+    commits: tuple[str, ...]
+    """The commits of the snapshots: a package whose directory changed since that of a build doesn't reuse it."""
     preview: str | None = None
     """The preview line of the fork point, whose builds are numbered after the main branch's, if any."""
-    numbered: str | None = None
-    """The commit of the first snapshot, since which a package whose directory changed reuses no build."""
     point: str | None = None
     """The commit of the fork point, on the first-parent line of the official branch."""
+    rewrite: bool = False
+    """Whether the build IDs rewrite the official branch, see check_rewrite(): a new build keeps the number the build
+    IDs give it, of its key, the next one of the line or above, skipping numbers."""
 
 
 def read(project: Project) -> dict[str, BuildId]:
@@ -171,8 +174,8 @@ def base(project: Project, previous: str | None = None) -> Base | None:
         _at(project, fork.commit),
         fork.maintenance,
         tuple(_snapshot(project, c) for c in commits),
+        tuple(commits),
         fork.preview,
-        numbered,
         fork.commit,
     )
 
@@ -394,69 +397,6 @@ def _check_line(project: Project, ids: dict[str, BuildId]) -> None:
         raise BuildIdError(msg)
 
 
-def _kept(project: Project, name: str, i: BuildId, key: str, was: BuildId, old: str) -> str | None:
-    """Return what is wrong with the build ID `i` of `name`, of build `key`, keeping `was`, the same build of the tip
-    `old` a rewrite replaces, see check_rewrite(), or None. It is built from the sources, or reuses `was` as it did, or
-    for them when they didn't change since `old`, like a reuse with xcraft reuse after a change of its dependencies.
-    """
-    if (i.accepts, i.reused) == (was.accepts, was.reused) and i.matches(key):
-        return None
-    if i.key == key:
-        return (
-            f"{name} +b{i.build} is built from its sources, but accepts another key: remove it" if i.accepts else None
-        )
-    if i.accepts != key:
-        return f"{name} +b{i.build} is the build of other sources, or other dependencies"
-    if directory_changed(project, name, old):
-        return (
-            f"{name} +b{i.build} is reused, but the package changed since {old[:12]}, the branch rewritten: a package "
-            "changed itself gets a new build"
-        )
-    return None
-
-
-def _rewritten(name: str, i: BuildId, key: str, old: tuple[Builds, ...], fork: branches.Fork) -> str | None:
-    """Return what is wrong with the build ID `i` of `name`, of build `key`, a build the build IDs and history `old`
-    don't have, rewriting them, see check_rewrite(), or None.
-    """
-    top = _top(_numbers(old, name, i.evr), i.evr or "")
-    if top and _ORDER(str(i.build)) <= _ORDER(top):
-        return (
-            f"{name} +b{i.build} of {i.evr} doesn't upgrade +b{top}, which the branch rewritten has, as its build or "
-            "in its history, for another build or one whose key it doesn't keep: take a higher number"
-        )
-    if i.accepts or i.key != key:
-        return f"{name} +b{i.build} is a new build, whose key is that of its sources, reusing none"
-    number = int(m.group(1)) if top and (m := BUILD.fullmatch(top)) else 0
-    if i.preview or (fork.maintenance and (i.number != number or not i.sub)) or (not fork.maintenance and i.sub):
-        line = f"+b{number}.<m>" if fork.maintenance else "+b<n>"
-        return f"{name} +b{i.build} isn't a build number of {fork.branch}, {line}"
-    return None
-
-
-def _kept_restore(project: Project, name: str, i: BuildId, was: BuildId, old: str) -> str | None:
-    """Return what is wrong with the build ID `i` of `name`, keeping the build `was` of `old` in a rewrite, about the
-    build it restores, see check_rewrite(), or None: the same, still verified.
-    """
-    if was.restored_from != i.restored_from:
-        return f"{name} +b{i.build} changes the commit whose build it restores, or drops it"
-    why = restore_problem(project, name, i, old)
-    return why and f"{name} +b{i.build} restores a build that can't be verified: {why}"
-
-
-def _new_restore(
-    project: Project, name: str, i: BuildId, key: str, snapshots: tuple[Builds, ...], fork: branches.Fork, old: str
-) -> str | None:
-    """Return what is wrong with the build ID `i` of `name`, of build `key`, restoring a build the branch rewritten at
-    `old` doesn't have, see check_rewrite(), or None.
-    """
-    restores, line = Restores(project), Base({}, fork.maintenance, snapshots, fork.preview, point=old)
-    if restores(line, name, i, key, i.evr or "", _top(_numbers(snapshots, name, i.evr), i.evr or "")) == i:
-        return None
-    why = restores.refused.get(name, "a new restore is of the main branch only")
-    return f"{name} +b{i.build} restores no build of {(i.restored_from or '')[:12]}: {why}"
-
-
 def _check_same_line(project: Project, old: str) -> None:
     """Check that the commit `old`, of the official branch the checkout goes to, declares the same line."""
     before, main = branches.config_at(project, old), project.config.main_branch
@@ -489,45 +429,27 @@ def _check_rewritable(project: Project, fork: branches.Fork, old: str) -> None:
 def check_rewrite(project: Project, fork: branches.Fork, old: str, release: str | None = None) -> None:
     """Check the build IDs of the working tree, which replace the official branch of `fork` at `old` without descending
     from it, an exceptional rewrite of unpublished work on the main branch or a maintenance one, see
-    docs/build-numbering-design.md: rather than numbered again, they keep or upgrade every number `old` has, and its
-    history, of the removed packages too, never giving one to another build; their keys are those of the sources and
-    of the build IDs they depend on, or a build of `old` is reused as it was, or for a package unchanged since, see
-    _kept(); and a new number is of the line. They may skip numbers. The `release` the checkout newly merges, if any,
-    counts as `old` does, and keeps the builds compute() would keep. Raise a
+    docs/build-numbering-design.md: they are those compute() gives against `old`, and the `release` the checkout
+    newly merges, if any, with their history, but that a new build may skip numbers, see Base.rewrite. So they keep or
+    upgrade every number `old` has, of the removed packages too, never giving one to another build. Raise a
     BuildIdError otherwise, or for a preview, an embargo, or another line than `old`'s.
     """
     _check_rewritable(project, fork, old)
     _check_lift(project)
-    # with the release the push merges, whose numbers count too, see _check_released()
-    incorporated = [release] if release and branches.incorporates(project, release, old) else []
-    commits = [old, *incorporated]
-    builds, snapshots = load_builds(project), tuple(_snapshot(project, c) for c in commits)
+    builds = load_builds(project)
     _check_line(project, builds.ids)
-    inputs = buildkey.Inputs(project, buildkey.directories(project, source_trees=False))
-    if missing := sorted(inputs.deps.keys() ^ builds.ids.keys()):
-        msg = f"the build IDs don't match the packages: {', '.join(missing)}. Run xcraft build --ids"
-        raise BuildIdError(msg)
-    problems = []
-    for component in components(inputs.deps):
-        of = inputs.of(component, builds.ids)
-        for name in sorted(component):
-            i, key, evr = builds.ids[name], buildkey.key(of, name), _evr(project, name)
-            if not i.evr or (evr and i.evr != evr):
-                problems.append(
-                    f"{name} has the epoch-version-release {i.evr or 'none'} rather than {evr}, of its spec"
-                )
-            elif was := next(
-                (w for w in _keepable(snapshots, name, i.evr, snapshots[0].ids.get(name))[2] if w.same(i)), None
-            ):
-                # of the tip replaced, or else of the release
-                commit = next(c for c, s in zip(commits, snapshots, strict=True) if was.same(s.ids.get(name)))
-                problems += filter(
-                    None, [_kept(project, name, i, key, was, commit), _kept_restore(project, name, i, was, old)]
-                )
-            elif i.restored_from:  # an older build of the main branch, see Restores
-                problems += filter(None, [_new_restore(project, name, i, key, snapshots, fork, old)])
-            else:
-                problems += filter(None, [_rewritten(name, i, key, snapshots, fork)])
+    # with the release the push merges, whose numbers count too, see _check_released()
+    commits = (old, *([release] if release and branches.incorporates(project, release, old) else []))
+    snapshots = tuple(_snapshot(project, c) for c in commits)
+    restores = Restores(project)
+    line = Base(_at(project, fork.commit), fork.maintenance, snapshots, commits, fork.preview, old, rewrite=True)
+    ids = compute(project, line, buildkey.directories(project, source_trees=False), restores=restores)
+    problems = [
+        _difference(name, builds.ids.get(name), ids.get(name))
+        for name in sorted(ids.keys() | builds.ids.keys())
+        if builds.ids.get(name) != ids.get(name)
+    ]
+    problems += [f"{name} restores no build: {why}" for name, why in sorted(restores.refused.items())]
     numbered = history(snapshots, builds.ids)
     if moved := sorted(n for n in numbered.keys() | builds.history.keys() if numbered.get(n) != builds.history.get(n)):
         problems.append(
@@ -535,8 +457,21 @@ def check_rewrite(project: Project, fork: branches.Fork, old: str, release: str 
             "and of the build IDs"
         )
     if problems:
-        msg = f"the build IDs can't rewrite {fork.branch} at {old[:12]}: " + "; ".join(problems)
+        msg = (
+            f"the build IDs can't rewrite {fork.branch} at {old[:12]}: {'; '.join(problems)}. A new build may take a "
+            "higher number of the line"
+        )
         raise BuildIdError(msg)
+
+
+def _difference(name: str, i: BuildId | None, expected: BuildId | None) -> str:
+    """Return how the build ID `i` of `name` differs from the `expected` one, by setting of xcraft.builds."""
+    was, now = i.entries() if i else {}, expected.entries() if expected else {}
+    return f"{name} has " + ", ".join(
+        f"{k} {was.get(k, 'none')} rather than {now.get(k, 'none')}"
+        for k in dict.fromkeys([*now, *was])
+        if was.get(k) != now.get(k)
+    )
 
 
 def check_against(project: Project, rev: str) -> bool:
@@ -591,8 +526,8 @@ def update(
     if project.frozen:
         _check_lift(project)
         _check_line(project, builds.ids)
-        if fork and fork.numbered and (point := branches.fork_point(project)):
-            _check_released(project, point, fork.numbered)
+        if fork and (point := branches.fork_point(project)):
+            _check_released(project, point, fork.commits[0])
         if changed:
             msg = f"the build IDs would change, but --locked forbids it: {', '.join(changed)}"
             raise LockedBuildIdError(msg)
@@ -911,6 +846,15 @@ def _keepable(
     return top, own, [*filter(None, [known if own else None]), *at_top]
 
 
+def _skipping(fork: Base, i: BuildId | None, new: BuildId) -> BuildId | None:
+    """Return the build ID `i` the build IDs give, in a rewrite, see Base.rewrite, when it is the `new` build, at its
+    number or a higher one of the line, even for a build which could be kept, or else None.
+    """
+    line = i and (i.number == new.number if fork.maintenance else not i.sub)
+    skips = fork.rewrite and i and line and i.order >= new.order
+    return i if skips and i == new.model_copy(update={"number": i.number, "sub": i.sub}) else None
+
+
 def compute(
     project: Project,
     fork: Base | None,
@@ -949,25 +893,31 @@ def compute(
                 ids[name] = found or BuildId(number=number, sub=sub, key=key, evr=evr or None)
             else:
                 top, own, kept = _keepable(snapshots, name, evr, known)
-                # still a reuse of the line's build, which only takes the key it accepts, and how, while the package
-                # didn't change itself since the commit it is numbered from
+                # still a reuse of a build kept, which only takes the key it accepts, and how, while the package didn't
+                # change itself since the commit of that build
                 if (
                     (i := current.get(name))
                     and i.accepts
                     and (k := next((k for k in kept if i.same(k)), None))
-                    and not (fork.numbered and directory_changed(project, name, fork.numbered))
+                    and (c := next(c for c, s in zip(fork.commits, snapshots, strict=True) if k.same(s.ids.get(name))))
+                    and not directory_changed(project, name, c)
                 ):
                     kept.append(k.model_copy(update={"accepts": i.accepts, "reused": i.reused}))
                 found = next((i for i in kept if i.matches(key)), None)
                 if found and fork.point and (why := restore_problem(project, name, found, fork.point)):
                     msg = f"{name} +b{found.build}, accepted, restores a build that can't be verified: {why}"
                     raise BuildIdError(msg)
-                if found := found or restores(fork, name, current.get(name), key, evr, top):
+                new = _next(top, fork).model_copy(update={"key": key, "evr": evr or None})
+                if found := (
+                    _skipping(fork, current.get(name), new)
+                    or found
+                    or restores(fork, name, current.get(name), key, evr, top)
+                ):
                     ids[name] = found
                 elif known and own and reuse and (reused := reuse(name, ids)):
                     ids[name] = known.model_copy(update={"accepts": key, "reused": reused})
                 else:
-                    ids[name] = _next(top, fork).model_copy(update={"key": key})
+                    ids[name] = new
             # with its epoch-version-release, if given before it was recorded: that of its spec, of the same key
             if evr and not ids[name].evr:
                 ids[name] = ids[name].model_copy(update={"evr": evr})

@@ -12,7 +12,7 @@ import pytest
 
 from tests import REMOTE, STAGE, commit_base, edit, git, locked, undeclare, update, xcraft
 from xcraft import branches
-from xcraft.buildenv.buildlock import load_builds
+from xcraft.buildenv.buildlock import load_builds, parse_builds, save_builds
 from xcraft.builds import buildid
 from xcraft.distribution.released import INPUTS, SnapshotInputs, inputs_tree
 from xcraft.project import Project
@@ -447,8 +447,49 @@ def should_check_that_the_rewrites_of_maintenance_branches_have_the_release(
     # which number the release has, as the branch rewritten would
     builds = root / "xcraft.builds"
     builds.write_text(builds.read_text().replace(load_builds(Project.find()).ids["trivial"].key, "0" * 64))
-    with pytest.raises(buildid.BuildIdError, match=r"trivial \+b1.1 of 1.0-1 doesn't upgrade \+b1.1"):
+    with pytest.raises(buildid.BuildIdError, match=r"trivial has key 0{64} rather than"):
         locked()
+
+
+def should_reuse_a_build_of_the_release_only_for_its_package(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    a, _ = released_fix(root)
+    edit(root, "with-deps fixed", name="with-deps")
+    assert update() == {"trivial": "1.1", "with-deps": "1.2"}
+    git(root, "commit", "-qam", "release")
+    release = git(root, "rev-parse", "HEAD")
+    git(root, "update-ref", "refs/remotes/origin/maint/9.0", release)
+    publish(release)
+    git(root, "checkout", "-q", "master")
+    maintenance(root, "waiting", "--at", a)
+    declared = git(root, "rev-parse", "HEAD")
+    git(root, "commit", "-q", "--allow-empty", "-m", "old")
+    old = git(root, "rev-parse", "HEAD")
+    git(root, "reset", "-q", "--hard", declared)
+    merge(root, release)
+    edit(root, "waiting", top=False)
+    # with-deps of the release, and then of the branch before, which the build of the release isn't of
+    for commit, reusable in ((release, True), (declared, False)):
+        git(root, "checkout", commit, "--", "base/with-deps")
+        assert update() == {"trivial": "1.2", "with-deps": "1.3"}
+        project = Project.find()
+        builds = load_builds(project)
+        built = parse_builds(git(root, "show", f"{release}:xcraft.builds")).ids["with-deps"]
+        reused = {"accepts": builds.ids["with-deps"].key, "reused": "manual"}
+        builds.ids["with-deps"] = built.model_copy(update=reused)
+        save_builds(project, builds)
+        git(root, "commit", "-qam", "reuse")
+        git(root, "update-ref", "refs/remotes/origin/maint/waiting", "HEAD")
+        # rewriting the branch, or not
+        for previous in (old, declared):
+            push(monkeypatch, "maint/waiting", previous)
+            if reusable:
+                locked()
+                continue
+            with pytest.raises(buildid.BuildIdError, match="with-deps"):
+                locked()
+        for name in ("GITHUB_REF_TYPE", "GITHUB_REF_NAME", "XCRAFT_PREVIOUS"):
+            monkeypatch.delenv(name)
+        git(root, "update-ref", "refs/remotes/origin/maint/waiting", declared)
 
 
 def should_refuse_a_rewrite_keeping_a_build_the_release_superseded(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -467,7 +508,7 @@ def should_refuse_a_rewrite_keeping_a_build_the_release_superseded(root: Path, m
     git(root, "commit", "-qam", "replacement")
     git(root, "update-ref", "refs/remotes/origin/maint/waiting", "HEAD")
     push(monkeypatch, "maint/waiting", old)
-    with pytest.raises(buildid.BuildIdError, match=r"trivial \+b1.1 of 1.0-1 doesn't upgrade \+b1.1"):
+    with pytest.raises(buildid.BuildIdError, match=r"trivial has build 1\.1 rather than 1\.2"):
         locked()
     # the builds of the release
     git(root, "checkout", release, "--", "base", "xcraft.builds")
