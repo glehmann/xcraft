@@ -233,6 +233,55 @@ the main branch
 lacks the builds of an architecture, being added, which would otherwise have nothing to take. That is not the norm,
 where all the packages build on all the architectures: a missing build is then a failure to fix.
 
+## Restoring builds
+
+After a revert on a branch of master, the packages get new numbers by default, even when their sources are those of an
+older build. `xcraft reuse --from <rev>` restores the older builds instead, from the commit of `<rev>`:
+
+```sh
+git revert <the broken update>
+xcraft reuse --from <a commit of master before it>
+```
+
+- The commit must be on the first-parent line of master, as the checkout has it. A shallow clone needs its history:
+  `git fetch --unshallow`.
+- Only a build of master with a whole number, `+b<n>`, is restored. Its epoch-version-release must be that of the
+  spec, and its number at most the highest one of that epoch-version-release.
+- Without package names, it restores the builds whose keys are those of the checkout. The dependencies come first, so a
+  package built against a restored one has the key of its old build again, and gets it back too.
+- A build that only accepted the key, reusing another build, is no proof that the key builds the same. `xcraft reuse
+  --from` lists those builds. Naming the package restores such a build, as a decision of the maintainer, while its
+  directory is the same as in that commit.
+- The main remote storage must have each restored build, whole and signed by a key it trusts, on every architecture
+  its spec builds it for. Otherwise the build isn't restored, and the packages built against it aren't either. The
+  local caches and the development builds don't count.
+- Packages linked to their source trees can't be restored.
+- Only the branches of master restore builds. The previews and the maintenance branches don't.
+
+The build ID then has the number and the key of the old build, and `restored_from`, the full commit it comes from. The
+history keeps the highest number of the epoch-version-release, so the next change of the package takes the number after
+it: a package at `+b8` restored to `+b7` gets `+b9` next. xcraft shows the build IDs it replaces. A build going lower
+than master's needs testers to run `dnf distro-sync`, which the pull request says. A restored build is final, even in
+a development build, and is never built again: without it in the cache or the remote storage, the build fails.
+
+The next commands check a restore, offline, against the commit it names. The build must be that commit's, with the
+same number, key and epoch-version-release, and the build it accepts, if any. The commit must be on the first-parent
+line of the checkout's line, so a shallow clone needs the history down to it. The restores master accepted, and those
+the maintenance branches and the previews inherit, are checked too: the commands fail when they can't be verified.
+`xcraft build --ids` drops a restore of the checkout that is no longer valid, with a warning, and `--locked` fails. A
+promotion, and a rewrite of a branch, check them as well. A rewrite never drops the commit a kept build restores, nor
+changes it. A restore stays through merges while the key is the same. A merge conflict on the package in
+`xcraft.builds` drops it: run `xcraft reuse --from` again.
+
+Before merging, CI runs `xcraft reuse --check`. It checks the build IDs as `--locked` does. It also fails when the
+main remote storage lost a restored build, or has it unsigned by a key it trusts. Without a restore, it needs no remote
+storage. As a restored build is never built again, put it back in the storage, or change the package, like its
+release, which gives it a new build. `xcraft reuse --from` fails the same way on a restore that master accepted. On a
+build it would restore, it warns instead, and restores neither it nor the packages built against it.
+
+`xcraft reuse --from` reads only the commit given. Searching the history of master for builds to restore, by
+`xcraft build` itself, isn't implemented yet: see [the design](build-numbering-design.md#restoring-builds-on-master).
+
 ## Reproducible builds
 
 `xcraft reproduce` builds packages again, all by default, and checks that they are the same as their builds, which

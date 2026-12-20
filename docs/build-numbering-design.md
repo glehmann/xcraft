@@ -130,6 +130,9 @@ or commit IDs leaves build keys unchanged. The cache identifies an artifact by i
 
 ### Restoring builds on master
 
+Status: `xcraft reuse --from <rev>`, the explicit restore, is implemented, see
+[Restoring builds](builds.md#restoring-builds). The automatic search of the history by `xcraft build` isn't yet.
+
 After reverting one or more changes on a branch of master, run `xcraft build` as usual. Extend automatic
 reuse to look for earlier builds before compiling. The proposed `xcraft reuse --from <rev>` selects a
 specific revision instead. Both paths use the same checks and record restores in `xcraft.builds`.

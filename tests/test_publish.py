@@ -37,10 +37,12 @@ from tests import (
     edit,
     garage,
     git,
+    locked,
     needs_gpg,
     page,
     pushed_iso,
     unsigned,
+    update,
     xcraft,
 )  # fmt: skip
 from xcraft.buildenv import repodata, upstream_copy
@@ -691,6 +693,180 @@ def should_keep_the_stable_stage_from_downgrades_and_complete_its_interrupted_pu
     code, output = xcraft(*promote)
     assert code == 0, output
     assert released.released_commit(Project.find(), "main", "9.0", stable) == upgrade
+
+
+def should_restore_the_builds_of_a_commit_of_the_main_branch(root: Path) -> None:
+    (root / ".gitignore").write_text(".xcraft/\n")
+    assert xcraft("publish", "repos", "--to", "main")[0] == 0  # the builds of master, as its CI pushes them
+    commit_base(root, fetched=True)
+    good = git(root, "rev-parse", "HEAD")
+    before = buildid.read(Project.find())
+    # a broken update of trivial, and of with-deps, built against it
+    edit(root, "broken")
+    edit(root, "broken", name="with-deps")
+    assert xcraft("build")[0] == 0  # which records what the builds find
+    assert {n: i.build for n, i in buildid.read(Project.find()).items()} == {"trivial": 2, "with-deps": 2}
+    git(root, "commit", "-qam", "broken")
+    assert xcraft("publish", "repos", "--to", "main")[0] == 0
+    git(root, "update-ref", "refs/remotes/origin/master", "master")
+    # reverted: both builds of before restored, dependency first, rather than numbered again
+    git(root, "checkout", "-qb", "revert")
+    git(root, "revert", "--no-edit", "HEAD")
+    code, output = xcraft("reuse", "--from", good)
+    assert code == 0, output
+    text = " ".join(output.split())
+    assert f"trivial: +b1 of 1.0-1 → +b1 of 1.0-1, restored from {good[:12]}" in text, output
+    assert "go back to lower builds than those of master" in text
+    assert "dnf distro-sync" in text
+    ids = buildid.read(Project.find())
+    assert all(ids[n].same(before[n]) and ids[n].restored_from == good for n in ("trivial", "with-deps")), ids
+    builds = (root / "xcraft.builds").read_text()
+    assert f'trivial.restored_from = "{good}"' in builds
+    assert 'trivial.previous."1.0-1" = 2' in builds
+    locked()
+    assert xcraft("reuse", "--check")[0] == 0
+    # never one the main remote storage lost, or has unsigned by a key it trusts: CI refuses it, and none is restored
+    project = Project.find()
+    storage, signer = project.config.remote["main"], release_signer(project)
+    assert signer
+    manifest = f"{build_path(project, 'with-deps', f'{ids["with-deps"].key}+b1', signer.key)}/{trees.MANIFEST}"
+    assert remote.download(storage, manifest, root / ".xcraft/manifest")
+    remote.delete(storage, [manifest])
+    trees.forget()
+    code, output = xcraft("reuse", "--check")
+    assert code == 1
+    assert "the main remote storage has no build signed by a key it trusts of with-deps +b1 for" in " ".join(
+        output.split()
+    )
+    code, output = xcraft("reuse", "--from", good)
+    assert code == 0, output
+    assert f"with-deps: the main remote storage has no build of {good[:12]} signed" in " ".join(output.split())
+    assert buildid.read(Project.find())["with-deps"].build == 3
+    remote.upload(storage, manifest, root / ".xcraft/manifest")
+    trees.forget()
+    assert xcraft("reuse", "--from", good)[0] == 0
+    assert buildid.read(Project.find()) == ids
+    # never of a commit out of the first-parent line of master, nor one not fetched
+    git(root, "checkout", "-q", "-b", "side", good)
+    git(root, "commit", "-q", "--allow-empty", "-m", "side")
+    side = git(root, "rev-parse", "HEAD")
+    git(root, "checkout", "-q", "revert")
+    restoring = (root / "xcraft.builds").read_text()
+    for commit, why in (
+        (side, "isn't a commit of the first-parent line of"),
+        ("1" * 40, "isn't fetched"),
+    ):
+        (root / "xcraft.builds").write_text(
+            restoring.replace(f'trivial.restored_from = "{good}"', f'trivial.restored_from = "{commit}"')
+        )
+        code, output = xcraft("build", "--ids", "--locked")
+        assert code == 1
+        assert f"trivial restores no build: {commit[:12]} {why}" in " ".join(output.split()), output
+    (root / "xcraft.builds").write_text(restoring)
+    # its builds, never made again
+    shutil.rmtree(root / ".xcraft/cache/builds")
+    code, output = xcraft("build", "--fetch=none")
+    assert code == 1
+    assert "It restores a build of master, which is never rebuilt" in " ".join(output.split()), output
+    git(root, "commit", "-qam", "restore")
+    # kept through the merge, then numbered after the highest on the next change
+    git(root, "checkout", "-q", "master")
+    git(root, "merge", "-q", "--no-ff", "revert")
+    locked()
+    merged = git(root, "rev-parse", "HEAD")
+    git(root, "update-ref", "refs/remotes/origin/master", "master")
+    # accepted, and lost by the storage: never restored again, nor numbered again as it is
+    remote.download(storage, manifest, root / ".xcraft/manifest")
+    remote.delete(storage, [manifest])
+    trees.forget()
+    code, output = xcraft("reuse", "--from", good)
+    assert code == 1
+    assert "which the build IDs restore, and a restored build is never rebuilt" in " ".join(output.split())
+    remote.upload(storage, manifest, root / ".xcraft/manifest")
+    trees.forget()
+    # verified with the history down to the commit it restores, which a shallow clone lacks
+    git(root, "checkout", "-q", "-b", "shallow")
+    git(root, "commit", "-q", "--allow-empty", "-m", "shallow")
+    git(root, "update-ref", "refs/remotes/origin/master", "shallow")
+    (root / ".git/shallow").write_text(git(root, "rev-parse", "HEAD") + "\n")
+    code, output = xcraft("build", "--ids", "--locked")
+    (root / ".git/shallow").unlink()
+    git(root, "update-ref", "refs/remotes/origin/master", "master")
+    git(root, "checkout", "-q", "master")
+    assert code == 1
+    assert f"restores a build that can't be verified: {good[:12]} isn't fetched" in " ".join(output.split())
+    # never rewritten without the commit it restores, or with another
+    git(root, "checkout", "-q", "--detach", "HEAD^")
+    git(root, "checkout", merged, "--", ".")
+    unmarked = [line for line in (root / "xcraft.builds").read_text().splitlines() if ".restored_from" not in line]
+    (root / "xcraft.builds").write_text("\n".join(unmarked) + "\n")
+    git(root, "commit", "-qam", "rewritten without the restores")
+    code, output = xcraft("build", "--ids", "--check-against", merged)
+    assert code == 1
+    assert "trivial +b1 changes the commit whose build it restores, or drops it" in " ".join(output.split())
+    # nor promoted with another commit than the one it restores, with the same builds
+    git(root, "checkout", "-q", "--detach", merged)
+    (root / "xcraft.builds").write_text((root / "xcraft.builds").read_text().replace(good, side))
+    git(root, "commit", "-qam", "forged")
+    code, output = xcraft("publish", "repos", "--to", "main", "--locked", "--fetch-only", "--stage", f"{STAGE}-ci")
+    assert code == 1
+    assert f"trivial +b1 restores a build that can't be verified: {side[:12]} isn't" in " ".join(output.split())
+    # reused once accepted, like any build of master, still restoring its build
+    git(root, "checkout", "-q", "-b", "reusing", "master")
+    edit(root, "reusing")
+    assert xcraft("reuse", "with-deps")[0] == 0
+    deps = buildid.read(Project.find())["with-deps"]
+    assert (deps.build, deps.reused, deps.restored_from) == (1, "manual", good)
+    locked()
+    assert xcraft("reuse", "--check")[0] == 0
+    git(root, "checkout", "-q", "-f", "master")
+    edit(root, "next")
+    assert update() == {"trivial": 3, "with-deps": 3}
+    assert not buildid.read(Project.find())["trivial"].restored_from
+
+
+def should_restore_a_build_accepting_a_key_only_when_named(root: Path) -> None:
+    (root / ".gitignore").write_text(".xcraft/\n")
+    assert xcraft("publish", "repos", "--to", "main")[0] == 0
+    commit_base(root, fetched=True)
+    # with-deps reuses its build made again the same against a trivial updated, then changes
+    for name in ("trivial", "with-deps"):
+        edit(root, "changed", name=name)
+        assert xcraft("build")[0] == 0
+        git(root, "commit", "-qam", f"{name} changed")
+        assert xcraft("publish", "repos", "--to", "main")[0] == 0
+    accepting = git(root, "rev-parse", "HEAD^")
+    reused = buildid.read(Project.find())
+    git(root, "update-ref", "refs/remotes/origin/master", "master")
+    assert buildid.parse_builds(git(root, "show", f"{accepting}:xcraft.builds")).ids["with-deps"].reused == "identical"
+    # reverted: its build accepting the key is only listed, then restored when named, whose sources are those it had
+    git(root, "checkout", "-qb", "revert")
+    git(root, "revert", "--no-edit", "HEAD")
+    code, output = xcraft("reuse", "--from", accepting)
+    assert code == 0, output
+    assert f"xcraft reuse --from {accepting[:12]} with-deps" in " ".join(output.split()), output
+    assert not buildid.read(Project.find())["with-deps"].restored_from
+    code, output = xcraft("reuse", "--from", accepting, "with-deps")
+    assert code == 0, output
+    restored = buildid.read(Project.find())["with-deps"]
+    old = buildid.parse_builds(git(root, "show", f"{accepting}:xcraft.builds")).ids["with-deps"]
+    assert (restored.build, restored.key, restored.accepts) == (old.build, old.key, old.accepts)
+    assert (restored.reused, restored.restored_from) == ("manual", accepting)
+    assert reused["with-deps"].build == 2
+    locked()
+    # not once changed since
+    edit(root, "other", name="with-deps", top=False)
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
+    assert "with-deps restores no build" in " ".join(output.split()), output
+    assert buildid.read(Project.find())["with-deps"].build == 3
+    # never on a maintenance branch
+    git(root, "checkout", "-q", "-f", "master")
+    assert xcraft("branch", "maint", "9.0", "--at", accepting)[0] == 0
+    git(root, "checkout", "-q", "maint/9.0")
+    code, output = xcraft("reuse", "--from", accepting)
+    assert code == 2
+    assert "restoring builds is for the branches of master" in " ".join(output.replace("│", "").split())
 
 
 def should_start_maintenance_and_embargo_branches_at_the_latest_published_commit(root: Path) -> None:

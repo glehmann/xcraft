@@ -61,6 +61,9 @@ class BuildId(BaseModel):
     docs/preview-design.md."""
     counter: int = Field(default=0, ge=0)
     """The counter of the build of a preview, from 1 on each build of the main branch."""
+    restored_from: str | None = Field(default=None, pattern=r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+    """The commit of the main branch whose build ID this is, restored with xcraft reuse --from: an older build, below
+    the highest number of its epoch-version-release, see docs/build-numbering-design.md."""
 
     @model_validator(mode="after")
     def _numbered(self) -> BuildId:
@@ -75,6 +78,9 @@ class BuildId(BaseModel):
             raise ValueError(msg)
         if self.accepts and not self.reused:
             self.reused = "manual"  # the safe side, for those of before it was recorded
+        if self.restored_from and (self.sub or self.preview):
+            msg = "a restored build is one of the main branch, numbered +b<n>"
+            raise ValueError(msg)
         return self
 
     @property
@@ -90,12 +96,16 @@ class BuildId(BaseModel):
 
     def text(self) -> str:
         """Return it on one line: <number> <key>, and accepts <key> (<reused>) for a reused build."""
-        return f"{self.build} {self.key}" + (f" accepts {self.accepts} ({self.reused})" if self.accepts else "")
+        restored = f" restored from {self.restored_from}" if self.restored_from else ""
+        return (
+            f"{self.build} {self.key}" + (f" accepts {self.accepts} ({self.reused})" if self.accepts else "") + restored
+        )
 
     def entries(self) -> dict[str, object]:
         """Return its settings in xcraft.builds, by name."""
         reused = {"accepts": self.accepts, "reused": self.reused} if self.accepts else {}
-        return {"build": self.build, "key": self.key, **reused, **({"evr": self.evr} if self.evr else {})}
+        restored = {"restored_from": self.restored_from} if self.restored_from else {}
+        return {"build": self.build, "key": self.key, **reused, **({"evr": self.evr} if self.evr else {}), **restored}
 
     def matches(self, key: str) -> bool:
         """Return whether a package of build `key` has this build ID: built from it, or reusing it for it."""
@@ -187,6 +197,7 @@ def parse_builds(text: str) -> Builds:
                 accepts=entries.get("accepts"),
                 reused=entries.get("reused"),
                 evr=entries.get("evr"),
+                restored_from=entries.get("restored_from"),
             )
         for arch, found in [
             ("", entries),

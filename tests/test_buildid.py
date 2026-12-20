@@ -119,6 +119,13 @@ def should_keep_the_build_numbers_published_on_the_stable_stage(root: Path) -> N
         )
 
 
+def should_check_no_restored_build_without_the_remote_storage(root: Path) -> None:
+    commit_base(root, fetched=True)
+    code, output = xcraft("reuse", "--check")
+    assert code == 0, output
+    assert "the main remote storage has the restored builds: none" in output
+
+
 def should_reject_malformed_build_ids() -> None:
     key = "ab" * 32
     # keys of 64 hexadecimal digits only, which the release suffixes follow in the caches

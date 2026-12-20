@@ -232,6 +232,11 @@ def _chain(project: Project, commit: str) -> frozenset[str]:
     return _chains[str(project.root), commit]
 
 
+def on_first_parent(project: Project, commit: str, tip: str) -> bool:
+    """Return whether `commit` is on the first-parent chain of `tip`, as the history fetched has it."""
+    return commit in _chain(project, tip)
+
+
 def owner(project: Project, commit: str) -> str | None:
     """Return the official branch whose first-parent chain brought `commit`: the main branch, else a maintenance or
     embargo branch, else a preview; None for no official branch.

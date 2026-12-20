@@ -68,8 +68,8 @@ def cache_keys(
         builds = {name: [ids[name].key, autorev.get(name, "")] for name in component}
         for name in component:
             keys[name] = f"{buildkey.development_key(builds, outside, name)}+b{ids[name].build}{builds[name][1]}"
-        # but a reused build, the main branch's, built against its builds
-        keys |= {name: final(name) for name in component if ids[name].accepts}
+        # but a reused or restored build, the main branch's, built against its builds
+        keys |= {name: final(name) for name in component if ids[name].accepts or ids[name].restored_from}
     return keys
 
 

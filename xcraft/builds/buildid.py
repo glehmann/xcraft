@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import tomllib
+from dataclasses import dataclass, field
 from functools import cmp_to_key
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -26,6 +27,7 @@ from xcraft.buildenv.buildlock import (
 from xcraft.buildenv.graph import components
 from xcraft.buildenv.lock import LockedError, load_lock, lock_path, parse_lock
 from xcraft.builds import buildkey
+from xcraft.display import warn
 from xcraft.distribution.released import ReleaseError, released_commit
 
 if TYPE_CHECKING:
@@ -56,6 +58,8 @@ class Base(NamedTuple):
     """The preview line of the fork point, whose builds are numbered after the main branch's, if any."""
     numbered: str | None = None
     """The commit of the first snapshot, since which a package whose directory changed reuses no build."""
+    point: str | None = None
+    """The commit of the fork point, on the first-parent line of the official branch."""
 
 
 def read(project: Project) -> dict[str, BuildId]:
@@ -169,6 +173,7 @@ def base(project: Project, previous: str | None = None) -> Base | None:
         tuple(_snapshot(project, c) for c in commits),
         fork.preview,
         numbered,
+        fork.commit,
     )
 
 
@@ -429,6 +434,29 @@ def _rewritten(name: str, i: BuildId, key: str, old: tuple[Builds, ...], fork: b
     return None
 
 
+def _kept_restore(project: Project, name: str, i: BuildId, was: BuildId, old: str) -> str | None:
+    """Return what is wrong with the build ID `i` of `name`, keeping the build `was` of `old` in a rewrite, about the
+    build it restores, see check_rewrite(), or None: the same, still verified.
+    """
+    if was.restored_from != i.restored_from:
+        return f"{name} +b{i.build} changes the commit whose build it restores, or drops it"
+    why = restore_problem(project, name, i, old)
+    return why and f"{name} +b{i.build} restores a build that can't be verified: {why}"
+
+
+def _new_restore(
+    project: Project, name: str, i: BuildId, key: str, snapshots: tuple[Builds, ...], fork: branches.Fork, old: str
+) -> str | None:
+    """Return what is wrong with the build ID `i` of `name`, of build `key`, restoring a build the branch rewritten at
+    `old` doesn't have, see check_rewrite(), or None.
+    """
+    restores, line = Restores(project), Base({}, fork.maintenance, snapshots, fork.preview, point=old)
+    if restores(line, name, i, key, i.evr or "", _top(_numbers(snapshots, name, i.evr), i.evr or "")) == i:
+        return None
+    why = restores.refused.get(name, "a new restore is of the main branch only")
+    return f"{name} +b{i.build} restores no build of {(i.restored_from or '')[:12]}: {why}"
+
+
 def _check_same_line(project: Project, old: str) -> None:
     """Check that the commit `old`, of the official branch the checkout goes to, declares the same line."""
     before, main = branches.config_at(project, old), project.config.main_branch
@@ -493,7 +521,11 @@ def check_rewrite(project: Project, fork: branches.Fork, old: str, release: str 
             ):
                 # of the tip replaced, or else of the release
                 commit = next(c for c, s in zip(commits, snapshots, strict=True) if was.same(s.ids.get(name)))
-                problems += filter(None, [_kept(project, name, i, key, was, commit)])
+                problems += filter(
+                    None, [_kept(project, name, i, key, was, commit), _kept_restore(project, name, i, was, old)]
+                )
+            elif i.restored_from:  # an older build of the main branch, see Restores
+                problems += filter(None, [_new_restore(project, name, i, key, snapshots, fork, old)])
             else:
                 problems += filter(None, [_rewritten(name, i, key, snapshots, fork)])
     numbered = history(snapshots, builds.ids)
@@ -547,9 +579,12 @@ def update(
     if not previous and (point := branches.fork_point(project)) and (old := branches.displaced(project, point)):
         check_rewrite(project, point, old, _check_released(project, point, old))
         return []
-    fork, builds = base(project, previous), load_builds(project)
+    fork, builds, restores = base(project, previous), load_builds(project), Restores(project)
     if ids is None:
-        ids = compute(project, fork, hashes or buildkey.directories(project, source_trees=False), reuse=reuse)
+        hashes = hashes or buildkey.directories(project, source_trees=False)
+        ids = compute(project, fork, hashes, reuse=reuse, restores=restores)
+    for name, why in sorted(restores.refused.items()):
+        warn(f"{name} restores no build: {why}")
     numbered = history(fork.snapshots if fork else (builds,), ids)
     changed = sorted(name for name in ids.keys() | builds.ids.keys() if ids.get(name) != builds.ids.get(name))
     moved = sorted(n for n in numbered.keys() | builds.history.keys() if numbered.get(n) != builds.history.get(n))
@@ -603,7 +638,7 @@ def check_recorded(project: Project) -> None:
     one for each package, of the key of its sources and of the build IDs it depends on, or reusing a build for it, of
     the epoch-version-release of its spec, and of the preview xcraft.toml declares, if any.
     """
-    builds = load_builds(project)
+    builds, head = load_builds(project), branches.git(project, "rev-parse", "HEAD") or ""
     inputs = buildkey.Inputs(project, buildkey.directories(project, source_trees=False))
     if missing := sorted(inputs.deps.keys() ^ builds.ids.keys()):
         msg = f"the build IDs don't match the packages: {', '.join(missing)}. Run xcraft build --ids on their line"
@@ -619,6 +654,8 @@ def check_recorded(project: Project) -> None:
                 problems.append(
                     f"{name} has the epoch-version-release {i.evr or 'none'} rather than {evr}, of its spec"
                 )
+            if i.restored_from and (why := restore_problem(project, name, i, head)):
+                problems.append(f"{name} +b{i.build} restores a build that can't be verified: {why}")
             if i.preview and i.preview != project.config.preview:
                 problems.append(f"{name} +b{i.build} is of the preview {i.preview}, which xcraft.toml doesn't declare")
     if problems:
@@ -757,6 +794,100 @@ def reproduced(project: Project, name: str, hashes: dict[str, str]) -> dict[str,
     return compute(project, base(project), hashes, reuse=_Reuses(project, [name], [], None, identical=True))
 
 
+def restore_problem(project: Project, name: str, i: BuildId, point: str) -> str | None:
+    """Return why the build ID `i` of `name` isn't the build it restores, see BuildId.restored_from, or None: that of
+    its commit, on the first-parent line of `point`, of the same number, key and epoch-version-release. The key it
+    accepts is checked as a reuse once it is accepted, see Restores for a new restore.
+    """
+    if not (commit := i.restored_from):
+        return None
+    if not branches.on_first_parent(project, commit, point):
+        if branches.git(project, "rev-parse", "--is-shallow-repository") == "true" or not branches.git(
+            project, "rev-parse", "-q", "--verify", f"{commit}^{{commit}}"
+        ):
+            return f"{commit[:12]} isn't fetched, with the history down to it: fetch it, with git fetch --unshallow"
+        return f"{commit[:12]} isn't a commit of the first-parent line of {point[:12]}"
+    old = _at(project, commit).get(name)
+    if not old or old.sub or old.preview or (old.order, old.key, old.evr) != (i.order, i.key, i.evr):
+        return f"{commit[:12]} has no build +b{i.build} of {name} of its key"
+    return None
+
+
+@dataclass
+class Restores:
+    """The restores of the builds of the main branch's history, see docs/build-numbering-design.md, for compute():
+    those the build IDs record, see BuildId.restored_from, and, with a `commit`, its builds of `names`, or of all the
+    packages, those of their keys, which `available` tells the storage has. Its builds accepting the keys are only
+    restored for `names`. Why the build IDs recorded, or `names`, restore no build goes in `refused`, the packages
+    whose builds of `commit` accept their keys in `accepting`, and those it lacks in `unavailable`.
+    """
+
+    project: Project
+    commit: str | None = None
+    names: list[str] | None = None
+    available: Callable[[str, BuildId], bool] | None = None
+    refused: dict[str, str] = field(default_factory=dict)
+    accepting: set[str] = field(default_factory=set)
+    unavailable: set[str] = field(default_factory=set)
+
+    def __call__(
+        self, fork: Base, name: str, recorded: BuildId | None, key: str, evr: str, top: str | None
+    ) -> BuildId | None:
+        """Return the build `name` restores, of build `key` and epoch-version-release `evr`, below its `top` number,
+        whose build ID is `recorded`.
+        """
+        if fork.maintenance or fork.preview or not fork.point:
+            return None
+        if found := self._chosen(fork.point, name, key, evr, top):
+            return found
+        if not recorded or not recorded.restored_from:
+            return None
+        if recorded.restored_from == self.commit and name in self.unavailable:  # chosen again, lacking
+            return None
+        found = self._restored(fork.point, name, recorded, key, evr, top, approved=recorded.reused == "manual")
+        if isinstance(found, str):
+            self.refused[name] = found
+        return found if isinstance(found, BuildId) else None
+
+    def _chosen(self, point: str, name: str, key: str, evr: str, top: str | None) -> BuildId | None:
+        """Return the build of `commit` that `name` restores, when chosen, and the storage has it."""
+        if not self.commit or (self.names is not None and name not in self.names):
+            return None
+        if not (old := _at(self.project, self.commit).get(name)):
+            return None
+        reuse = {"accepts": None, "reused": None} if old.key == key or not old.accepts else {"reused": "manual"}
+        candidate = old.model_copy(update={"restored_from": self.commit, **reuse})
+        found = self._restored(point, name, candidate, key, evr, top, approved=bool(self.names))
+        if isinstance(found, str):
+            if self.names:
+                self.refused[name] = found
+            return None
+        if self.available and not self.available(name, found):
+            self.unavailable.add(name)
+            return None
+        return found
+
+    def _restored(
+        self, point: str, name: str, i: BuildId, key: str, evr: str, top: str | None, *, approved: bool
+    ) -> BuildId | str:
+        """Return the build ID `i` restoring a build of `name`, or why it doesn't: `approved` by a maintainer for a
+        build accepting the key, while the package is the same.
+        """
+        if why := restore_problem(self.project, name, i, point):
+            return why
+        if not i.evr or not _alike(i.evr, evr) or not top or _ORDER(str(i.build)) > _ORDER(top):
+            return f"+b{i.build} isn't a build of {evr} below the highest one, +b{top}"
+        # a build accepting the key accepted it already, at the commit
+        if not i.matches(key) or (i.accepts and i.accepts != _at(self.project, i.restored_from or "")[name].accepts):
+            return f"+b{i.build} is the build of other sources, or other dependencies"
+        if i.accepts and not approved:
+            self.accepting.add(name)
+            return f"+b{i.build} only accepts its key, which a maintainer approves by name"
+        if i.accepts and directory_changed(self.project, name, i.restored_from or ""):
+            return f"it changed since {(i.restored_from or '')[:12]}, so a build accepting its key can't be restored"
+        return i
+
+
 def _keepable(
     snapshots: tuple[Builds, ...], name: str, evr: str, known: BuildId | None
 ) -> tuple[str | None, bool, list[BuildId]]:
@@ -787,20 +918,22 @@ def compute(
     reuse: Callable[[str, dict[str, BuildId]], Reused | None] | None = None,
     shown: dict[str, dict[str, list[object]]] | None = None,
     inputs: buildkey.Inputs | None = None,
+    restores: Restores | None = None,
 ) -> dict[str, BuildId]:
     """Return the build ID of each package, numbered against `fork`, see base(), with the `hashes` of the package
     directories, by default those of now. The inputs of the keys go in `shown`, if given.
 
     For the epoch-version-release of its spec, a package keeps or takes a build ID of the snapshots of `fork` at the
     highest number they have, see _numbers(), while it has its key, or reuses its build; or the build ID of the first
-    snapshot, below, while no other snapshot raised that number, like one restored. Otherwise, a package `reuse` takes
-    reuses that build, and the others get the next number, see _next(). So the numbers never depend on the commits
-    between the snapshots, nor on how often they are computed.
+    snapshot, below, while no other snapshot raised that number, like one restored. Otherwise, on the main branch, it
+    restores an older build of its history, of its key, see Restores, by default those the build IDs record; a package
+    `reuse` takes reuses that build, and the others get the next number, see _next(). So the numbers never depend on
+    the commits between the snapshots, nor on how often they are computed.
 
     Without the main branch, the numbers are those of the working tree, 1 for new packages.
     """
     inputs, current = inputs or buildkey.Inputs(project, hashes), read(project)
-    snapshots = fork.snapshots if fork else ()
+    snapshots, restores = fork.snapshots if fork else (), restores or Restores(project)
     ids: dict[str, BuildId] = {}
     for component in components(inputs.deps):  # the dependencies first
         of = inputs.of(component, ids)
@@ -825,7 +958,11 @@ def compute(
                     and not (fork.numbered and directory_changed(project, name, fork.numbered))
                 ):
                     kept.append(k.model_copy(update={"accepts": i.accepts, "reused": i.reused}))
-                if found := next((i for i in kept if i.matches(key)), None):
+                found = next((i for i in kept if i.matches(key)), None)
+                if found and fork.point and (why := restore_problem(project, name, found, fork.point)):
+                    msg = f"{name} +b{found.build}, accepted, restores a build that can't be verified: {why}"
+                    raise BuildIdError(msg)
+                if found := found or restores(fork, name, current.get(name), key, evr, top):
                     ids[name] = found
                 elif known and own and reuse and (reused := reuse(name, ids)):
                     ids[name] = known.model_copy(update={"accepts": key, "reused": reused})
@@ -839,9 +976,11 @@ def compute(
 
 def proposed(fork: Base | None, ids: dict[str, BuildId]) -> set[str]:
     """Return the packages whose build ID isn't the fork's: those of development builds, none without the main branch.
-    A reused build is the main branch's.
+    A reused build is the main branch's, and so is a restored one, of its history.
     """
-    return {name for name, i in ids.items() if not i.same(fork.ids.get(name))} if fork else set()
+    return (
+        {name for name, i in ids.items() if not i.same(fork.ids.get(name)) and not i.restored_from} if fork else set()
+    )
 
 
 def final_only(project: Project) -> bool:

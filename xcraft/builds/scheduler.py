@@ -984,14 +984,17 @@ class _Run:
             self.use_remote = False
             return None
 
-    def _reused(self, name: str) -> bool:
-        """Return whether `name` reuses the build of the main branch with its current key."""
+    def _reused(self, name: str) -> str | None:
+        """Return how `name` takes a build of the main branch with its current key, reused or restored, or None."""
         i = buildid.read(self.project).get(name)
-        return bool(i and i.accepts and self.keys[name] == f"{i.key}+b{i.build}")
+        if not i or self.keys[name] != f"{i.key}+b{i.build}":
+            return None
+        return "restores" if i.restored_from else "reuses" if i.accepts else None
 
     def _not_built(self, name: str) -> Result | None:
         """Return the failure of `name` when it is not to build: skipped after failed dependencies, failed without
-        `build_missing`, or when it reuses the build of the main branch, unless `again`.
+        `build_missing`, or when it reuses the build of the main branch, unless `again`, or restores one, never rebuilt
+        under its number.
         """
         deps = self.project.planned_deps[name]
         if failed := sorted(dep for dep in deps if dep in self.results and self.results[dep].failed):
@@ -999,12 +1002,14 @@ class _Run:
                 f"[yellow]-[/] {name} [yellow]skipped[/]: required builds did not complete: {', '.join(failed)}"
             )
             return Result(name, "skipped")
-        if self.build_missing and (self.again or not self._reused(name)):
+        taken = self._reused(name)
+        if self.build_missing and (not taken or (self.again and taken == "reuses")):
             return None
         arch, main = self.project.arch, self.project.config.main_branch
         found = f"no build for {arch} in the remote storage" if self.use_remote else f"not built for {arch}"
         why = (
-            f"It reuses a build of {main}, and a reused build is never rebuilt."
+            f"It {taken} a build of {main}, which is never rebuilt."
+            + (" Restore another build, or none, see xcraft reuse --check." if taken == "restores" else "")
             if self.build_missing
             else "This command does not build."
         )
