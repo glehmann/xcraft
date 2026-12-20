@@ -642,7 +642,12 @@ stdin and stdout, for the editors speaking LSP, from the directory of the projec
 - the definitions of the macros, those of the spec, and those of the image, copied to `.xcraft/lsp/macros/` for the
   editor to open them, like the project's, in `/etc/rpm/macros.xcraft`;
 - the outline, folding, completion, links to the sources and patches, rpm's manual on hover, from the host's
-  `/usr/share/doc/rpm/spec.md`, if any, and a new changelog entry of git's `user.name` and `user.email`.
+  `/usr/share/doc/rpm/spec.md`, if any, and a new changelog entry of git's `user.name` and `user.email`;
+- the completion of the dependencies with the names of the packages of the project first, then with those of the
+  upstream packages and the capabilities specs require, like `pkgconfig(glib-2.0)`, and their version and summary on
+  hover: those of the locked versions, and the latest of the others, which the lock gets once a spec requires them.
+  xcraft lists them in `.xcraft/lsp/packages/` when the language server starts, again only when the lock changed;
+  rpmls offers them once listed.
 - the code actions of xcraft's commands on the specs, as they are in the editor:
   - "Bump the release of <package>", see `xcraft bump`, for you to fill in its changelog entry, with its warning when
     the branch bumped it already;

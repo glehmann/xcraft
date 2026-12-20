@@ -19,7 +19,8 @@ from pydantic import BaseModel, JsonValue, TypeAdapter
 from rpm_version import evr_compare
 
 from xcraft import process
-from xcraft.builds.lint import rpmls_command
+from xcraft.buildenv import resolution
+from xcraft.builds.lint import packages_file, rpmls_command
 from xcraft.packaging import release
 from xcraft.packaging.specs import main_spec
 
@@ -335,6 +336,14 @@ def _unavailable(error: str, requests: IO[bytes], answers: IO[bytes]) -> None:
     answers.close()
 
 
+def _write_packages(project: Project) -> None:
+    """Write the upstream packages rpmls completes the dependencies with, or show why not in the log of the editor."""
+    try:
+        resolution.write_packages(project.on_host(), packages_file(project))
+    except (RuntimeError, ValueError, OSError) as e:
+        print(f"error: listing the upstream packages: {e}", file=sys.stderr)  # noqa: T201, for the log of the editor
+
+
 def serve(project: Project) -> int:
     """Run the language server of the specs on stdin and stdout, and return its exit status.
 
@@ -347,6 +356,9 @@ def serve(project: Project) -> int:
 
     When rpmls can't start, like when the lint image can't be made, the error is shown, and is the diagnostic of the
     specs, but the code actions are still offered.
+
+    The upstream packages, which rpmls completes the dependencies with, are listed meanwhile, when the lock changed, for
+    rpmls to read them once listed.
     """
     # the protocol's, while what xcraft and the commands it runs print goes to stderr
     editor = os.fdopen(os.dup(sys.stdout.fileno()), "wb")
@@ -365,6 +377,7 @@ def serve(project: Project) -> int:
         assert server.stdin  # noqa: S101, piped
         assert server.stdout  # noqa: S101
         stdin, stdout = server.stdin, server.stdout
+        threading.Thread(target=_write_packages, args=(project,), daemon=True).start()
     proxy = _Proxy(project, editor, stdin)
     relay = threading.Thread(target=proxy.relay, args=(stdout,))
     relay.start()

@@ -6,6 +6,7 @@ import itertools
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,8 @@ from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter
 
 from tests import commit_base, git, xcraft
 from xcraft.builds.editors import _edits
-from xcraft.builds.lint import _RUN
+from xcraft.builds.lint import _RUN, packages_file
+from xcraft.project import Project
 
 
 @pytest.fixture
@@ -245,6 +247,18 @@ class _Message(BaseModel):
     error: dict[str, JsonValue] | None = None
 
 
+class _Completion(BaseModel):
+    """What a completion inserts, as the editors show it."""
+
+    label: str
+
+
+class _Completions(BaseModel):
+    """The completions of a language server."""
+
+    items: list[_Completion] = []
+
+
 class _Edit(BaseModel):
     range: dict[str, dict[str, int]] | None = None
     newText: str = ""  # noqa: N815, LSP's
@@ -343,6 +357,12 @@ class _Editor:
             self.send("textDocument/codeAction", params, request=True).result
         )
 
+    def completion(self, line: int, character: int) -> list[str]:
+        """Return the labels of the completion of the spec at `line` and `character`."""
+        params = {"textDocument": {"uri": self.uri}, "position": {"line": line, "character": character}}
+        result = self.send("textDocument/completion", params, request=True).result
+        return [item.label for item in _Completions.model_validate(result or {}).items]
+
     def xcraft_actions(self) -> list[_Action]:
         return [a for a in self.code_actions() if str(a.command.get("command")).startswith("xcraft.")]
 
@@ -399,6 +419,19 @@ def should_serve_the_findings_and_the_changes_of_the_specs_to_the_editors(root: 
     assert editor.execute(resolve).error is None
     assert "<<<<<<<" not in editor.texts[editor.uri]
     assert "Release: 3%{?dist}" in editor.texts[editor.uri]
+    # the dependencies completed with the upstream packages, once xcraft listed them
+    editor.change(
+        {
+            "range": {"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 0}},
+            "text": "Requires: toyru\n",
+        }
+    )
+    listed = packages_file(Project.find()).with_suffix(".key")
+    deadline = time.monotonic() + 300
+    while not listed.exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    # toyrun, not locked yet, in its latest version, which has toyrun-bin
+    assert editor.completion(1, 15) == ["toyrun", "toyrun-bin"]
     # all in the editor, for it to save them
     assert (spec.read_text(), manifest.read_text()) == on_disk
     editor.send("shutdown", None, request=True)

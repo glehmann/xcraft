@@ -168,22 +168,32 @@ SPEC_DOC = Path("/usr/share/doc/rpm/spec.md")
 """rpm's manual of the specs, for rpmls's hovers: on the host, as the images are installed without documentation."""
 
 
+def packages_file(project: Project) -> Path:
+    """Return the file of the upstream packages of the architecture of the host, with which rpmls completes the
+    dependencies, see resolution.write_packages().
+    """
+    return project.state / "lsp/packages" / project.on_host().arch
+
+
 def rpmls_command(project: Project) -> list[str]:
     """Return the command running rpmls, the language server of the specs, on stdin and stdout, in the lint image.
 
     The project is mounted read-only at its path, for the paths of the editor to be those of the container, but lint/,
     where rpmls adds the filters of suppressed findings, and the copies of the macro files of the image, in
-    .xcraft/lsp/macros/, for the editor to open their definitions. The changelog entries are those of git's user.
+    .xcraft/lsp/macros/, for the editor to open their definitions. rpmls reads the upstream packages in
+    .xcraft/lsp/packages/, see packages_file(), again when they change. The changelog entries are those of git's user.
     """
     native = project.on_host()
     image = side_image(native, "lint")
     _config_dir(project, (lsp := project.state / "lsp") / "config", linked=True)
     (macros := lsp / "macros").mkdir(parents=True, exist_ok=True)
+    (packages := packages_file(project)).parent.mkdir(exist_ok=True)
     (lint := project.root / LINT_DIR).mkdir(exist_ok=True)
     args = ["--linter", "rpmlint", "--rpmlint-config", str(lsp / "config")]
-    args += ["--rpmlintrc-dir", str(lint), "--macro-cache", str(macros)]
+    args += ["--rpmlintrc-dir", str(lint), "--macro-cache", str(macros), "--packages", str(packages)]
     args += ["--spec-doc", str(SPEC_DOC)] if SPEC_DOC.exists() else []
     volumes = [f"{project.root}:{project.root}:ro", f"{lint}:{lint}", f"{macros}:{macros}"]
+    volumes += [f"{packages.parent}:{packages.parent}:ro"]
     volumes += [f"{SPEC_DOC}:{SPEC_DOC}:ro"] if SPEC_DOC.exists() else []
     name, email = (
         process.run(["git", "config", k], check=False, capture=True).stdout.strip() for k in ("user.name", "user.email")
