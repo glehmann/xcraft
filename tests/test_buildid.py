@@ -86,6 +86,39 @@ def built(*args: str) -> list[str]:
     return sorted(p.name for p in _development_rpms() - before)
 
 
+def should_keep_the_build_numbers_published_on_the_stable_stage(root: Path) -> None:
+    commit_base(root)
+    project = Project.find()
+    builds = load_builds(project)
+    trivial = builds.ids["trivial"]
+    # published: a later build of trivial, of the same and another version, and a package removed since
+    published = parse_builds(builds_path(project).read_text())
+    published.ids["trivial"] = trivial.model_copy(update={"number": 3})
+    published.history = {"trivial": {"0.9-1": "5"}, "gone": {"1:1.0-1": "2.1"}}
+    save_builds(project, published)
+    git(root, "commit", "-qam", "published")
+    commit = git(root, "rev-parse", "HEAD")
+    # kept: as they are, or higher, as rpm orders them, of an equal version
+    git(root, "checkout", "-q", "-b", "kept")
+    kept = parse_builds(builds_path(project).read_text())
+    kept.ids["trivial"] = trivial.model_copy(update={"number": 4})
+    kept.history = {"trivial": {"0.9-01": "5", trivial.evr or "": "3"}, "gone": {"1:1.0-1": "2.2"}}
+    save_builds(project, kept)
+    buildid.check_published_numbers(project, commit)
+    # lost or lowered, of a package removed too
+    git(root, "checkout", "-q", "-f", "master~1")
+    with pytest.raises(
+        buildid.BuildIdError,
+        match=r"lose or lower numbers .*: gone 1:1\.0-1 \+b2\.1, trivial 0\.9-1 \+b5, trivial 1\.0-1 \+b3 \(\+b1\)\. ",
+    ):
+        buildid.check_published_numbers(project, commit)
+    # unverifiable without the numbers it published
+    with pytest.raises(buildid.BuildIdError, match=r"has no xcraft\.builds"):
+        buildid.check_published_numbers(
+            project, git(root, "commit-tree", "-m", "empty", "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
+        )
+
+
 def should_reject_malformed_build_ids() -> None:
     key = "ab" * 32
     # keys of 64 hexadecimal digits only, which the release suffixes follow in the caches

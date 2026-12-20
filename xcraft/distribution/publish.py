@@ -788,10 +788,11 @@ def _fetch_metadata(work: Path, repo: str, fetch: Callable[[str], bool]) -> bool
 
 
 def _published_repos(
-    project: Project, storage: Remote, latest: str, manifest: dict[str, str], stored: set[str]
+    project: Project, storage: Remote, latest: str, manifest: dict[str, str], stored: set[str] | None
 ) -> dict[str, dict[str, Entry] | None]:
     """Return the metadata of the packages of each repository of the snapshot `latest`, by SHA-256, for those of its
-    `manifest` that the storage has: None for a repository whose metadata cannot be read.
+    `manifest` that the storage has, `stored`, or all of them without it: None for a repository whose metadata cannot be
+    read.
     """
     repos: dict[str, dict[str, Entry] | None] = {}
     with project.tmp_dir("previous") as work, activity(f"reading the metadata of {latest}", log=True):
@@ -819,7 +820,8 @@ def _published_repos(
             repos[repo] = read and {
                 digest: entry
                 for digest, entry in read.items()
-                if manifest.get(path := f"{repo}/{repodata.location(entry)}") == digest and path in stored
+                if manifest.get(path := f"{repo}/{repodata.location(entry)}") == digest
+                and (stored is None or path in stored)
             }
     return repos
 
@@ -830,14 +832,17 @@ def published_repos(
     signer: Signer | None,
     tree: str | None = None,
     manifest: dict[str, str] | None = None,
+    *,
+    lost: bool = False,
 ) -> dict[str, dict[str, Entry] | None]:
     """Return the metadata of the packages of each repository of the latest snapshot, or of `tree`, by SHA-256, read
-    like published_packages(): None for a repository whose metadata cannot be read.
+    like published_packages(): None for a repository whose metadata cannot be read. With `lost`, those the storage
+    lost too, which the hosts may have.
     """
     latest = tree or snapshot_tree(project, "repos", "latest")
     if manifest is None:
         manifest = trees.read_manifest(storage, latest, trusted=trusted_key(project, signer))
-    stored = set(remote.listing(storage, f"{latest}/")) if manifest else set()
+    stored = None if lost else set(remote.listing(storage, f"{latest}/")) if manifest else set()
     return _published_repos(project, storage, latest, manifest, stored)
 
 

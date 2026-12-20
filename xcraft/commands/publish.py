@@ -105,7 +105,8 @@ Withdraw = Annotated[
     typer.Option(
         "--withdraw",
         help="Publish even when the snapshot withdraws packages of the latest one, on a stage without withdrawals, see "
-        "\\[publish.stages] of xcraft.toml: by lower versions, or by other builds of theirs.",
+        "\\[publish.stages] of xcraft.toml: by lower versions, or by other builds of theirs. Never on "
+        "the stable stage, \\[publish.stable].",
     ),
 ]
 Arch = Annotated[
@@ -291,6 +292,22 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
         msg = "no release to publish: see [publish] in xcraft.toml"
         raise typer.BadParameter(msg)
     with_isos = _iso_platforms(project, platforms, only)
+    # the release users have: only a promotion of a commit, see _check_promotion(), never withdrawing packages
+    stable = bool(
+        (protected := project.config.publish.stable)
+        and protected.stage == project.config.publish.stage
+        and protected.storage == to
+        and storage
+    )
+    if stable and not (project.promoted and branches.git(project, "rev-parse", "-q", "--verify", "HEAD")):
+        msg = (
+            f"{project.config.publish.stage} is the stable stage, which only the promotion of a commit publishes: "
+            "xcraft publish --locked --fetch-only, without --dev, from a git checkout without changes"
+        )
+        raise typer.BadParameter(msg)
+    if stable and withdraw:
+        msg = f"--withdraw can't publish to {project.config.publish.stage}, the stable stage, which withdraws nothing"
+        raise typer.BadParameter(msg)
     with project.exclusive():
         update_build_ids(project)  # the final builds are numbered by them, or checked as recorded for a promotion
         if project.promoted and storage:  # before anything is written, the latest snapshot republished too
@@ -303,6 +320,8 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
         if uploader and dev is None and to != "dev":  # but in the storage of the developers
             kinds = [*(["repos"] if only != "isos" else []), *(["isos"] if with_isos else [])]
             uploader.check_history(kinds, diverge_from or [])
+        if uploader and stable:  # even a divergent promotion, or the latest snapshot republished
+            uploader.check_stable()
         # the latest snapshot republished, but in dev mode: each run makes its development builds
         if uploader and output is None and dev is None and _republished(uploader, platforms, only, with_isos, summary):
             uploader.expire()
@@ -329,7 +348,7 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
                 publisher.materialize(storage, dest, files, repo)
         if uploader:
             if only != "isos" and not withdraw:
-                uploader.check_withdrawals(dest)
+                uploader.check_withdrawals(dest, stored | repository, stable=stable)
             publisher.check_checkout(project, checkout)  # which the keys of what is uploaded are computed from
             name, latest = uploader.snapshot_name(), []
             if only != "isos":

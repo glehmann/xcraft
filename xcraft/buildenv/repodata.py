@@ -34,7 +34,7 @@ _HREF = re.compile(r'<location\b[^>]*\bhref="([^"]*)"')
 _SOURCE = re.compile(r"<rpm:sourcerpm>([^<]*)</rpm:sourcerpm>")
 _NAME = re.compile(r"<name>([^<]*)</name>")
 _ARCH = re.compile(r"<arch>([^<]*)</arch>")
-_BUILD_TIME = re.compile(r'<time\b[^>]*\bbuild="(\d+)"')
+_HEADER_RANGE = re.compile(r'<rpm:header-range start="(\d+)" end="(\d+)"/>')
 _VERSION = re.compile(r'<version epoch="([^"]*)" ver="([^"]*)" rel="([^"]*)"/>')
 _METADATA = re.compile(r"repodata/(?!\.)[\w.+-]+")
 _NAMED = re.compile(r"repodata/[0-9a-f]{64}-(\w+)\.xml\.\w+")
@@ -133,9 +133,11 @@ def named(paths: list[str]) -> dict[str, str]:
     return dict(found) if len(found) == len(KINDS) == len(dict(found)) else {}
 
 
-def build_time(entry: Entry) -> str:
-    """Return the build time of a package, which tells two builds of a version apart, whatever their signatures."""
-    return str(found[1]) if (found := _BUILD_TIME.search(entry[0])) else ""
+def header_range(entry: Entry) -> tuple[int, int] | None:
+    """Return where the header of a package is in its file, from its start to its end: the same for all its signatures,
+    which are before it.
+    """
+    return (int(found[1]), int(found[2])) if (found := _HEADER_RANGE.search(entry[0])) else None
 
 
 def sourcerpm(entry: Entry) -> str:

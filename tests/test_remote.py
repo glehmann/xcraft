@@ -817,6 +817,46 @@ def should_pull_the_base_image_from_the_storage_once_its_registry_dropped_it(roo
         remote.delete(storage, [f"{image_copy.PREFIX}/{d[7:]}" for d in copied])
 
 
+def should_read_only_the_byte_ranges_asked(root: Path, tmp_path: Path) -> None:
+    storage = Project.find().config.remote["main"]
+    (tmp_path / "file").write_bytes(b"0123456789")
+    remote.upload(storage, "ranges/file", tmp_path / "file")
+    # publicly, or through S3: all the bytes asked, or none
+    for read in (storage, storage.model_copy(update={"url": ""})):
+        assert remote.byte_range(read, "ranges/file", 2, 5) == b"234"
+        assert remote.byte_range(read, "ranges/file", 8, 12) is None
+        assert remote.byte_range(read, "ranges/file", 20, 30) is None
+        assert remote.byte_range(read, "ranges/missing", 0, 1) is None
+
+    class Answering(http.server.BaseHTTPRequestHandler):
+        """A storage answering a range with the whole file, another range, or a part of the range."""
+
+        def do_GET(self) -> None:
+            status, answered, body = {
+                "/whole": (200, None, b"0123456789"),
+                "/other": (206, "bytes 0-2/10", b"012"),
+                "/short": (206, "bytes 2-4/10", b"23"),
+            }[self.path]
+            self.send_response(status)
+            if answered:
+                self.send_header("Content-Range", answered)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002, as http.server names it
+            pass
+
+    with http.server.ThreadingHTTPServer(("localhost", 0), Answering) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            answering = storage.model_copy(update={"url": f"http://localhost:{server.server_port}"})
+            for path in ("whole", "other", "short"):
+                assert remote.byte_range(answering, path, 2, 5) is None, path
+        finally:
+            server.shutdown()
+
+
 def should_take_what_a_storage_fails_to_give_for_lost_only_when_asked(root: Path) -> None:
     class Failing(http.server.BaseHTTPRequestHandler):
         """A storage having its files, but failing in the middle of them, like when it lost a block, or a node."""

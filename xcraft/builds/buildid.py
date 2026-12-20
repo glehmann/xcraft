@@ -575,6 +575,29 @@ def update(
     return sorted({*changed, *moved})
 
 
+def check_published_numbers(project: Project, commit: str) -> None:
+    """Check that the build IDs of the checkout keep the numbers `commit` has, published on the stable stage, which
+    hosts never see go back: for each epoch-version-release of each package in its build IDs or history, those of the
+    packages removed too, one at least as high. Raise when `commit` has no xcraft.builds to check them.
+    """
+    if (text := branches.file_at(project, commit, name := builds_path(project).name)) is None:
+        msg = f"{commit[:12]}, published on the stable stage, has no {name}, so its build numbers can't be checked"
+        raise BuildIdError(msg)
+    published, builds = parse_builds(text), load_builds(project)
+    lost = []
+    for package in sorted(published.ids.keys() | published.history.keys()):
+        numbers = _numbers((builds,), package, None)
+        for evr, number in _numbers((published,), package, None).items():
+            if (top := _top(numbers, evr)) is None or _ORDER(top) < _ORDER(number):
+                lost.append(f"{package} {evr} +b{number}" + (f" (+b{top})" if top else ""))
+    if lost:
+        msg = (
+            f"the build IDs lose or lower numbers {commit[:12]} published on the stable stage, which hosts may have, "
+            f"and would see go back: {', '.join(lost)}. Keep them, in the build IDs or their history"
+        )
+        raise BuildIdError(msg)
+
+
 def check_recorded(project: Project) -> None:
     """Check the build IDs of the checkout as recorded, for a promotion, which numbers nothing, see Project.promoted:
     one for each package, of the key of its sources and of the build IDs it depends on, or reusing a build for it, of

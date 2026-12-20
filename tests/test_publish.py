@@ -568,6 +568,131 @@ def should_promote_the_recorded_builds_of_a_commit_even_once_its_branch_is_delet
     assert "trivial +b1.1 is the build of other sources, or other dependencies" in " ".join(output.split())
 
 
+def _stable(root: Path) -> tuple[str, tuple[str, ...]]:
+    """Make a stage of the test the stable one, and return it, with the arguments promoting a commit to it."""
+    (root / ".gitignore").write_text(".xcraft/\n")
+    stable, config = f"{STAGE}-stable", root / "xcraft.toml"
+    config.write_text(
+        config.read_text()
+        + f'\n[publish.stable]\nstage = "{stable}"\n\n[publish.stages.{stable}]\nwithdrawals = false\n'
+    )
+    return stable, ("publish", "repos", "--to", "main", "--locked", "--fetch-only", "--stage", stable)
+
+
+def should_publish_to_the_stable_stage_only_the_promotions_of_commits(root: Path) -> None:
+    stable, promote = _stable(root)
+    assert xcraft("publish", "repos", "--to", "main")[0] == 0  # the builds, to another stage, out of git
+    # out of git, by a development publication, from a checkout with changes: never
+    for args, checkout in (
+        (promote, "out of git"),
+        (promote[:-3] + promote[-2:], "unpromoted"),
+        ((*promote, "--dev", "pr5", "--withdraw"), "of a development"),
+        (promote, "with changes"),
+    ):
+        if checkout == "unpromoted":
+            commit_base(root, fetched=True)
+        if checkout == "with changes":
+            edit(root, "changed")
+        code, output = xcraft(*args)
+        assert code == 2, (checkout, output)
+        assert "stable stage, which only the promotion of a commit publishes" in " ".join(
+            output.replace("│", "").split()
+        ) or "the checkout has changes" in " ".join(output.replace("│", "").split()), (checkout, output)
+    git(root, "checkout", "-q", ".")
+    project = Project.find()
+    storage = project.config.remote["main"]
+    assert not trees.read_manifest(storage, f"repos/9.0/{stable}/latest")
+    # a commit, first, never withdrawing packages
+    base = git(root, "rev-parse", "HEAD")
+    assert xcraft(*promote)[0] == 0
+    code, output = xcraft(*promote, "--withdraw")
+    assert code == 2
+    assert f"--withdraw can't publish to {stable}, the stable stage" in " ".join(output.replace("│", "").split())
+    # a fix, whose numbers the next publications keep, even acknowledging a divergence
+    edit(root, "fix")
+    assert xcraft("build")[0] == 0  # which records what the builds find
+    git(root, "commit", "-qam", "fix")
+    fix = git(root, "rev-parse", "HEAD")
+    assert xcraft("publish", "repos", "--to", "main")[0] == 0
+    assert xcraft(*promote)[0] == 0
+    assert released.released_commit(Project.find(), "main", "9.0", stable) == fix
+    git(root, "checkout", "-q", "-b", "older", base)
+    code, output = xcraft(*promote, "--diverge-from", fix)
+    assert code == 1
+    assert f"lose or lower numbers {fix[:12]} published on the stable stage" in " ".join(output.split())
+    assert "trivial 1.0-1 +b2 (+b1)." in " ".join(output.split())
+    # but the same builds, signed by another key: of the same headers
+    git(root, "checkout", "-q", "master")
+    other = create_dev_key(project, "Other")
+    config = root / "xcraft.toml"
+    config.write_text(config.read_text().replace('trusted_keys = ["', f'trusted_keys = ["{other.key}", "'))
+    git(root, "commit", "-qam", "trust another key")
+    code, output = xcraft(*promote, "--dev-key")
+    assert code == 0, output
+    assert "republished" not in output
+
+
+def should_keep_the_stable_stage_from_downgrades_and_complete_its_interrupted_publications(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stable, promote = _stable(root)
+    testing = (*promote[:-1], f"{STAGE}-testing")
+    spec = root / "base/trivial/trivial.spec"
+    one = spec.read_text()
+    spec.write_text(one.replace("Version: 1.0", "Version: 2.0"))
+    assert xcraft("publish", "repos", "--to", "main")[0] == 0
+    commit_base(root, fetched=True)
+    two = git(root, "rev-parse", "HEAD")
+    assert xcraft(*promote)[0] == 0
+    assert xcraft(*testing)[0] == 0
+    # reverted: a testing stage takes the lower version
+    spec.write_text(one)
+    assert xcraft("publish", "repos", "--to", "main")[0] == 0
+    git(root, "commit", "-qam", "back to 1.0")
+    assert xcraft(*testing)[0] == 0
+    # never the stable one, even when the storage lost the higher one, which hosts may have
+    storage, latest = Project.find().config.remote["main"], f"repos/9.0/{stable}/latest"
+    (higher,) = [f for f in trees.read_manifest(storage, latest) if f.startswith(f"base/{ARCH}/trivial-2.0-")]
+    for lost in (False, True):
+        if lost:
+            remote.delete(storage, [f"{latest}/{higher}"])
+            trees.forget()
+        code, output = xcraft(*promote)
+        assert code == 1
+        assert "it has lower versions than trivial-2.0-1+b1.xcpng8.99.noarch" in " ".join(output.split()), output
+    assert released.released_commit(Project.find(), "main", "9.0", stable) == two
+    # interrupted once it changed the latest snapshot: completed by its commit only, checked against what it replaces
+    git(root, "checkout", "-q", "-b", "upgrade", two)
+    edit(root, "upgrade")
+    assert xcraft("build")[0] == 0
+    git(root, "commit", "-qam", "upgrade")
+    upgrade = git(root, "rev-parse", "HEAD")
+    assert xcraft("publish", "repos", "--to", "main")[0] == 0
+    transfer = remote.transfer
+
+    def interrupted(
+        storage: Remote, files: Mapping[str, str | Path | remote.Located], *args: object, **kwargs: object
+    ) -> None:
+        if any(f.startswith(f"{latest}/") for f in files):
+            msg = "interrupted"
+            raise remote.RemoteError(msg)
+        transfer(storage, files, *args, **kwargs)  # ty: ignore[invalid-argument-type]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(remote, "transfer", interrupted)
+        code, output = xcraft(*promote)
+    assert code == 1
+    assert not trees.read_manifest(storage, latest)
+    git(root, "checkout", "-q", "master")
+    code, output = xcraft(*promote, "--diverge-from", upgrade)
+    assert code == 1
+    assert f"the publication of {latest} from {upgrade} was interrupted" in " ".join(output.split())
+    git(root, "checkout", "-q", "upgrade")
+    code, output = xcraft(*promote)
+    assert code == 0, output
+    assert released.released_commit(Project.find(), "main", "9.0", stable) == upgrade
+
+
 def should_start_maintenance_and_embargo_branches_at_the_latest_published_commit(root: Path) -> None:
     (root / ".gitignore").write_text(".xcraft/\n")
     code, output = xcraft("publish", "repos", "--to", "main")  # of the platforms of the test, locking them
@@ -1866,25 +1991,52 @@ def should_sign_upstream_packages_once_in_final_mode(
 
 
 def should_refuse_the_withdrawals_of_published_packages() -> None:
-    def entry(nevra: str, built: int = 1) -> repodata.Entry:
-        nevr, arch = nevra.rsplit(".", 1)
-        name, ver, rel = nevr.rsplit("-", 2)
-        version = f'<version epoch="0" ver="{ver}" rel="{rel}"/><time file="9" build="{built}"/>'
-        return (f"<package><name>{name}</name><arch>{arch}</arch>{version}</package>", "", "")
+    # packages by SHA-256, of their build/name-evr.arch, the same build when of the same header, whatever signs them
+    def packages(*packages: str) -> dict[str, repodata.Entry]:
+        found = {}
+        for package in packages:
+            build, _, nevra = package.rpartition("/")
+            nevr, arch = nevra.rsplit(".", 1)
+            name, version, release = nevr.rsplit("-", 2)
+            epoch, _, version = version.rpartition(":")
+            evr = f'<version epoch="{epoch or 0}" ver="{version}" rel="{release}"/>'
+            found[f"{build}/{nevra}"] = (f"<package><name>{name}</name><arch>{arch}</arch>{evr}</package>", "", build)
+        return found
 
-    def check(previous: list[str], current: list[repodata.Entry]) -> None:
-        upload.check_versions({"base/x86_64": [entry(p) for p in previous]}, {"base/x86_64": current}, "latest")
+    def same(_: str, previous: repodata.Entry, current: repodata.Entry) -> bool:
+        return previous[2].removeprefix("resigned") == current[2].removeprefix("resigned")
 
-    # kept: upgraded, the same builds, removed, or the older versions of a cumulative stage
-    check(["a-1-1.x86_64", "b-1-1.noarch", "c-1-1.x86_64", "d-1-1.src"], [entry("a-1-2.x86_64"), entry("b-1-1.noarch")])
-    check(["a-1-1.x86_64", "a-1-2.x86_64"], [entry("a-1-2.x86_64")])
-    # withdrawn: by a lower version, noarch or not, or by another build of a version
+    def check(previous: list[str], current: list[str]) -> None:
+        upload.check_versions(
+            {"base/x86_64": packages(*previous)}, {"base/x86_64": packages(*current)}, "latest", same, "allowed"
+        )
+
+    # kept: upgraded, by the numbers of the builds too, the same builds, signed again or not, removed, or the older
+    # versions of a cumulative stage
+    check(["a-1-1.x86_64", "b-1-1.noarch", "c-1-1.x86_64", "d-1-1.src"], ["a-1-2.x86_64", "b-1-1.noarch"])
+    check(["a-1-1.x86_64", "a-1-2.x86_64"], ["a-1-2.x86_64"])
+    check(["a-1-1+b9.xcpng8.99.x86_64"], ["a-1-1+b10.xcpng8.99.x86_64"])
+    check(["a-1-1.x86_64"], ["resigned/a-1-1.x86_64"])
+    # equal as rpm compares them, like a version of more zeros
+    check(["a-1.0-1.x86_64"], ["a-1.00-1.x86_64"])
+    # of other architectures: another package for the hosts
+    check(["a-2-1.aarch64"], ["a-1-1.x86_64"])
+    # withdrawn: by a lower version, as rpm orders them, noarch or not, of a lower epoch, build or dist tag
     with pytest.raises(
-        BuildError, match=r"of latest: it has lower versions than a-1-2\.x86_64, b-1-2\.noarch\. --withdraw "
+        BuildError, match=r"of latest: it has lower versions than a-1-2\.x86_64, b-1-2\.noarch\. allowed"
     ):
-        check(["a-1-2.x86_64", "b-1-2.noarch"], [entry("a-1-1.x86_64"), entry("b-1-1.x86_64")])
+        check(["a-1-2.x86_64", "b-1-2.noarch"], ["a-1-1.x86_64", "b-1-1.x86_64"])
+    with pytest.raises(BuildError, match=r"lower versions than a-1:1-1\.x86_64\. "):
+        check(["a-1:1-1.x86_64"], ["a-2-1.x86_64"])
+    with pytest.raises(BuildError, match=r"lower versions than a-1-1\+b10\.xcpng8\.99\.noarch\. "):
+        check(["a-1-1+b10.xcpng8.99.noarch"], ["a-1-1+b9.xcpng8.99.noarch"])
+    with pytest.raises(BuildError, match=r"lower versions than a-1-1\.xcpng9\.x86_64\. "):
+        check(["a-1-1.xcpng9.x86_64"], ["a-1-1.xcpng8.99.x86_64"])
+    # or by another build of a version, as rpm compares them, rebuilt or not signed by the same key
     with pytest.raises(BuildError, match=r"it has other builds of a-1-1\.x86_64, so one number is given to two builds"):
-        check(["a-1-1.x86_64"], [entry("a-1-1.x86_64", built=2)])
+        check(["a-1-1.x86_64"], ["other/a-1-1.x86_64"])
+    with pytest.raises(BuildError, match=r"other builds of a-1\.0-1\.noarch, so"):
+        check(["a-1.0-1.noarch"], ["other/a-1.00-1.x86_64"])
 
 
 def should_accept_only_upstream_entries_of_their_pinned_versions() -> None:

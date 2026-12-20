@@ -74,11 +74,11 @@ def _pooled(url: str) -> bool:
     return parsed.scheme not in urllib.request.getproxies() or bool(urllib.request.proxy_bypass(parsed.hostname or ""))
 
 
-def _request(method: str, url: str) -> urllib3.BaseHTTPResponse:
+def _request(method: str, url: str, headers: dict[str, str] | None = None) -> urllib3.BaseHTTPResponse:
     import urllib3  # noqa: PLC0415
 
     try:
-        response = _pool().request(method, url, preload_content=False)
+        response = _pool().request(method, url, headers=headers, preload_content=False)
     except urllib3.exceptions.HTTPError as e:
         raise urllib.error.URLError(e) from e
     if response.status >= HTTPStatus.BAD_REQUEST:
@@ -119,6 +119,44 @@ def contents(storage: Remote, path: str) -> bytes | None:
             if e.response.get("Error", {}).get("Code") == "NoSuchKey":
                 return None
             raise
+
+
+def byte_range(storage: Remote, path: str, start: int, end: int) -> bytes | None:
+    """Return the bytes of `path` from `start` to `end`, like the header of a package: None without them all, or a
+    storage answering with other bytes than those asked, like the whole file, which is never read.
+    """
+    size, wanted = end - start, f"bytes={start}-{end - 1}"
+    answered = f"bytes {start}-{end - 1}/"
+    if not storage.url:
+        from botocore.exceptions import ClientError  # noqa: PLC0415
+
+        def read(s3: S3Client) -> bytes | None:
+            try:
+                found = s3.get_object(Bucket=storage.bucket, Key=path, Range=wanted)
+            except ClientError as e:
+                if e.response.get("Error", {}).get("Code") == "InvalidRange":
+                    return None
+                raise
+            try:
+                ranged = found.get("ContentRange", "").startswith(answered)
+                return data if ranged and len(data := found["Body"].read(size + 1)) == size else None
+            finally:
+                found["Body"].close()
+
+        return _read_privately(storage, path, read)
+    try:
+        response = _request("GET", _url(storage, path), {"Range": wanted})
+    except OSError as e:
+        if isinstance(e, urllib.error.HTTPError) and e.code == HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE:
+            return None
+        _absent_or_raise(storage, path, e)
+        return None
+    try:
+        ranged = response.status == HTTPStatus.PARTIAL_CONTENT
+        ranged = ranged and (response.headers.get("Content-Range") or "").startswith(answered)
+        return data if ranged and len(data := response.read(size + 1)) == size else None
+    finally:
+        response.close()  # rather than read the rest of an answer of other bytes, like the whole file
 
 
 def lost(storage: Remote, path: str, digest: str, *, unreadable: bool = False) -> bool:

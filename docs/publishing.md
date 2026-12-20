@@ -66,11 +66,26 @@ retention = { days = 90, keep = 2 }
   the previous `repomd.xml` still finds them.
 
 A publication may withdraw packages of the latest snapshot: a revert on master, after a failed test run, brings back
-the lower versions it reverts, which the next publication to incoming replaces the reverted ones with. A stage the
-hosts must always upgrade in, like the release, refuses that with `withdrawals = false`: a publication fails, naming
-the packages, when the snapshot has a lower version than one of the latest snapshot, of the same architecture or one
-of them noarch, which the hosts would not install, or another build of one of its versions, by its build time, which
-tells a number given to two builds, like by two maintenance branches of a release. `--withdraw` publishes it anyway.
+the lower versions it reverts, which the next publication to incoming replaces the reverted ones with. The stages of
+tests, like incoming, ci, testing and the previews, allow it. Their `latest` loses the withdrawn higher versions, even
+with a `retention`, which keeps the older versions only. dnf doesn't downgrade a host by itself: the testers run
+`dnf distro-sync` to get the versions of the latest snapshot.
+
+A stage the hosts must always upgrade in, like the release, refuses that with `withdrawals = false`. A publication
+fails, naming the packages, when the snapshot withdraws one of the latest snapshot:
+
+- by a lower version, as rpm orders them, of the same architecture or one of them noarch, which the hosts would not
+  install. The whole epoch-version-release counts, with the build number and the dist tag. Versions rpm compares as
+  equal, like `1.0` and `1.00`, are equal.
+- by another build of a version, which tells a number given to two builds, like by two maintenance branches of a
+  release. Two packages are the same build when they have the same SHA-256, or the same header, which their
+  signatures are not part of: a package signed again by another key is the same build. Only the header of each
+  package is read, not the package.
+
+The packages of the latest snapshot are those of its signed metadata and manifest, those the storage lost too, which
+hosts may have. A publication interrupted, which hosts may have a part of, is checked against the snapshot it
+replaces, whose files its signed inputs record: only its pending commit completes it. A stage without withdrawals
+publishes the snapshot anyway with `--withdraw`. The stable stage refuses `--withdraw`.
 
 ```toml
 [publish.stages.release]
@@ -84,6 +99,17 @@ storage = "release"
 
 `[publish.stable]` names the stage whose latest snapshot is the release users have, and the remote storage of its
 snapshots, `main` by default. That stage must have `withdrawals = false`. See [Maintenance branches](builds.md#maintenance-branches).
+
+Only the promotion of a commit publishes to the stable stage, in its remote storage: `xcraft publish --locked
+--fetch-only`, from a git checkout without changes, without `--dev`. Its first publication records that commit too. That
+publication never withdraws a package, and `--withdraw` fails there. It never loses or lowers a build number published
+there either, even when `--diverge-from` acknowledges a divergence, or when it republishes the latest snapshot. The
+commit of the latest snapshot, as its signed inputs record it, gives those numbers: its `xcraft.builds` has them, those
+of the packages removed included. The build IDs of the checkout and their history must keep them all, at the same or
+higher numbers. The publication fails when that commit can't be verified, like when the latest snapshot records none, or
+a commit with changes, which only a repair of its signed inputs fixes. Only the first publication of the stage has no
+such commit. A publication completing an interrupted one is of the pending commit, which keeps its numbers. xcraft
+assumes that only one publication writes to the stage at a time.
 
 Each repository has a metalink, `repodata/metalink.xml`, for the `metalink=` of the hosts' repository files: the URL
 of its `repomd.xml` on each server, with its size and SHA-256, and for `latest`, those of its last three previous

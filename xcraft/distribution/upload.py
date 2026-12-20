@@ -16,6 +16,7 @@ from rpm_version import evr_compare
 from xcraft import branches
 from xcraft.buildenv import repodata
 from xcraft.buildenv.localrepo import OUTPUT_MARKER
+from xcraft.builds import buildid
 from xcraft.builds.cache import BUILDS, BuildError, build_path, cache_keys
 from xcraft.display import activity, console, warn
 from xcraft.distribution import contents, metalink
@@ -148,27 +149,35 @@ def _not_newer(older: dict[str, Entry], entries: dict[str, Entry], latest: str) 
     return {f: e for f, e in older.items() if f not in withdrawn}
 
 
-def check_versions(previous: dict[str, list[Entry]], current: dict[str, list[Entry]], latest: str) -> None:
-    """Raise unless the binary packages `current` keep those of `previous`, of the latest snapshot: a package whose
-    versions are all lower, which the hosts would not install, or a version of another build, one number given to two
-    builds.
+def check_versions(
+    previous: dict[str, dict[str, Entry]],
+    current: dict[str, dict[str, Entry]],
+    latest: str,
+    same: Callable[[str, Entry, Entry], bool],
+    allowed: str,
+) -> None:
+    """Raise unless the binary packages `current` keep those of `previous`, of the latest snapshot, by repository and
+    pkgid, which is their SHA-256: a package whose versions of the same architecture, or noarch, are all lower, as rpm
+    sorts them, which the hosts would not install, or the version rpm compares as equal of another build, one number
+    given to two builds. Two packages of different SHA-256 are the same build when `same`, of their repository, tells
+    it, like when they are signed by other keys. The error tells what `allowed` it.
     """
-    versions: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+    versions: dict[tuple[str, str], list[tuple[str, str, str, Entry]]] = {}
     for repo, entries in current.items():
-        for entry in entries:
+        for pkgid, entry in entries.items():
             name, evr, arch = repodata.nevra(entry)
-            versions.setdefault((repo, name), []).append((evr, arch, repodata.build_time(entry)))
+            versions.setdefault((repo, name), []).append((evr, arch, pkgid, entry))
     lowered, rebuilt = set(), set()
     for repo, entries in previous.items():
-        for entry in entries:
+        for pkgid, entry in entries.items():
             name, evr, arch = repodata.nevra(entry)
             if arch == "src" or not (
                 found := [v for v in versions.get((repo, name), []) if arch == v[1] or "noarch" in (arch, v[1])]
             ):
                 continue
-            if any((e, a) == (evr, arch) and t != repodata.build_time(entry) for e, a, t in found):
+            if any(evr_compare(evr, e) == 0 and p != pkgid and not same(repo, entry, c) for e, _, p, c in found):
                 rebuilt.add(f"{name}-{evr}.{arch}")
-            elif all(evr_compare(evr, version) > 0 for version, _, _ in found):
+            elif all(evr_compare(evr, version) > 0 for version, _, _, _ in found):
                 lowered.add(f"{name}-{evr}.{arch}")
     problems = [f"it has lower versions than {', '.join(sorted(lowered))}"] if lowered else []
     problems += (
@@ -177,10 +186,7 @@ def check_versions(previous: dict[str, list[Entry]], current: dict[str, list[Ent
         else []
     )
     if problems:
-        msg = (
-            f"the new snapshot withdraws packages of {latest}: {'; '.join(problems)}. --withdraw publishes the new "
-            "snapshot anyway"
-        )
+        msg = f"the new snapshot withdraws packages of {latest}: {'; '.join(problems)}. {allowed}"
         raise BuildError(msg)
 
 
@@ -358,33 +364,87 @@ class Uploader:
             raise BuildError(msg)
         return commit
 
-    def check_withdrawals(self, dest: Path) -> None:
-        """Raise when the snapshot in `dest` withdraws packages of the latest one on a stage without withdrawals, or
-        when the latest one cannot be read to check it.
+    def check_stable(self) -> None:
+        """Check that the checkout keeps the build numbers of the latest snapshot of the stable stage, which hosts
+        never see go back, see buildid.check_published_numbers(): of its commit, as its signed inputs record it, see
+        _published_commit(). Raise when it can't be verified, but for a first publication.
+        """
+        latest = snapshot_tree(self.project, "repos", "latest")
+        if not (commit := self._published_commit(latest)):
+            if remote.listing(self.storage, f"{latest}/"):
+                msg = f"{latest} records no commit, so the build numbers it published can't be checked"
+                raise BuildError(msg)
+            return
+        if commit.endswith("-dirty"):
+            msg = f"{latest} is of {commit}, with changes, so the build numbers it published can't be checked"
+            raise BuildError(msg)
+        buildid.check_published_numbers(self.project, commit)
+
+    def check_withdrawals(self, dest: Path, stored: Mapping[str, StoredFile], *, stable: bool = False) -> None:
+        """Raise when the snapshot in `dest`, whose packages are there or in `stored`, withdraws packages of the latest
+        one on a stage without withdrawals, see check_versions(), or when the latest one cannot be read to check it.
+        On the `stable` stage, --withdraw does not publish it anyway.
         """
         if self.project.config.publish.current().withdrawals:
             return
         latest = snapshot_tree(self.project, "repos", "latest")
+        anyway = "The stable stage never withdraws them" if stable else "--withdraw publishes the new snapshot anyway"
         manifest = trees.read_manifest(self.storage, latest, trusted=self._trusted)
-        # not the first publication, without a trusted manifest, like after a publication interrupted
-        if not manifest and remote.listing(self.storage, f"{latest}/"):
+        inputs = self._read_inputs(latest)
+        if inputs and inputs.pending and published(inputs, manifest)[1]:
+            # interrupted: only its pending commit completes it, checked against the snapshot it replaces, whose files
+            # its signed inputs have, as that publication was
+            if inputs.pending != branches.commit(self.project):
+                msg = (
+                    f"the publication of {latest} from {inputs.pending} was interrupted, and hosts may have a part of "
+                    "it: publish that commit again first, to complete it"
+                )
+                raise BuildError(msg)
+            manifest = inputs.files
+        # not the first publication, without a trusted manifest, like after a publication interrupted by an older xcraft
+        elif not manifest and remote.listing(self.storage, f"{latest}/"):
             msg = (
                 f"{latest} has files but no trusted manifest, so the withdrawals of its packages by the new snapshot "
-                "can't be checked. --withdraw publishes the new snapshot anyway"
+                f"can't be checked. {anyway}"
             )
             raise BuildError(msg)
-        repos = published_repos(self.project, self.storage, self.signer, latest, manifest)
+        # those the storage lost too, which the hosts may have
+        repos = published_repos(self.project, self.storage, self.signer, latest, manifest, lost=True)
         if unread := sorted(repo for repo, entries in repos.items() if entries is None):
             msg = (
                 f"the metadata of {', '.join(unread)} in {latest} can't be read, so the withdrawals of their packages "
-                "by the new snapshot can't be checked. --withdraw publishes the new snapshot anyway"
+                f"by the new snapshot can't be checked. {anyway}"
             )
             raise BuildError(msg)
+
+        def header(path: str | Path | remote.Located, entry: Entry) -> bytes | None:
+            if not (where := repodata.header_range(entry)) or where[1] <= where[0]:
+                return None
+            if isinstance(path, Path):
+                with path.open("rb") as f:
+                    f.seek(where[0])
+                    return data if len(data := f.read(where[1] - where[0])) == where[1] - where[0] else None
+            storage, path = path if isinstance(path, remote.Located) else (self.storage, path)
+            return remote.byte_range(storage, path, *where)
+
+        def same(repo: str, previous: Entry, current: Entry) -> bool:
+            """Return whether two packages are the same build, signed by other keys: of the same header, which the
+            signatures are not part of.
+            """
+            name = PurePosixPath(repodata.location(current)).name
+            local = dest / repo / repodata.location(current)
+            path = local if local.is_file() else (found.path if (found := stored.get(f"{repo}/{name}")) else None)
+            return bool(
+                path is not None
+                and (theirs := header(f"{latest}/{repo}/{repodata.location(previous)}", previous))
+                and theirs == header(path, current)
+            )
+
         current = {
-            repo.parent.relative_to(dest).as_posix(): list((repodata.read(repo.parent) or {}).values())
+            repo.parent.relative_to(dest).as_posix(): repodata.read(repo.parent) or {}
             for repo in dest.glob("**/repodata")
         }
-        check_versions({repo: list((entries or {}).values()) for repo, entries in repos.items()}, current, latest)
+        check_versions({repo: entries or {} for repo, entries in repos.items()}, current, latest, same, anyway)
 
     def expire(self) -> None:
         """Remove the dated snapshots of the stage older than its snapshot_days, but the latest complete one."""
