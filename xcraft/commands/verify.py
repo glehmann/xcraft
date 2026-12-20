@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
-from xcraft.commands import Maintenance, remote_storage, unprepared_project
+from xcraft.commands import remote_storage, unprepared_project
 from xcraft.display import activity, console, transfers
 from xcraft.distribution import verify as verifier
 from xcraft.project import StorageName
@@ -63,7 +63,6 @@ def verify(
             "like when it lost a part of it, but also while one of its nodes is down: once sure that none is.",
         ),
     ] = False,
-    _maintenance: Maintenance = None,
 ) -> None:
     """Check that the files xcraft stored are intact: the local caches, or a remote storage with --remote.
 

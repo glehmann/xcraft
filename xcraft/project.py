@@ -318,27 +318,28 @@ class Config(BaseModel):
     """The repositories the packages are published in: directories of the project, with one subdirectory per package."""
     main_branch: str = "master"
     """The git branch CI makes the final builds of, which the build IDs of the packages are numbered against."""
-    maintenance_branches: list[str] = ["maint/*"]
-    """The git branches of the maintenance of releases, as patterns of git for-each-ref, or a single pattern: their
-    builds are final ones, numbered +b<n>.<m> after the release's, see docs/embargo-design.md."""
-
-    preview_branches: list[str] = ["preview/*"]
-    """The git branches of the previews, as patterns of git for-each-ref, or a single pattern: their builds are final
-    ones, numbered +b<n>.0.<name>.<c>, see preview and docs/preview-design.md."""
-
     preview: str | None = None
-    """The preview of the branch, like qcow2 for preview/qcow2, of the first pattern of preview_branches: its builds are
-    numbered +b<n>.0.<name>.<c>. Only the branch of the preview and its branches set it, from xcraft branch preview: its
-    changes land on the main branch without it, see docs/preview-design.md."""
+    """The preview of the branch, like qcow2 for preview/qcow2: its builds are numbered +b<n>.0.<name>.<c>. Only the
+    branch of the preview and its branches set it, from xcraft branch preview: its changes land on the main branch
+    without it, see docs/build-numbering-design.md."""
+    maintenance: str | None = None
+    """The maintenance branch, like 9.0 for maint/9.0 or xsa-123 for maint/xsa-123: its builds are numbered +b<n>.<m>
+    after the release's. Only the branch and its branches set it, from xcraft branch maint."""
+    embargo: str | None = None
+    """The embargo branch, like xsa-123 for embargo/xsa-123: its builds are numbered as a maintenance branch's, and go
+    to the private remote storage only. Only the branch and its branches set it, from xcraft branch embargo."""
 
-    embargo_branches: list[str] = []
-    """The maintenance branches of fixes under embargo, as patterns, like embargo/*: on them, and in the checkouts with
-    their commits, the builds go to the private remote storage only, see branches.embargoed()."""
-
-    @field_validator("maintenance_branches", "preview_branches", "embargo_branches", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def _patterns(cls, patterns: str | list[str]) -> list[str]:
-        return [patterns] if isinstance(patterns, str) else patterns
+    def _no_branch_patterns(cls, data: object) -> object:
+        if isinstance(data, dict) and (old := [k for k in branches.OLD_SETTINGS if k in data]):
+            msg = (
+                f"{', '.join(old)} no longer exist: the official branches are master, maint/<name>, embargo/<name> "
+                "and preview/<name>, and the xcraft.toml of a branch declares its line, with maintenance, embargo or "
+                "preview, see xcraft branch"
+            )
+            raise ValueError(msg)
+        return data
 
     import_: Import = Field(default=Import(), alias="import")
     remote: dict[StorageName, Remote] = {}
@@ -375,17 +376,18 @@ class Config(BaseModel):
                 "remote.dev cannot have trusted_keys: the keys of all the buckets are trusted, see docs/pr-ci-design.md"
             )
             raise ValueError(msg)
-        if self.preview and not re.fullmatch(branches.PREVIEW_NAME, self.preview):
+        if self.preview is not None and not re.fullmatch(branches.PREVIEW_NAME, self.preview):
             msg = (
                 f"the preview {self.preview} isn't lowercase letters and numbers without leading zeros, "
                 "from a letter, so rpm can't order its builds by it"
             )
             raise ValueError(msg)
-        if self.preview and not self.preview_branches:
-            msg = "the preview needs preview_branches, of which its branch is"
-            raise ValueError(msg)
-        if unknown := [p for p in self.embargo_branches if p not in self.maintenance_branches]:
-            msg = f"embargo_branches must be maintenance_branches too: {', '.join(unknown)}"
+        for kind in ("maintenance", "embargo"):
+            if (name := getattr(self, kind)) is not None and not re.fullmatch(branches.LINE_NAME, name):
+                msg = f"the {kind} {name} isn't letters, digits, ., _ and -, from a letter or a digit"
+                raise ValueError(msg)
+        if len(declared := [k for k in branches.DECLARATIONS if getattr(self, k) is not None]) > 1:
+            msg = f"xcraft.toml declares several lines, {' and '.join(declared)}: a branch is of one line only"
             raise ValueError(msg)
         if storage := self.remote.get("private"):
             url = storage.url or f"{storage.s3_endpoint.rstrip('/')}/{storage.bucket}"  # for the messages

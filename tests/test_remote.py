@@ -1203,10 +1203,9 @@ def should_keep_embargoed_builds_in_the_private_storage(
 ) -> None:
     garage("bucket", "create", bucket := f"xcraft-private-{secrets.token_hex(4)}")
     garage("bucket", "allow", "--read", "--write", bucket, "--key", "test")
-    branches = 'maintenance_branches = ["maint/*", "embargo/*"]\nembargo_branches = ["embargo/*"]\n'
     private = f'[remote.private]\ns3_endpoint = "http://localhost:{S3_PORT}"\nbucket = "{bucket}"\n'
     config = unsigned(REMOTE)
-    (root / "xcraft.toml").write_text(f'{branches}{config}{private}trusted_keys = ["{build_signer[0]}"]\n')
+    (root / "xcraft.toml").write_text(f'{config}{private}trusted_keys = ["{build_signer[0]}"]\n')
     (root / ".gitignore").write_text(".xcraft/\n")
     archive = tmp_path / f"trivial-{secrets.token_hex(4)}.tar.gz"
     archive.write_text(archive.name)
@@ -1219,7 +1218,8 @@ def should_keep_embargoed_builds_in_the_private_storage(
     assert xcraft("push", "sources", "--to", "auto")[0] == 0
     assert xcraft("push", "sources", "--check")[0] == 0
     assert xcraft("push", "sources", "--check", "--to", "private")[0] == 1
-    git(root, "checkout", "-qb", "embargo/xsa-123")
+    assert xcraft("branch", "embargo", "xsa-123", "--at", "master")[0] == 0
+    git(root, "checkout", "-q", "embargo/xsa-123")
     trees.forget()  # for a new command
     assert [s.bucket for s in remote.storages(Project.find())] == ["xcraft", "xcraft-dev", bucket]
     assert xcraft("push", "sources", "--to", "auto")[0] == 0
@@ -1240,7 +1240,7 @@ def should_keep_embargoed_builds_in_the_private_storage(
     assert "on an embargo branch, nothing goes to the dev remote storage" in " ".join(
         re.sub("[│╭╮╰╯─]", " ", output).split()
     )
-    # read off the branch when it is named only
+    # not read off the branch
     entry = root / ".xcraft/ccache/trivial/0" / secrets.token_hex(4)
     entry.parent.mkdir(parents=True, exist_ok=True)
     entry.write_text("cached object")
@@ -1250,10 +1250,9 @@ def should_keep_embargoed_builds_in_the_private_storage(
     git(root, "checkout", "-q", "master")
     assert xcraft("fetch", "ccache", "trivial")[0] == 0
     assert not entry.exists()
-    assert xcraft("fetch", "ccache", "trivial", "--maintenance", "embargo/xsa-123")[0] == 0
-    assert entry.read_text() == "cached object"
-    assert xcraft("fetch", "sources", "--maintenance", "embargo/xsa-123")[0] == 0
     git(root, "checkout", "-q", "embargo/xsa-123")
+    assert xcraft("fetch", "ccache", "trivial")[0] == 0
+    assert entry.read_text() == "cached object"
     # fetched by another checkout of the branch, through S3
     other = tmp_path / "elsewhere" / "xcraft"
     shutil.copytree(root, other, ignore=shutil.ignore_patterns(".xcraft"))
@@ -1359,8 +1358,7 @@ def _refusal(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 def should_keep_from_the_public_storages_what_has_commits_under_embargo(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    branches = 'maintenance_branches = ["maint/*", "embargo/*"]\nembargo_branches = ["embargo/*"]\n'
-    (root / "xcraft.toml").write_text(f"{branches}{REMOTE}")
+    (root / "xcraft.toml").write_text(REMOTE)
     (root / ".gitignore").write_text(".xcraft/\n")
     commit_base(root)
 
@@ -1376,11 +1374,9 @@ def should_keep_from_the_public_storages_what_has_commits_under_embargo(
     unknown = (
         "whether the checkout is under embargo is unknown, so nothing can go to the main remote storage: fetch master"
     )
-    git(root, "checkout", "-qb", "embargo/xsa-123")
-    # whatever the builds are numbered against
-    monkeypatch.setenv("XCRAFT_MAINTENANCE", "master")
+    assert xcraft("branch", "embargo", "xsa-123", "--at", "master")[0] == 0
+    git(root, "checkout", "-q", "embargo/xsa-123")
     assert refusal() == under
-    monkeypatch.delenv("XCRAFT_MAINTENANCE")
     # a branch of it, without commits of its own yet, master having moved since, but not master
     git(root, "checkout", "-q", "master")
     commit("master")
@@ -1401,21 +1397,26 @@ def should_keep_from_the_public_storages_what_has_commits_under_embargo(
     git(root, "merge", "-q", "--no-commit", "--no-ff", "embargo/xsa-123")
     assert refusal() == under
     git(root, "merge", "--abort")
-    # the one of the target only, like in the CI of its pull requests
-    monkeypatch.setenv("XCRAFT_MAINTENANCE", "embargo/xsa-123")
+    # merged without its declaration, like by mistake: told by its commits
+    git(root, "checkout", "-qb", "undeclared", "master")
+    git(root, "merge", "-q", "--no-commit", "--no-ff", "embargo/xsa-123")
+    config = root / "xcraft.toml"
+    config.write_text(config.read_text().replace('embargo = "xsa-123"\n', ""))
+    git(root, "commit", "-qam", "undeclared")
     assert refusal() == under
-    monkeypatch.delenv("XCRAFT_MAINTENANCE")
-    # checkouts without master, or the history since: told by the name of the branch, or not
-    git(root, "branch", "other", "developer")
-    clones = [["-b", "embargo/xsa-123"], ["-b", "other"], ["-b", "other", "--depth=1", "--no-single-branch"]]
+    # checkouts without master, or the history since: told by the declaration, or not
+    git(root, "branch", "other", "undeclared")
+    clones = [["-b", "developer"], ["-b", "other"], ["-b", "other", "--depth=1", "--no-single-branch"]]
     for i, options in enumerate(clones):
         git(root, "clone", "-q", "--single-branch", *options, f"file://{root}", str(tmp_path / f"{i}/xcraft"))
     assert refusal(tmp_path / "0/xcraft") == under
     assert [refusal(tmp_path / f"{i}/xcraft")[: len(unknown)] for i in (1, 2)] == [unknown] * 2
     assert remote.named_storage(Project.find(), "main", remove=True)  # nothing goes there
-    # released: the commits are public, by another name
-    git(root, "branch", "maint/xsa-123", "embargo/xsa-123")
-    git(root, "checkout", "-q", "maint/xsa-123")
+    # released: the commits are public, by another name, and the branch declares the maintenance branch
+    git(root, "checkout", "-q", "embargo/xsa-123")
+    git(root, "checkout", "-qb", "maint/xsa-123")
+    config.write_text(config.read_text().replace('embargo = "xsa-123"', 'maintenance = "xsa-123"'))
+    git(root, "commit", "-qam", "Lift the embargo")
     assert refusal() == ""
 
 
@@ -1425,11 +1426,11 @@ def should_keep_from_the_public_storages_a_jj_merge_of_a_branch_under_embargo(
 ) -> None:
     (settings := tmp_path / "jj.toml").write_text('user.name = "test"\nuser.email = "test@example.com"\n')
     monkeypatch.setenv("JJ_CONFIG", str(settings))
-    branches = 'maintenance_branches = ["maint/*", "embargo/*"]\nembargo_branches = ["embargo/*"]\n'
-    (root / "xcraft.toml").write_text(f"{branches}{REMOTE}")
+    (root / "xcraft.toml").write_text(REMOTE)
     (root / ".gitignore").write_text(".xcraft/\n")
     commit_base(root)
-    git(root, "checkout", "-qb", "embargo/xsa-123")
+    assert xcraft("branch", "embargo", "xsa-123", "--at", "master")[0] == 0
+    git(root, "checkout", "-q", "embargo/xsa-123")
     git(root, "commit", "-q", "--allow-empty", "-m", "fix")
     git(root, "checkout", "-qb", "developer")
     git(root, "commit", "-q", "--allow-empty", "-m", "developer")
@@ -1447,9 +1448,8 @@ def should_copy_to_the_private_storage_what_the_main_one_has(
 ) -> None:
     garage("bucket", "create", bucket := f"xcraft-private-{secrets.token_hex(4)}")
     garage("bucket", "allow", "--read", "--write", bucket, "--key", "test")
-    branches = 'maintenance_branches = ["maint/*", "embargo/*"]\nembargo_branches = ["embargo/*"]\n'
     private = f'[remote.private]\ns3_endpoint = "http://localhost:{S3_PORT}"\nbucket = "{bucket}"\n'
-    (root / "xcraft.toml").write_text(f'{branches}{unsigned(REMOTE)}{private}trusted_keys = ["{build_signer[0]}"]\n')
+    (root / "xcraft.toml").write_text(f'{unsigned(REMOTE)}{private}trusted_keys = ["{build_signer[0]}"]\n')
     (root / ".gitignore").write_text(".xcraft/\n")
     commit_base(root)
     monkeypatch.setenv("GNUPGHOME", str(build_signer[1]))
@@ -1457,7 +1457,8 @@ def should_copy_to_the_private_storage_what_the_main_one_has(
     assert xcraft("build")[0] == 0
     assert xcraft("push", "builds", "--key", build_signer[0], "--to", "main")[0] == 0
     # a fix of with-deps under embargo, built by its CI, which never fetched trivial, unchanged
-    git(root, "checkout", "-qb", "embargo/xsa-123")
+    assert xcraft("branch", "embargo", "xsa-123", "--at", "master")[0] == 0
+    git(root, "checkout", "-q", "embargo/xsa-123")
     edit(root, "fixed", name="with-deps")
     git(root, "commit", "-qam", "Fix with-deps")
     trees.forget()  # for a new command

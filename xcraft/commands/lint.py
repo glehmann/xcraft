@@ -15,7 +15,6 @@ from xcraft.commands import (
     Arch,
     Dev,
     Final,
-    Maintenance,
     dev_ident,
     package_argument,
     prepared_project,
@@ -56,7 +55,6 @@ def lint(
     final: Final = False,
     arch: Arch = None,
     spec: Spec = None,
-    _maintenance: Maintenance = None,
 ) -> None:
     """Lint the specs of packages, all by default, and their built binary packages, with rpmlint and Fedora's rules;
     fail on errors, and on the specs that cannot be parsed.

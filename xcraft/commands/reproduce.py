@@ -44,7 +44,6 @@ def reproduce(
     arch: cli.Arch = None,
     key: cli.Key = None,
     local: cli.Local = False,
-    _maintenance: cli.Maintenance = None,
 ) -> None:
     """Build the given packages again, all by default, and check that they are the same as their builds: reproducible.
 

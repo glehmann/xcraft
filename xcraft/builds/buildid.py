@@ -4,7 +4,6 @@ but excludes its own number. See docs/builds.md, docs/embargo-design.md and docs
 
 from __future__ import annotations
 
-import fnmatch
 from typing import TYPE_CHECKING, NamedTuple
 
 from rpm_version import evr_compare
@@ -131,28 +130,38 @@ def base(project: Project) -> Base | None:
     )
 
 
-def _check_destination(project: Project) -> str | None:
-    """Check that xcraft.toml declares the preview of the branch the checkout goes to, see branches.destination(), and
-    no preview when it goes to another branch; return that branch, or None when unknown.
+def _setting(declaration: dict[str, str]) -> str:
+    return " and ".join(f'{kind} = "{name}"' for kind, name in declaration.items()) or "no line"
+
+
+def _check_declaration(project: Project, branch: str) -> None:
+    """Check that xcraft.toml declares the line of the official `branch`, and none on the main branch, see
+    branches.expected(): read from the trusted name of the branch, not from the checkout.
     """
-    if not (target := branches.destination(project)):
-        return None
-    declared, preview = branches.declared_preview(project), project.config.preview
-    if declared == target:
-        return target
-    if any(fnmatch.fnmatchcase(target, p) for p in project.config.preview_branches):
+    if (expected := branches.expected(project, branch)) is None:
+        return
+    if (declared := branches.declarations(project)) == expected:
+        return
+    if not expected:
         msg = (
-            f"this goes to the preview {target}, but xcraft.toml declares "
-            f"{f'the preview {preview}' if preview else 'no preview'}: its branch and its branches declare it, see "
-            "xcraft branch preview"
+            f"this goes to {branch}, but its xcraft.toml keeps {_setting(declared)}: remove that setting from the "
+            "merge, and run xcraft build --ids again. The changes of a preview or an embargo land on "
+            f"{branch} by branches of their own, or once the embargo is lifted"
         )
         raise BuildIdError(msg)
-    if preview:
-        msg = (
-            f"xcraft.toml declares the preview {preview}, but this goes to {target}: the changes of a preview land on "
-            f"{target} by branches of their own, without the preview setting, rather than by a merge of the preview"
-        )
-        raise BuildIdError(msg)
+    msg = (
+        f"this goes to {branch}, but its xcraft.toml declares {_setting(declared)} rather than {_setting(expected)}: "
+        "the branch and its branches declare it, from xcraft branch, and a merge keeps it"
+    )
+    raise BuildIdError(msg)
+
+
+def _check_destination(project: Project) -> str | None:
+    """Check that xcraft.toml declares the line of the official branch the checkout goes to, see
+    branches.destination(), and return that branch, or None when unknown.
+    """
+    if target := branches.destination(project):
+        _check_declaration(project, target)
     return target
 
 
@@ -180,8 +189,8 @@ def _check_parents(project: Project, ids: dict[str, BuildId]) -> None:
     is never given to two different builds, even by a merge conflict resolved by keeping one side.
 
     On the main branch, check that the maintenance numbers come from the maintenance branches it merges, rather than
-    from a fast-forward or a squash of one. Out of a preview, check that no build ID is of a preview, and that
-    xcraft.toml declares no preview.
+    from a fast-forward or a squash of one. Out of a preview, check that no build ID is of a preview. Check that
+    xcraft.toml declares the line of the branch, see _check_declaration().
     """
     if not (found := _previous(project)):
         return
@@ -200,12 +209,7 @@ def _check_parents(project: Project, ids: dict[str, BuildId]) -> None:
             "xcraft build --ids numbers them again, to commit"
         )
         raise BuildIdError(msg)
-    if owner not in branches.previews(project) and project.config.preview:
-        msg = (
-            f"xcraft.toml declares the preview {project.config.preview} on {owner}: the changes of a preview land on "
-            f"{owner} by branches of their own, without the preview setting, rather than by a merge of the preview"
-        )
-        raise BuildIdError(msg)
+    _check_declaration(project, owner)
     if owner not in branches.previews(project) and (previewed := sorted(n for n, i in ids.items() if i.preview)):
         msg = (
             f"the build IDs of {', '.join(previewed)} on {owner} are of a preview, whose builds are above "

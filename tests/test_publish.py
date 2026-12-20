@@ -401,24 +401,33 @@ def should_start_maintenance_and_embargo_branches_at_the_latest_published_commit
     assert "republished the matching snapshot" in output
     edit(root, "after the release")
     git(root, "commit", "-qam", "after the release")
-    # at the commit of its latest snapshot
+    # at the commit of its latest snapshot, with a first commit declaring the branch
     code, output = xcraft("branch", "maint", "--stage", STAGE)
     assert code == 0, output
     assert f"created maint/9.0 from {release[:12]}" in output
-    assert git(root, "rev-parse", "maint/9.0") == release
+    assert git(root, "rev-parse", "maint/9.0^") == release
+    assert git(root, "show", "maint/9.0:xcraft.toml").startswith('maintenance = "9.0"\n')
     assert "maint/9.0 exists already" in xcraft("branch", "maint", "--stage", STAGE)[1]
-    # an embargo branch, of the pattern of embargo_branches
-    code, output = xcraft("branch", "embargo", "xsa-123", "--stage", STAGE)
-    assert code == 1
-    assert "no embargo branches: see embargo_branches in xcraft.toml" in output
-    config = root / "xcraft.toml"
-    config.write_text(
-        f'maintenance_branches = ["maint/*", "embargo/*"]\nembargo_branches = ["embargo/*"]\n{config.read_text()}'
-    )
+    # a fix of its own, from the release
+    code, output = xcraft("branch", "maint", "xsa-1", "--stage", STAGE)
+    assert code == 0, output
+    assert git(root, "show", "maint/xsa-1:xcraft.toml").startswith('maintenance = "xsa-1"\n')
+    assert "isn't letters, digits" in xcraft("branch", "maint", "../x", "--stage", STAGE)[1]
+    # an embargo branch, and one from a release of another fix, whose declaration it replaces
     code, output = xcraft("branch", "embargo", "xsa-123", "--stage", STAGE)
     assert code == 0, output
     assert f"created embargo/xsa-123 from {release[:12]}" in output
-    assert git(root, "rev-parse", "embargo/xsa-123") == release
+    assert git(root, "rev-parse", "embargo/xsa-123^") == release
+    config = git(root, "show", "embargo/xsa-123:xcraft.toml")
+    assert config.startswith('embargo = "xsa-123"\n')
+    assert "maintenance =" not in config
+    code, output = xcraft("branch", "embargo", "xsa-124", "--at", "maint/xsa-1")
+    assert code == 0, output
+    config = git(root, "show", "embargo/xsa-124:xcraft.toml")
+    assert config.startswith('embargo = "xsa-124"\n')
+    assert "maintenance =" not in config
+    # a preview starts from the main branch only
+    assert "declares a line already" in xcraft("branch", "preview", "qcow2", "--at", "maint/xsa-1")[1]
     # not from the inputs of the previous snapshot, its publication interrupted before writing those of its own
     storage, latest = Project.find().config.remote["main"], f"repos/9.0/{STAGE}/latest"
     signer = release_signer(Project.find())

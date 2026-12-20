@@ -191,11 +191,24 @@ def should_require_a_platform() -> None:
         Config.model_validate({**tomllib.loads(TOML), "platforms": []})
 
 
-def should_refuse_embargo_branches_that_are_not_maintenance_ones() -> None:
-    with pytest.raises(ValidationError, match="embargo_branches must be maintenance_branches too: other/"):
-        Config.model_validate(
-            {**tomllib.loads(TOML), "maintenance_branches": ["maint/*", "embargo/*"], "embargo_branches": ["other/*"]}
-        )
+def should_refuse_the_patterns_of_the_official_branches() -> None:
+    for setting in ("maintenance_branches", "embargo_branches", "preview_branches"):
+        with pytest.raises(
+            ValidationError, match=f"{setting} no longer exist: the official branches are master, maint/"
+        ):
+            Config.model_validate({**tomllib.loads(TOML), setting: ["maint/*"]})
+
+
+def should_declare_one_line_at_most() -> None:
+    assert Config.model_validate({**tomllib.loads(TOML), "maintenance": "9.0"}).maintenance == "9.0"
+    assert Config.model_validate({**tomllib.loads(TOML), "embargo": "xsa-123"}).embargo == "xsa-123"
+    with pytest.raises(ValidationError, match="declares several lines, preview and maintenance"):
+        Config.model_validate({**tomllib.loads(TOML), "preview": "qcow2", "maintenance": "9.0"})
+    for name in ("", "../x", "a/b", "-a", "9.0."):
+        with pytest.raises(ValidationError, match=r"the maintenance .* isn't letters, digits"):
+            Config.model_validate({**tomllib.loads(TOML), "maintenance": name})
+    with pytest.raises(ValidationError, match="the preview  isn't lowercase letters"):
+        Config.model_validate({**tomllib.loads(TOML), "preview": ""})
 
 
 def should_accept_remotes_of_any_plain_name() -> None:

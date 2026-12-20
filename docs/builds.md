@@ -207,39 +207,35 @@ in [identical-rebuilds-design.md](identical-rebuilds-design.md).
 
 ## Maintenance branches
 
-A fix of a release, like a security fix under embargo, is made on a maintenance branch, of the patterns of
-`maintenance_branches` of `xcraft.toml`, `["maint/*"]` by default, like `["maint/*", "embargo/*"]`: from the commit
-of the release, while master went on. Its builds are
-final ones, numbered `+b<n>.<m>`: the number of the release's build, `n`, and a counter of the builds of the branch,
-`m`, from 1: `1+b42.1.xcpng8.99` upgrades the release's `1+b42`, and master's next build, `1+b43`, upgrades it. A
-greater epoch-version-release gives `+b0.1`. The branches of a maintenance branch get development builds of these
-numbers, `+b42.3~1.dev`.
+A fix of a release, like a security fix under embargo, is made on a maintenance branch, `maint/<name>`, or
+`embargo/<name>` under embargo: from the commit of the release, while master went on. Its `xcraft.toml` declares it,
+`maintenance = "<name>"` or `embargo = "<name>"`, which its branches have too, and which tells the line of their builds
+rather than the names of the branches. Its builds are final ones, numbered `+b<n>.<m>`: the number of the release's
+build, `n`, and a counter of the builds of the branch, `m`, from 1: `1+b42.1.xcpng8.99` upgrades the release's `1+b42`,
+and master's next build, `1+b43`, upgrades it. A greater epoch-version-release gives `+b0.1`. The branches of a
+maintenance branch get development builds of these numbers, `+b42.3~1.dev`.
 
-`xcraft branch maint [<release>]` makes the branch at the commit of the latest snapshot of the stable stage of the
-release, `--stage` for another one, in the main remote storage, `--from` for another one, like the release one, or at
-that of `--at`: `maint/<release>`, of the first pattern. `xcraft branch embargo <name> [<release>]`, with the same
-options, makes an embargo branch the same way, like `embargo/xsa-123`, of the first pattern of `embargo_branches`.
-The builds are numbered against it on it, git's current
-branch, or with jj, when it is the nearest bookmark of `@` and its ancestors, like while editing the revision of
-`maint/xsa-123`, or after `jj new maint/9.0`; and on its branches, whose fork point with it is more recent than with
-master, or is its tip, while master went on since the release. Otherwise, like while master is still at the release,
-`--maintenance maint/9.0`, or `$XCRAFT_MAINTENANCE`, numbers the builds against the branch it names, the main
-one, a maintenance one or a preview: CI gives it the target of a pull request, or the branch pushed.
-A commit is a maintenance branch's when it is on its
+`xcraft branch maint [<name>]` makes `maint/<name>`, the release of `[publish]` by default, `--release` for another
+one, at the commit of the latest snapshot of the stable stage of the release, `--stage` for another one, in the main
+remote storage, `--from` for another one, like the release one, or at that of `--at`, with a first commit declaring
+it. A snapshot of the release of another fix declares that fix's branch, which the first commit replaces.
+`xcraft branch embargo <name>`, with the same options, makes an embargo branch the same way, like `embargo/xsa-123`.
+The branch of the line must be fetched to number its builds. A commit is a maintenance branch's when it is on its
 first-parent chain, but not on master's: so the maintenance branches must be merged into master with merge commits,
-not fast-forwarded nor squashed, which `--locked` checks on master. Master then keeps their build IDs when the key is
-the same, and its number greater, as when master changed none of the inputs of the package since the release: the
-users get the same build at the next release of master. The release tags, `release/...`, keep the commits of a
-maintenance branch removed since.
+not fast-forwarded nor squashed, which `--locked` checks on master. The merge into master removes the declaration,
+which `--locked` refuses on a commit going to master. Master then keeps their build IDs when the key is the same, and
+its number greater, as when master changed none of the inputs of the package since the release: the users get the
+same build at the next release of master. The release tags, `release/...`, keep the commits of a maintenance branch
+removed since.
 
-The maintenance branches of `embargo_branches`, like `embargo/*`, and the branches with their commits, are those
-of fixes under embargo: their builds go to the private remote storage only, see [Remote storage](remote-storage.md), and
-[the design](embargo-design.md), for their release.
+The embargo branches, and the branches with their commits, are those of fixes under embargo: their builds go to the
+private remote storage only, see [Remote storage](remote-storage.md), and [the design](embargo-design.md), for their
+release. See [the design of the build numbers](build-numbering-design.md).
 
 ## Previews
 
-A preview gives users a feature before its release, on a branch of the patterns of `preview_branches` of
-`xcraft.toml`, `["preview/*"]` by default, like `preview/qcow2`: from master, merging it. It is developed as master is,
+A preview gives users a feature before its release, on a branch `preview/<name>`, like `preview/qcow2`: from master,
+merging it. It is developed as master is,
 with `xcraft bump`, changelog entries and pull requests. Its first bump of a package adds a sub-number to master's
 Release, `1.1.12` to `1.1.12.1`, which its next bumps increment, so that its releases are never master's. Its builds are final ones, of the packages it changes and of
 those built against them, numbered after master's build of the same epoch-version-release: `+b<n>.0.<name>.<c>`,
@@ -254,8 +250,8 @@ of `.0` above the letters of the dist tag, which must start with one. The number
 The builds of a branch of a preview are development builds of its numbers, `+b42.0.qcow2.4~1.dev`. A preview is told
 by `preview = "qcow2"` in its `xcraft.toml`, which `xcraft branch preview qcow2` commits on its branch, and which its
 branches have: `--locked` refuses it on a commit going to another branch, and its absence on one going to a preview,
-the branch being the target of the pull request or the branch pushed in CI, the remote branch in a pre-push hook, or
-else the only official branch of the checkout. A merge of master into a preview conflicts
+the branch being the target of the pull request or the branch pushed in CI, or the remote branch in a pre-push hook.
+Each official branch declares its line the same way, and none on master. A merge of master into a preview conflicts
 like one into a branch of master: `xcraft build --ids` numbers `xcraft.builds` again, and the merge driver of the specs
 moves the entries of the preview above master's, under master's new release. The entries master has too, with the same items, like a change of the
 preview landed on master by a copy, are master's: once master has all the changes of a package, the preview takes
@@ -268,8 +264,8 @@ the preview would bring: its changes land by branches of their own. The compiler
 
 The versions still supported but the next one have branches named after them, like `9.0`, while master makes the
 next one, like 9.1. Each is numbered against itself, the `main_branch` of its `xcraft.toml`, and its maintenance
-branches, of the same patterns, fork from it, are numbered against it, and are merged into it: `xcraft branch maint`
-names them after `[publish] release`, like `maint/9.0`. Their numbers may be master's for other builds: the dist tag
+branches fork from it, are numbered against it, and are merged into it: `xcraft branch maint` names them after
+`[publish] release` by default, like `maint/9.0`. Their numbers may be master's for other builds: the dist tag
 of each version, of its macros, see `macro_files` in [How it works](how-it-works.md), tells their releases apart, and
 a version is upgraded to the next one by the installer, which installs its packages again. A fix of several versions
 is cherry-picked from one to the others, each numbering its builds, rather than merged. The publications of each

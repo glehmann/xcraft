@@ -167,7 +167,6 @@ def build(
     key: cli.Key = None,
     jobs: cli.Jobs = None,
     local: cli.Local = False,
-    _maintenance: cli.Maintenance = None,
 ) -> None:
     r"""Build the given packages, all by default, and what they need, in the build environment.
 

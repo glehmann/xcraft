@@ -170,7 +170,7 @@ merge commit on no branch, and a commit not pushed yet is on no remote branch ei
 jj, the branches fetched and the variables of CI gave different answers before and after a push, and let a pre-push
 check pass that CI then failed.
 
-A preview is told by its `xcraft.toml` instead: `preview = "<name>"`, of the first pattern of `preview_branches`.
+A preview is told by its `xcraft.toml` instead: `preview = "<name>"`, for the branch `preview/<name>`.
 `xcraft branch preview <name>` makes its branch from master with that setting as its first commit, and the branches
 of the preview have it too. A merge of master into the preview keeps it, master not having it.
 
@@ -268,8 +268,8 @@ removes its stage.
 
 In xcraft:
 
-- the preview lines: `preview_branches` in `xcraft.toml`, like `maintenance_branches`, with the fork point and the
-  numbering of the branches forked from a preview against it;
+- the preview lines: the branches `preview/<name>`, which `preview` in `xcraft.toml` declares, with the fork point
+  and the numbering of the branches forked from a preview against it;
 - the second build ID of the packages of a line, its counter, numbered, merged and checked like the build numbers;
 - the suffix of the line in the release, `.0.<name>.<c>`, and the names of the previews checked against
   `[a-z][a-z0-9]*`;

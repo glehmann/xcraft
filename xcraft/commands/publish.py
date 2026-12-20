@@ -15,7 +15,6 @@ from xcraft.builds.scheduler import update_build_ids
 from xcraft.commands import (
     VERSIONS,
     Locked,
-    Maintenance,
     To,
     check_dev_ident,
     complete_arch,
@@ -310,7 +309,6 @@ def everything(
     summary: Summary = None,
     fetch_only: FetchOnly = False,
     withdraw: Withdraw = False,
-    _maintenance: Maintenance = None,
 ) -> None:
     r"""Publish a snapshot of the distribution in the remote storage, as the latest one, for all the architectures.
 
@@ -339,7 +337,6 @@ def isos(
     dev: PublishDev = None,
     summary: Summary = None,
     fetch_only: FetchOnly = False,
-    _maintenance: Maintenance = None,
 ) -> None:
     """Publish full and netinstall installer ISOs as isos/<release>/<stage>/<date>/, and as the stage's latest ones.
 

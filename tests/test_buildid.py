@@ -269,20 +269,35 @@ def locked() -> None:
     buildid.update(project)
 
 
+def start_maintenance(root: Path, at: str, name: str = "9.0", kind: str = "maint") -> None:
+    """Start the maintenance branch maint/<name>, or the embargo branch of `kind` embargo, at `at`, and check it out."""
+    code, output = xcraft("branch", kind, name, "--at", at)
+    assert code == 0, output
+    git(root, "checkout", "-q", f"{'embargo' if kind == 'embargo' else 'maint'}/{name}")
+
+
+def undeclare(root: Path) -> None:
+    """Remove the line xcraft.toml declares, like a merge of a maintenance branch into master must."""
+    config = root / "xcraft.toml"
+    config.write_text(re.sub(r"^(preview|maintenance|embargo) = .*\n", "", config.read_text(), flags=re.MULTILINE))
+
+
 def version(name: str) -> str:
     """Return the version of the build of `name` xcraft status shows."""
     return next(line.split()[1] for line in xcraft("status", "--full")[1].splitlines() if line.split()[0] == name)
 
 
-def should_number_maintenance_fixes_between_releases(root: Path) -> None:
+def should_number_maintenance_fixes_between_releases(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     commit_base(root)
     release = git(root, "rev-parse", "HEAD")
     edit(root, "master", name="with-deps")
     assert update() == {"trivial": 1, "with-deps": 2}
     git(root, "commit", "-qam", "master")
-    # a fix of the release, on a maintenance branch: above the release's numbers, below master's next ones
-    # made at the release, master having moved since: its branches are maintenance ones
-    git(root, "checkout", "-qb", "maint/9.0", release)
+    # a fix of the release, on a maintenance branch: above the release's numbers, below master's next ones, told by
+    # the maintenance branch its xcraft.toml declares
+    start_maintenance(root, release)
+    assert 'maintenance = "9.0"\n' in (root / "xcraft.toml").read_text()
+    locked()
     git(root, "checkout", "-qb", "fix")
     edit(root, "fix")
     assert update() == {"trivial": "1.1", "with-deps": "1.1"}
@@ -303,33 +318,40 @@ def should_number_maintenance_fixes_between_releases(root: Path) -> None:
     git(root, "merge", "-q", "--no-ff", "revised")
     locked()
     # merged into master: trivial keeps its build, master changed none of its inputs; with-deps, which master changed,
-    # gets master's next number
+    # gets master's next number. The merge brings the declaration of the maintenance branch, which master refuses
     git(root, "checkout", "-q", "master")
     with pytest.raises(subprocess.CalledProcessError):
         git(root, "merge", "-q", "--no-ff", "maint/9.0")
+    monkeypatch.setenv("GITHUB_BASE_REF", "master")
+    with pytest.raises(buildid.BuildIdError, match=r'goes to master, but its xcraft\.toml keeps maintenance = "9.0"'):
+        locked()
+    undeclare(root)
     assert update() == {"trivial": "1.2", "with-deps": 3}
     assert version("trivial") == "1.0-1+b1.2.xcpng8.99"
     git(root, "commit", "-qam", "merge")
     locked()
+    monkeypatch.delenv("GITHUB_BASE_REF")
     # and the next one, after
     edit(root, "after the merge")
     assert update() == {"trivial": 2, "with-deps": 4}
     # still maintenance commits, the branch removed, with the release tag of its last release
+    git(root, "stash", "-q")
     git(root, "tag", "release/9.0/stable/1", "maint/9.0")
     git(root, "branch", "-qD", "maint/9.0")
-    git(root, "stash", "-q")
-    git(root, "checkout", "-q", "release/9.0/stable/1")
     locked()
-    assert version("trivial") == "1.0-1+b1.2.xcpng8.99"
 
 
 @pytest.mark.usefixtures("me")
-def should_number_a_preview_after_the_builds_of_master_until_master_has_its_changes(root: Path) -> None:
+def should_number_a_preview_after_the_builds_of_master_until_master_has_its_changes(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     commit_base(root)
-    # told by the preview its xcraft.toml declares, not by the name of the branch
+    # told by the preview its xcraft.toml declares, not by the name of the branch: pushed there, without it
     git(root, "checkout", "-qb", "preview/qcow2")
-    with pytest.raises(buildid.BuildIdError, match=r"goes to the preview preview/qcow2, but xcraft\.toml declares no"):
+    monkeypatch.setenv("PRE_COMMIT_REMOTE_BRANCH", "refs/heads/preview/qcow2")
+    with pytest.raises(buildid.BuildIdError, match=r"goes to preview/qcow2, but its xcraft\.toml declares no line rat"):
         locked()
+    monkeypatch.delenv("PRE_COMMIT_REMOTE_BRANCH")
     git(root, "checkout", "-q", "master")
     git(root, "branch", "-qD", "preview/qcow2")
     code, output = xcraft("branch", "preview", "qcow2")
@@ -375,7 +397,7 @@ def should_number_a_preview_after_the_builds_of_master_until_master_has_its_chan
     # never merged into master, whose builds would take the numbers of the preview
     git(root, "checkout", "-q", "master")
     git(root, "merge", "-q", "--no-ff", "preview/qcow2")
-    with pytest.raises(buildid.BuildIdError, match=r"declares the preview qcow2, but this goes to master: the changes"):
+    with pytest.raises(buildid.BuildIdError, match=r'goes to master, but its xcraft\.toml keeps preview = "qcow2"'):
         locked()
     git(root, "reset", "-q", "--hard", "HEAD^")
     # its changes land on master by a branch of their own: merged into the preview, they leave it master's builds
@@ -555,7 +577,7 @@ def should_refuse_numbers_given_again_before_they_reach_their_branch(
         locked()
     # and to master, which a preview never goes to
     monkeypatch.setenv("GITHUB_BASE_REF", "master")
-    with pytest.raises(buildid.BuildIdError, match=r"declares the preview qcow2, but this goes to master"):
+    with pytest.raises(buildid.BuildIdError, match=r'goes to master, but its xcraft\.toml keeps preview = "qcow2"'):
         locked()
 
 
@@ -588,7 +610,7 @@ def should_number_the_branches_of_an_older_version_against_its_own_branch(root: 
     assert update() == {"trivial": 4, "with-deps": 4}
     git(root, "checkout", "-q", "--", ".")
     # and a fix of its release, on a maintenance branch, after its numbers there
-    git(root, "checkout", "-qb", "maint/9.0", released)
+    start_maintenance(root, released)
     git(root, "checkout", "-qb", "hotfix")
     edit(root, "hotfix")
     assert update() == {"trivial": "2.1", "with-deps": "2.1"}
@@ -648,7 +670,7 @@ def should_find_the_commits_of_revisions_of_git_and_jj(
 
 
 @pytest.mark.skipif(not shutil.which("jj"), reason="needs jj")
-def should_number_jj_maintenance_bookmarks_like_branches(
+def should_number_a_maintenance_branch_by_its_declaration_with_jj(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (settings := tmp_path / "jj.toml").write_text('user.name = "test"\nuser.email = "test@example.com"\n')
@@ -659,19 +681,17 @@ def should_number_jj_maintenance_bookmarks_like_branches(
 
     (root / ".gitignore").write_text(".xcraft/\n")
     commit_base(root)
+    assert xcraft("branch", "maint", "xsa-123", "--at", "master")[0] == 0
     jj("git", "init", "--colocate")
-    # editing the revision of the bookmark of a maintenance branch, which git sees as changes on master
-    jj("bookmark", "create", "maint/xsa-123", "-r", "@")
+    # a revision on the maintenance branch, whose declaration it has
+    jj("new", "maint/xsa-123")
     edit(root, "fix")
     assert update() == {"trivial": "1.1", "with-deps": "1.1"}
     assert version("trivial") == "1.0-1+b1.1~1.dev.xcpng8.99"
-    # on top of it, like jj new maint/xsa-123 makes: the next build of the branch, whose tip has 1.1
-    jj("new")
-    edit(root, "fix again")
-    assert update() == {"trivial": "1.2", "with-deps": "1.2"}
-    assert version("trivial") == "1.0-1+b1.2~1.dev.xcpng8.99"
-    # not on a maintenance branch anymore
-    jj("bookmark", "delete", "maint/xsa-123")
+    # one of master, whatever the bookmarks
+    jj("bookmark", "create", "maint/other", "-r", "master")
+    jj("new", "maint/other")
+    edit(root, "fix")
     assert update() == {"trivial": 2, "with-deps": 2}
 
 
@@ -709,60 +729,48 @@ def should_number_a_merge_of_jj_as_the_revisions_above_it(
     assert numbered[0] == numbered[1] == {"trivial": "0.0.qcow2.1", "with-deps": "1.0.qcow2.2"}
 
 
-def should_number_a_fix_after_its_target_when_master_did_not_move(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def should_number_a_maintenance_branch_by_its_declaration_while_master_did_not_move(root: Path) -> None:
     commit_base(root)
-    git(root, "checkout", "-qb", "maint/9.0")
+    # named like one, but without its declaration: numbered as master's
+    git(root, "checkout", "-qb", "maint/other")
+    edit(root, "fix")
+    assert update() == {"trivial": 2, "with-deps": 2}
+    git(root, "checkout", "-q", "--", ".")
+    # master still at the release: told a maintenance one by the declaration only
+    git(root, "checkout", "-q", "master")
+    start_maintenance(root, "master")
     git(root, "checkout", "-qb", "fix")
     edit(root, "fix")
-    # master still at the release: the branch is told a maintenance one by its target only, like in CI
-    assert update() == {"trivial": 2, "with-deps": 2}
-    monkeypatch.setenv("XCRAFT_MAINTENANCE", "nothing")
-    with pytest.raises(branches.BranchError, match="nothing isn't a maintenance branch fetched, of maint/"):
-        update()
-    monkeypatch.setenv("XCRAFT_MAINTENANCE", "maint/9.0")
     assert update() == {"trivial": "1.1", "with-deps": "1.1"}
-    monkeypatch.setenv("XCRAFT_MAINTENANCE", "master")
-    assert update() == {"trivial": 2, "with-deps": 2}
-    assert xcraft("build", "--ids", "--maintenance", "maint/9.0")[0] == 0
-    assert buildid.read(Project.find())["trivial"].build == "1.1"
-
-
-def should_ask_which_of_the_maintenance_branches_merged_to_number_against(root: Path) -> None:
-    commit_base(root)
-    for name in ("a", "b"):
-        git(root, "checkout", "-qb", f"maint/{name}", "master")
-        (root / name).write_text(name)
-        git(root, "add", name)
-        git(root, "commit", "-qm", name)
-    git(root, "checkout", "-qb", "topic")
-    git(root, "merge", "-q", "--no-edit", "maint/a")
-    edit(root, "topic")
-    with pytest.raises(
-        branches.BranchError, match=r"several maintenance branches, maint/a, maint/b, so .*: give it with --maintenance"
-    ):
+    assert "--maintenance" in xcraft("build", "--ids", "--maintenance", "master")[1]  # no longer an option
+    # its branch not fetched, its numbers unknown
+    git(root, "branch", "-qD", "maint/9.0")
+    with pytest.raises(branches.BranchError, match=r"maint/9\.0, the line of xcraft\.toml, isn't fetched"):
         update()
-    assert xcraft("build", "--ids", "--maintenance", "maint/a")[0] == 0
-    assert buildid.read(Project.find())["trivial"].build == "1.1"
 
 
 def should_refuse_maintenance_numbers_merged_by_fast_forward(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     commit_base(root)
-    git(root, "checkout", "-qb", "maint/9.0")
+    start_maintenance(root, "master")
     git(root, "checkout", "-qb", "fix")
     edit(root, "fix")
-    assert xcraft("build", "--ids", "--maintenance", "maint/9.0")[0] == 0
+    update()
     git(root, "commit", "-qam", "fix")
     git(root, "checkout", "-q", "maint/9.0")
     git(root, "merge", "-q", "--no-ff", "fix")
-    refused = r"maintenance build numbers of trivial, with-deps on master don't come from the maintenance branches"
-    # pushed to master from the maintenance branch, checked as master's, not as the maintenance branch's
+    # pushed to master from the maintenance branch, with its declaration
     monkeypatch.setenv("PRE_COMMIT_REMOTE_BRANCH", "refs/heads/master")
-    with pytest.raises(buildid.BuildIdError, match=refused):
+    with pytest.raises(buildid.BuildIdError, match=r'goes to master, but its xcraft\.toml keeps maintenance = "9.0"'):
         locked()
     monkeypatch.delenv("PRE_COMMIT_REMOTE_BRANCH")
-    # its commits on master's first-parent chain, with numbers master never gives
+    # its commits on master's first-parent chain, with numbers master never gives, even without its declaration:
+    # checked against master before the push, as CI does
     git(root, "checkout", "-q", "master")
+    monkeypatch.setenv("XCRAFT_PREVIOUS", git(root, "rev-parse", "HEAD"))
     git(root, "merge", "-q", "--ff-only", "maint/9.0")
+    undeclare(root)
+    git(root, "commit", "-qam", "undeclare")
+    refused = r"maintenance build numbers of trivial, with-deps on master don't come from the maintenance branches"
     with pytest.raises(buildid.BuildIdError, match=refused):
         locked()
 
@@ -774,14 +782,16 @@ def should_number_after_the_release_of_a_concurrent_maintenance_branch(root: Pat
     git(root, "commit", "-qam", "master")
     # a zero-day on maint/a, released while maint/b, of the same release, fixes the same package
     for name in ("a", "b"):
-        git(root, "checkout", "-qb", f"maint/{name}", release)
+        start_maintenance(root, release, name)
         edit(root, name)
         assert update() == {"trivial": "1.1", "with-deps": "1.1"}
         git(root, "commit", "-qam", name)
-    # maint/b integrates maint/a's release, keeping its own side: numbered after maint/a's, not given again
+    # maint/b integrates maint/a's release, keeping its own side, and its declaration: numbered after maint/a's, not
+    # given again
     with pytest.raises(subprocess.CalledProcessError):
         git(root, "merge", "-q", "maint/a")
     git(root, "checkout", "-q", "--ours", "--", ".")
+    assert 'maintenance = "b"' in (root / "xcraft.toml").read_text()
     assert update() == {"trivial": "1.2", "with-deps": "1.2"}
     # committed with its numbers kept, which --locked refuses, and the next update numbers again
     git(root, "checkout", "-q", "--ours", "--", builds_path(Project.find()).name)
@@ -802,13 +812,15 @@ def should_number_a_package_a_merged_maintenance_branch_added_after_its_build(ro
     edit(root, "master", name="with-deps")
     git(root, "commit", "-qam", "master")
     # maint/a adds a package, which maint/b, without it, merges with a change of the same epoch-version-release
-    git(root, "checkout", "-qb", "maint/a", release)
+    start_maintenance(root, release, "a")
     write_spec(root, "added")
     assert update()["added"] == "0.1"
     git(root, "add", "-A")
     git(root, "commit", "-qm", "added")
-    git(root, "checkout", "-qb", "maint/b", release)
-    git(root, "merge", "-q", "--no-ff", "--no-commit", "maint/a")
+    start_maintenance(root, release, "b")
+    with pytest.raises(subprocess.CalledProcessError):  # on the declarations
+        git(root, "merge", "-q", "--no-ff", "--no-commit", "maint/a")
+    git(root, "checkout", "-q", "--ours", "--", "xcraft.toml")
     # unchanged, it keeps its build
     assert update()["added"] == "0.1"
     edit(root, "changed in the merge", name="added")

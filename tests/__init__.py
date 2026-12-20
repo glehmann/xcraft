@@ -16,7 +16,6 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from xcraft import branches
 from xcraft.__main__ import app
 from xcraft.buildenv import container
 from xcraft.buildenv.resolution import Resolved
@@ -115,7 +114,6 @@ runner = CliRunner()
 def xcraft(*args: str) -> tuple[int, str]:
     """Run xcraft, returning its exit code and output, including the error main() would show."""
     result = runner.invoke(app, list(args))
-    branches.target = None  # of its --maintenance, for this command only, not the functions the next tests call
     error = result.exception if result.exception and not isinstance(result.exception, SystemExit) else ""
     return result.exit_code, f"{result.output}{error}"
 
@@ -123,7 +121,6 @@ def xcraft(*args: str) -> tuple[int, str]:
 def streams(*args: str) -> tuple[int, str, str]:
     """Run xcraft, returning its exit code, its results on stdout, and its messages on stderr, apart."""
     result = runner.invoke(app, list(args))
-    branches.target = None  # as xcraft()
     return result.exit_code, result.stdout, result.stderr
 
 

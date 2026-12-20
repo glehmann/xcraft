@@ -23,7 +23,6 @@ from xcraft.commands import (
     Key,
     Local,
     Locked,
-    Maintenance,
     NoCheck,
     dev_ident,
     package_argument,
@@ -388,7 +387,6 @@ def boot_iso(
     final: Final = False,
     nocheck: NoCheck = False,
     local: Local = False,
-    _maintenance: Maintenance = None,
 ) -> None:
     """Build the installation ISO and boot its installer in a local QEMU VM, on a virtual disk created when missing.
 

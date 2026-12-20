@@ -12,7 +12,7 @@ import typer
 from xcraft.builds import buildkey, progress
 from xcraft.builds.cache import cached_build
 from xcraft.builds.devbuilds import dev_keys
-from xcraft.commands import Arch, Dev, Final, Maintenance, dev_ident, package_argument, prepared_project
+from xcraft.commands import Arch, Dev, Final, dev_ident, package_argument, prepared_project
 from xcraft.display import follow_log, in_step, log_step, log_steps, page_log, print_log_line, running_step
 from xcraft.project import Project
 
@@ -75,7 +75,6 @@ def log(
     dev: Dev = None,
     final: Final = False,
     arch: Arch = None,
-    _maintenance: Maintenance = None,
 ) -> None:
     """Show the build log of a package: of its current build, built here or fetched, or else of its last attempt here,
     like a failed or running one, which --follow follows.

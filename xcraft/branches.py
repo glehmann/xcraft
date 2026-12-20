@@ -1,11 +1,9 @@
-"""Find the official fork point for build numbering in git or jj: main, maintenance, release tags or previews.
-Embargo branches use private storage only. See docs/embargo-design.md and docs/preview-design.md.
+"""Find the official fork point for build numbering in git or jj: main, maintenance, embargo or preview branches, the
+line xcraft.toml declares. Embargo branches use private storage only. See docs/build-numbering-design.md.
 """
 
 from __future__ import annotations
 
-import fnmatch
-import json
 import os
 import re
 import shlex
@@ -27,6 +25,16 @@ before a name above the letters of the dist tag only for a name starting with a 
 number too, so a name has no leading zeros, which would sort it like another one: qcow02 like qcow2."""
 
 
+LINE_NAME = r"^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$"
+"""The names of the maintenance and embargo branches, like 9.0 or xsa-123: those of branches of git."""
+
+PREFIXES = {"preview": "preview/", "maintenance": "maint/", "embargo": "embargo/"}
+"""The prefixes of the official branches of each line xcraft.toml declares, by setting: the main branch has none."""
+DECLARATIONS = tuple(PREFIXES)
+OLD_SETTINGS = ("maintenance_branches", "embargo_branches", "preview_branches")
+"""The settings of the patterns of the official branches, which the fixed prefixes replace."""
+
+
 class BranchError(RuntimeError):
     """Raised when the branch the builds are numbered against is not a maintenance branch or a preview fetched, or is
     ambiguous.
@@ -42,7 +50,7 @@ class Fork(NamedTuple):
     others: tuple[str, ...] = ()
     """The fork points with the maintenance branches the current branch merges, whose build IDs it may keep."""
     branch: str = ""
-    """The branch it is a commit of: the main one, a maintenance one, a release tag, or a preview."""
+    """The branch it is a commit of: the main one, or the one xcraft.toml declares."""
     preview: str | None = None
 
 
@@ -115,8 +123,6 @@ def _branches(project: Project, patterns: list[str], *refs: str) -> dict[str, st
     """Return the commits of the branches of `patterns`, and of the `refs`, by name: the remote's, as last fetched, or
     else the local ones.
     """
-    if not (patterns or refs):
-        return {}
     named = [*(f"refs/{p}/{pattern}" for pattern in patterns for p in ("heads", "remotes/origin")), *refs]
     found: dict[str, str] = {}
     listed = git(project, "for-each-ref", "--format=%(refname) %(*objectname) %(objectname)", *named)
@@ -127,37 +133,47 @@ def _branches(project: Project, patterns: list[str], *refs: str) -> dict[str, st
 
 
 def maintenance(project: Project) -> dict[str, str]:
-    """Return the commits of the maintenance branches, and of the release tags, by name, see _branches()."""
-    return _branches(project, project.config.maintenance_branches, _RELEASE_TAGS)
+    """Return the commits of the maintenance and embargo branches, and of the release tags, which keep the commits of
+    the maintenance branches removed since, by name, see _branches(). The release tags select no line.
+    """
+    return _branches(project, [f"{PREFIXES['maintenance']}*", f"{PREFIXES['embargo']}*"], _RELEASE_TAGS)
 
 
 def previews(project: Project) -> dict[str, str]:
     """Return the commits of the previews, by name, see _branches()."""
-    return _branches(project, project.config.preview_branches)
+    return _branches(project, [f"{PREFIXES['preview']}*"])
 
 
-def declared_preview(project: Project) -> str | None:
-    """Return the branch of the preview xcraft.toml declares, like preview/qcow2, or None."""
-    preview = project.config.preview
-    return project.config.preview_branches[0].replace("*", preview) if preview else None
+def declarations(project: Project) -> dict[str, str]:
+    """Return the lines xcraft.toml declares, by setting, like {"maintenance": "9.0"}: one at most."""
+    return {kind: name for kind in DECLARATIONS if (name := getattr(project.config, kind)) is not None}
+
+
+def declared(project: Project) -> str | None:
+    """Return the official branch of the line xcraft.toml declares, like maint/9.0, or None for the main branch."""
+    return next((PREFIXES[kind] + name for kind, name in declarations(project).items()), None)
+
+
+def expected(project: Project, branch: str) -> dict[str, str] | None:
+    """Return the declaration of xcraft.toml on the official `branch`, by setting, like {"preview": "qcow2"} on
+    preview/qcow2 and {} on the main branch, or None for another branch.
+    """
+    if branch == project.config.main_branch:
+        return {}
+    return next(({kind: branch.removeprefix(p)} for kind, p in PREFIXES.items() if branch.startswith(p)), None)
 
 
 def destination(project: Project) -> str | None:
     """Return the official branch the checkout goes to: in GitHub Actions, the target of the pull request, or the branch
-    pushed; in a pre-push hook of git, the remote branch; or else the only official branch the checkout is on, see
-    _current(); None when unknown, or when it goes to another branch, like the branch of a pull request.
+    pushed; in a pre-push hook of git, the remote branch; None when unknown, or when it goes to another branch, like the
+    branch of a pull request. The branches of the checkout tell nothing: the commit of `jj new master preview/qcow2`
+    may go to either.
     """
-    patterns = [*project.config.maintenance_branches, *project.config.preview_branches]
-
-    def listed(name: str) -> bool:
-        return name == project.config.main_branch or any(fnmatch.fnmatchcase(name, p) for p in patterns)
-
     pushed = os.environ.get("GITHUB_REF_NAME") if os.environ.get("GITHUB_REF_TYPE") == "branch" else None
     remote = os.environ.get("PRE_COMMIT_REMOTE_BRANCH", "").removeprefix("refs/heads/")
     if explicit := os.environ.get("GITHUB_BASE_REF") or pushed or remote:
-        return explicit if listed(explicit) else None
-    current = [b for b in _current(project) if listed(b)]
-    return current[0] if len(current) == 1 else None
+        return explicit if expected(project, explicit) is not None else None
+    return None
 
 
 def tip(project: Project, branch: str) -> str | None:
@@ -224,144 +240,68 @@ def _ancestor(project: Project, commit: str, of: str) -> bool:
     return git(project, "merge-base", "--is-ancestor", commit, of) is not None
 
 
-def _current(project: Project) -> list[str]:
-    """Return the branches the checkout is on: with jj, the nearest bookmarks of the official branches on its working
-    copy or its closest ancestors, like jj new maint/9.0 makes; or else git's.
-    """
-    names = [f"exact:{json.dumps(project.config.main_branch)}"]
-    patterns = [*project.config.maintenance_branches, *project.config.preview_branches]
-    names += [f"glob:{json.dumps(pattern)}" for pattern in patterns]
-    revset = f"heads(::@ & ({' | '.join(f'bookmarks({n})' for n in names)}))"
-    if (found := _jj(project, revset, 'local_bookmarks.map(|b| b.name()).join(" ") ++ " "')) is not None:
-        return found.split()
-    return list(filter(None, [git(project, "symbolic-ref", "-q", "--short", "HEAD")]))
-
-
-target: str | None = None
-"""The branch the builds are numbered against, given by --maintenance, like the target of a pull request in CI, rather
-than told by the fork points."""
-
-
-def named(project: Project, branches: dict[str, str] | None = None) -> str | None:
-    """Return the branch the builds are numbered against when one is named: by `target`, $XCRAFT_MAINTENANCE, or the
-    current one, when it is a maintenance one or a preview; None to tell it by the fork points.
-    """
-    if name := target or os.environ.get("XCRAFT_MAINTENANCE"):
-        return name
-    branches = {**maintenance(project), **previews(project)} if branches is None else branches
-    return next((b for b in _current(project) if b in branches and not b.startswith(_RELEASE_TAGS)), None)
-
-
-def _declared_line(project: Project, declared: str) -> dict[str, str]:
-    """Return the commit of the branch of the preview xcraft.toml declares, by name, or raise when it isn't fetched."""
-    if not (line := previews(project).get(declared)):
-        msg = f"{declared}, the preview of xcraft.toml, isn't fetched, so its builds can't be numbered: fetch it"
-        raise BranchError(msg)
-    return {declared: line}
-
-
 def fork_point(project: Project) -> Fork | None:
-    """Return the fork point of the current branch, if any: with the main branch, or with a maintenance branch when that
-    is the most recent fork point, which descends from the others, or else raise a BranchError; with a merge in
-    progress, or a working copy of jj merging, where the merge forks from them, see heads(). The tip of a maintenance
-    branch without commits of its own yet is one of its commits, but while the main branch is there too. The preview of
-    xcraft.toml, or else a named branch, see named(), gives the fork point instead. Without the main branch, or the
-    history it shares with the checkout, it raises a BranchError in a git repository declaring a preview, whose builds
-    would get the numbers of the main branch.
+    """Return the fork point of the current branch with the official branch of its line, which xcraft.toml declares, or
+    None out of git: with a merge in progress, or a working copy of jj merging, where the merge forks from it, see
+    heads(). On the main branch, it has the fork points with the maintenance branches the checkout merges too. Raise a
+    BranchError when the history fetched cannot tell it, rather than number the builds as on another line: without the
+    branch of the line, or for a preview, without the main branch, whose builds those of a preview are numbered after.
     """
-    checkout = heads(project)
-    if not (main := _main(project)) or not (fork := git(project, "merge-base", main, *checkout)):
-        if (preview := project.config.preview) and git(project, "rev-parse", "-q", "--verify", "HEAD"):
-            msg = (
-                f"xcraft.toml declares the preview {preview}, but {project.config.main_branch} isn't fetched, or "
-                "without the history it shares with the checkout, so its builds can't be numbered after its: fetch it"
-            )
-            raise BranchError(msg)
+    checkout, main_branch = heads(project), project.config.main_branch
+    main = _main(project)
+    fork = main and git(project, "merge-base", main, *checkout)
+    if not (line := declared(project)):
+        if not fork:
+            return None
+        maintained = {
+            f
+            for c in maintenance(project).values()
+            if (f := git(project, "merge-base", c, *checkout)) and owner(project, f) not in (None, main_branch)
+        }
+        others = tuple(sorted(f for f in maintained if not _ancestor(project, f, fork)))
+        return Fork(fork, maintenance=False, others=others, branch=main_branch)
+    if not git(project, "rev-parse", "-q", "--verify", "HEAD"):
         return None
-    declared = declared_preview(project)
-    lines = _declared_line(project, declared) if declared else {}
-    branches = {**maintenance(project), **lines}
-
-    def of(commit: str, branch: str) -> Fork:
-        preview = branch in lines
-        return Fork(commit, maintenance=not preview, branch=branch, preview=project.config.preview if preview else None)
-
-    name = declared or named(project, branches)
-    if name and name != project.config.main_branch:
-        if name not in branches or name.startswith(_RELEASE_TAGS):
-            msg = (
-                f"{name} isn't a maintenance branch fetched, of {', '.join(project.config.maintenance_branches)}, nor "
-                "the preview of xcraft.toml, so the builds can't be numbered against it"
-            )
-            raise BranchError(msg)
-        return of(git(project, "merge-base", branches[name], *checkout) or fork, name)
-    maintained: dict[str, set[str]] = {}
-    for ref, c in branches.items():
-        if (f := git(project, "merge-base", c, *checkout)) and (
-            owner(project, f) not in (None, project.config.main_branch)
-            or (f == c and c != main and not ref.startswith(_RELEASE_TAGS))
-        ):
-            maintained.setdefault(f, set()).add(ref)
-    if not name and (after := [f for f in maintained if _ancestor(project, fork, f)]):
-        latest = [f for f in after if not any(f != g and _ancestor(project, f, g) for g in after)]
-        if len(latest) > 1:
-            names = ", ".join(sorted(min(maintained[f]) for f in latest))
-            msg = (
-                f"the checkout forks from several maintenance branches, {names}, so the one to number the builds "
-                "against is unknown: give it with --maintenance"
-            )
-            raise BranchError(msg)
-        forked = latest[0]
-        refs = sorted(maintained[forked], key=lambda ref: (ref.startswith(_RELEASE_TAGS), ref))  # branches first
-        return of(forked, refs[0])
-    return Fork(
-        fork,
-        maintenance=False,
-        others=tuple(sorted(f for f in maintained if not _ancestor(project, f, fork))),
-        branch=project.config.main_branch,
-    )
-
-
-def _embargoes(project: Project, name: str) -> bool:
-    patterns = project.config.embargo_branches
-    return any(fnmatch.fnmatchcase(name, p) or name.startswith(f"{p.rstrip('/')}/") for p in patterns)
+    preview = project.config.preview
+    if preview and not fork:
+        msg = (
+            f"xcraft.toml declares the preview {preview}, but {main_branch} isn't fetched, or without the history it "
+            "shares with the checkout, so its builds can't be numbered after its: fetch it"
+        )
+        raise BranchError(msg)
+    if not (tip := {**maintenance(project), **previews(project)}.get(line)):
+        msg = f"{line}, the line of xcraft.toml, isn't fetched, so its builds can't be numbered: fetch it"
+        raise BranchError(msg)
+    if not (forked := git(project, "merge-base", tip, *checkout)):
+        msg = f"the checkout shares no history with {line}, the line of xcraft.toml, so its builds can't be numbered"
+        raise BranchError(msg)
+    return Fork(forked, maintenance=not preview, branch=line, preview=preview)
 
 
 def embargoed(project: Project) -> bool | None:
-    """Return whether the checkout is under embargo, its builds going to the private storage only: on or targeting an
-    embargo branch, with commits of one that no other official branch has, or forking from the tip of one, but on
-    another official branch. None when the history fetched cannot tell.
+    """Return whether the checkout is under embargo, its builds going to the private storage only: on an embargo branch,
+    which xcraft.toml declares, or with commits of one that no other official branch has. None when the history
+    fetched cannot tell.
     """
-    if not project.config.embargo_branches:
-        return False
-    current = _current(project)
-    if any(_embargoes(project, name) for name in (*current, target, os.environ.get("XCRAFT_MAINTENANCE")) if name):
+    if project.config.embargo is not None:
         return True
+    if not git(project, "rev-parse", "-q", "--verify", "HEAD"):
+        return False  # nothing committed yet
+    prefix = PREFIXES["embargo"]
     main = _main(project)
-    public = {name: c for name, c in maintenance(project).items() if not _embargoes(project, name)}
+    public = {name: c for name, c in maintenance(project).items() if not name.startswith(prefix)}
     public |= {project.config.main_branch: main} if main else {}
-    # with jj, the parents of its working copy too, of which git has the first one only
-    merged = [git(project, "rev-parse", "-q", "--verify", "MERGE_HEAD"), _jj(project, "@", "commit_id")]
-    heads = ["HEAD", *filter(None, merged)]
-    forks = {
-        f
-        for name, c in public.items()
-        if not name.startswith(_RELEASE_TAGS) and (f := git(project, "merge-base", c, *heads))
-    }
-    if not forks:
+    checkout = heads(project)
+    if not any(git(project, "merge-base", c, *checkout) for c in public.values()):
         return None
     # those of all the remotes, and the local ones, which may have more commits
-    refs = [f"{r}/{p}" for p in project.config.embargo_branches for r in ("refs/heads", "refs/remotes/*")]
+    refs = [f"{r}/{prefix}*" for r in ("refs/heads", "refs/remotes/*")]
     tips = (git(project, "for-each-ref", "--format=%(objectname)", *refs) or "").split()
 
     def unpublished(*commits: str) -> set[str]:
         return set((git(project, "rev-list", *commits, "--not", *public.values()) or "").split())
 
-    if tips and unpublished(*heads) & unpublished(*tips):
-        return True
-    if any(name in public for name in current):
-        return False
-    return any(tip != main and tip in forks and all(_ancestor(project, f, tip) for f in forks) for tip in tips)
+    return bool(tips and unpublished(*checkout) & unpublished(*tips))
 
 
 def heads(project: Project) -> list[str]:

@@ -126,7 +126,6 @@ def iso(
     final: cli.Final = False,
     nocheck: cli.NoCheck = False,
     local: cli.Local = False,
-    _maintenance: cli.Maintenance = None,
 ) -> None:
     r"""Make the installation ISO from a local snapshot, the one xcraft publish --local makes.
 

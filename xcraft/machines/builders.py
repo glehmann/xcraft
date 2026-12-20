@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from pydantic import BaseModel, ConfigDict
 
 import xcraft
-from xcraft import branches, process
+from xcraft import process
 from xcraft.builds import buildkey
 from xcraft.builds.cache import NOCHECK, cached_builds, is_dev_build
 from xcraft.builds.devbuilds import dev_counter
@@ -321,8 +321,8 @@ class _Copy(NamedTuple):
     prefix: list[str]
     """The command of the xcraft of the builder."""
     env: dict[str, str]
-    """The environment of the xcraft of the builder, which ssh does not give: $XCRAFT_MAINTENANCE, the branch the builds
-    are numbered against, when one is named, and $XCRAFT_DEV_COUNTER, if any."""
+    """The environment of the xcraft of the builder, which ssh does not give: $XCRAFT_DEV_COUNTER, if any. The copy has
+    the xcraft.toml declaring the line its builds are numbered on."""
     source_trees: dict[str, tuple[Path, str]]
     """The source trees the packages are linked to, and where they are there, by package."""
 
@@ -395,11 +395,11 @@ def _copy_checkout(project: Project, host: Host, remote: str, work: Path) -> dic
 @contextmanager
 def _copied(project: Project, name: str, *, space: bool = True, sync: bool = True) -> Generator[_Copy]:
     """Hold the builder checkout while the command runs. Sync .git, development counters and the developer's key,
-    keeping the builder's caches. Pass the branch explicitly: the copy may lack the local jj bookmark. A different
-    recipe would give different build keys. A clean dry run skips both sync and the recipe check.
+    keeping the builder's caches. A different recipe would give different build keys. A clean dry run skips both sync
+    and the recipe check.
     """
     remote = f"{ROOT}/{project.id}"
-    env = {"XCRAFT_MAINTENANCE": branches.named(project), "XCRAFT_DEV_COUNTER": dev_counter()}
+    env = {"XCRAFT_DEV_COUNTER": dev_counter()}
     env = {variable: str(value) for variable, value in env.items() if value}
     with tempfile.TemporaryDirectory(prefix="xcraft-builder-") as tmp, connected(ssh_host(name)) as host:
         with activity(f"checking {name}"):

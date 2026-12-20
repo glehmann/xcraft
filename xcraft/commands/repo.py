@@ -99,7 +99,6 @@ def repo(
     arch: cli.Arch = None,
     key: cli.Key = None,
     jobs: cli.Jobs = None,
-    _maintenance: cli.Maintenance = None,
 ) -> None:
     """Build packages, all by default, with what they need, into a repository, and check that what they require is
     available.

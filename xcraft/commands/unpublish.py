@@ -6,7 +6,7 @@ from typing import Annotated
 
 import typer
 
-from xcraft.commands import Maintenance, remote_storage, staged, unprepared_project
+from xcraft.commands import remote_storage, staged, unprepared_project
 from xcraft.display import activity, console
 from xcraft.distribution import upload
 from xcraft.project import INTERNAL, StorageName
@@ -17,7 +17,6 @@ def unpublish(
     to: Annotated[
         StorageName, typer.Option("--to", help="Remote storage to remove from, by its name in xcraft.toml.")
     ] = "dev",
-    _maintenance: Maintenance = None,
 ) -> None:
     """Remove a stage of the release from the remote storage, with all its snapshots, like the CI of a closed pull
     request.

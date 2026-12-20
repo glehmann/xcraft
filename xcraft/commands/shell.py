@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 
 from xcraft.builds import rpmbuild
-from xcraft.commands import Arch, Local, Maintenance, complete_package, prepared_project, unprepared_project
+from xcraft.commands import Arch, Local, complete_package, prepared_project, unprepared_project
 from xcraft.machines import builders
 from xcraft.project import Project
 
@@ -35,7 +35,6 @@ def shell(
     ],
     arch: Arch = None,
     local: Local = False,
-    _maintenance: Maintenance = None,
 ) -> None:
     """Open a shell in the build environment of a package, its sources prepared, where rpmbuild -ba SPECS/<spec> builds
     it, with network access.

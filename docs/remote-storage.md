@@ -86,14 +86,11 @@ omitted. Uploads to an unconfigured bucket fail with a configuration error.
 
 **The private storage**, for the fixes under embargo (see [the design](embargo-design.md)), is a bucket of the same
 S3 server, read through S3, with the credentials of the server, rather than publicly, without `url`. It is used on the
-embargo branches only, `embargo_branches`, maintenance branches too, and on the branches with their commits, master
-merged into them or not (see [Maintenance branches](builds.md#maintenance-branches)): elsewhere, it is neither read nor
-written.
+embargo branches only, `embargo/<name>`, whose `xcraft.toml` declares `embargo = "<name>"`, and on the branches with
+their commits, master merged into them or not (see [Maintenance branches](builds.md#maintenance-branches)): elsewhere,
+it is neither read nor written.
 
 ```toml
-maintenance_branches = ["maint/*", "embargo/*"]
-embargo_branches = ["embargo/*"]
-
 [remote.private]
 s3_endpoint = "https://s3.example/"
 bucket = "xcraft-private"
@@ -102,9 +99,9 @@ trusted_keys = ["<fingerprint of the key of the private CI>"]
 ```
 
 There, the builds, the sources, the resolutions and the compiler caches are fetched from it after main and dev, and the
-commands write to it only, configured or not: `push`, `publish` and `unpublish` to main or dev fail, whatever `--maintenance`.
+commands write to it only, configured or not: `push`, `publish` and `unpublish` to main or dev fail.
 So do they, but for `unpublish` and `prune`, in a checkout whose history cannot tell whether it is under embargo, like
-a shallow one, or without master, when `embargo_branches` is set. At the end of the embargo, `xcraft push --from private --to main` copies to main, server-side, as they are, the source archives and the
+a shallow one, or without master. At the end of the embargo, `xcraft push --from private --to main` copies to main, server-side, as they are, the source archives and the
 final builds of the checkout it does not have, those signed by a key it trusts, for each architecture: the release
 of the builds tested in private, without a rebuild.
 

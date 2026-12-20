@@ -7,7 +7,7 @@ from typing import Annotated
 
 import typer
 
-from xcraft.commands import Maintenance, remote_storage, unprepared_project
+from xcraft.commands import remote_storage, unprepared_project
 from xcraft.display import activity, amount, console
 from xcraft.distribution import prune as pruner
 from xcraft.project import StorageName
@@ -27,7 +27,6 @@ def prune(
     to: Annotated[
         StorageName, typer.Option("--to", help="Remote storage to remove from, by its name in xcraft.toml.")
     ] = "dev",
-    _maintenance: Maintenance = None,
 ) -> None:
     """Remove from the remote storage the builds and ISOs that no publication uses, pushed more than --keep-days ago.
 

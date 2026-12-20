@@ -16,7 +16,7 @@ from xcraft.buildenv.container import checkout_images, checkout_repositories
 from xcraft.builds import clean as cleaner
 from xcraft.builds.cache import cache_keys
 from xcraft.builds.devbuilds import built_dev_suffixes
-from xcraft.commands import Arch, Local, Maintenance, package_argument, prepared_project
+from xcraft.commands import Arch, Local, package_argument, prepared_project
 from xcraft.display import activity, amount, console, warn
 from xcraft.distribution.iso import checkout_iso_keys
 from xcraft.distribution.prune import GRACE
@@ -114,7 +114,6 @@ def clean(
     ] = False,
     arch: Arch = None,
     local: Local = False,
-    _maintenance: Maintenance = None,
 ) -> None:
     """Free disk space by removing unused files and caches.
 

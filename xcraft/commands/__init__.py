@@ -186,28 +186,6 @@ def staged(project: Project, stage: str) -> Project:
     return replace(project, config=project.config.model_copy(update={"publish": publish}))
 
 
-def _maintenance(branch: str | None) -> str | None:
-    """Return `branch`, the branch the builds of the command are numbered against, if given: see branches.target."""
-    if branch:
-        branches.target = branch
-    return branch
-
-
-Maintenance = Annotated[
-    str | None,
-    typer.Option(
-        "--maintenance",
-        metavar="BRANCH",
-        help="Number the builds as on this branch, the main one, a maintenance one or a preview, rather than the one "
-        "the current branch forks from, like the target of a pull request in CI. $XCRAFT_MAINTENANCE by default.",
-        show_default=False,
-        callback=_maintenance,
-        expose_value=False,  # set by the callback only, not passed on with the options of the command, like publish's
-        rich_help_panel=VERSIONS,
-    ),
-]
-
-
 Dev = Annotated[
     str | None,
     typer.Option(
