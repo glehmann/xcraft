@@ -47,6 +47,8 @@ os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"  # never 
 os.environ["XCRAFT_BUILDERS"] = "x86_64_v2=,aarch64="  # nor its builders, see xcraft.machines.builders.builders()
 # nor its images and pinned repositories, which xcraft clean would remove, see xcraft.commands.clean.SHARED
 os.environ["XCRAFT_CLEAN_SHARED"] = "0"
+# nor its git configuration: only a user, for the commits xcraft makes, like those of xcraft branch
+os.environ["GIT_CONFIG_GLOBAL"] = str(Path(__file__).parent / "gitconfig")
 
 
 def _build_toys(root: Path) -> None:
