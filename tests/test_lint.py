@@ -388,7 +388,8 @@ def should_serve_the_findings_and_the_changes_of_the_specs_to_the_editors(root: 
     assert all(d.severity != 1 for d in editor.diagnostics())
     manifest = root / "base/trivial/sources"
     on_disk = spec.read_text(), manifest.read_text()
-    # the release bumped
+    # the release bumped, by xcraft only
+    assert not [a for a in editor.code_actions() if a.title.startswith(("Bump the release to", "Update to"))]
     [bump] = editor.xcraft_actions()
     assert bump.title == "Bump the release of trivial", bump
     assert editor.execute(bump).error is None

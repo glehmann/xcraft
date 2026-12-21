@@ -191,6 +191,8 @@ def specls_command(project: Project) -> list[str]:
     (lint := project.root / LINT_DIR).mkdir(exist_ok=True)
     args = ["--linter", "rpmlint", "--rpmlint-config", str(lsp / "config")]
     args += ["--rpmlintrc-dir", str(lint), "--macro-cache", str(macros), "--packages", str(packages)]
+    # xcraft offers its own bump actions, which also update the manifest of the sources.
+    args += ["--no-bump"]
     args += ["--spec-doc", str(SPEC_DOC)] if SPEC_DOC.exists() else []
     volumes = [f"{project.root}:{project.root}:ro", f"{lint}:{lint}", f"{macros}:{macros}"]
     volumes += [f"{packages.parent}:{packages.parent}:ro"]
