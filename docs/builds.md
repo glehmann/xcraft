@@ -244,11 +244,10 @@ xcraft reuse --from <a commit of master before it>
   `git fetch --unshallow`.
 - Only a build of master with a whole number, `+b<n>`, is restored. Its epoch-version-release must be that of the
   spec, and its number at most the highest one of that epoch-version-release.
-- Without package names, it restores the builds whose keys are those of the checkout. The dependencies come first, so a
-  package built against a restored one has the key of its old build again, and gets it back too.
-- A build that only accepted the key, reusing another build, is no proof that the key builds the same. `xcraft reuse
-  --from` lists those builds. Naming the package restores such a build, as a decision of the maintainer, while its
-  directory is the same as in that commit.
+- By default xcraft considers all packages. Naming packages limits the selection. It processes dependencies first,
+  so restoring a dependency can make a consumer's key match again.
+- The original build key must match the current inputs. An `accepts` entry alone never qualifies a build, even
+  when its package is named. A restore clears the old `accepts` and `reused` fields.
 - The main remote storage must have each restored build, whole and signed by a key it trusts, on every architecture
   its spec builds it for. Otherwise the build isn't restored, and the packages built against it aren't either. The
   local caches and the development builds don't count.
@@ -261,13 +260,14 @@ it: a package at `+b8` restored to `+b7` gets `+b9` next. xcraft shows the build
 than master's needs testers to run `dnf distro-sync`, which the pull request says. A restored build is final, even in
 a development build, and is never built again: without it in the cache or the remote storage, the build fails.
 
-The next commands check a restore, offline, against the commit it names. The build must be that commit's, with the
-same number, key and epoch-version-release, and the build it accepts, if any. The commit must be on the first-parent
-line of the checkout's line, so a shallow clone needs the history down to it. The restores master accepted, and those
-the maintenance branches and the previews inherit, are checked too: the commands fail when they can't be verified.
-`xcraft build --ids` drops a restore of the checkout that is no longer valid, with a warning, and `--locked` fails. A
-promotion, and a rewrite of a branch, check them as well. A rewrite never drops the commit a kept build restores, nor
-changes it. A restore stays through merges while the key is the same. A merge conflict on the package in
+The next commands check a restore, offline, against the commit it names. The build must be that commit's, with the same
+number, key and epoch-version-release. A restore the checkout adds must be made from the current key, and accept no
+other one. A restore master accepted may be reused later, like any build of master. The commit must be on the
+first-parent line of the checkout's line, so a shallow clone needs the history down to it. The restores master accepted,
+and those the maintenance branches and the previews inherit, are checked too: the commands fail when they can't be
+verified. `xcraft build --ids` drops a restore of the checkout that is no longer valid, with a warning, and `--locked`
+fails. A promotion, and a rewrite of a branch, check them as well. A rewrite never drops the commit a kept build
+restores, nor changes it. A restore stays through merges while the key is the same. A merge conflict on the package in
 `xcraft.builds` drops it: run `xcraft reuse --from` again.
 
 Before merging, CI runs `xcraft reuse --check`. It checks the build IDs as `--locked` does. It also fails when the

@@ -67,9 +67,9 @@ def _show_restored(project: Project, fork: buildid.Base, before: dict[str, Build
 
 
 def _restore(names: list[str], revision: str) -> None:
-    """Restore the builds of the commit of `revision`, on the first-parent line of the main branch: of `names`, those of
-    their keys or accepting them, or of all the packages, those of their keys, which the main remote storage has, signed
-    by a key it trusts, on all their architectures.
+    """Restore the builds of the commit of `revision`, on the first-parent line of the main branch, made from the
+    current keys of `names`, or of all the packages, which the main remote storage has, signed by a key it trusts, on
+    all their architectures.
     """
     project = prepared_project(names)
     links.check_none(project, "restoring builds")
@@ -108,13 +108,6 @@ def _restore(names: list[str], revision: str) -> None:
         restored = sorted(n for n, i in ids.items() if i.restored_from == commit)
         for name, why in sorted(restores.refused.items()):
             warn(f"{name}: not restoring a build: {why}")
-        if accepting := sorted(restores.accepting - set(names)):
-            hint(
-                f"the builds of {commit[:12]} of {', '.join(accepting)} accept their keys, without being made from "
-                "them: when the changes since don't need a rebuild, ",
-                f"xcraft reuse --from {commit[:12]} {' '.join(accepting)}",
-                " restores them",
-            )
         buildid.update(project, ids=ids)
         _show_restored(project, fork, before, ids)
         if not restored:
@@ -182,8 +175,8 @@ def reuse(
         str | None,
         typer.Option(
             "--from",
-            help="Restore older builds of the main branch: those of this commit of its first-parent line, of the "
-            "packages given, or of all of them, of their keys.",
+            help="Restore builds from this first-parent commit of the main branch only when their original build "
+            "keys match the current inputs. Package names limit the selection.",
             show_default=False,
         ),
     ] = None,
@@ -204,9 +197,9 @@ def reuse(
     like a fix of xen leaving its interfaces as they are. Their build IDs accept the changes, until they change again.
     The packages built against them keep their builds too, unless they changed otherwise. Say why in the commit.
 
-    With --from, restore older builds of the main branch instead, after a revert: those of a commit of its first-parent
-    line, of their keys, or accepting them for the packages given. With --check, check the build IDs, and that the main
-    remote storage has the builds they restore, for CI.
+    With --from, restore builds from a first-parent commit of the main branch instead, after a revert, only when their
+    original build keys match the current inputs. Package names limit the selection. With --check, check the build
+    IDs, and that the main remote storage has the builds they restore, for CI.
     """
     if check or revision:
         if built_against or (check and (packages or revision)):

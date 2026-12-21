@@ -895,10 +895,11 @@ def should_need_the_signed_builds_of_the_packages_of_each_architecture_only(
     assert required == {(n, a) for n in ("trivial", "with-deps") for a in (ARCH, other)} | {("elsewhere", other)}
 
 
-def should_restore_a_build_accepting_a_key_only_when_named(root: Path) -> None:
+def should_restore_only_the_builds_made_from_the_current_keys(root: Path) -> None:
     (root / ".gitignore").write_text(".xcraft/\n")
     assert xcraft("publish", "repos", "--to", "main")[0] == 0
     commit_base(root, fetched=True)
+    base = git(root, "rev-parse", "HEAD")
     # with-deps reuses its build made again the same against a trivial updated, then changes
     for name in ("trivial", "with-deps"):
         edit(root, "changed", name=name)
@@ -906,30 +907,37 @@ def should_restore_a_build_accepting_a_key_only_when_named(root: Path) -> None:
         git(root, "commit", "-qam", f"{name} changed")
         assert xcraft("publish", "repos", "--to", "main")[0] == 0
     accepting = git(root, "rev-parse", "HEAD^")
-    reused = buildid.read(Project.find())
     git(root, "update-ref", "refs/remotes/origin/master", "master")
-    assert buildid.parse_builds(git(root, "show", f"{accepting}:xcraft.builds")).ids["with-deps"].reused == "identical"
-    # reverted: its build accepting the key is only listed, then restored when named, whose sources are those it had
+    old = buildid.parse_builds(git(root, "show", f"{accepting}:xcraft.builds")).ids["with-deps"]
+    assert old.reused == "identical"
+    # reverted: its build only accepting the current key is never restored, even when named
     git(root, "checkout", "-qb", "revert")
     git(root, "revert", "--no-edit", "HEAD")
-    code, output = xcraft("reuse", "--from", accepting)
-    assert code == 0, output
-    assert f"xcraft reuse --from {accepting[:12]} with-deps" in " ".join(output.split()), output
-    assert not buildid.read(Project.find())["with-deps"].restored_from
+    for names in ((), ("with-deps",)):
+        code, output = xcraft("reuse", "--from", accepting, *names)
+        assert code == 0, output
+        i = buildid.read(Project.find())["with-deps"]
+        assert (i.build, i.restored_from) == (3, None)
+    exact = "+b1 requires an exact match of its original build key, and no accepts entry"
+    assert f"with-deps: not restoring a build: {exact}" in " ".join(output.split())
+    # nor recorded by hand, which the checks refuse offline
+    reverted = (root / "xcraft.builds").read_text()
+    builds = load_builds(Project.find())
+    builds.ids["with-deps"] = old.model_copy(update={"restored_from": accepting, "reused": "manual"})
+    save_builds(Project.find(), builds)
+    code, output = xcraft("build", "--ids", "--locked")
+    assert code == 1
+    assert f"with-deps restores no build: {exact}" in " ".join(output.split())
+    (root / "xcraft.builds").write_text(reverted)
+    # the build of its key is, without the reuse it had then, once trivial is back to the build of its key too
+    git(root, "checkout", base, "--", "base/trivial")
+    assert xcraft("reuse", "--from", base)[0] == 0
     code, output = xcraft("reuse", "--from", accepting, "with-deps")
     assert code == 0, output
     restored = buildid.read(Project.find())["with-deps"]
-    old = buildid.parse_builds(git(root, "show", f"{accepting}:xcraft.builds")).ids["with-deps"]
-    assert (restored.build, restored.key, restored.accepts) == (old.build, old.key, old.accepts)
-    assert (restored.reused, restored.restored_from) == ("manual", accepting)
-    assert reused["with-deps"].build == 2
+    assert (restored.build, restored.key, restored.restored_from) == (old.build, old.key, accepting)
+    assert (restored.accepts, restored.reused) == (None, None)
     locked()
-    # not once changed since
-    edit(root, "other", name="with-deps", top=False)
-    code, output = xcraft("build", "--ids")
-    assert code == 0, output
-    assert "with-deps restores no build" in " ".join(output.split()), output
-    assert buildid.read(Project.find())["with-deps"].build == 3
     # never on a maintenance branch
     git(root, "checkout", "-q", "-f", "master")
     assert xcraft("branch", "maint", "9.0", "--at", accepting)[0] == 0

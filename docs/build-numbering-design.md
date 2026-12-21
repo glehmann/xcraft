@@ -130,13 +130,11 @@ or commit IDs leaves build keys unchanged. The cache identifies an artifact by i
 
 ### Restoring builds on master
 
-Status: `xcraft reuse --from <rev>`, the explicit restore, is implemented, see
-[Restoring builds](builds.md#restoring-builds). The automatic search of the history by `xcraft build` isn't yet.
+After reverting one or more changes on a branch of master, run [`xcraft reuse --from <rev>`](builds.md#restoring-builds)
+before building. It checks the named revision and records matching builds in `xcraft.builds`. A partial
+revert works too because xcraft checks the inputs without having to recognize a Git revert.
 
-After reverting one or more changes on a branch of master, run `xcraft build` as usual. Extend automatic
-reuse to look for earlier builds before compiling. The proposed `xcraft reuse --from <rev>` selects a
-specific revision instead. Both paths use the same checks and record restores in `xcraft.builds`.
-Neither needs to recognize a Git revert. A partial revert works too.
+`xcraft build` doesn't search history yet. A future search would apply the same checks before compiling.
 
 For example, reverting an xapi update can restore both xapi and a package built against it, even when
 that package kept its spec EVR throughout.
@@ -150,23 +148,21 @@ The table shows Releases. Restoring xapi's exact ID lets xcp-featured's key matc
 `xcp-featured.previous."1.2.2-1.1" = 8` alongside its active `build = 7`. Show the old and new IDs in the
 build output and the PR. Flag downgrades so testers know to run `dnf distro-sync`.
 
-**Discover candidates.** Initially support new restores on master only. Search the fetched target's
-first-parent history for changes to `xcraft.builds`, or read just the named revision on that path.
+**Discover candidates.** Only master supports new restores. The named revision must be on the fetched
+target's first-parent history. A future automatic search would look there for changes to `xcraft.builds`.
 Consider only whole-number builds of the proposed EVR at or below its recorded maximum. A commit may
 never have been built. For matching candidates only, verify the official CI signature, key and suffix
 in the main bucket and check availability on every required architecture. Skip unavailable candidates
 during discovery.
 
 **Choose a build.** Process dependencies first, computing each consumer's key with the IDs actually chosen.
-Apply the [usual auto-reuse exclusions](builds.md#reusing-builds). `--no-reuse` disables discovery.
+Automatic discovery would respect the [usual auto-reuse exclusions](builds.md#reusing-builds) and `--no-reuse`.
 
-- If the computed key matches an original build key, take the highest matching eligible number without
-  compiling. A restore uses the final RPMs even in a developer build.
-- An old `accepts` entry alone proves no equivalence. If there is no exact match, `xcraft build` builds
-  normally. Compare the result with the target's build first. If that fails to match, try the highest
-  eligible historical build that accepted this key, subject to the same unchanged-source checks. Record
-  `reused = "identical"` only after a fresh successful comparison. Otherwise keep the new build.
-  `xcraft reuse --from` lists matches through `accepts` for explicit manual approval.
+- Restore only a build whose original key matches the computed key. Take the highest matching eligible
+  number without compiling. Drop the `accepts` and `reused` the old build had. A restore uses the final
+  RPMs even in a developer build.
+- An old `accepts` entry proves no equivalence, so it never makes a candidate. Without an exact match,
+  build and reuse as usual against the current target.
 
 **Verify a recorded restore.** Write the full source commit in `restored_from` on each historical restore.
 Keep the marker while the build remains active. Neither `--ids` nor `--locked` searches for a better build.

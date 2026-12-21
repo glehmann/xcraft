@@ -28,7 +28,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft lock --update [<pkg>...]` | Update locked packages, all or some (binary or source names), to the latest version all the architectures have, with its source package published, looked for natively, on any machine |
 | `xcraft graph <pkg> [--dependents] [--upstream] [--flat]` | Show the packages a package is built against as a tree, or the packages built against it; `--upstream` adds the upstream binary packages; `--flat` only lists them, ours in build order |
 | `xcraft reuse <pkg>... [--built-against <pkg>]` | Reuse the builds of the main branch despite changes, but to the packages' own directories, or despite updates of the `--built-against` packages only, upstream ones or ours they are built against (see [Reusing builds](builds.md#reusing-builds)) |
-| `xcraft reuse --from <rev> [<pkg>...]` | Restore older builds of the main branch after a revert: those of a commit of its first-parent line, of the packages' keys, or accepting them for the packages given (see [Restoring builds](builds.md#restoring-builds)) |
+| `xcraft reuse --from <rev> [<pkg>...]` | Restore builds from a first-parent commit of the main branch only when their original build keys match the current inputs. Package names limit the selection (see [Restoring builds](builds.md#restoring-builds)) |
 | `xcraft reuse --check` | Check the build IDs as `--locked` does, and that the main remote storage has the builds they restore, signed, on all their architectures: for CI, before merging |
 
 ## Builds
