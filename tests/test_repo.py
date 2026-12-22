@@ -79,14 +79,25 @@ def should_connect_once_to_a_test_host(tmp_path: Path) -> None:
 def should_reject_inconsistent_host_options() -> None:
     # before preparing the project
     for args, error in [
-        (["--host", "h", "--final"], "--host, --vm and --upgrade are for the development builds of the given packages"),
+        (
+            ["--host", "h", "--final"],
+            "--host, --vm, --upgrade and --install are for the development builds of the given packages",
+        ),
         (["--upgrade"], "--upgrade needs --host or --vm"),
+        (["--install", "trivial"], "--install needs --host or --vm"),
         (["--host", "h", "--baseurl", "http://x/"], "with --host or --vm, the hosts find the repository in"),
         (["--host", "ssh://root@h:port"], "ssh://root@h:port isn't a host: give it as ssh://[user@]host[:port]"),
     ]:
         code, output = xcraft("repo", "trivial", *args)
         assert code == 2, (args, output)
         assert error in " ".join(output.replace("│", "").split()), (args, output)
+
+
+@pytest.mark.usefixtures("root")
+def should_refuse_to_install_packages_not_built() -> None:
+    code, output = xcraft("repo", "trivial", "--host", "h", "--install", "with-deps")
+    assert code == 2, output
+    assert "with-deps not built by trivial, which only build trivial" in " ".join(output.replace("│", "").split())
 
 
 @pytest.mark.usefixtures("root")

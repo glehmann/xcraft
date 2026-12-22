@@ -460,6 +460,15 @@ identifier, and removes the `.repo` file then, for the host to keep its usual re
 xcraft repo xen --dependents --host root@testhost --upgrade
 ```
 
+`--install`, repeatable, installs a binary package of the given packages, which the host may not have, or upgrades it,
+with what it requires from the host's usual repositories, and removes the `.repo` file too. It names the binary
+package, as a package may build many, like `-devel` ones, and works with or without `--upgrade`:
+
+```
+xcraft repo test-ring0 --host root@testhost --install test-ring0
+xcraft repo kernel --host root@testhost --upgrade --install perf-xcpng
+```
+
 For a host, the repository also has the main branch's builds of the given packages without development builds, with
 a warning, to install them on a host which has other builds of them, like older ones.
 

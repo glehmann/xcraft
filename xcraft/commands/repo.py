@@ -15,7 +15,7 @@ from xcraft.builds.cache import release_suffix
 from xcraft.commands import package_argument, prepared_project, sign_builds
 from xcraft.display import COMMAND, activity, console, warn
 from xcraft.machines import vm
-from xcraft.machines.hosts import REMOTE, Host, connected, copy_repo, ssh_host, upgrade_packages
+from xcraft.machines.hosts import REMOTE, Host, connected, copy_repo, install_packages, ssh_host
 from xcraft.packages import is_debug
 from xcraft.project import Project
 
@@ -40,11 +40,21 @@ def _vm_host(project: Project) -> Host:
     return Host(f"the VM, on port {port}", vm.SSH_DESTINATION, vm.ssh_options(port))
 
 
-def _copy_to_host(host: Host, output: Path, ident: str, binaries: list[str], *, upgrade: bool) -> None:
+def _check_built(project: Project, names: list[str], binaries: list[str]) -> None:
+    """Raise when the packages `names` don't build all the `binaries` to install."""
+    built = {b.name for n in names for b in project.packages[n].binaries if not is_debug(b.name)}
+    if unknown := sorted(set(binaries) - built):
+        msg = f"{', '.join(unknown)} not built by {', '.join(names)}, which only build {', '.join(sorted(built))}"
+        raise typer.BadParameter(msg, param_hint="--install")
+
+
+def _copy_to_host(host: Host, output: Path, ident: str, binaries: list[str], *, upgraded: list[str]) -> None:
     with activity(f"copying the repository to {host.name}"):
         remote = copy_repo(host, output, ident)
     console.print(f"[bold green]✓[/] repository on {host.name}, in {remote}")
-    for kept, built in upgrade_packages(host, output, ident, binaries) if upgrade else []:
+    if not (binaries or upgraded):
+        return
+    for kept, built in install_packages(host, output, ident, binaries, upgraded=upgraded):
         warn(f"{host.name} still has {kept} installed instead of {built}")
 
 
@@ -93,6 +103,16 @@ def repo(
             "Needs --host or --vm.",
         ),
     ] = False,
+    install: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--install",
+            metavar="BINARY",
+            help="Also install, on the hosts, this binary package of the given packages, or upgrade it. Can be "
+            "repeated. Needs --host or --vm.",
+            show_default=False,
+        ),
+    ] = None,
     dev: cli.Dev = None,
     final: cli.Final = False,
     nocheck: cli.NoCheck = False,
@@ -108,21 +128,22 @@ def repo(
     names those to build before committing.
     """
     ident = cli.dev_ident(ctx, dev, final=final, nocheck=nocheck)
-    if (hosts or to_vm or upgrade) and not (packages and ident):
-        msg = "--host, --vm and --upgrade are for the development builds of the given packages"
+    if (hosts or to_vm or upgrade or install) and not (packages and ident):
+        msg = "--host, --vm, --upgrade and --install are for the development builds of the given packages"
         raise typer.BadParameter(msg)
-    if upgrade and not (hosts or to_vm):
-        msg = "--upgrade needs --host or --vm"
+    if (upgrade or install) and not (hosts or to_vm):
+        msg = f"{'--upgrade' if upgrade else '--install'} needs --host or --vm"
         raise typer.BadParameter(msg)
     if (hosts or to_vm) and baseurl:
         msg = f"with --host or --vm, the hosts find the repository in {REMOTE}/<NAME>, so --baseurl can't be used"
         raise typer.BadParameter(msg)
     project = prepared_project(packages, arch=arch)
     targets = [*map(ssh_host, hosts or []), *([_vm_host(project)] if to_vm else [])]  # before building
-    sign_builds(project, key, final=ident is None)
     names = list(packages or sorted(project.packages))
     if with_dependents:
         names += sorted(dependents(project.deps, names) - set(names))
+    _check_built(project, names, install or [])
+    sign_builds(project, key, final=ident is None)
     with project.exclusive():
         results, keys, autorev = scheduler.build(project, names, dev=ident, nocheck=nocheck, jobs=jobs)
         if failed := [r.name for r in results if r.failed]:
@@ -147,21 +168,32 @@ def repo(
             f"[xcraft-{ident}]\nname=xcraft development builds {ident}\nbaseurl={url}\n"
             f"enabled=1\npriority=1\ngpgcheck=1\nrepo_gpgcheck=1\ngpgkey={gpgkey}\nmetadata_expire=0\n"
         )
-        binaries = [
-            n
+        # by their names in the specs, which those with %autorev in theirs don't have once built
+        binaries = {
+            b.name: n
             for name in developed
-            for n in project.packages[name].built_names(release_suffix(keys[name]))
+            for b, n in zip(
+                project.packages[name].binaries,
+                project.packages[name].built_names(release_suffix(keys[name])),
+                strict=True,
+            )
             if not is_debug(n)
-        ]
+        }
         for host in targets:
             with connected(host) as shared:
-                _copy_to_host(shared, output, ident, binaries, upgrade=upgrade)
+                _copy_to_host(
+                    shared,
+                    output,
+                    ident,
+                    [binaries[b] for b in install or []],
+                    upgraded=list(binaries.values()) if upgrade else [],
+                )
         if not targets:
             console.print(f"on the hosts, with this directory at {url}:", markup=False)
             console.print(
                 Text.assemble(
                     f"  copy {repo_file.name} to /etc/yum.repos.d/, then: ",
-                    (f"dnf upgrade --refresh {' '.join(binaries)}", COMMAND),
+                    (f"dnf upgrade --refresh {' '.join(binaries.values())}", COMMAND),
                 )
             )
     scheduler.hint_unbuilt_dependents(project, names, ident)  # none without packages, or with --dependents

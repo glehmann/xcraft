@@ -102,29 +102,35 @@ def copy_repo(host: Host, output: Path, ident: str) -> str:
     return remote
 
 
-def upgrade_packages(host: Host, output: Path, ident: str, binaries: list[str]) -> list[tuple[str, str]]:
-    """Upgrade the `binaries` installed on `host` from the repository `ident`, removing its .repo file then, and return
-    those it keeps, see kept_packages().
+def install_packages(
+    host: Host, output: Path, ident: str, binaries: list[str], *, upgraded: list[str]
+) -> list[tuple[str, str]]:
+    """Upgrade those of `upgraded` installed on `host`, and install `binaries`, from the repository `ident`. Its .repo
+    file is removed then. Return those the host keeps in other builds, see kept_packages().
     """
     remote = f"{REMOTE}/{ident}"
-    # those installed, upgraded, dnf upgrade failing on the others, and those obsoleting installed packages,
-    # installed, replacing them, like openvswitch3.7 replacing openvswitch, which dnf upgrade does not; then the
-    # .repo file removed, whatever happened, for the host to keep its usual repositories only
-    ours = " ".join(f"-e {shlex.quote(b)}" for b in binaries)
-    script = (
-        f"trap 'rm -f /etc/yum.repos.d/xcraft-{ident}.repo' EXIT\n"
-        f"names=$(rpm -q --qf '%{{NAME}}\\n' {shlex.join(binaries)} | grep -v ' ' || true)\n"
-        f"new=$(for p in {remote}/*.rpm; do\n"
-        "  rpm -qp --qf '[%{OBSOLETENAME}\\n]' \"$p\" 2>/dev/null |\n"
-        "    xargs -r rpm -q --qf '%{NAME}\\n' | grep -qv ' ' && rpm -qp --qf '%{NAME}\\n' \"$p\" 2>/dev/null\n"
-        f"done | grep -xF {ours} || true)\n"
-        'if [ -z "$names$new" ]; then\n'
-        '  echo "none of these packages is installed or replaces an installed one: nothing upgraded"\n'
-        "fi\n"
-        'if [ -n "$names" ]; then dnf -y upgrade --refresh $names || exit; fi\n'
-        'if [ -n "$new" ]; then dnf -y install --refresh $new; fi\n'
-    )
+    # the .repo file removed, whatever happened, for the host to keep its usual repositories only
+    script = f"trap 'rm -f /etc/yum.repos.d/xcraft-{ident}.repo' EXIT\n"
+    if upgraded:
+        # those installed, upgraded, dnf upgrade failing on the others, and those obsoleting installed packages,
+        # installed, replacing them, like openvswitch3.7 replacing openvswitch, which dnf upgrade does not
+        ours = " ".join(f"-e {shlex.quote(b)}" for b in upgraded)
+        script += (
+            f"names=$(rpm -q --qf '%{{NAME}}\\n' {shlex.join(upgraded)} | grep -v ' ' || true)\n"
+            f"new=$(for p in {remote}/*.rpm; do\n"
+            "  rpm -qp --qf '[%{OBSOLETENAME}\\n]' \"$p\" 2>/dev/null |\n"
+            "    xargs -r rpm -q --qf '%{NAME}\\n' | grep -qv ' ' && rpm -qp --qf '%{NAME}\\n' \"$p\" 2>/dev/null\n"
+            f"done | grep -xF {ours} || true)\n"
+            'if [ -z "$names$new" ]; then\n'
+            '  echo "none of these packages is installed or replaces an installed one: nothing upgraded"\n'
+            "fi\n"
+            'if [ -n "$names" ]; then dnf -y upgrade --refresh $names || exit; fi\n'
+            'if [ -n "$new" ]; then dnf -y install --refresh $new || exit; fi\n'
+        )
+    if binaries:
+        script += f"dnf -y install --refresh {shlex.join(binaries)}\n"
     process.run(host.ssh(script))
-    query = f"rpm -q --qf '%{{NAME}}-%{{VERSION}}-%{{RELEASE}}.%{{ARCH}}\\n' {shlex.join(binaries)} || true"
+    names = shlex.join(sorted({*upgraded, *binaries}))
+    query = f"rpm -q --qf '%{{NAME}}-%{{VERSION}}-%{{RELEASE}}.%{{ARCH}}\\n' {names} || true"
     installed = process.run(host.ssh(query), capture=True).stdout.splitlines()
     return kept_packages(installed, sorted(p.name for p in output.glob("*.rpm")))
