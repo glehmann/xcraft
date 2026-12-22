@@ -54,11 +54,10 @@ jobs:
             ~/.cache/xcraft-tests
           key: tests-${{ runner.arch }}-${{ matrix.shard }}-${{ matrix.shards }}-${{ hashFiles('tests/upstream/*.*') }}-${{ github.run_id }}
           restore-keys: tests-${{ runner.arch }}-${{ matrix.shard }}-${{ matrix.shards }}-${{ hashFiles('tests/upstream/*.*') }}-
-      # the pinned packages, by their SHA-256, in the volume of podman xcraft finds them in
-      - run: podman volume create xcraft-pinned
+      # the pinned packages, by their SHA-256, in the volume of podman the tests find them in, see tests/conftest.py
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          path: ~/.local/share/containers/storage/volumes/xcraft-pinned/_data
+          path: tests/podman/storage/volumes/xcraft-pinned/_data
           key: pinned-${{ runner.arch }}-${{ matrix.shard }}-${{ matrix.shards }}-${{ github.run_id }}
           restore-keys: pinned-${{ runner.arch }}-${{ matrix.shard }}-${{ matrix.shards }}-
       - run: touch "$RUNNER_TEMP/started"

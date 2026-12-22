@@ -20,3 +20,8 @@ and kept in `tests/resolutions/` for the next runs, until unused for a week: by 
 the image, the scripts and the files of the volumes, but the signatures of the RPMs. So the tests run them once, and
 again when they change, like after a change of `xcraft/buildenv/scripts/`. A test of what differs each time, like
 `xcraft reproduce`, or of when the builds run, has the `real_containers` fixture, which runs them for real.
+
+The images, volumes and containers of the tests are in `tests/podman/`, apart from yours, about 16 GB which the first
+run downloads and builds. The tests remove the images built more than 14 days ago when they start. `podman unshare rm
+-rf tests/podman` removes everything, when no test runs. To see them: `CONTAINERS_STORAGE_CONF=tests/podman/storage.conf
+podman ps -a`.

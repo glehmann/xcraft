@@ -12,6 +12,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -49,6 +50,29 @@ os.environ["XCRAFT_BUILDERS"] = "x86_64_v2=,aarch64="  # nor its builders, see x
 os.environ["XCRAFT_CLEAN_SHARED"] = "0"
 # nor its git configuration: only a user, for the commits xcraft makes, like those of xcraft branch
 os.environ["GIT_CONFIG_GLOBAL"] = str(Path(__file__).parent / "gitconfig")
+
+
+PODMAN = Path(__file__).parent / "podman"
+"""The data of podman of the tests, see pytest_configure(): podman unshare rm -rf tests/podman removes it."""
+collect_ignore = ["podman", "resolutions"]
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Give the tests, and the xcraft they run, a storage of podman of their own, in PODMAN: they do not
+    reach the images, volumes and containers of the user. The containers and volumes are recorded in memory: podman
+    syncs these records to the disk otherwise, several times by container, which waits for all the writes of the tests.
+    """
+    if hasattr(config, "workerinput") or not shutil.which("podman"):  # the workers inherit it
+        return
+    PODMAN.mkdir(exist_ok=True)
+    (PODMAN / ".gitignore").write_text("*\n")  # for jj, which snapshots what the .gitignore of a revision misses
+    # by checkout, as podman refuses the one of another storage
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir())
+    run = runtime / f"xcraft-tests-{hashlib.sha256(str(PODMAN).encode()).hexdigest()[:8]}"
+    (PODMAN / "storage.conf").write_text(
+        f'[storage]\ndriver = "overlay"\ngraphroot = "{PODMAN}/storage"\nrunroot = "{run}"\ntransient_store = true\n'
+    )
+    os.environ["CONTAINERS_STORAGE_CONF"] = str(PODMAN / "storage.conf")
 
 
 def _build_toys(root: Path) -> None:
@@ -89,15 +113,23 @@ def _running(pid: int) -> bool:
 
 def pytest_sessionstart(session: pytest.Session) -> None:
     """Remove the volumes of the tests, xcraft-<name>-test-<pid>[-<id>], of the processes not running anymore, which
-    ended without removing them, like killed ones.
+    ended without removing them, like killed ones: from their directories, as podman forgets the volumes at a reboot.
+    Remove the images xcraft built more than 14 days ago too, as each change of what they are made of leaves others: the
+    tests build again those they still need.
     """
     if not shutil.which("podman"):
         return
-    volumes = process.run(["podman", "volume", "ls", "--quiet"], capture=True).stdout.split()
+    if not hasattr(session.config, "workerinput"):  # before the workers start, which may use them
+        # by label, as the images pulled have the date they were published
+        old = ["--filter", f"label={container.IMAGE_LABEL}", "--filter", "until=336h"]
+        process.run(["podman", "image", "prune", "--all", "--force", *old], check=False, capture=True)
     if ended := [
-        v for v in volumes if (m := re.fullmatch(r"xcraft-.+-test-(\d+)(-.+)?", v)) and not _running(int(m[1]))
+        v
+        for v in (PODMAN / "storage/volumes").glob("*")
+        if (m := re.fullmatch(r"xcraft-.+-test-(\d+)(-.+)?", v.name)) and not _running(int(m[1]))
     ]:
-        process.run(["podman", "volume", "rm", "--force", *ended], check=False, capture=True)
+        process.run(["podman", "volume", "rm", "--force", *(v.name for v in ended)], check=False, capture=True)
+        process.run(["podman", "unshare", "rm", "-rf", *map(str, ended)], check=False, capture=True)
 
 
 def _ended(run: Path, home: Path) -> bool:
@@ -279,12 +311,12 @@ def s3(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, str]]:
         for _ in range(50):
             try:
                 node = garage("node", "id", "-q").split("@")[0].strip()
+                garage("layout", "assign", "-z", "dc1", "-c", "1G", node)  # once it listens, after it has an id
                 break
             except subprocess.CalledProcessError:
                 time.sleep(0.2)
         else:
             pytest.fail("the Garage server did not start")
-        garage("layout", "assign", "-z", "dc1", "-c", "1G", node)
         garage("layout", "apply", "--version", "1")
         garage("bucket", "create", "xcraft")
         key = garage("key", "create", "test")

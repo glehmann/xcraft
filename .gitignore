@@ -10,3 +10,4 @@ dist/
 /repo-*/
 /tests/upstream/repos/
 /tests/resolutions/
+/tests/podman/
