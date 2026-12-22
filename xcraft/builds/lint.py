@@ -193,6 +193,8 @@ def specls_command(project: Project) -> list[str]:
     args += ["--rpmlintrc-dir", str(lint), "--macro-cache", str(macros), "--packages", str(packages)]
     # xcraft offers its own bump actions, which also update the manifest of the sources.
     args += ["--no-bump"]
+    # The lint image has no ShellCheck, which specls would report as missing at each start.
+    args += ["--no-shellcheck"]
     args += ["--spec-doc", str(SPEC_DOC)] if SPEC_DOC.exists() else []
     volumes = [f"{project.root}:{project.root}:ro", f"{lint}:{lint}", f"{macros}:{macros}"]
     volumes += [f"{packages.parent}:{packages.parent}:ro"]

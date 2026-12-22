@@ -78,12 +78,12 @@ SIDE_TOOLS = {
     "lint": {
         "specls": {
             "x86_64": Tool(
-                "https://github.com/glehmann/specls/releases/download/0.5.0/specls-0.5.0-x86_64-unknown-linux-musl.tar.gz",
-                "0868192abf5abbbd589adfcedad3441d0b16d28fea08e4bd1e5fa761ae6fc36a",
+                "https://github.com/glehmann/specls/releases/download/0.6.0/specls-0.6.0-x86_64-unknown-linux-musl.tar.gz",
+                "932245b885f88255fa1188773409ec69a184cc04f63c7ad103d44ba7e7e8d23f",
             ),
             "aarch64": Tool(
-                "https://github.com/glehmann/specls/releases/download/0.5.0/specls-0.5.0-aarch64-unknown-linux-musl.tar.gz",
-                "0372ef81c1ece87523ef3a6bd0792a3947896bad0bfff19d1a00493a33e85ea8",
+                "https://github.com/glehmann/specls/releases/download/0.6.0/specls-0.6.0-aarch64-unknown-linux-musl.tar.gz",
+                "06a25fb1a58a6ddee7f2f4469a379faa7bc40ffc93c7889e42e85a33c8df7683",
             ),
         },
     }
