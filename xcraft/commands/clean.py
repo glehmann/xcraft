@@ -118,8 +118,8 @@ def clean(
     """Free disk space by removing unused files and caches.
 
     Keep current builds, ISOs and metadata, and files used in the last 15 days. Recent build trees stay, even large
-    ones. By default, remove old compiler caches, unused images and unused pinned repositories after 15 days. The next
-    build may take longer. Unused source archives go only when the remote storage has them.
+    ones. By default, remove compiler caches and their entries, unused images and unused pinned repositories after 15
+    days. The next build may take longer. Unused source archives go only when the remote storage has them.
 
     Clean the host architecture by default. Unless --local, also clean each builder for its own architecture. Package
     names limit cleanup to those packages: their build trees, builds and compiler caches.

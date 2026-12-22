@@ -82,6 +82,17 @@ def _level(path: Path) -> int:
         return f.read(6)[5]
 
 
+def entries_dated(cache: Path) -> dict[Path, float]:
+    """Return the entries of the compiler cache `cache`, but not ccache's other files, with the dates of their last
+    use, which ccache gives them.
+    """
+    return {
+        path: path.stat().st_mtime
+        for path in cache.rglob("*")
+        if path.is_file() and path.relative_to(cache).parts[0] not in _LOCAL and path.name != "stats"
+    }
+
+
 def push(project: Project, storage: Remote, name: str, *, signer: Signer | None) -> bool:
     """Update the compiler cache of `name` in the storage with the local one, and return whether there is one.
 
@@ -99,12 +110,7 @@ def push(project: Project, storage: Remote, name: str, *, signer: Signer | None)
     stored = {f: d for f, d in trees.read_manifest(storage, prefix, trusted=signer).items() if f in there}
     with project.exclusive():  # the builds use the cache, which this changes
         used = sorted(
-            path.relative_to(cache).as_posix()
-            for path in cache.rglob("*")
-            if path.is_file()
-            and path.relative_to(cache).parts[0] not in _LOCAL
-            and path.name != "stats"
-            and path.stat().st_mtime >= since
+            path.relative_to(cache).as_posix() for path, date in entries_dated(cache).items() if date >= since
         )
         if any(_level(cache / entry) != LEVEL for entry in used if entry.endswith(("R", "M"))):
             container.run(

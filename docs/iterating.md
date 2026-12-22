@@ -49,7 +49,7 @@ compiler cache missed: report it.
 blktap's tests compile it again with gcov, and the next build without them then fails to link. `xcraft clean <pkg>
 --keep-days 0` removes the kept tree, if a build fails for what a previous one left, or after a change of the spec's
 build options, with the compiler caches of the package: the next build starts again from scratch. `xcraft clean`
-alone keeps the trees and caches used in the last 15 days.
+alone keeps the trees and caches used in the last 15 days, but not the entries of the compiler caches unused since.
 
 **A tree ahead of the spec may need spec changes.** The spec stays the package's: a branch with new dependencies or
 files needs its BuildRequires, `%install` or `%files` changed in the checkout of xcp-ng-dist, like blktap's `dev`

@@ -95,7 +95,8 @@ def _builds(
 
 def _caches(project: Project, names: list[str] | None, retention: Retention) -> dict[str, list[Path]]:
     """Return the build trees, compiler caches and caches of dune of `names`, or of all the packages, unused since the
-    retention, from their markers, see Project.used(), and for the compiler caches the start of their last build.
+    retention, from their markers, see Project.used(), and for the compiler caches the start of their last build; then
+    the entries unused since the retention of the compiler caches kept.
     """
     found: dict[str, list[Path]] = {}
     for what, directory in (("build trees", "build"), ("compiler caches", "ccache"), ("caches of dune", "dune-cache")):
@@ -111,6 +112,14 @@ def _caches(project: Project, names: list[str] | None, retention: Retention) -> 
                 *([cache / ccache.LAST_BUILD] if directory == "ccache" else []),
             )
         ]
+        if directory == "ccache":
+            found["old compiler cache entries"] = [
+                entry
+                for cache in caches
+                if cache.is_dir() and cache not in found[what]
+                for entry, date in ccache.entries_dated(cache).items()
+                if date < retention.since
+            ]
     return found
 
 
@@ -146,11 +155,11 @@ def routine_removal(
     retention: Retention = ANY_AGE,
 ) -> dict[str, list[Path]]:
     """Return the cleanup of the checkout, of what xcraft did not use since the retention: of `names`, or of all the
-    packages with what they share. The build trees, compiler caches and caches of dune, the outdated builds; then, for
-    all the packages, the temporary files, the local repositories and snapshot, the metadata of the specs and the
-    resolutions but those this process read, the results of the checks, the requirements and the downloads of the
-    upstream packages, the ISOs but those of `isos`, and the logs of the packages removed. With `current`, the current
-    builds, metadata and ISOs too.
+    packages with what they share. The build trees, compiler caches, or their old entries, and caches of dune, the
+    outdated builds; then, for all the packages, the temporary files, the local repositories and snapshot, the metadata
+    of the specs and the resolutions but those this process read, the results of the checks, the requirements and the
+    downloads of the upstream packages, the ISOs but those of `isos`, and the logs of the packages removed. With
+    `current`, the current builds, metadata and ISOs too.
     """
     state, since = project.state, retention.since
     removal = {**_caches(project, names, retention), **_builds(project, keys, names, current=current, since=since)}

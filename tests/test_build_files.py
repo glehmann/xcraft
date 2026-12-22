@@ -341,6 +341,10 @@ def should_keep_what_was_used_recently_when_cleaning(project: Project) -> None:
         project.used(path)
     for name in ("old", "used"):
         (state / "ccache" / name / ccache.LAST_BUILD).write_text("")
+    # the entries of a compiler cache still used, with ccache's own files, which are not entries
+    written(state, [f"ccache/used/{path}" for path in ("0/1/oldR", "0/1/usedR", "0/1/stats", "ccache.conf")])
+    for name in ("0/1/stats", "ccache.conf"):
+        os.utime(state / "ccache/used" / name, (now - 86400, now - 86400))
     old = [p for p in state.rglob("*") if any(part.startswith("old") for part in p.relative_to(state).parts)]
     for path in [*old, state / "last-use/cache/checks"]:
         os.utime(path, (now - 86400, now - 86400))
@@ -354,6 +358,7 @@ def should_keep_what_was_used_recently_when_cleaning(project: Project) -> None:
         "build/unmarked", "build/used", "cache/builds", "cache/isos", "cache/resolved", "cache/rpms", "cache/specs",
         "ccache/used", "last-use/build", "last-use/cache", "last-use/dune-cache", "repo/used", "tmp/used",
     ]  # fmt: skip
+    assert files(state / "ccache/used") == ["0/1/stats", "0/1/usedR", "ccache.conf", "file", ccache.LAST_BUILD]
     # with the uses of what had no date dated now, kept for the next cleanups
     assert (state / "last-use/build/unmarked").exists()
     assert (state / "last-use/cache/rpms").exists()
