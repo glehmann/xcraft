@@ -70,6 +70,7 @@ base_image = "ghcr.io/almalinux/10-base:10.2@sha256:..."   # image the build env
 platforms = ["linux/amd64/v2", "linux/arm64"]   # the platforms of the builds, one at a time
 packages = ["rpm-build", "redhat-rpm-config", ...]   # the root of the builds: what specs may assume
 same_version = [["kernel", "kernel-headers"]]   # updated together by xcraft bump --version
+release_in_files = ["kernel"]          # their files have their release: compared with the main branch's build number
 main_branch = "master"                 # the branch the build IDs are numbered against, master by default
 macro_files = ["base/xcp-ng-release/macros.dist"]   # files of RPM macros of the build environment, before [macros]
 [ccache_size]                          # the maximum size of the compiler cache of packages, 5G by default

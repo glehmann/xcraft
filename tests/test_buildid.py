@@ -1617,6 +1617,59 @@ def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path, capl
     assert xcraft("build") == (0, "3 cached\n")
 
 
+def should_compare_the_packages_with_their_release_in_their_files_with_its_build_number(
+    root: Path, tmp_path: Path
+) -> None:
+    config = root / "xcraft.toml"
+    config.write_text('release_in_files = ["with-deps"]\n' + config.read_text())
+    # with the file of trivial too, for its rebuild to differ when that changes
+    spec = root / "base/with-deps/with-deps.spec"
+    spec.write_text(
+        spec.read_text().replace(
+            'echo "with-deps" > with-deps.txt', "(echo %{release}; cat /usr/share/trivial/hello.txt) > with-deps.txt"
+        )
+    )
+    assert xcraft("build")[0] == 0  # the builds of the main branch
+    commit_base(root)
+    git(root, "checkout", "-qb", "feature")
+    trivial = root / "base/trivial/trivial.spec"
+    original = trivial.read_text()
+    trivial.write_text(original.replace("Summary: Trivial", "Summary: Still trivial"))
+    code, output = xcraft("build")
+    assert code == 0, output
+    assert "✓ with-deps rebuild matched +b1, reusing +b1" in output
+    assert output.splitlines()[-1] == "1 built, 1 reused"
+    assert buildid.read(Project.find())["with-deps"].reused == "identical"
+    # not the same: built again, with its own number
+    trivial.write_text(original.replace('echo "hello"', 'echo "hello again"'))
+    code, output = xcraft("build")
+    assert code == 0, output
+    again = "↻ with-deps: it doesn't reuse its build +b1, so it's built again as +b2~1.dev"
+    assert again in output
+    assert "✓ with-deps built" in output
+    (build,) = root.glob(f".xcraft/cache/builds/*/{ARCH}/with-deps/*+b2~1.dev")
+    container.run(
+        Project.find(),
+        "payload",
+        "rpm2cpio /build/RPMS/*/with-deps-*.rpm | cpio -i --quiet --to-stdout '*with-deps.txt' > /out/content",
+        volumes=[f"{build}:/build:ro", f"{tmp_path}:/out"],
+    )
+    assert (tmp_path / "content").read_text() == "1+b2~1.dev.xcpng8.99\nhello again\n"
+    assert xcraft("build") == (0, "2 cached\n")
+    # once only: the next build of the same inputs is not compared again
+    shutil.rmtree(build)
+    code, output = xcraft("build")
+    assert code == 0, output
+    assert "✓ with-deps built" in output
+    assert again not in output
+    # nor one of the package itself changed
+    spec.write_text(spec.read_text().replace("Summary: Package", "Summary: Changed package"))
+    code, output = xcraft("build")
+    assert code == 0, output
+    assert "✓ with-deps built" in output
+    assert "built again" not in output
+
+
 def should_not_reuse_a_build_for_inputs_changed_during_its_comparison(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

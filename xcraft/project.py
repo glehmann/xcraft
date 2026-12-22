@@ -385,6 +385,9 @@ class Config(BaseModel):
     publish: Publish = Field(default_factory=Publish)
     ccache_size: dict[str, str] = {}
     """The maximum size of the compiler cache of packages, by name, like 20G: 5G for the others."""
+    release_in_files: list[str] = []
+    """The packages with their release in their files, like a kernel in its uname. Their rebuilds are only the same as
+    the build of the main branch with its build number: they are made with it first, to be compared."""
     same_version: list[list[str]] = []
     """Groups of packages with the same version, like kernel and kernel-headers: bump --version updates them all."""
     iso: Iso = Iso()

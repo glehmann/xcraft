@@ -230,6 +230,13 @@ the main branch
 lacks the builds of an architecture, being added, which would otherwise have nothing to take. That is not the norm,
 where all the packages build on all the architectures: a missing build is then a failure to fix.
 
+A package with its release in its files, like a kernel, whose `uname -r` has it, is never made the same with another
+build number. `release_in_files = ["kernel"]`, in `xcraft.toml`, lists them. When such a package may reuse the build of
+the main branch, it is built with its build number first, and compared. When it is not the same, it is built again, with
+its own number: twice then, but once for the same inputs, as xcraft notes the difference in `.xcraft/differing/`. It is
+built once, with its own number, whenever the builds don't compare: when its directory changed, or it is linked to a
+source tree, and with `--locked`, `--no-reuse` or `--nocheck`.
+
 ## Restoring builds
 
 After a revert on a branch of master, the packages get new numbers by default, even when their sources are those of an

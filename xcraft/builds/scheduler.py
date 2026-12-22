@@ -74,7 +74,7 @@ from xcraft.display import (
 from xcraft.packaging import links, release
 from xcraft.packaging.specs import hash_dir, main_spec
 from xcraft.process import log, read_tail, thread_pool
-from xcraft.project import Project
+from xcraft.project import Project, write_atomically
 from xcraft.signing import KEY_FILE, run_signer
 from xcraft.storage import remote, trees
 
@@ -545,6 +545,10 @@ class _Started:
     replace: list[str]
     key: str
     """The key it is built for, which another package reused meanwhile may change, see _checked()."""
+    suffix: str
+    """The release suffix it is built with: that of its key, or of `compared`."""
+    compared: str | None
+    """The key of the build of the main branch it is only built to be compared to, see _to_compare()."""
     start: float
     on_line: Callable[[str], None]
     shown: ExitStack
@@ -688,9 +692,7 @@ class _Run:
                             running[pool.submit(self._run_build, started)] = started
                         self._summarize()
                     if running:
-                        for future in wait(running, return_when=FIRST_COMPLETED)[0]:
-                            self._done_with(self._finish(running.pop(future), future))
-                            self._summarize()
+                        self._finish_some(pool)
             except BaseException:
                 for started in running.values():
                     container.kill(build_container(project, started.name))
@@ -701,6 +703,16 @@ class _Run:
                 raise
         self._refresh()
         return self._recorded_again()
+
+    def _finish_some(self, pool: ThreadPoolExecutor) -> None:
+        """Wait for running builds, at least one, and take their results, or start them again in `pool`."""
+        for future in wait(self.running, return_when=FIRST_COMPLETED)[0]:
+            finished = self._finish(self.running.pop(future), future)
+            if isinstance(finished, Result):
+                self._done_with(finished)
+            else:
+                self.running[pool.submit(self._run_build, finished)] = finished
+            self._summarize()
 
     def _ask_storage(self, plan: list[str]) -> None:
         """Ask the remote storage at once for the builds of `plan` not cached, with the keys of the start: which it has
@@ -844,6 +856,7 @@ class _Run:
             pinned.repository(project)  # here, for the build: checking it runs a container of its own, once
             if error := project.packages[name].error:
                 raise BuildError(error)
+            compared = self._to_compare(name)
             with for_package(name, self.tag):
                 replace = root_replacements(resolved_root(project, name), name)
                 tree = prepare_tree(project, name, self.hashes[name])
@@ -854,7 +867,10 @@ class _Run:
         shown = ExitStack()
         step = f"{self.step}/{self.steps}"
         on_line = shown.enter_context(_shown(project, name, self.tag, step, whole=self.verbose))
-        return _Started(name, tree, repo, replace, self.keys[name], start, on_line, shown)
+        key = self.keys[name]
+        return _Started(
+            name, tree, repo, replace, key, release_suffix(compared or key), compared, start, on_line, shown
+        )
 
     def _run_build(self, started: _Started) -> None:
         project, name = self.project, started.name
@@ -864,7 +880,7 @@ class _Run:
             started.repo,
             "a",
             replace=started.replace,
-            suffix=release_suffix(started.key),
+            suffix=started.suffix,
             nocheck=self._nocheck(name),
             fast=name in self.autorev,
             cached_dune=self.dune_cache and name in self.autorev,
@@ -1073,8 +1089,9 @@ class _Run:
             self.unrecorded.clear()
             self._refresh()
 
-    def _finish(self, started: _Started, future: Future[None]) -> Result:
-        """Return the result of the build of `started`, done in `future`, once checked and cached, and show it.
+    def _finish(self, started: _Started, future: Future[None]) -> Result | _Started:
+        """Return the result of the build of `started`, done in `future`, once checked and cached, and show it, or its
+        next build when this one, only made to be compared to the main branch's, is not the same.
 
         Its dynamic BuildRequires are recorded in the lock, even when it fails. It is not cached when its package
         directory changed during the build, when its build root is not the one resolved for it, or when it did not make
@@ -1094,14 +1111,21 @@ class _Run:
                 raise
             with for_package(name, self.tag):
                 ccache.note_build(project, name, started.wall_start)
-                keys = self._checked(name, tree, started.key)
-                self._lint_binaries(name, tree)
-                self._cache(name, keys[name], tree)
+                keys = self._checked(name, tree, started.key, started.suffix)
+                if started.compared:
+                    if not (reproduced := self._compared(name, started.compared, tree)):
+                        return self._built_again(started)
+                else:
+                    self._lint_binaries(name, tree)
+                    self._cache(name, keys[name], tree)
                 # with those waiting for it, see _waiting_for(), and _recorded_again()
-                if record_rpm_deps(project, [name, *self._waiting_for([name])], keys, quiet=True):
+                if record_rpm_deps(
+                    project, [name, *self._waiting_for([name])], self.keys if started.compared else keys, quiet=True
+                ):
                     self._refresh()  # locking what it needs before the next build is checked, which resolves
-                keep_built(project, self.dev, self.autorev, [name], self.hashes)
-                reproduced = self._reproduced(name, keys[name])
+                if not started.compared:
+                    keep_built(project, self.dev, self.autorev, [name], self.hashes)
+                    reproduced = self._reproduced(name, keys[name])
         except BuildRootChangedError as e:
             console.print(f"[yellow]↻[/] {name}: {escape(str(e))}")
             return Result(name, "again")
@@ -1117,6 +1141,56 @@ class _Run:
             return Result(name, "reused")
         console.print(f"[bold green]✓[/] {name} [green]built[/] in {took}")
         return Result(name, "built")
+
+    def _to_compare(self, name: str) -> str | None:
+        """Return the key of the build of the main branch that `name` is first built with the number of, when its files
+        have its release, see release_in_files in xcraft.toml: only then can it be the same, and reused. None when it
+        cannot be reused, like when its directory changed, or when it was not the same already for the same inputs.
+        """
+        if name not in self.project.config.release_in_files or not (forked := self._forked(name, self.keys[name])):
+            return None
+        noted = self._differing(name)
+        return None if noted.exists() and noted.read_text() == self._comparison(name, forked) else forked
+
+    def _differing(self, name: str) -> Path:
+        """Return the file noting the last comparison of `name` with a difference, see _to_compare()."""
+        return self.project.state / "differing" / self.project.arch / name
+
+    def _comparison(self, name: str, forked: str) -> str:
+        return f"{self.keys[name].removesuffix(release_suffix(self.keys[name]))} {forked}\n"
+
+    def _compared(self, name: str, forked: str, tree: Path) -> str | None:
+        """Return the release suffix of the build of the main branch of the key `forked`, when the build of `name` in
+        `tree`, made with its number, is the same, and now reuses it, or None, noting the difference.
+        """
+        project, suffix = self.project, release_suffix(forked)
+        self._refresh()  # with what the build recorded
+        with project.tmp_dir("compared") as built:
+            for output in ("RPMS", "SRPMS"):
+                (tree / output).rename(built / output)
+            found = checks.compare(project, name, (built, suffix), (cached_build(project, name, forked), suffix))
+        if found:
+            log.debug("%s: not the same as its build %s: %s", name, suffix, found[0])
+            (noted := self._differing(name)).parent.mkdir(parents=True, exist_ok=True)
+            write_atomically(noted, self._comparison(name, forked))
+        if found or not self._accepted(name, self.keys[name], forked):
+            return None
+        remove_tree(project, name)
+        self._reuse()
+        return suffix
+
+    def _built_again(self, started: _Started) -> Result | _Started:
+        """Start the build of `started` again, with its own build number, as it does not reuse the one compared."""
+        name = started.name
+        console.print(
+            f"[yellow]↻[/] {name}: it doesn't reuse its build {started.suffix}, so it's built again as "
+            f"{release_suffix(self.keys[name])}"
+        )
+        self.step += 1
+        self.steps += 1
+        if isinstance(launched := self._launch(name), _Started):
+            launched.turn = started.turn.pop_all()
+        return launched
 
     def _forked(self, name: str, built: str) -> str | None:
         """Return the key of the build of the main branch that the build of `name` may reuse, see _reproduced(), when it
@@ -1207,15 +1281,20 @@ class _Run:
         if not self._accepted(name, key, forked):
             return None
         shutil.rmtree(cached_build(project, name, key))
-        self.keys, self.autorev = dev_keys(project, self.dev, self.hashes)
-        self.recorded = _lock_state(project)
+        self._reuse()
         return release_suffix(forked)
 
-    def _checked(self, name: str, tree: Path, key: str) -> dict[str, str]:
-        """Check the build of `name` in `tree` for `key`, and return the keys, with what it recorded. It is to build
-        again when its key changed during the build, like when a package it is built against reused a build.
+    def _reuse(self) -> None:
+        """Compute the `keys` and `autorev` again, once the build IDs reuse a build."""
+        self.keys, self.autorev = dev_keys(self.project, self.dev, self.hashes)
+        self.recorded = _lock_state(self.project)
+
+    def _checked(self, name: str, tree: Path, key: str, suffix: str) -> dict[str, str]:
+        """Check the build of `name` in `tree` for `key`, made with the release `suffix`, and return the keys, with what
+        it recorded. It is to build again when its key changed during the build, like when a package it is built against
+        reused a build.
         """
-        project, keys, suffix = self.project, self.keys, release_suffix(key)
+        project, keys = self.project, self.keys
         if keys[name] != key:
             msg = (
                 "its dependencies changed during its build, like one reusing an earlier build, so it is rebuilt with "
@@ -1224,7 +1303,7 @@ class _Run:
             raise BuildRootChangedError(msg)
         if record_build(project, name, tree, suffix=suffix):
             keys = cache_keys(project, self.autorev, self.hashes)  # covering what the build recorded
-            if release_suffix(keys[name]) != suffix:
+            if release_suffix(keys[name]) != release_suffix(key):
                 msg = "its dynamic BuildRequires changed its build number, so it is built again"
                 raise BuildRootChangedError(msg)
         if buildkey.directory(project, name) != self.hashes[name]:  # those of its key, staged
