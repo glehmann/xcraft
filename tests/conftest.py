@@ -202,6 +202,23 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(pytest.mark.skip(reason="needs podman"))
 
 
+KEPT = Path(os.environ.get("XCRAFT_TEST_RESOLUTIONS", Path(__file__).parent / "resolutions"))
+"""What the tests share, of all the sessions, which CI keeps what was used of."""
+
+
+@pytest.fixture(scope="session", autouse=True)
+def shared_keys() -> Iterator[None]:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Signer, "gpg", shared.keys(KEPT / "keys"))
+        yield
+
+
+@pytest.fixture(autouse=True)
+def first_keys(shared_keys: None) -> None:
+    """Make the next keys the test generates the first ones, see shared.keys()."""
+    shared.generated.clear()
+
+
 @pytest.fixture(scope="session")
 def build_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     """Build the image of the build environment of the test projects first, and resolve their lock, once for all the
@@ -214,8 +231,6 @@ def build_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path
     basetemp = tmp_path_factory.getbasetemp()
     xdist = "PYTEST_XDIST_WORKER" in os.environ
     directory = basetemp.parent if xdist else basetemp  # of all the workers of the session
-    # what the tests share, of all the sessions, which CI keeps what was used of
-    kept = Path(os.environ.get("XCRAFT_TEST_RESOLUTIONS", Path(__file__).parent / "resolutions"))
     # Workers run real dnf transactions, with separate caches so their locks do not serialize the tests: in volumes,
     # with the others, rather than in the temporary files, often in memory, which the copies of all the workers fill
     cache_name = container._dnf_cache
@@ -235,15 +250,15 @@ def build_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path
         return volumes[source]
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(resolution, "_run", shared.resolutions(kept))
-        patch.setattr(container, "_run_logged", shared.containers(kept / "containers"))
-        patch.setenv("XCRAFT_TEST_SHARED", str(kept))  # for the builders, see UV
+        patch.setattr(resolution, "_run", shared.resolutions(KEPT))
+        patch.setattr(container, "_run_logged", shared.containers(KEPT / "containers"))
+        patch.setenv("XCRAFT_TEST_SHARED", str(KEPT))  # for the builders, see UV
         with (directory / "build-environment.lock").open("w") as f:
             fcntl.flock(f, fcntl.LOCK_EX)
             _build_toys(directory)
             root = directory / "template"
             if not (root / "xcraft.lock").exists():
-                for path in kept.rglob("*"):  # unused for a week, like those of other versions of the tests
+                for path in KEPT.rglob("*"):  # unused for a week, like those of other versions of the tests
                     if path.is_file() and path.stat().st_mtime < time.time() - 7 * 86400:
                         path.unlink(missing_ok=True)
                 shutil.rmtree(root, ignore_errors=True)

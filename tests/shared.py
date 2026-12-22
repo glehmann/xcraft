@@ -1,5 +1,5 @@
 """What the tests resolve, and what their containers make, shared by the tests and kept for the next sessions: see
-resolutions() and containers(); run as a module, xcraft with them, on the builder of the tests, see conftest.py.
+resolutions(), containers() and keys(); run as a module, xcraft with them, on the builder of the tests, see conftest.py.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import struct
 import subprocess
 import tarfile
 import time
+from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -31,13 +32,16 @@ from xcraft.buildenv.localrepo import extra_rpms
 from xcraft.buildenv.resolution import Resolved
 from xcraft.process import sha256_of
 from xcraft.project import Project, own_id
+from xcraft.signing import Signer
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
 
-_STEPS = ("lint", "payloads", "repo", "republish", "signatures", "specs")
+_STEPS = ("lint", "payloads", "repo", "repodata", "republish", "sign", "signatures", "specs")
 """The steps shared, with the builds, whose containers have the names of their projects: those which only depend on what
 they are given, that many tests give the same."""
+_SIGNED = ("repo", "repodata", "sign")
+"""Those whose results depend on the signatures of the RPMs."""
 _ID = re.compile(r"xcraft-[0-9a-f]{8}(?![0-9a-f])")
 """The id of a project, of its path, in what its containers get, and tell."""
 _UNUSED = ("iso.py", "pin.py", "same.py", *(f.name for f in resolution.RESOLVER))
@@ -128,8 +132,11 @@ def _volume(step: str, source: str, dest: str, work: Path | None) -> object:
         return _hash(path, signed=True, ignored=lambda p: p.parent == path and p.name.startswith((".", "xcraft.")))
     if dest == "/xcraft-repo":
         return [_hash(path, signed=False, ignored=lambda p: p.name == "repodata"), _metadata(path / "repodata")]
-    unused = _UNUSED if dest == "/xcraft" else ()
-    return _hash(path, signed=step == "repo", ignored=lambda p: p.name in unused)
+    if dest == "/gpg-agent":  # a socket: its key is in /work
+        return ""
+    # gnupg is the keyring reading the fingerprints of the keys, which gpg dates
+    unused = {"/xcraft": _UNUSED, "/work": ("gnupg",)}.get(dest, ())
+    return _hash(path, signed=step in _SIGNED, ignored=lambda p: p.name in unused)
 
 
 def _parsed(cmd: list[str]) -> tuple[str, dict[str, tuple[str, str]]] | None:
@@ -305,9 +312,41 @@ def resolutions(kept: Path) -> Callable[..., Resolved]:
     return shared
 
 
+generated: Counter[tuple[str, ...]] = Counter()
+"""How many keys a test generated, by the arguments of gpg."""
+
+
+def keys(kept: Path, owner: str = "") -> Callable[..., str]:
+    """Return Signer.gpg(), generating the same keys for all the tests, workers and sessions, which `kept` is of: the
+    first key of each test is the same, the second too, but another one. What the containers make from packages signed
+    by them is then shared too. The keys of another `owner`, like the builder, are others.
+    """
+    run = Signer.gpg
+
+    @functools.wraps(run)
+    def gpg(self: Signer, *args: str) -> str:
+        if "--quick-generate-key" not in args:
+            return run(self, *args)
+        generated[args] += 1
+        path = kept / f"{hashlib.sha256(json.dumps([owner, generated[args], args]).encode()).hexdigest()}.asc"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with (path.parent / ".lock").open("w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            if path.exists():
+                os.utime(path)  # used, see build_environment()
+                return run(self, "--import", str(path))
+            output = run(self, *args)
+            (part := path.with_suffix(".part")).write_text(run(self, "--armor", "--export-secret-keys"))
+            part.rename(path)
+            return output
+
+    return gpg
+
+
 if __name__ == "__main__":  # xcraft, on the builder of the tests
     kept_ = Path(os.environ["XCRAFT_TEST_SHARED"])
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(resolution, "_run", resolutions(kept_))
         patch.setattr(podman, "_run_logged", containers(kept_ / "containers"))
+        patch.setattr(Signer, "gpg", keys(kept_ / "keys", "builder"))
         main()
