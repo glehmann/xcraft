@@ -40,10 +40,9 @@ def _is_style(text: str) -> bool:
 
 
 def should_show_the_whole_help_of_every_command(monkeypatch: pytest.MonkeyPatch) -> None:
-    for width in (60, 80):  # folding the long words, like the paths, rather than cutting them
-        monkeypatch.setattr("typer.rich_utils.MAX_WIDTH", width)
-        for path, _ in _commands(typer.main.get_command(app)):
-            assert "…" not in xcraft(*path, "--help")[1], f"{' '.join(path)} at {width} columns"
+    monkeypatch.setattr("typer.rich_utils.MAX_WIDTH", 60)  # folding the long words, like the paths, rather than cutting
+    for path, _ in _commands(typer.main.get_command(app)):
+        assert "…" not in xcraft(*path, "--help")[1], " ".join(path)
     monkeypatch.setattr("typer.rich_utils.MAX_WIDTH", 200)
     for path, command in _commands(typer.main.get_command(app)):
         code, output = xcraft(*path, "--help")

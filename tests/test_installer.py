@@ -75,15 +75,8 @@ def booted(root: Path, *args: str) -> tuple[int, str, str]:
     return code, output, (vm_dir / "serial.log").read_bytes().decode(errors="replace")
 
 
-def installer_line(root: Path, *args: str) -> str:
-    """Boot the ISO of the checkout with xcraft vm boot-iso, and return what its installer showed, before asking to
-    reboot.
-    """
-    code, output, log = booted(root, *args)
-    assert code == 0, output
-    assert "✓ the installer finished and asked to reboot: xcraft vm start boots the installed system" in " ".join(
-        output.split()
-    )
+def installer_line(log: str) -> str:
+    """Return what the installer showed on the serial console `log`."""
     # up to a message of the kernel printed right after it, on the same console
     found = re.search(r"^toy installer of .*?(?=\[ *\d+\.\d+\]|\r?$)", log, re.MULTILINE)
     assert found, log
@@ -107,17 +100,17 @@ def should_boot_the_installer_with_uefi_and_bios(root: Path) -> None:
         ["bsdtar", "-xOf", iso, "RPM-GPG-KEY-toy"], capture_output=True, check=True
     ).stdout
     # the ISO of the checkout, cached: with UEFI, with kernel arguments added in GRUB's editor, and with BIOS
-    assert installer_line(root, "--kernel-args", "xcraft.test=1") == (
-        "toy installer of toy 1.0: BOOT_IMAGE=/boot/vmlinuz console=ttyS0 xcraft.test=1"
+    code, output, log = booted(root, "--kernel-args", "xcraft.test=1")
+    assert code == 0, output
+    assert "✓ the installer finished and asked to reboot: xcraft vm start boots the installed system" in " ".join(
+        output.split()
     )
-    assert installer_line(root, "--bios") == (
-        "toy installer of toy 1.0: BOOT_IMAGE=/boot/vmlinuz initrd=/install.img console=ttyS0"
-    )
+    assert installer_line(log) == "toy installer of toy 1.0: BOOT_IMAGE=/boot/vmlinuz console=ttyS0 xcraft.test=1"
     # then its disk booted, in the same QEMU, which ejected the ISO, once the installer asked to reboot
     code, output, log = booted(root, "--bios", "--start")
     assert code == 0, output
     assert "✓ the installer finished and asked to reboot: starting the installed system" in " ".join(output.split())
-    assert "toy installer of toy 1.0" in log
+    assert installer_line(log) == "toy installer of toy 1.0: BOOT_IMAGE=/boot/vmlinuz initrd=/install.img console=ttyS0"
     code, output = xcraft("vm", "--vm-dir", str(root / "vm"), "status", "--json")
     assert (code, json.loads(output)["status"], json.loads(output)["iso"]) == (0, "running", None), output
     with vm.Monitor(root / "vm") as monitor:

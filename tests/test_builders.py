@@ -43,8 +43,9 @@ def should_take_the_builders_of_the_config_overridden_by_the_environment(
 
 
 def should_build_on_the_builder_of_the_architecture_with_this_xcraft(
-    root: Path, builder: Path, build_environment: Path
+    root: Path, builder: Path, build_environment: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(builders, "LOW_SPACE", 2**60)  # short of space, which the builds warn of
     # the builder having the caches of the build environment already, like after its first build
     copy = builder / builders.ROOT / Project.find().id
     copy_project(copy, build_environment)
@@ -56,6 +57,8 @@ def should_build_on_the_builder_of_the_architecture_with_this_xcraft(
     (copy / ".xcraft/logs/with-deps.log").write_text("there, before")
     code, output = xcraft("build", "trivial")
     assert code == 0, output
+    output = " ".join(output.split())
+    assert re.search(r"the builder h has [0-9.]+ GiB free in its home: a large build may fill it", output), output
     assert (root / ".xcraft/logs/with-deps.log").read_text() == "here"
     assert (copy / "base/trivial/trivial.spec").read_text() == (root / "base/trivial/trivial.spec").read_text()
     # run from a wheel of this xcraft, a development version, with the files of the build environment
@@ -94,7 +97,10 @@ def should_build_on_the_builder_of_the_architecture_with_this_xcraft(
     assert (root / "xcraft.builds").read_text() == builds
 
 
-def should_clean_the_builders_too(root: Path, builder: Path, build_environment: Path) -> None:
+def should_clean_the_builders_too(
+    root: Path, builder: Path, build_environment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(builders, "LOW_SPACE", 2**60)  # which a cleanup does not warn of
     copy = builder / builders.ROOT / Project.find().id
     copy_project(copy, build_environment)
     (left := copy / ".xcraft/tmp/left").mkdir(parents=True)
@@ -123,6 +129,7 @@ def should_clean_the_builders_too(root: Path, builder: Path, build_environment: 
     assert not here.exists()
     code, output = xcraft("clean", "--keep-days", "0")
     assert code == 0, output
+    assert "free in its home" not in output
     assert not left.exists()
     assert not stale.exists()
 
@@ -134,20 +141,6 @@ def should_clean_here_when_a_builder_is_out_of_reach(root: Path, monkeypatch: py
     assert code == 0, output
     assert "the builder unreachable.invalid was not cleaned" in " ".join(output.split())
     assert not here.exists()
-
-
-def should_warn_of_a_builder_short_of_space(
-    root: Path, builder: Path, build_environment: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    copy_project(builder / builders.ROOT / Project.find().id, build_environment)
-    monkeypatch.setattr(builders, "LOW_SPACE", 2**60)
-    code, output = xcraft("build", "trivial")
-    assert code == 0, output
-    output = " ".join(output.split())
-    assert re.search(r"the builder h has [0-9.]+ GiB free in its home: a large build may fill it", output), output
-    code, output = xcraft("clean")
-    assert code == 0, output
-    assert "free in its home" not in output
 
 
 def should_refuse_on_the_builder_the_lock_changes_locked_forbids(

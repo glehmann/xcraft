@@ -1019,22 +1019,18 @@ def should_pin_the_side_images_apart_from_the_build_image(root: Path, kind: str,
 def should_install_the_packages_a_side_image_is_pinned_again_with(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # toyrun, of two versions, the only package of the signing image
     monkeypatch.setitem(container.SIDE_IMAGES, "sign", ["toyrun"])
-    images = []
 
     def installed() -> str:
-        images.append(container.side_image(project := Project.find(), "sign"))
-        return container.image_packages(project, images[-1])["toyrun"].evr
+        image = container.side_image(project := Project.find(), "sign")
+        return container.image_packages(project, image)["toyrun"].evr
 
     lock = load_lock(Project.find())
     lock.sources["toyrun"] = "1-1"
     save_lock(Project.find(), lock)
-    try:
-        assert xcraft("build", "--ids")[0] == 0
-        assert installed() == "1-1"
-        assert xcraft("lock", "--update", "toyrun")[0] == 0
-        assert installed() == "2-1"
-    finally:
-        process.run(["podman", "rmi", "--force", *images], check=False, capture=True)
+    assert xcraft("build", "--ids")[0] == 0
+    assert installed() == "1-1"
+    assert xcraft("lock", "--update", "toyrun")[0] == 0
+    assert installed() == "2-1"
 
 
 def should_publish_image_packages_that_our_packages_require(root: Path) -> None:
@@ -1880,27 +1876,22 @@ def should_build_distinct_images_for_pins_of_other_contents(root: Path, tmp_path
     config = (root / "xcraft.toml").read_text().replace('"bash", "bzip2"', '"toypayload", "bash", "bzip2"')
     (root / "xcraft.toml").write_text(f'{config}\n[repos.payload]\nbaseurl = "file://{repo}/"\ngpgcheck = false\n')
     assert xcraft("build", "--ids")[0] == 0
-    images = []
 
     def payload() -> str:
         """Return the payload installed in the image, built with the layers of the cache of podman: those of the pins of
         the image only.
         """
-        images.append(image := container.built_image(Project.find()))
-        cat = ["podman", "run", "--rm", image, "cat", "/usr/share/toypayload"]
+        cat = ["podman", "run", "--rm", container.built_image(Project.find()), "cat", "/usr/share/toypayload"]
         return subprocess.run(cat, capture_output=True, text=True, check=True).stdout
 
-    try:
-        assert payload() == "a\n"
-        # published again, pinned again on purpose
-        shutil.rmtree(repo)
-        shutil.copytree(rpms / "b", repo)
-        code, output = xcraft("lock", "--update", "toypayload")
-        assert code == 0, output
-        assert "updated checksums without changing versions: toypayload" in output
-        assert payload() == "b\n"
-    finally:
-        subprocess.run(["podman", "rmi", *images], capture_output=True, check=False)
+    assert payload() == "a\n"
+    # published again, pinned again on purpose
+    shutil.rmtree(repo)
+    shutil.copytree(rpms / "b", repo)
+    code, output = xcraft("lock", "--update", "toypayload")
+    assert code == 0, output
+    assert "updated checksums without changing versions: toypayload" in output
+    assert payload() == "b\n"
 
 
 @pytest.fixture
