@@ -67,6 +67,20 @@ def git(project: Project, *args: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+_locations: dict[tuple[Path, *tuple[str, ...]], str] = {}
+"""What _location() found, by the root of the project and the arguments."""
+
+
+def _location(project: Project, *args: str) -> str | None:
+    """Return the path git rev-parse gives for `args`, or None out of git: asked once by command, as many steps need
+    those of the checkout, which do not change.
+    """
+    key = (project.root, *args)
+    if key not in _locations and (found := git(project, "rev-parse", *args)):
+        _locations[key] = found
+    return _locations.get(key)
+
+
 def revision_commit(project: Project, revision: str) -> str | None:
     """Return the commit of `revision`, or None: a revision of git, like master or a commit id, or else, in a checkout
     of jj colocated with git, a revset of jj of one revision, like a change id or @-.
@@ -81,7 +95,7 @@ def _jj(project: Project, revset: str, template: str) -> str | None:
     """Return what jj prints of `revset` with `template`, when the checkout is one of jj colocated with git, or None. jj
     snapshots its working copy first.
     """
-    if not (top := git(project, "rev-parse", "--show-toplevel")) or not (Path(top) / ".jj").is_dir():
+    if not (top := _location(project, "--show-toplevel")) or not (Path(top) / ".jj").is_dir():
         return None
     if not shutil.which("jj"):
         return None
@@ -590,8 +604,8 @@ def _merging(project: Project) -> list[str]:
     checkout, and those of the working copy of jj, which git does not have.
     """
     found = []
-    if git(project, "rev-parse", "--git-dir") is not None:  # out of git, none
-        path = Path(project.root, _output(project, "rev-parse", "--git-path", "MERGE_HEAD"))
+    if merge_head := _location(project, "--git-path", "MERGE_HEAD"):  # out of git, none
+        path = Path(project.root, merge_head)
         found = path.read_text().split() if path.is_file() else []
     jj = (_jj(project, "@", 'parents.map(|c| c.commit_id()).join(" ")') or "").split()[1:]
     return [*found, *jj]
