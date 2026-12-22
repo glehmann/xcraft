@@ -127,7 +127,8 @@ fail_under = 80
 
 [tool.pytest.ini_options]
 # in parallel: -n0 for one process, like with --pdb
-addopts = "-n logical --dist worksteal --pdbcls=IPython.terminal.debugger:TerminalPdb"
+# one by one, the longest first, see pytest_configure_node() in tests/conftest.py
+addopts = "-n logical --dist load --maxschedchunk 1 --pdbcls=IPython.terminal.debugger:TerminalPdb"
 testpaths = ["tests"]
 python_functions = ["test_*", "should_*"]
 markers = ["podman: needs podman, for containers like those of the build environment: -m 'not podman' leaves them out"]

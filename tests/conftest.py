@@ -5,6 +5,8 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import hashlib
+import json
+import math
 import os
 import re
 import secrets
@@ -14,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import defaultdict
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -38,11 +41,13 @@ from xcraft import process
 from xcraft.buildenv import container, pinned, resolution
 from xcraft.buildenv.container import built_image, run_natively
 from xcraft.builds.cache import cache_keys
-from xcraft.project import Project
+from xcraft.project import Project, write_atomically
 from xcraft.signing import Signer
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from xdist.workermanage import WorkerController
 
 os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"  # never the developer's
 os.environ["XCRAFT_BUILDERS"] = "x86_64_v2=,aarch64="  # nor its builders, see xcraft.machines.builders.builders()
@@ -58,9 +63,9 @@ collect_ignore = ["podman", "resolutions"]
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Give the tests, and the xcraft they run, a storage of podman of their own, in PODMAN: they do not
-    reach the images, volumes and containers of the user. The containers and volumes are recorded in memory: podman
-    syncs these records to the disk otherwise, several times by container, which waits for all the writes of the tests.
+    """Give the tests, and the xcraft they run, a storage of podman of their own, in PODMAN: they do not reach the
+    images, volumes and containers of the user. The containers and volumes are recorded in memory: podman syncs these
+    records to the disk otherwise, several times by container, which waits for all the writes of the tests.
     """
     if hasattr(config, "workerinput") or not shutil.which("podman"):  # the workers inherit it
         return
@@ -184,6 +189,39 @@ def stop_gpg_agents(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
                     os.kill(int(cmdline.parent.name), signal.SIGTERM)
 
 
+KEPT = Path(os.environ.get("XCRAFT_TEST_RESOLUTIONS", Path(__file__).parent / "resolutions"))
+"""What the tests share, of all the sessions, which CI keeps what was used of."""
+DURATIONS = KEPT / "durations.json"
+"""The seconds each test took last."""
+
+
+_measured: defaultdict[str, float] = defaultdict(float)
+
+
+def _durations() -> dict[str, float]:
+    return dict(json.loads(DURATIONS.read_text())) if DURATIONS.exists() else {}
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_configure_node(node: WorkerController) -> None:
+    """Give the workers the durations of the tests in the last sessions, for the longest ones to run first: one starting
+    last would leave the other workers idle. From here, as all the workers must order the tests the same.
+    """
+    node.workerinput["durations"] = _durations()
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    """Add up the durations of the setup, the call and the teardown of the test."""
+    _measured[report.nodeid] += report.duration
+
+
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    """Record the durations of the tests, but in the workers."""
+    if not hasattr(session.config, "workerinput"):
+        DURATIONS.parent.mkdir(exist_ok=True)
+        write_atomically(DURATIONS, json.dumps(_durations() | _measured, indent=0))
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Mark the tests in the build environment as needing podman, and skip those needing it without it, or all of them
     on an architecture the test project does not build for; keep those of the shard $XCRAFT_TEST_SHARD only, like 1/2
@@ -193,6 +231,9 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         index, count = (int(n) for n in shard.split("/"))
         config.hook.pytest_deselected(items=[item for i, item in enumerate(items) if i % count != index - 1])
         items[:] = [item for i, item in enumerate(items) if i % count == index - 1]
+    # the new ones first, as they may be long
+    durations = getattr(config, "workerinput", {}).get("durations", {})
+    items.sort(key=lambda item: durations.get(item.nodeid, math.inf), reverse=True)
     for item in items:
         if not ARCH:
             item.add_marker(pytest.mark.skip(reason=f"no platform of the tests for {os.uname().machine}"))
@@ -200,10 +241,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(pytest.mark.podman)
         if item.get_closest_marker("podman") and not shutil.which("podman"):
             item.add_marker(pytest.mark.skip(reason="needs podman"))
-
-
-KEPT = Path(os.environ.get("XCRAFT_TEST_RESOLUTIONS", Path(__file__).parent / "resolutions"))
-"""What the tests share, of all the sessions, which CI keeps what was used of."""
 
 
 @pytest.fixture(scope="session", autouse=True)
