@@ -4,6 +4,7 @@ intact: lint/rpmlint.toml applies to all packages and lint/<package>.rpmlintrc f
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 from pathlib import Path
@@ -182,6 +183,8 @@ def specls_command(project: Project) -> list[str]:
     where specls adds the filters of suppressed findings, and the copies of the macro files of the image, in
     .xcraft/lsp/macros/, for the editor to open their definitions. specls reads the upstream packages in
     .xcraft/lsp/packages/, see packages_file(), again when they change. The changelog entries are those of git's user.
+
+    XCRAFT_SPECLS is the path of a static binary of specls to run in place of the one of the image, to test it.
     """
     native = project.on_host()
     image = side_image(native, "lint")
@@ -199,6 +202,7 @@ def specls_command(project: Project) -> list[str]:
     volumes = [f"{project.root}:{project.root}:ro", f"{lint}:{lint}", f"{macros}:{macros}"]
     volumes += [f"{packages.parent}:{packages.parent}:ro"]
     volumes += [f"{SPEC_DOC}:{SPEC_DOC}:ro"] if SPEC_DOC.exists() else []
+    volumes += [f"{specls}:/usr/local/bin/specls:ro"] if (specls := os.environ.get("XCRAFT_SPECLS")) else []
     name, email = (
         process.run(["git", "config", k], check=False, capture=True).stdout.strip() for k in ("user.name", "user.email")
     )
