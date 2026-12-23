@@ -197,21 +197,22 @@ def should_import_a_source_rpm_on_top_of_the_imported_history(
     assert git(root, "rev-parse", "import/foo/XS-9.0") == commit
     assert git(root, "rev-parse", "import/foo/master") == master
 
-    # a new package, from the first commit of the project
-    assert xcraft("import", str(source_rpm(tmp_path, "bar", "1.0")))[0] == 0
-    assert git(root, "rev-parse", "import/bar/XS-9.0~") == git(root, "rev-list", "--max-parents=0", "HEAD")
+    # a new package, from the first commit of the project, on another branch
+    assert xcraft("import", str(source_rpm(tmp_path, "bar", "1.0")), "--branch", "vendor")[0] == 0
+    assert git(root, "rev-parse", "import/bar/vendor~") == git(root, "rev-list", "--max-parents=0", "HEAD")
+    assert git(root, "branch", "--list", "import/bar/*").split() == ["import/bar/vendor"]
 
 
 def should_update_all_the_imported_packages_on_their_branches(root: Path, upstream: Path) -> None:
     assert xcraft("import", "foo", "--url", f"file://{upstream}")[0] == 0
     master = git(root, "rev-parse", "import/foo/master")
     commit_files(upstream, {"SPECS/foo.spec": "Name: foo\nVersion: 3.0\n"})
-    git(root, "branch", "import/bar/XS-9.0", "master")  # of source RPMs only: not imported again
+    git(root, "branch", "import/bar/vendor", "master")  # of source RPMs: not imported again
     # from xcp-ng-rpms by default: a file:// URL can stand for it
     code, output = xcraft("import", "--all", "--url", f"file://{upstream}")
     assert code == 0, output
     assert git(root, "rev-parse", "import/foo/master~") == master
-    assert git(root, "branch", "--list", "import/bar/*").split() == ["import/bar/XS-9.0"]
+    assert git(root, "branch", "--list", "import/bar/*").split() == ["import/bar/vendor"]
     # on the branches of its import branches, rather than those of [import]
     git(upstream, "checkout", "-qb", "ydi/9")
     assert xcraft("import", "foo", "--url", f"file://{upstream}", "--branch", "ydi/9")[0] == 0

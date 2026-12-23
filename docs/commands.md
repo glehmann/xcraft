@@ -8,7 +8,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | Command | Description |
 |---|---|
 | `xcraft import <pkg or srpm>... [--branch b] [--url u] [--repo r]` | Import the history of packages from their packaging repositories, or source RPMs, as the git branches `import/<pkg>/<branch>` to merge, new packages into `base/`, or `<r>/` |
-| `xcraft import --all` | Import again the packages which have import branches of histories, not of source RPMs only, on their branches |
+| `xcraft import --all` | Import again the packages which have import branches of histories, not of source RPMs, on their branches |
 | `xcraft bump <pkg>... [-m message]` | Bump the release of packages, with a changelog entry, empty to fill in without `-m`, `3.5.1` rather than `3.6` while it is upstream's `3.5` of the latest import, under master's by a sub-number on a preview, `1.1.12.1`; with a warning for a package the branch bumped already: its latest changelog entry is not the one of the branch it forks from |
 | `xcraft bump <pkg> --version v [-m message]` | Update a package to a new version, with the archive of its `Source0`, and the packages of the same version; the changelog entry is `Update to <v>` by default |
 | `xcraft patchset [repo] [--package p] [--base ref] [--first n] [--adopt] [--no-changelog] [--no-bump] [-m message]` | Update the patches of a package with the commits of the current git branch, from the developer's repository, listing those changed in the latest changelog entry, unless `--no-changelog`; in a new one, of a bumped release, with the summary `-m`, when the latest one is released, unless `--no-bump` |

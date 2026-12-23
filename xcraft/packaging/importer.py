@@ -313,13 +313,13 @@ def import_history(project: Project, pkg_dir: Path, url: str, branches: list[str
 
 
 def import_srpm(
-    project: Project, srpm: Path, pkg_dir: Path, *, on_line: Callable[[str], None] = lambda _: None
+    project: Project, srpm: Path, pkg_dir: Path, branch: str, *, on_line: Callable[[str], None] = lambda _: None
 ) -> str | None:
-    """Commit the content of `srpm` on the srpm_branch of [import] of the package in `pkg_dir`, started from the first
-    commit of the project for a new one, and return the commit, or None when it is the same.
+    """Commit the content of `srpm` on the branch import/<pkg>/<branch> of the package in `pkg_dir`, started from the
+    first commit of the project for a new one, and return the commit, or None when it is the same.
     """
     repo, first = _repository(project.root)
-    ref = f"refs/heads/import/{pkg_dir.name}/{project.config.import_.srpm_branch}"
+    ref = f"refs/heads/import/{pkg_dir.name}/{branch}"
     parent = _commit(repo, ref) or first
     with project.tmp_dir("import-srpm") as work:
         dest = work / "tree" / pkg_dir.resolve().relative_to(repo)

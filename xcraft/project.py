@@ -265,7 +265,7 @@ class Import(BaseModel):
     branches: list[str] = ["master"]
     """Branches of the packaging repositories whose history is imported, when they have them."""
     srpm_branch: str = "srpm"
-    """The branch of import/<pkg>/ getting the commits of the source RPMs, like XS-9.0."""
+    """The branch of import/<pkg>/ getting the commits of the source RPMs without --branch, like XS-9.0."""
     removed: list[str] = []
     """Files removed from the source RPMs for legal reasons, each replaced by <file>.deleted-by-XCP-ng.txt."""
 

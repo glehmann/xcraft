@@ -39,6 +39,18 @@ def _names(project: Project, sources: list[str], repo: str, url: str | None) -> 
     return names
 
 
+def _imported_histories(project: Project) -> dict[str, list[str]]:
+    """Return the import branches of histories, by package, without those whose latest commit is a source RPM."""
+    fields = "%(refname:lstrip=3) %(contents:trailers:key=Imported-from,valueonly,separator=%2C)"
+    heads = git("-C", str(project.root), "for-each-ref", f"--format={fields}", "refs/heads/import/")
+    histories: dict[str, list[str]] = {}
+    for head, *trailer in sorted(line.split() for line in heads.splitlines()):
+        if trailer:  # which only the commits of histories have
+            pkg, _, name = head.partition("/")
+            histories.setdefault(pkg, []).append(name)
+    return histories
+
+
 def _download(source: str, work: Path, on_line: Callable[[str], None]) -> Path:
     if "://" not in source:
         return Path(source).absolute()
@@ -59,7 +71,11 @@ def import_(
         typer.Option(help="Packaging repository to import from; the package's one in xcp-ng-rpms by default."),
     ] = None,
     branch: Annotated[
-        str | None, typer.Option(help="Branch to import. Defaults to the branches of \\[import] in xcraft.toml.")
+        str | None,
+        typer.Option(
+            help="Branch to import, or to import the source RPMs into. Defaults to the branches, or the srpm_branch, "
+            "of \\[import] in xcraft.toml."
+        ),
     ] = None,
     repo: Annotated[
         str,
@@ -76,17 +92,14 @@ def import_(
 
     A package is imported with the history of its packaging repository, on the branches of \[import] in xcraft.toml,
     rewritten the same way each time, so importing again adds the new commits on top. A source RPM, like XenServer's, is
-    imported as a new commit of the srpm_branch of \[import].
+    imported as a new commit of the srpm_branch of \[import], or of --branch.
     """
     project = Project.find()
     imports = project.config.import_
+    srpm_branch = branch or imports.srpm_branch
     imported: dict[str, list[str]] = {}
     if all_:
-        heads = git("-C", str(project.root), "for-each-ref", "--format=%(refname:lstrip=3)", "refs/heads/import/")
-        for pkg, _, name in sorted(head.partition("/") for head in heads.splitlines()):
-            imported.setdefault(pkg, []).append(name)
-        # but those of source RPMs only
-        imported = {pkg: names for pkg, names in imported.items() if set(names) - {imports.srpm_branch}}
+        imported = _imported_histories(project)
         sources = list(imported)
     if not sources:
         msg = "no package given"
@@ -102,13 +115,13 @@ def import_(
                 if not source.endswith(".src.rpm"):
                     branches = [branch] if branch else imported.get(name, imports.branches)
                     heads, missing = import_history(project, pkg_dir, url or DEFAULT_URL.format(name=name), branches)
-                elif commit := import_srpm(project, _download(source, work, on_line), pkg_dir, on_line=on_line):
-                    heads = {imports.srpm_branch: commit}
+                elif commit := import_srpm(
+                    project, _download(source, work, on_line), pkg_dir, srpm_branch, on_line=on_line
+                ):
+                    heads = {srpm_branch: commit}
                 else:
                     heads = {}
-                    console.print(
-                        f"[bold]{name}[/]: import/{name}/{imports.srpm_branch} has the content of {source} already"
-                    )
+                    console.print(f"[bold]{name}[/]: import/{name}/{srpm_branch} has the content of {source} already")
             for head, commit in heads.items():
                 console.print(f"[bold]{name}[/]: import/{name}/{head} at {commit[:12]}")
             for filename in missing:

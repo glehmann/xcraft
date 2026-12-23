@@ -25,7 +25,8 @@ depends on the commits imported and on it: importing again gives the same commit
 branches sharing commits, like master merging XS-9.0, share them. A merge brings the package into the project, with
 its history, and the next ones bring the new commits, which `xcraft import --all` imports for all the packages with
 import branches of histories, on the branches they have import branches of, like `ydi/9` for a package imported with
-`--branch ydi/9`. The import branches can be pushed, for others to see the histories: they only move forward.
+`--branch ydi/9`. It skips the branches whose latest commit is a source RPM. The import branches can be pushed, for
+others to see the histories: they only move forward.
 
 ```
 git merge import/xen/master
@@ -45,6 +46,13 @@ remove for legal reasons, each replaced by a `<file>.deleted-by-XCP-ng.txt` sayi
 branches = ["master", "XS-9.0"]
 srpm_branch = "XS-9.0"
 removed = ["Citrix_Logo_Black.png", "COPYING.CitrixCommercial"]
+```
+
+`--branch` imports it into another branch, for a source RPM which doesn't come from where the others do. Use the same
+branch for its next versions:
+
+```
+xcraft import --branch openzfs http://download.zfsonlinux.org/epel/10.3/SRPMS/zfs-2.2.12-1.el10.src.rpm
 ```
 
 A merge brings it into the project, like the history. The import of a history refuses to move an import branch which
