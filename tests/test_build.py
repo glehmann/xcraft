@@ -157,6 +157,34 @@ def should_show_the_log_of_the_build_ready_rather_than_of_the_last_one(root: Pat
     assert xcraft("log", "trivial") == (0, "interrupted\n")
 
 
+def should_show_the_builds_of_a_package(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(root)  # the directory is shown relative to it
+    assert xcraft("info", "trivial") == (1, "trivial has no current build here")
+    code, output = xcraft("build", "trivial")
+    assert code == 0, output
+    code, output = xcraft("info", "trivial")
+    assert code == 0, output
+    about = dict(re.findall(r"^(\w[\w ]*?)  +(\S.*?) *$", output, re.MULTILINE))
+    (build,) = root.glob(f".xcraft/cache/builds/*/{ARCH}/trivial/*")
+    assert about["version"].startswith("1.0-1+b1.")
+    assert (about["build"], about["key"], about["directory"]) == ("final", build.name, str(build.relative_to(root)))
+    assert re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d, in \d+s", about["built"])
+    assert about["signed by"] == f"{build.parents[2].name}, yours"
+    assert about["source"].split()[0] == next(build.glob("SRPMS/*.rpm")).name
+    assert about["binaries"].split()[0] == next(build.glob("RPMS/**/*.rpm")).name
+    # the current one only, but with --all, once the inputs change
+    edit(root, "changed")
+    error = "trivial has no current build here: xcraft info trivial --all shows the previous ones"
+    assert xcraft("info", "trivial") == (1, error)
+    assert xcraft("build", "trivial")[0] == 0
+    code, output = xcraft("info", "trivial", "--all")
+    assert code == 0, output
+    _, latest, previous = output.splitlines()
+    assert latest.split()[-1] == "current"
+    assert previous.startswith(about["version"])
+    assert previous.split()[-1] == "yours"
+
+
 @pytest.mark.usefixtures("real_containers")  # for when they run
 def should_build_the_packages_independent_of_each_other_at_once(root: Path) -> None:
     _timed(root, "first", build="echo 'warning: from first'")

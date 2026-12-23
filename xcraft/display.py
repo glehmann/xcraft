@@ -283,8 +283,10 @@ def log_step(lines: list[str], step: str = "last") -> list[str]:
 
 
 def amount(size: int) -> str:
-    """Return a size in bytes like 1.5 GiB, or 300 MiB below a GiB."""
-    return f"{size / 2**30:.1f} GiB" if size >= 2**30 else f"{size / 2**20:.0f} MiB"
+    """Return a size in bytes like 1.5 GiB, 300 MiB below a GiB, or 40 KiB below a MiB."""
+    if size >= 2**30:
+        return f"{size / 2**30:.1f} GiB"
+    return f"{size / 2**20:.0f} MiB" if size >= 2**20 or not size else f"{max(size / 2**10, 1):.0f} KiB"
 
 
 def duration(seconds: float) -> str:

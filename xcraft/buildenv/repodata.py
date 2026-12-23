@@ -34,6 +34,7 @@ _HREF = re.compile(r'<location\b[^>]*\bhref="([^"]*)"')
 _SOURCE = re.compile(r"<rpm:sourcerpm>([^<]*)</rpm:sourcerpm>")
 _NAME = re.compile(r"<name>([^<]*)</name>")
 _ARCH = re.compile(r"<arch>([^<]*)</arch>")
+_BUILD_TIME = re.compile(r'<time\b[^>]*\bbuild="(\d+)"')
 _HEADER_RANGE = re.compile(r'<rpm:header-range start="(\d+)" end="(\d+)"/>')
 _VERSION = re.compile(r'<version epoch="([^"]*)" ver="([^"]*)" rel="([^"]*)"/>')
 _METADATA = re.compile(r"repodata/(?!\.)[\w.+-]+")
@@ -80,6 +81,11 @@ def nevra(entry: Entry) -> tuple[str, str, str]:
         return "", "", ""
     epoch, ver, rel = version.groups()
     return unescape(name[1]), f"{epoch}:{ver}-{rel}" if epoch not in ("", "0") else f"{ver}-{rel}", str(arch[1])
+
+
+def build_time(entry: Entry) -> int:
+    """Return when a package was built, in seconds since the epoch, or 0 when its entry does not say."""
+    return int(found[1]) if (found := _BUILD_TIME.search(entry[0])) else 0
 
 
 def checksums(repomd: bytes) -> dict[str, str]:

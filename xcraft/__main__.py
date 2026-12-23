@@ -37,6 +37,7 @@ from xcraft.commands import (
     graph,
     history,
     import_,
+    info,
     iso,
     key,
     link,
@@ -173,6 +174,7 @@ for panel, commands in {
         status.status,
         build.build,
         log.log,
+        info.info,
         shell.shell,
         lint.lint,
         reproduce.reproduce,
@@ -287,10 +289,10 @@ def _configure(typer_app: typer.Typer) -> list[str]:
     names = []
     if callback := typer_app.registered_callback:
         callback.help = callback.help or _reflowed(getattr(callback.callback, "__doc__", None))
-    for info in typer_app.registered_commands:
-        info.cls = _Command
-        info.help = info.help or _reflowed(getattr(info.callback, "__doc__", None))
-        names.append(info.name or typer.main.get_command_name(getattr(info.callback, "__name__", "")))
+    for command in typer_app.registered_commands:
+        command.cls = _Command
+        command.help = command.help or _reflowed(getattr(command.callback, "__doc__", None))
+        names.append(command.name or typer.main.get_command_name(getattr(command.callback, "__name__", "")))
     for group in typer_app.registered_groups:
         if child := group.typer_instance:
             if name := group.name or child.info.name:

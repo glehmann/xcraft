@@ -310,15 +310,22 @@ BUILD_FILES = ["RPMS", "SRPMS", REPODATA, "build.log", "rpm-deps.json", KEY_FILE
 generated for its binary packages, which a machine with the same builds of ours does not resolve again."""
 
 
+def build_duration(build: Path) -> float | None:
+    """Return how long the cached `build` took, if its log tells."""
+    log = build / "build.log"
+    # the build environment runs the build under `time`, which writes last
+    if not log.exists() or not (
+        times := re.findall(r"^real\s+(\d+)m([\d.]+)s$", "\n".join(read_tail(log)), re.MULTILINE)
+    ):
+        return None
+    minutes, seconds = times[-1]
+    return int(minutes) * 60 + float(seconds)
+
+
 def previous_duration(project: Project, name: str) -> float | None:
     """Return how long the last cached build of `name` took, if any."""
     builds = sorted(
-        (b / "build.log" for b in cached_builds(project, name) if (b / "build.log").exists()),
-        key=lambda log: log.stat().st_mtime,
+        (b for b in cached_builds(project, name) if (b / "build.log").exists()),
+        key=lambda build: (build / "build.log").stat().st_mtime,
     )
-    for log in reversed(builds):
-        # the build environment runs the build under `time`, which writes last
-        if times := re.findall(r"^real\s+(\d+)m([\d.]+)s$", "\n".join(read_tail(log)), re.MULTILINE):
-            minutes, seconds = times[-1]
-            return int(minutes) * 60 + float(seconds)
-    return None
+    return next((took for build in reversed(builds) if (took := build_duration(build)) is not None), None)

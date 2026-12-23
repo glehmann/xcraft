@@ -123,7 +123,7 @@ def should_make_a_repository_with_its_dependencies_satisfied(root: Path) -> None
     # with the cached metadata and builds, after clean removed .xcraft/tmp, what a dry run shows only
     code, output = xcraft("clean", "-n", "--keep-days", "0")
     assert code == 0, output
-    assert re.search(r"^  Local repositories +1 +[0-9.]+ [MG]iB$", output, re.MULTILINE), output
+    assert re.search(r"^  Local repositories +1 +[0-9.]+ [KMG]iB$", output, re.MULTILINE), output
     assert (root / ".xcraft/repos/with-deps").exists()  # those of the builds
     code, output = xcraft("clean", "--keep-days", "0")
     assert code == 0, output
