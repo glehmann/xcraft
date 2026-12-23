@@ -37,7 +37,7 @@ from tests import (
     garage,
     shared,
 )
-from xcraft import process
+from xcraft import process, signing
 from xcraft.buildenv import container, pinned, resolution
 from xcraft.buildenv.container import built_image, run_natively
 from xcraft.builds.cache import cache_keys
@@ -162,6 +162,14 @@ def no_destination(monkeypatch: pytest.MonkeyPatch) -> None:
         "XCRAFT_PREVIOUS",
     ):
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_leftover_keyring() -> None:
+    """Forget the developer's keyrings that the previous test used without a command, whose agents the first command of
+    this one would stop, like through its mocks.
+    """
+    signing.stop_agents()
 
 
 @pytest.fixture(scope="session", autouse=True)
