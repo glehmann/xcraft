@@ -106,21 +106,25 @@ def _answer_file(project: Project, answers: list[str]) -> str:
         raise typer.BadParameter(str(e), param_hint="--answer") from e
 
 
-def _downloaded_iso(project: Project, url: str) -> Path:
+def _downloaded_iso(project: Project, url: str, sha256: str | None = None) -> Path:
     """Return the ISO of `url`, downloaded to a temporary directory of .xcraft/tmp/, removed when xcraft vm boot-iso
-    exits: QEMU keeps reading it then, after --background.
+    exits: QEMU keeps reading it then, after --background. Fail when it does not have the `sha256` given.
     """
     (tmp := project.state / "tmp").mkdir(parents=True, exist_ok=True)
     atexit.register(shutil.rmtree, work := Path(tempfile.mkdtemp(prefix="boot-", dir=tmp)), ignore_errors=True)
     iso = work / (Path(urllib.parse.urlparse(url).path).name or "image.iso")
     with activity(f"downloading {url}") as on_line:
         process.download(url, iso, download_progress(on_line))
+    if sha256 and process.sha256_of(iso) != sha256:
+        msg = f"{url} does not have the SHA-256 of its {SUMS}, so it can't be booted"
+        raise RuntimeError(msg)
     return iso
 
 
-def _published(project: Project, stage: str, source: StorageName, *, netinstall: bool) -> tuple[str, str]:
-    """Return the URLs of the ISO of the architecture published in `stage` of the storage `source`, the netinstall one
-    with `netinstall`, and of the repository of the stage, by their public URLs: the ISO is the one of its SHA256SUMS.
+def _published(project: Project, stage: str, source: StorageName, *, netinstall: bool) -> tuple[str, str, str]:
+    """Return the URL of the ISO of the architecture published in `stage` of the storage `source`, the netinstall one
+    with `netinstall`, its SHA-256, and the URL of the repository of the stage. The URLs are the public ones, and the
+    ISO is the one of its SHA256SUMS.
     """
     if not (storage := project.config.remote.get(source)) or not storage.url:
         msg = f"the remote storage {source} has no public URL in xcraft.toml"
@@ -133,12 +137,18 @@ def _published(project: Project, stage: str, source: StorageName, *, netinstall:
         except OSError as e:
             msg = f"{isos}/{SUMS} can't be downloaded, so the stage has no ISO to boot: {e}"
             raise typer.BadParameter(msg, param_hint="--stage") from e
-        names = [line.split()[-1] for line in (work / SUMS).read_text().splitlines() if line.strip()]
+        sums = {
+            (words := line.split())[-1]: words[0] for line in (work / SUMS).read_text().splitlines() if line.strip()
+        }
     suffix = f"-{project.arch}{'-netinstall' if netinstall else ''}.iso"
-    if len(found := [name for name in names if name.endswith(suffix)]) != 1:
-        msg = f"{isos}/{SUMS} lists no ISO ending with {suffix}, but {', '.join(names) or 'nothing'}"
+    if len(found := [name for name in sums if name.endswith(suffix)]) != 1:
+        msg = f"{isos}/{SUMS} lists no ISO ending with {suffix}, but {', '.join(sums) or 'nothing'}"
         raise typer.BadParameter(msg, param_hint="--stage")
-    return f"{isos}/{found[0]}", f"{base}/{snapshot_tree(published, 'repos', 'latest')}/{REPO}/{project.arch}/"
+    return (
+        f"{isos}/{found[0]}",
+        sums[found[0]],
+        f"{base}/{snapshot_tree(published, 'repos', 'latest')}/{REPO}/{project.arch}/",
+    )
 
 
 def _booted_iso(
@@ -161,8 +171,8 @@ def _booted_iso(
     """
     repository = None
     if stage:
-        url, repository = _published(project, stage, source, netinstall=netinstall)
-        found = _downloaded_iso(project, url)
+        url, sha256, repository = _published(project, stage, source, netinstall=netinstall)
+        found = _downloaded_iso(project, url, sha256)
     elif iso:
         return (_downloaded_iso(project, iso) if "://" in iso else Path(iso)), None
     elif netinstall:

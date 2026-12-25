@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import shutil
@@ -117,8 +118,9 @@ def should_start_again_from_the_disk_it_created(unprepared_root: Path, tmp_path:
     isos.mkdir(parents=True)
     (isos / "toy-1.0-a1-x86_64_v2.iso").write_bytes(bytes(2048))
     (isos / "toy-1.0-a1-x86_64_v2-netinstall.iso").write_bytes(bytes(2048))
+    sha256 = hashlib.sha256(bytes(2048)).hexdigest()
     (isos / upload.SUMS).write_text(
-        f"{'0' * 64}  toy-1.0-a1-x86_64_v2-netinstall.iso\n{'0' * 64}  toy-1.0-a1-x86_64_v2.iso\n"
+        f"{'0' * 64}  toy-1.0-a1-x86_64_v2-netinstall.iso\n{sha256}  toy-1.0-a1-x86_64_v2.iso\n"
     )
     server = vm.served_directory(tmp_path / "storage")
     url = f"http://127.0.0.1:{server.server_address[1]}"
@@ -127,6 +129,12 @@ def should_start_again_from_the_disk_it_created(unprepared_root: Path, tmp_path:
     disk = unprepared_root / ".xcraft/vm/x86_64_v2/disk.qcow2"
     disk2 = disk.with_name("disk2.qcow2")
     try:
+        # a corrupted one is not booted
+        status, output = xcraft(
+            "vm", "boot-iso", "--stage", "testing", "--from", "local", "--netinstall", "--qemu-arg=-version"
+        )  # which QEMU would only show
+        assert status == 1, output
+        assert "toy-1.0-a1-x86_64_v2-netinstall.iso does not have the SHA-256 of its SHA256SUMS" in output
         images = boot_vm(tmp_path / "qmp", "--stage", "testing", "--from", "local", "--disk-size", "16M")
     finally:
         server.shutdown()
