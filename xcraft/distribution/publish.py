@@ -254,16 +254,6 @@ def unsigned_builds(platforms: list[Project], ids: dict[str, BuildId]) -> list[s
     ]
 
 
-def _signed_build(project: Project, signer: Signer, name: str, key: str, *, storage: Remote | None) -> Path:
-    """Return the build of `name` with `key` signed by `signer`, pushed to `storage`, if any, without it."""
-    signed = signed_build(project, name, key, signer)
-    path = build_path(project, name, key, signer.key)
-    if storage and not trees.tree_exists(storage, path, trusted=signer, signer=signer.key):
-        check_signed_build(project, name, key, signer)
-        trees.upload_tree(storage, path, signed, BUILD_FILES, signer=signer)
-    return signed
-
-
 def build_dependencies(project: Project) -> list[str]:
     """Return the upstream packages the builds of ours need but the base repository has not: of the images and the build
     roots, but those ours replace, like kernel-headers.
@@ -439,14 +429,11 @@ class StoredFile(NamedTuple):
     digest: str
 
 
-def _put(storage: Remote | None, source: Path | str | remote.Located, dest: Path, digest: str) -> None:
-    """Put the local file `source`, or the stored one, as `dest`, checking its SHA-256."""
-    if isinstance(source, Path):
-        localrepo.link(source, dest)
-        return
-    storage, path = source if isinstance(source, remote.Located) else (storage, source)
-    if not (storage and remote.download(storage, path, dest)) or sha256_of(dest) != digest:
-        msg = f"{source} is missing or corrupted in the storage"
+def _download_stored(storage: Remote | None, file: StoredFile, dest: Path) -> None:
+    """Download `file`, of `storage` unless it says otherwise, as `dest`, checking its SHA-256."""
+    storage, path = file.path if isinstance(file.path, remote.Located) else (storage, file.path)
+    if not (storage and remote.download(storage, path, dest)) or sha256_of(dest) != file.digest:
+        msg = f"{path} is missing or corrupted in the storage"
         raise BuildError(msg)
 
 
@@ -465,7 +452,7 @@ class _Assembler:
     dest: Path
     signer: Signer | None
     storage: Remote | None
-    known: dict[str, tuple[Entry, str | remote.Located]]
+    known: _Stored
     """The metadata of the packages of the latest snapshot and the upstream copy, by SHA-256, with their paths in the
     storage, or the main bucket."""
     sources: dict[str, str]
@@ -480,8 +467,8 @@ class _Assembler:
     stored: dict[str, dict[str, StoredFile]] = field(default_factory=dict)
     """The packages the storage has, by repository and file name."""
     copies: dict[str, StoredFile] = field(default_factory=dict)
-    """Our packages of the main bucket, by path in the snapshot, put in its directory too for their metadata."""
-    downloads: dict[Path, tuple[str | remote.Located, str]] = field(default_factory=dict)
+    """Our packages of a storage, by path in the snapshot, put in its directory too for their metadata."""
+    downloads: dict[Path, StoredFile] = field(default_factory=dict)
     """Our packages to put in the directory of the snapshot, from the storage, with their SHA-256, by destination:
     downloaded at once, see add_ours()."""
 
@@ -535,7 +522,7 @@ class _Assembler:
             f"signing our packages for {project.arch}" if signing else "getting our packages", log=True
         ) as on_line:
 
-            def found(name: str) -> tuple[tuple[Path | str | remote.Located, dict[str, str], str | None], _Stored]:
+            def found(name: str) -> tuple[tuple[Path | remote.Located, dict[str, str], str], _Stored]:
                 on_line(name)
                 build = self._build_files(project, name, keys[name])
                 return build, self._stored_repodata(*build[:2])
@@ -551,8 +538,7 @@ class _Assembler:
                 local.setdefault(public_key, []).extend(files)
 
             def download(dest: Path) -> None:
-                source, digest = self.downloads[dest]
-                _put(self.storage, source, dest, digest)
+                _download_stored(self.storage, self.downloads[dest], dest)
                 on_line(dest.name)
 
             with thread_pool(remote.REQUESTS) as pool:
@@ -563,30 +549,27 @@ class _Assembler:
             if public_key:
                 check_signatures(project, self.dest, files, what="packages of ours", public_key=public_key)
 
-    def _stored_repodata(self, tree: Path | str | remote.Located, files: dict[str, str]) -> _Stored:
+    def _stored_repodata(self, tree: Path | remote.Located, files: dict[str, str]) -> _Stored:
         """Return the metadata of the packages of the build in the storage at `tree`, of its `files`, by SHA-256, with
         their paths there, from its REPODATA: none for a local build, or one without it, like those of older xcraft
         versions, whose packages are downloaded to index them.
         """
         if isinstance(tree, Path) or not (digest := files.get(REPODATA)):
             return {}
-        storage, root = (tree.storage, tree.path) if isinstance(tree, remote.Located) else (self.storage, tree)
-        if not storage or not (data := remote.contents(storage, f"{root}/{REPODATA}")):
+        storage, root = tree
+        if not (data := remote.contents(storage, f"{root}/{REPODATA}")):
             return {}
         if hashlib.sha256(data).hexdigest() != digest:
             msg = f"{root}/{REPODATA} is corrupted in the storage"
             raise BuildError(msg)
         return {
-            sha256: (
-                entry,
-                remote.Located(storage, f"{root}/{href}") if isinstance(tree, remote.Located) else f"{root}/{href}",
-            )
+            sha256: (entry, remote.Located(storage, f"{root}/{href}"))
             for sha256, entry in build_repodata(data).items()
             if files.get(href := repodata.location(entry)) == sha256  # as the signed manifest lists them
         }
 
     def _add_build(
-        self, project: Project, tree: Path | str | remote.Located, files: dict[str, str], fingerprint: str | None
+        self, project: Project, tree: Path | remote.Located, files: dict[str, str], fingerprint: str
     ) -> tuple[str | None, list[str]]:
         """Add the build of `project` with its `files` at `tree`, signed by `fingerprint`, see _build_files(), and
         return the public key of its signer, if any, with the files the storage misses put in the directory of the
@@ -598,41 +581,31 @@ class _Assembler:
             repo, file = repos.get(path.split("/")[0]), Path(path).name
             if not repo or (repo == repos.get("SRPMS") and self.has(repo, file)):
                 continue
-            at = (
-                tree / path
-                if isinstance(tree, Path)
-                else remote.Located(tree.storage, f"{tree.path}/{path}")
-                if isinstance(tree, remote.Located)
-                else f"{tree}/{path}"
-            )
             if not self.copy_stored(repo, file, digest):
-                if isinstance(at, Path):
-                    _put(self.storage, at, self.dest / repo / file, digest)
+                if isinstance(tree, Path):
+                    localrepo.link(tree / path, self.dest / repo / file)
                 else:
-                    self.downloads[self.dest / repo / file] = at, digest
+                    at = remote.Located(tree.storage, f"{tree.path}/{path}")
+                    self.downloads[self.dest / repo / file] = self.copies[f"{repo}/{file}"] = StoredFile(at, digest)
                 local.append(f"{repo}/{file}")
-                if isinstance(at, remote.Located):
-                    self.copies[f"{repo}/{file}"] = StoredFile(at, digest)
         if self.signer and not self.keep:
             return self.signer.public_key(), local
-        if isinstance(tree, remote.Located) and fingerprint:
+        if isinstance(tree, Path):
+            public_key = (tree / KEY_FILE).read_text()
+        else:
             public_key = self.signers.get(fingerprint) or trees.public_key(tree.storage, fingerprint)
-        elif isinstance(tree, Path) and (tree / KEY_FILE).exists():
-            fingerprint, public_key = tree.parents[2].name, (tree / KEY_FILE).read_text()
-        else:  # a build of before the signed builds
-            return None, local
         if public_key:
             self.signers[fingerprint] = public_key
         return public_key, local
 
-    def _build_files(
-        self, project: Project, name: str, key: str
-    ) -> tuple[Path | str | remote.Located, dict[str, str], str | None]:
-        """Return the directory of the build of `name` with `key` signed by `signer` in the storage, signed and pushed
-        there now if needed, or the local one without it, with its files and SHA-256, and the key signing those of the
-        main bucket. With `keep`, a final build of the main bucket, signed by a trusted key, like CI's, is copied rather
-        than uploaded again.
+    def _build_files(self, project: Project, name: str, key: str) -> tuple[Path | remote.Located, dict[str, str], str]:
+        """Return the directory of the build of `name` with `key`, its files with their SHA-256, and the key signing it.
+
+        It is the build signed by `signer`: the one of the storage, or else a local one, signed and pushed now if
+        needed. With `keep`, or without a `signer`, it is the local build as it is. With `keep`, a final build of the
+        main bucket signed by a trusted key, like CI's, comes first: it is copied rather than uploaded again.
         """
+        signer = None if self.keep else self.signer
         if self.keep and (main := self.main) and not is_dev_build(key):
             trusted = trusted_key(project, self.signer)
             for fingerprint in build_signers(project):
@@ -641,22 +614,22 @@ class _Assembler:
                 )
                 if files:
                     return remote.Located(main, root), files, fingerprint
-        if self.storage and self.signer and not self.keep:
-            path, trusted = build_path(project, name, key, self.signer.key), trusted_key(project, self.signer)
-            root, files = trees.read_tree(self.storage, path, trusted=trusted, signer=self.signer.key)
+        if self.storage and signer:
+            path = build_path(project, name, key, signer.key)
+            root, files = trees.read_tree(self.storage, path, trusted=signer, signer=signer.key)
+            if not files and project.promoted:
+                root, files = self._promoted_build(project, self.storage, signer, name, key)
             if files:
-                return root, files, None
-        if project.promoted and self.storage and self.signer and not self.keep:
-            return *self._promoted_build(project, self.storage, self.signer, name, key), None
+                return remote.Located(self.storage, root), files, signer.key
         if not cached_build(project, name, key).exists() and not scheduler.fetch_build(project, name, key):
             msg = f"the build of {name} is neither cached nor in the remote storage"
             raise BuildError(msg)
-        local = (
-            _signed_build(project, self.signer, name, key, storage=self.storage)
-            if self.signer and not self.keep
-            else cached_build(project, name, key)
-        )
-        return local, build_packages(local), None
+        build = signed_build(project, name, key, signer) if signer else cached_build(project, name, key)
+        if self.storage and signer:
+            check_signed_build(project, name, key, signer)
+            path = build_path(project, name, key, signer.key)
+            trees.upload_tree(self.storage, path, build, BUILD_FILES, signer=signer)
+        return build, build_packages(build), build.parents[2].name
 
     def _promoted_build(
         self, project: Project, storage: Remote, signer: Signer, name: str, key: str
@@ -871,12 +844,12 @@ def published_packages(
 
 def _with_copy(
     platforms: list[Project], storage: Remote, signer: Signer | None, main: Remote | None
-) -> tuple[dict[str, tuple[Entry, str | remote.Located]], dict[str, str]]:
+) -> tuple[_Stored, dict[str, str]]:
     """Return the packages of the latest snapshot, of the upstream copy of the storage, and of the `main` bucket, if
     any: copied from there, without being uploaded.
     """
     arches = [p.arch for p in platforms]
-    known: dict[str, tuple[Entry, str | remote.Located]] = {}
+    known: _Stored = {}
     sources: dict[str, str] = {}
     if main:
         found, sources = upstream_copy.stored(platforms[0], main, arches)
@@ -974,7 +947,7 @@ def materialize(storage: Remote, dest: Path, files: dict[str, StoredFile], repo:
     wanted = {f: stored for f, stored in files.items() if f.startswith(f"{repo}/") and not (dest / f).exists()}
 
     def fetch(f: str) -> None:
-        _put(storage, wanted[f].path, dest / f, wanted[f].digest)
+        _download_stored(storage, wanted[f], dest / f)
 
     with activity(f"downloading the files of {repo}", log=True), thread_pool(remote.REQUESTS) as pool:
         list(pool.map(fetch, wanted))
