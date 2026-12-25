@@ -241,6 +241,9 @@ def should_import_repositories_of_other_layouts(root: Path, tmp_path: Path) -> N
     (upstream / "SPECS").mkdir()
     git(upstream, "mv", "bar.spec", "SPECS/bar.spec")
     commit_files(upstream, {"SOURCES/a.patch": "a\n", "SOURCES/b.patch": "b\n"})
+    # a submodule out of them, whose commit the repository does not have: ignored
+    git(upstream, "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},deps")
+    git(upstream, "commit", "-qm", "Add a submodule")
     heads, _ = import_history(Project.find(), root / "base/bar", f"file://{upstream}", ["master"])
     commits = git(root, "rev-list", "--reverse", heads["master"]).split()[1:]  # but the first commit of the project
     digest = hashlib.sha256(b"1.0\n").hexdigest()

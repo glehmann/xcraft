@@ -273,7 +273,9 @@ def import_history(project: Project, pkg_dir: Path, url: str, branches: list[str
             "git", "-C", repo, "fast-export", "--no-data", "--full-tree", "--show-original-ids", "--reencode=yes",
             "--signed-tags=strip", *fetched.values(),
         ]))  # fmt: skip
-        pointers = _lfs_pointers(repo, {blob for c in commits for _, blob in c.files.values()})
+        # but the commits of submodules, which the repository does not have
+        blobs = {blob for c in commits for mode, blob in c.files.values() if mode != b"160000"}
+        pointers = _lfs_pointers(repo, blobs)
         # the rewritten commits: their trees and ancestors, and the one each commit maps to
         stream, trees, ancestors, kept = [], {first: (frozenset(), b"")}, {first: frozenset()}, {}
         for c in commits:
