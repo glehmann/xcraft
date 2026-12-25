@@ -1202,6 +1202,7 @@ def should_keep_the_compiler_caches_of_a_preview_beside_the_release_ones(root: P
     cache = root / f".xcraft/ccache/{name}"
     (cache / "0").mkdir(parents=True)
     (cache / "0/released").write_text("released")
+    (cache / "0/shared").write_text("released")  # like the manifest of a source, listing its results
     commit_base(root, fetched=True)
     assert xcraft("push", "ccache", name, "--to", "main")[0] == 0
     # the preview's, which leaves the release's as it is
@@ -1210,14 +1211,16 @@ def should_keep_the_compiler_caches_of_a_preview_beside_the_release_ones(root: P
     config.write_text(f'preview = "qcow2"\n{config.read_text()}')
     (cache / "0/released").unlink()
     (cache / "0/previewed").write_text("previewed")
+    (cache / "0/shared").write_text("previewed")
     assert xcraft("push", "ccache", name, "--to", "main")[0] == 0
     released, previewed = (f".xcraft/ccache/9.0/{line}{ARCH}/{name}/" for line in ("", "qcow2/"))
-    assert sorted(remote.listing(storage, released)) == ["0/released", trees.MANIFEST]
-    assert sorted(remote.listing(storage, previewed)) == ["0/previewed", trees.MANIFEST]
+    assert sorted(remote.listing(storage, released)) == ["0/released", "0/shared", trees.MANIFEST]
+    assert sorted(remote.listing(storage, previewed)) == ["0/previewed", "0/shared", trees.MANIFEST]
     # fetched with the entries of the release's it does not have, of the code the release changed since
     shutil.rmtree(cache)
     assert xcraft("fetch", "ccache", name)[0] == 0
-    assert sorted(p.name for p in (cache / "0").iterdir()) == ["previewed", "released"]
+    assert sorted(p.name for p in (cache / "0").iterdir()) == ["previewed", "released", "shared"]
+    assert (cache / "0/shared").read_text() == "previewed"
 
 
 def should_refuse_to_push_without_the_dev_bucket(root: Path) -> None:

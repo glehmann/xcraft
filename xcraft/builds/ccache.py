@@ -139,8 +139,8 @@ def push(project: Project, storage: Remote, name: str, *, signer: Signer | None)
 
 def fetch(project: Project, name: str) -> bool:
     """Add the entries of the storage to the local compiler cache of `name`, telling how many could not be downloaded,
-    and return whether the storage has one. On a preview, those of master's cache follow the preview's: the code master
-    changed since the last build of the preview.
+    and return whether the storage has one. On a preview, master's cache is fetched first, for the code master changed
+    since the last build of the preview, then the preview's, whose ccache manifests replace master's.
     """
     cache = local_path(project, name)
 
@@ -151,7 +151,7 @@ def fetch(project: Project, name: str) -> bool:
         )
 
     start = time.time()
-    paths = dict.fromkeys([remote_path(project, name), remote_path(project, name, released=True)])
+    paths = dict.fromkeys([remote_path(project, name, released=True), remote_path(project, name)])
     with activity(f"downloading the ccache of {name}") as on_line:
         found = [trees.update_tree(project, tree, cache, wanted, on_line) for tree in paths]
     skipped = None if all(s is None for s in found) else sum(s or 0 for s in found)
