@@ -13,6 +13,7 @@ from xcraft.buildenv import localrepo, resolution
 from xcraft.buildenv.container import DNF_LOCK, ROOT, local_repos, repo_file, run_container
 from xcraft.builds import ccache
 from xcraft.builds.cache import BuildError, cache_keys, deps_repo
+from xcraft.builds.devbuilds import built_dev_suffixes
 from xcraft.packaging import links
 from xcraft.packaging.sources import archive_name, fetch_sources, parse_manifest
 from xcraft.packaging.specs import STAGED_TIME, hash_dir, main_spec
@@ -104,11 +105,6 @@ are read-only, and the sources of what it did not compile again miss from the de
 never the same as the main branch's, which it would reuse."""
 
 
-def dune_cache(project: Project, name: str) -> Path:
-    """Return the cache of dune of `name`, if its builds run dune, recording its use."""
-    return project.used(f"dune-cache/{name}")
-
-
 def build_container(project: Project, name: str) -> str:
     """Return the name of the container of the build of `name`."""
     return f"xcraft-{project.id}-{name}"
@@ -149,9 +145,7 @@ def run_build(
         # the options of rpmbuild of build.sh, whose changes would build everything again: with --noclean, the
         # directory of the sources of a package linked to its source tree is kept, which rpmbuild -ba removes
         "arch": project.arch,
-        "nocheck": " ".join(
-            filter(None, ["--nocheck" if nocheck else "", "--noclean" if name in links.links(project) else ""])
-        ),
+        "nocheck": f"{'--nocheck' if nocheck else ''} {'--noclean' if name in links.links(project) else ''}",
     }
     script = "".join(f"{p}={shlex.quote(value)}\n" for p, value in parameters.items()) + f". /xcraft/build.sh\n{after}"
     if fast:
@@ -160,7 +154,7 @@ def run_build(
     if size := project.config.ccache_size.get(name):
         # not in the recipe of the builds: it does not change them
         script = f"export CCACHE_MAXSIZE={shlex.quote(size)}\n{script}"
-    cache, dune = ccache.local_path(project, name), dune_cache(project, name)
+    cache, dune = ccache.local_path(project, name), project.used(f"dune-cache/{name}")
     cache.mkdir(parents=True, exist_ok=True)
     dune.mkdir(parents=True, exist_ok=True)
     tree = project.used(f"build/{name}")
@@ -258,8 +252,6 @@ def shell(project: Project, name: str) -> None:
     last built, if any. dnf has the upstream repositories too, disabled, to try the packages not pinned yet: dnf
     --enablerepo='*' install <package>.
     """
-    from xcraft.builds.devbuilds import built_dev_suffixes  # noqa: PLC0415, which imports the builds
-
     repo = deps_repo(project, name, cache_keys(project, built_dev_suffixes(project)))
     tree = prepare_tree(project, name)
     replace = root_replacements(resolution.resolve(project), name)
