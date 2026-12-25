@@ -27,7 +27,7 @@ def complete_package(incomplete: str) -> list[str]:
     try:
         # without waiting for xcraft clean, which leaves the packages and the lock
         return sorted(name for name in Project.find(use=False).package_dirs if name.startswith(incomplete))
-    except (RuntimeError, OSError):
+    except (RuntimeError, OSError, ValueError):
         return []
 
 
@@ -111,7 +111,7 @@ def complete_arch(incomplete: str) -> list[str]:
     """Return the architectures of the project starting with `incomplete`, for the shell completion."""
     try:
         return [p.arch for p in Project.find(use=False).all_platforms() if p.arch.startswith(incomplete)]
-    except (RuntimeError, OSError):
+    except (RuntimeError, OSError, ValueError):
         return []
 
 
