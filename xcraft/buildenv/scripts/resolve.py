@@ -18,21 +18,25 @@ The input, a Request of request.py, has:
   resolution._rpmdb();
 - ``record``, for built binary packages of ours, the ``requires`` and ``provides`` their specs declare, and ``wanted``,
   the capabilities our specs require, to resolve what rpm generated for them;
+  ``replacing`` has the names of our binary packages, whose upstream namesakes don't count as requiring them;
 - ``versions``, upstream source packages to give the available versions of;
+- ``recorded``, the upstream packages the lock has for each result: when a pinned package was published again with other
+  contents, a result differing from them is an error, see Pinning.changed();
 - ``runtime``, with ours, what the published repositories need: the ``extra`` upstream packages published, the
   ``installer``'s, the ``iso`` packages of the repository of the ISO, and the ``tools`` making the ISO;
 - ``sign`` and ``lint``, the packages of the side images, the signing and lint images, installed on the image.
 
 The output, an Answer of request.py, has the locked binary ``packages``, those of them the ``unchecked`` repositories
-have, ``unsigned``, the ``image``, the ``root``, the upstream ``buildroots``, on the root, the ``ours`` binary
-packages of each build root, and its ``shadows``, its upstream packages of the names of ours, with the requirements
-they meet and ours do not, the ``requires`` and ``provides`` of the recorded binary packages, the ``errors``, by
-package, ``image`` for the image, the upstream packages of the ``runtime``, with its ``runtime_errors``, and of the
-``tools``, besides the image's, with their ``tools_error``, those of ``sign`` and ``lint`` likewise, with their
-``sign_error`` and ``lint_error``, the ``unlocked`` source packages needed, the ``versions`` of those and of the given
-ones, oldest first, with the ``repos`` of their binary packages, the packages of the ``sets`` of the ISO, ``iso`` and
-``install.img``, and ``why`` each package is in each set, see why.py, and the seconds of its phases, its ``timings``,
-for xcraft.timings.
+have, ``unsigned``, the ``image``, the ``root``, the upstream ``buildroots``, on the root, the ``ours`` binary packages
+of each build root, and its ``shadows``, its upstream packages of the names of ours, with the requirements they meet and
+ours do not, and its ``obsoleted``, the upstream packages ours obsolete there, the ``requires`` and ``provides`` of the
+recorded binary packages, the ``errors``, by package, ``image`` for the image, the upstream packages of the ``runtime``,
+with its ``runtime_errors``, and of the ``tools``, besides the image's, with their ``tools_error``, those of ``sign``
+and ``lint`` likewise, with their ``sign_error`` and ``lint_error``, the ``unlocked`` source packages needed, the
+``versions`` of those and of the given ones, oldest first, with the ``repos`` of their binary packages, the
+``republished`` pinned packages, which the repositories have with other contents only, the packages of the ``sets`` of
+the ISO, ``iso`` and ``install.img``, and ``why`` each package is in each set, see why.py, and the seconds of its
+phases, its ``timings``, for xcraft.timings.
 """
 
 from __future__ import annotations
@@ -46,7 +50,6 @@ from typing import TYPE_CHECKING, cast
 # dnf, and the modules of resolve.py, next to it in /xcraft
 import buildroots
 import dnf
-import generated
 import images
 import published
 import why
@@ -80,19 +83,17 @@ def main() -> None:
     lap("the image and its side images")
     root = images.resolved(candidates, pinning, data, "root", result)
     lap("the root")
-    for name, declared in data["record"].items():
+    for name in data["record"]:
         try:
-            result["requires"][name], result["provides"][name] = generated.dependencies(
-                candidates, pinning, root, name, declared, data["wanted"], data.get("replacing", [])
+            result["requires"][name], result["provides"][name] = published.generated(
+                candidates, pinning, root, name, data
             )
         except dnf.exceptions.Error as e:
             result["errors"][name] = str(e)
     lap("what rpm generated")
     if runtime := data.get("runtime"):
         needed = set(pinning.needed)
-        names, groups = published.runtime(
-            candidates, pinning, runtime["extra"], runtime["installer"], runtime["iso"], result["runtime_errors"]
-        )
+        names, groups = published.runtime(candidates, pinning, runtime, result["runtime_errors"])
         result["runtime"] = names
         if error := pinning.changed(names, data["recorded"]["runtime"]):
             result["runtime_errors"]["the published packages"], pinning.needed = error, needed

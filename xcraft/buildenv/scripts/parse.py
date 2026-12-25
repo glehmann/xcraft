@@ -14,9 +14,9 @@ import rpm
 from rpmdeps import deps  # next to it, in /xcraft
 
 PATCH = 2
+"""The kind of the patches in the sources of a spec, after 1, of the sources."""
 SCMS = ("patch", "gendiff", "git", "git_am", "quilt", "hg", "bzr")
 """The ways rpm applies patches, of %autosetup -S."""
-"""The kind of the patches in the sources of a spec, after 1, of the sources."""
 MARKER = "XCRAFTAUTOREV"
 """What %autorev, the release suffix of the builds, is when parsing the specs to find the names it is in."""
 
@@ -100,7 +100,6 @@ def parse(spec_file: str, target: str) -> dict[str, object]:
         ],
         "buildrequires": deps(spec.sourceHeader, rpm.RPMTAG_REQUIRENAME),
         "dist": rpm.expandMacro("%{?dist}"),
-        # sources are of type 1, patches 2
         "source0": next((source for source, n, kind in spec.sources if kind == 1 and n == 0), ""),
         "sources": [source for source, n, kind in sorted(spec.sources, key=lambda s: s[1]) if kind == 1],
         "excluded": _excluded(spec, target),

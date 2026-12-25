@@ -18,7 +18,6 @@ import sys
 from pathlib import Path
 
 import dnf
-import dnf.rpm
 
 STORE = Path("/store")
 
@@ -26,12 +25,6 @@ STORE = Path("/store")
 def pinned_rpm(name: str, pin: dict[str, str]) -> Path:
     """Return the path of the RPM of the pinned package `name` in the store."""
     return STORE / "rpms" / pin["sha256"] / f"{name}-{pin['evr'].split(':')[-1]}.{pin['arch']}.rpm"
-
-
-def sha256(path: Path) -> str:
-    """Return the SHA-256 of the file `path`."""
-    with path.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def download(arch: str, pins: dict[str, dict[str, str]], *, partial: bool = False) -> None:
@@ -64,14 +57,14 @@ def download(arch: str, pins: dict[str, dict[str, str]], *, partial: bool = Fals
     sys.stdout.write("".join(f"{p}\n" for p in problems))
     base.download_packages(wanted)
     for package in wanted:
-        path, pin = Path(package.localPkg()), pins[package.name]
-        if sha256(path) != pin["sha256"]:
+        content, pin = Path(package.localPkg()).read_bytes(), pins[package.name]
+        if hashlib.sha256(content).hexdigest() != pin["sha256"]:
             sys.exit(f"{package}: downloaded with other contents than pinned, {pin['sha256']}")
         rpm = pinned_rpm(package.name, pin)
         rpm.parent.mkdir(parents=True, exist_ok=True)
         # unique: the containers of other commands have the same PIDs
         part = rpm.with_name(f".{rpm.name}.{secrets.token_hex(8)}")
-        part.write_bytes(path.read_bytes())
+        part.write_bytes(content)
         part.chmod(0o444)
         part.rename(rpm)
 

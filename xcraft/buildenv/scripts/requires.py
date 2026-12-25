@@ -23,13 +23,9 @@ def main() -> None:
     base.conf.substitutions["basearch"] = dnf.rpm.basearch(arch)
     base.read_all_repos()
     base.fill_sack(load_system_repo=False)
-    chosen = {}
-    for p in base.sack.query().available().filter(name=list(locked), latest_per_arch=True):
-        if p.arch == locked[p.name][1]:
-            chosen[p.name] = p
-    for p in base.sack.query().available().filter(name=list(locked)):
-        if [p.evr, p.arch] == locked[p.name]:
-            chosen[p.name] = p
+    available = base.sack.query().available().filter(name=list(locked))
+    chosen = {p.name: p for p in available.filter(latest_per_arch=True) if p.arch == locked[p.name][1]}
+    chosen |= {p.name: p for p in available if [p.evr, p.arch] == locked[p.name]}
     candidates = base.sack.query().filter(pkg=list(chosen.values()))
     resolved: dict[str, list[str]] = {}
 

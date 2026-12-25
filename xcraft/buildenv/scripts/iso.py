@@ -13,12 +13,13 @@ of install.img, before its modules are indexed and it is archived, then ``tree``
 efiboot.img is made of its EFI/, with each efiboot.cfg there for grub.cfg. hook.json is the config, with ``rpms``,
 the files of the latest packages of the snapshot by name.
 
-The ISO is of the architecture ``arch`` of the config, x86_64 or aarch64, see EFI: its EFI boot loader, the hook's,
-EFI/BOOT/BOOTX64.EFI or BOOTAA64.EFI, or else grub's image for CDs and its modules, of the snapshot, and on x86 only,
-isolinux and memtest86+ of the build environment, for the BIOS. It may be
-another than the build environment's, ``forcearch`` then, like aarch64 on x86_64: only the scriptlets of the packages
-installed in the installer's root filesystem run its programs, emulated, by binfmt_misc and qemu-user, like the builds
-of other architectures; the rest handles its files natively.
+The ISO is of the architecture ``arch`` of the config, x86_64 or aarch64, see EFI. Its EFI boot loader is the hook's,
+EFI/BOOT/BOOTX64.EFI or BOOTAA64.EFI, or else grub's image for CDs and its modules, from the snapshot. On x86 only, it
+also has isolinux, for the BIOS, and memtest86+, both from the build environment.
+
+The config has ``forcearch`` when that architecture is not the build environment's, like aarch64 on x86_64. Only the
+scriptlets of the packages installed in the root of install.img are then emulated, by binfmt_misc and qemu-user, like
+the builds of other architectures: the rest handles the files natively.
 """
 
 from __future__ import annotations

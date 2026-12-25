@@ -119,6 +119,6 @@ class Pinning:
             for s in {*unlocked, *data["versions"]}
             if s in candidates.versions
         }
-        result["packages"], result["unsigned"] = packages, self._unsigned(data.get("unchecked", []), packages)
+        result["packages"], result["unsigned"] = packages, self._unsigned(data["unchecked"], packages)
         result["republished"], result["unlocked"] = sorted(candidates.republished), unlocked
         result["versions"], result["repos"] = versions, {s: sorted(candidates.repos[s]) for s in versions}

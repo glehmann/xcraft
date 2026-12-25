@@ -57,7 +57,7 @@ class Candidates:
         base.sack.add_excludes(excluded)
         self.republished: dict[str, str] = {}
         """The pinned packages the repositories have with other contents only, with their source packages."""
-        self._exclude_other_contents(data.get("pins", {}))
+        self._exclude_other_contents(data["pins"])
         # the latest of each name, of all its architectures
         latest = base.sack.query().available().filter(reponame__neq=OURS).latest()
         self.binaries: dict[str, Package] = {}

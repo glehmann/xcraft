@@ -63,7 +63,6 @@ RESOLVER = [
         "transactions.py",
         "buildroots.py",
         "images.py",
-        "generated.py",
         "published.py",
         "why.py",
     )

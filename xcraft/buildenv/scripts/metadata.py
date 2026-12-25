@@ -39,10 +39,8 @@ def entry(dep: str) -> str:
         return f"<rpm:entry name={quoteattr(name)}/>"
     epoch, _, vr = evr.rpartition(":")
     version, _, release = vr.partition("-")
-    attrs = f' flags="{OPS[op]}" epoch="{epoch or 0}" ver={quoteattr(version)}' + (
-        f" rel={quoteattr(release)}" if release else ""
-    )
-    return f"<rpm:entry name={quoteattr(name)}{attrs}/>"
+    rel = f" rel={quoteattr(release)}" if release else ""
+    return f'<rpm:entry name={quoteattr(name)} flags="{OPS[op]}" epoch="{epoch or 0}" ver={quoteattr(version)}{rel}/>'
 
 
 def primary(ours: list[Binary]) -> bytes:
