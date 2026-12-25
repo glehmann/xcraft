@@ -87,7 +87,7 @@ class Fix(NamedTuple):
         process.run(self.cmd, input=self.input or None, capture=bool(self.input))
 
 
-def distribution() -> str:
+def _distribution() -> str:
     """Return the family of the host's distribution, a key of _DISTROS, or nothing when it is not one of them."""
     try:
         lines = _OS_RELEASE.read_text().splitlines()
@@ -113,7 +113,7 @@ def _installers(family: str) -> list[tuple[str, dict[str, str]]]:
 
 def install_fixes(tools: list[str]) -> list[Fix]:
     """Return the commands installing `tools`, like qemu-<RPM arch>, on the host's distribution."""
-    installers = _installers(distribution())
+    installers = _installers(_distribution())
     commands: dict[str, list[str]] = {}
     for tool in tools if installers else []:
         arch = tool.removeprefix("qemu-") if tool.startswith("qemu-") else ""
@@ -140,7 +140,7 @@ def subid_fixes(user: str) -> list[Fix]:
     ]
 
 
-def binfmt(arch: str) -> tuple[str, str] | None:
+def _binfmt(arch: str) -> tuple[str, str] | None:
     """Return the name and the flags of the enabled binfmt_misc registration of the emulator of `arch`, if any."""
     qemu = f"qemu-{_QEMU[arch]}"
     for entry in _BINFMT.glob("*"):
@@ -162,7 +162,7 @@ def emulator(arch: str) -> str:
 
 def emulation_problem(arch: str) -> str:
     """Return why the host cannot emulate the RPM architecture `arch` for xcraft, or nothing when it can."""
-    if not (entry := binfmt(arch)):
+    if not (entry := _binfmt(arch)):
         if not emulator(arch):
             return (
                 f"{arch} isn't emulated, so its packages can't be built: install its qemu-user emulator, statically "
@@ -189,7 +189,7 @@ def emulation_fix(arch: str) -> list[Fix]:
     """
     if not emulation_problem(arch) or not (path := emulator(arch)):
         return []
-    entry = binfmt(arch)
+    entry = _binfmt(arch)
     name = entry[0] if entry else f"qemu-{_QEMU[arch]}"
     prefix = f":{name}:"
     conf = next((c for c in sorted(_BINFMT_D.glob("*.conf")) if prefix in c.read_text()), _BINFMT_D / f"{name}.conf")

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 
 from xcraft.buildenv.container import BUILDENV, image_tag, run_natively
+from xcraft.buildenv.graph import providers
 from xcraft.buildenv.resolution import resolve_image
 from xcraft.packages import dep_name
 
@@ -28,12 +29,7 @@ class UpstreamRequires(BaseModel):
 def upstream_requires(project: Project) -> UpstreamRequires:
     """Return the requirements between the locked upstream packages, and with our packages."""
     packages = project.packages
-    ours = {
-        dep_name(c)
-        for package in packages.values()
-        for binary in package.binaries
-        for c in [binary.name, *binary.provides]
-    }
+    ours = providers(packages)
     capabilities = {r for package in packages.values() for r in package.requirements if dep_name(r) not in ours}
     data = json.dumps(
         {

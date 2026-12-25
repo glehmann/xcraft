@@ -17,7 +17,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from xcraft.project import Project
-    from xcraft.signing import Signer
 
 _LEAD = 96
 """The size of the lead of an RPM, before its signature header."""
@@ -156,8 +155,8 @@ class LocalRepo:
         repo_file.write_text(REPO_FILE.format(repo=self.id))
         return [f"{self.path}:/xcraft-repo:ro", f"{repo_file}:/etc/yum.repos.d/xcraft.repo:ro"]
 
-    def index(self, signer: Signer | None = None) -> None:
-        """Generate the metadata of the repository, when it changed, signed by `signer`, if any."""
+    def index(self) -> None:
+        """Generate the metadata of the repository, when it changed."""
         if not self.up_to_date:
             container.run(
                 self.project.on_host(),  # natively: the metadata does not depend on the architecture
@@ -167,5 +166,3 @@ class LocalRepo:
                 show=f"indexing the dependencies of {self.name}" if self.name else "indexing the local repository",
             )
             self.up_to_date = True
-        if signer:
-            signer.sign_file(self.path / "repodata/repomd.xml")

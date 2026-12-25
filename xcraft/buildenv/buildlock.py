@@ -12,7 +12,7 @@ import tomllib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from rich.text import Text
 
 from xcraft import branches
@@ -103,9 +103,8 @@ class BuildId(BaseModel):
 
     def entries(self) -> dict[str, object]:
         """Return its settings in xcraft.builds, by name."""
-        reused = {"accepts": self.accepts, "reused": self.reused} if self.accepts else {}
-        restored = {"restored_from": self.restored_from} if self.restored_from else {}
-        return {"build": self.build, "key": self.key, **reused, **({"evr": self.evr} if self.evr else {}), **restored}
+        fields = {"key", "accepts", "reused", "evr", "restored_from"}
+        return {"build": self.build, **self.model_dump(include=fields, exclude_none=True)}
 
     def matches(self, key: str) -> bool:
         """Return whether a package of build `key` has this build ID: built from it, or reusing it for it."""
@@ -143,11 +142,7 @@ def builds_path(project: Project) -> Path:
 def _package(line: str) -> str:
     if line.startswith("# "):
         return line[2:]
-    return (
-        TypeAdapter(str).validate_json(line[: line.index('"', 1) + 1])
-        if line.startswith('"')
-        else line.split(".", 1)[0]
-    )
+    return line.split('"')[1] if line.startswith('"') else line.split(".", 1)[0]
 
 
 def _conflicts(text: str) -> tuple[list[str], set[str]]:
@@ -167,18 +162,14 @@ def _conflicts(text: str) -> tuple[list[str], set[str]]:
     return kept, conflicted
 
 
-def _unconflicted(text: str) -> str:
-    """Return `text` without its merge conflicts, and the lines of their packages."""
-    kept, conflicted = _conflicts(text)
-    return "\n".join(line for line in kept if not line or _package(line) not in conflicted)
-
-
 def parse_builds(text: str) -> Builds:
     """Return the lock of the builds of `text`, without the packages of its merge conflicts: the build IDs and the
     builds give them again.
     """
     builds = Builds()
-    for package, entries in tomllib.loads(_unconflicted(text)).items():
+    kept, conflicted = _conflicts(text)
+    unconflicted = "\n".join(line for line in kept if not line or _package(line) not in conflicted)
+    for package, entries in tomllib.loads(unconflicted).items():
         for evr, build in entries.get("previous", {}).items():
             if not BUILD.fullmatch(str(build)):
                 msg = f"the previous build number of {package} {evr} is malformed: {build}"
@@ -188,16 +179,8 @@ def parse_builds(text: str) -> Builds:
             if not (m := BUILD.fullmatch(str(entries["build"]))):
                 msg = f"the build number of {package} is malformed: {entries['build']}"
                 raise ValueError(msg)
-            builds.ids[package] = BuildId(
-                number=int(m[1]),
-                sub=int(m[2] or 0),
-                preview=m[3],
-                counter=int(m[4] or 0),
-                key=entries["key"],
-                accepts=entries.get("accepts"),
-                reused=entries.get("reused"),
-                evr=entries.get("evr"),
-                restored_from=entries.get("restored_from"),
+            builds.ids[package] = BuildId.model_validate(
+                {**entries, "number": int(m[1]), "sub": int(m[2] or 0), "preview": m[3], "counter": int(m[4] or 0)}
             )
         for arch, found in [
             ("", entries),
@@ -222,13 +205,19 @@ def load_builds(project: Project) -> Builds:
         raise ValueError(msg) from e
 
 
-def _parsed(project: Project) -> dict[str, dict[str, Package]]:
-    return {p.arch: (project if p.platform == project.platform else p).parsed for p in project.all_platforms()}
+def _parsed(project: Project) -> list[dict[str, Package]]:
+    """Return the packages as parsed on each platform."""
+    return [p.parsed for p in project.all_platforms()]
 
 
 def toml_key(name: str) -> str:
     """Return `name` as a key of TOML: bare, or quoted."""
     return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else json.dumps(name)
+
+
+_RECORD = re.compile(r'^("[^"]+"|[A-Za-z0-9_-]+)\.(?:[A-Za-z0-9_]+\.)?(?:requires|provides)\.("[^"]+") = ')
+"""A line of what the build of a package recorded for one of its binary packages: the key of the package, and the
+name of the binary package, quoted."""
 
 
 def _broken_owners(project: Project, broken: set[str]) -> dict[str, str]:
@@ -250,10 +239,10 @@ def render(project: Project, builds: Builds) -> str:
     """
     # the specs parsed only for records of binary packages
     records = any(r.shared or r.arches for r in (builds.requires, builds.provides))
-    parsed = _parsed(project) if records else {}
-    broken = {name for packages in parsed.values() for name, p in packages.items() if p.error}
+    parsed = _parsed(project) if records else []
+    broken = {name for packages in parsed for name, p in packages.items() if p.error}
     owners = _broken_owners(project, broken) | {
-        b.name: name for packages in parsed.values() for name, p in packages.items() for b in p.binaries
+        b.name: name for packages in parsed for name, p in packages.items() for b in p.binaries
     }
     lines: dict[str, list[str]] = {}
 
@@ -280,10 +269,6 @@ def render(project: Project, builds: Builds) -> str:
     )
 
 
-_RECORD = re.compile(r'^("[^"]+"|[A-Za-z0-9_-]+)\.(?:[A-Za-z0-9_]+\.)?(?:requires|provides)\.("[^"]+") = ')
-"""A line of what the build of a package recorded for one of its binary packages: the key of the package, and the
-name of the binary package, quoted."""
-
 _MANUAL = re.compile(r'^\S+\.reused = "manual"\n', re.MULTILINE)
 """The line of a chosen reuse, which those recorded before how it was have not: the same."""
 
@@ -294,21 +279,17 @@ def save_builds(project: Project, builds: Builds, *, found: bool = False) -> Non
     instead, see _defer(): not the other changes, like the records of the packages gone.
     """
     path = builds_path(project)
-    current = project.read(path) or ""
-    if (text := render(project, builds)) == (current or _HEADER):
+    current, text = project.read(path) or _HEADER, render(project, builds)
+    if text == current or (project.frozen and _MANUAL.sub("", text) == _MANUAL.sub("", current)):
         return
-    if project.frozen and _MANUAL.sub("", text) == _MANUAL.sub("", current or _HEADER):
-        return
-    if project.frozen:
-        if not found or parse_builds(current).ids != parse_builds(text).ids:
-            differences = changes(
-                *({line for line in t.splitlines() if line and line[0] != "#"} for t in (current, text))
-            )
-            msg = f"the lock of the builds would change, but --locked forbids it: {', '.join(differences)}"
-            raise LockedError(msg)
+    if not project.frozen:
+        project.write(path, text)
+    elif found and parse_builds(current).ids == parse_builds(text).ids:
         _defer(project, path, text)
-        return
-    project.write(path, text)
+    else:
+        lines = ({line for line in t.splitlines() if line and line[0] != "#"} for t in (current, text))
+        msg = f"the lock of the builds would change, but --locked forbids it: {', '.join(changes(*lines))}"
+        raise LockedError(msg)
 
 
 _deferred: dict[Path, tuple[Project, set[str]]] = {}
@@ -361,7 +342,7 @@ class Differences:
 
 def differences(project: Project, old: Builds, new: Builds, arches: set[str]) -> list[Differences]:
     """Return how the dependencies of `new` differ from those of `old` on `arches`, by package and architecture."""
-    owners = {b.name: n for packages in _parsed(project).values() for n, p in packages.items() for b in p.binaries}
+    owners = {b.name: n for packages in _parsed(project) for n, p in packages.items() for b in p.binaries}
     found: dict[tuple[str, str], Differences] = {}
     for arch in sorted(arches):
         for kind in FIELDS:
@@ -421,7 +402,7 @@ def set_records(project: Project, name: str, values: dict[str, list[str]]) -> No
     field, found on the architecture of `project`, keeping those of the other architectures, see Recorded.set_on(): the
     commands of the jobs of CI on all the architectures give the same entries in any order.
     """
-    binaries = {b.name for packages in _parsed(project).values() for p in packages.values() for b in p.binaries}
+    binaries = {b.name for packages in _parsed(project) for p in packages.values() for b in p.binaries}
     for kind in values:
         if name not in (project.package_dirs if kind == "buildrequires" else binaries):
             what = "package" if kind == "buildrequires" else "binary package"
@@ -436,7 +417,7 @@ def set_records(project: Project, name: str, values: dict[str, list[str]]) -> No
 
 
 def _recorded_names(project: Project, name: str) -> dict[str, set[str]]:
-    binaries = {b.name for parsed in _parsed(project).values() for b in getattr(parsed.get(name), "binaries", [])}
+    binaries = {b.name for parsed in _parsed(project) for b in getattr(parsed.get(name), "binaries", [])}
     return {"buildrequires": {name}, "requires": binaries, "provides": binaries}
 
 
@@ -469,12 +450,13 @@ def _without_gone(project: Project) -> tuple[Builds | None, set[str]]:
 
 
 def drop_gone(project: Project) -> None:
-    """Drop from the lock of the builds the records of the packages gone, and its merge conflicts, whose packages go in
-    `conflicted`, holding the project exclusively only then: for the commands only reading it, like xcraft status during
-    a build.
+    """Drop from the lock of the builds the records of the packages gone, and its merge conflicts, whose packages are
+    added to `project.conflicted`. The project is held exclusively only when there is something to drop, so that the
+    commands only reading it, like xcraft status, work during a build.
 
-    The packages of the conflicts left with nothing recorded get what the builds of the main branch recorded: without
-    it, the build roots would miss what they require, and the keys of the packages built against them would change.
+    The packages of the conflicts left with nothing recorded get what the builds of the main branch recorded.
+    Otherwise, the build roots would miss what they require, and the keys of the packages built against them would
+    change.
     """
     builds, conflicted = _without_gone(project)
     if builds:

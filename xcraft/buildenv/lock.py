@@ -124,9 +124,9 @@ class Recorded(BaseModel):
         self.arches = {a: entries for a, entries in self.arches.items() if entries}
 
     def set_on(self, arch: str, first: str, arches: list[str], name: str, values: list[str]) -> None:
-        """Set the `values` of `name` found on `arch`, keeping those of the other `arches`, even those they took from
-        the shared entries, of `first`, the first architecture of the project: the jobs of CI tell each the values they
-        found, when they differ, so those set in any order give the same entries.
+        """Set the `values` of `name` found on `arch`, and keep what the other `arches` have, even what they take from
+        the shared entries, those of `first`, the first architecture of the project. Each job of CI tells the values it
+        found when they differ: setting them in any order gives the same entries.
         """
         found = {a: self.of(a).get(name, []) for a in arches} | {arch: sorted(values)}
         self.shared.pop(name, None)
@@ -153,12 +153,9 @@ class Recorded(BaseModel):
 
     def keep(self, names: set[str]) -> None:
         """Keep the entries of `names` only."""
-        self.shared = {name: values for name, values in self.shared.items() if name in names}
-        self.arches = {
-            arch: kept
-            for arch, entries in self.arches.items()
-            if (kept := {n: v for n, v in entries.items() if n in names})
-        }
+        kept = Recorded()
+        kept.take(self, names)
+        self.shared, self.arches = kept.shared, kept.arches
 
 
 class Lock(BaseModel):
@@ -228,10 +225,8 @@ def choose_versions(available: dict[str, dict[str, list[str]]]) -> dict[str, str
     all the architectures having them have, or else the latest one of the first.
     """
     chosen = {}
-    for source in sorted({source for versions in available.values() for source in versions}):
+    for source in sorted({s for versions in available.values() for s, found in versions.items() if found}):
         candidates = [versions[source] for versions in available.values() if versions.get(source)]
-        if not candidates:
-            continue
         common = set.intersection(*map(set, candidates))
         chosen[source] = next((v for v in reversed(candidates[0]) if v in common), candidates[0][-1])
     return chosen
@@ -251,12 +246,6 @@ def _recorded(entries: dict[str, object]) -> dict[str, dict[str, object]]:
         "shared": {name: values for name, values in entries.items() if isinstance(values, list)},
         "arches": {arch: values for arch, values in entries.items() if isinstance(values, dict)},
     }
-
-
-def _validate(data: dict[str, object], *, side: bool = False) -> Lock:
-    if isinstance(roots := data.get("roots"), dict):
-        data = data | {"roots": _recorded(roots)}
-    return Lock.model_validate(data, context={"side": side})
 
 
 _MARKER = re.compile(r"([<>|=%+\\-])\1{6,}(?: .*)?\n?")
@@ -372,7 +361,9 @@ def _read(text: str, *, side: bool = False) -> Lock:
             f"{FORMAT}"
         )
         raise LockFormatError(msg)
-    return _validate(data, side=side)
+    if isinstance(roots := data.get("roots"), dict):
+        data["roots"] = _recorded(roots)
+    return Lock.model_validate(data, context={"side": side})
 
 
 def _resolved(text: str) -> tuple[Lock, dict[str, list[str]]] | None:

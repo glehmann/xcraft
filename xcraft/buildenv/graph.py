@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from graphlib import CycleError, TopologicalSorter
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from xcraft.buildenv.scripts.metadata import versioned_names
 from xcraft.packages import dep_name
@@ -35,11 +35,9 @@ def _build_root_binaries(packages: dict[str, Package], *, rich: bool = True) -> 
             for capability in {binary.name, *map(dep_name, binary.provides)}:
                 providers.setdefault(capability, []).append(binary)
 
-    def names(dep: str) -> list[str]:
-        return dep_names(dep) if rich or not dep.startswith("(") else []
-
-    def binaries_providing(capabilities: Iterable[str]) -> list[Binary]:
-        return [p for capability in capabilities for name in names(capability) for p in providers.get(name, ())]
+    def binaries_providing(deps: Iterable[str]) -> list[Binary]:
+        named = (name for dep in deps if rich or not dep.startswith("(") for name in dep_names(dep))
+        return [binary for name in named for binary in providers.get(name, ())]
 
     result = {}
     for package in packages.values():
@@ -65,12 +63,12 @@ def reachable(deps: Mapping[str, AbstractSet[str]], roots: Iterable[str]) -> set
     return found
 
 
-def providers(packages: dict[str, Package]) -> dict[str, set[str]]:
-    """Return the `packages` by the names and the capabilities of their binary packages."""
+def providers(packages: dict[str, Package], by: Literal["provides", "obsoletes"] = "provides") -> dict[str, set[str]]:
+    """Return the `packages` by the names of their binary packages and the capabilities those provide, or obsolete."""
     found: dict[str, set[str]] = {}
     for package in packages.values():
         for binary in package.binaries:
-            for capability in (binary.name, *map(dep_name, binary.provides)):
+            for capability in (binary.name, *map(dep_name, getattr(binary, by))):
                 found.setdefault(capability, set()).add(package.name)
     return found
 
@@ -78,9 +76,10 @@ def providers(packages: dict[str, Package]) -> dict[str, set[str]]:
 def waited_deps(
     deps: Mapping[str, AbstractSet[str]], packages: dict[str, Package], waits: Mapping[str, Iterable[str]]
 ) -> dict[str, set[str]]:
-    """Return `deps` with the packages the builds wait for: those alone providing the capabilities `waits` gives as
-    missing, but those that would make a cycle. What several provide waits for one of them, which it is not up to the
-    plan to choose: the capabilities are matched by name, see docs/dependencies.md.
+    """Return `deps` with the packages the builds wait for. `waits` gives the capabilities each binary package misses:
+    the one package providing such a capability is added to the packages installing that binary, unless it makes a
+    cycle. A capability several packages provide is left out, as the plan cannot choose one. The capabilities are
+    matched by name, see docs/dependencies.md.
     """
     by_capability = providers(packages)
     owners = {
@@ -95,28 +94,19 @@ def waited_deps(
     return result
 
 
-def _replacing(packages: dict[str, Package]) -> dict[str, set[str]]:
-    """Return the `packages` replacing the upstream ones, by the names of their binaries and obsoletes."""
-    found: dict[str, set[str]] = {}
-    for package in packages.values():
-        for binary in package.binaries:
-            for name in (binary.name, *map(dep_name, binary.obsoletes)):
-                found.setdefault(name, set()).add(package.name)
-    return found
-
-
 def build_deps(
     packages: dict[str, Package], root: Iterable[str] = (), roots: Mapping[str, Iterable[str]] | None = None
 ) -> dict[str, set[str]]:
     """Return, for each package, the packages that must be built before it: those of the binaries its build installs.
 
-    Those include our binaries replacing the upstream ones of the `root`, like kernel-headers, or obsoleting them, like
-    xcp-ng-release almalinux-release, and of the build root of a package, of `roots`, but in the builds of the packages
-    they need; and those named by rich dependencies, but for the packages they need, which get another alternative. The
-    obsoletes are matched by name: dnf decides with the versions.
+    Our binaries replacing upstream ones, by their name, like kernel-headers, or by obsoleting them, like xcp-ng-release
+    almalinux-release, are installed too: those replacing packages of the `root` in all the builds, and those replacing
+    packages of the build root of a package, from `roots`, in its build. A package that such a replacement itself needs
+    is built before it, with the upstream one. The packages that rich dependencies name are included as well, unless
+    that makes a cycle: dnf then takes another alternative. The obsoletes are matched by name: dnf checks the versions.
     """
     owners = {binary.name: package.name for package in packages.values() for binary in package.binaries}
-    replacing = _replacing(packages)
+    replacing = providers(packages, "obsoletes")
     deps, possible = (
         {
             name: {owners[binary.name] for binary in binaries} - {name}

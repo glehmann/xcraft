@@ -86,7 +86,8 @@ def check_signatures(
             imported = ["/work/key.asc"]
         else:
             imported = key_paths(project, work)
-        # the keys themselves, which their URLs may give other ones of: those of the image are of its tag
+        # the cache is by the contents of the keys, as their URLs may give others later: the tag of the image covers
+        # its own
         keys = [sha256_of(work / k.removeprefix("/work/")) if k.startswith("/work/") else k for k in imported]
         image = container.base_image(native)
         context = hashlib.sha256(json.dumps([image, check, keys]).encode()).hexdigest()
@@ -116,6 +117,7 @@ def check_signatures(
             msg = f"some {what} are not signed with {'their key' if public_key else 'the keys of the repositories'}"
             raise SigningError(msg) from None
     cache.mkdir(parents=True, exist_ok=True)
+    # hashed again: a file changed during the check must not be recorded as checked
     for file in files:
         if known or sha256_of(root / file) == digests[file]:
             (cache / digests[file]).touch()

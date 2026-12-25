@@ -178,11 +178,7 @@ class Inputs:
         """
         self.lock = (lock or cached_lock(project)).model_copy(deep=True)
         self.builds = (builds or load_builds(project)).model_copy(deep=True)
-        # with the specs `project` parsed already, which the locks do not change
-        self.platforms = [
-            Platform.of(project if p.platform == project.platform else p, self.lock, self.builds)
-            for p in project.all_platforms()
-        ]
+        self.platforms = [Platform.of(p, self.lock, self.builds) for p in project.all_platforms()]
         # the packages of ours each package is built against on any of the architectures: see The dependencies
         self.deps: dict[str, frozenset[str]] = {
             name: frozenset().union(*(p.deps.get(name, frozenset()) for p in self.platforms))
