@@ -11,7 +11,6 @@ from rich.markup import escape
 from rich.table import Table
 
 from xcraft.buildenv import repodata
-from xcraft.builds import buildkey
 from xcraft.builds.cache import (
     NOCHECK,
     REPODATA,
@@ -118,7 +117,7 @@ def info(
     if project.packages[package].error:
         current = None
     else:
-        key = dev_keys(project, dev_ident(ctx, dev, final=final), buildkey.directories(project))[0][package]
+        key = dev_keys(project, dev_ident(ctx, dev, final=final))[0][package]
         current = cached_build(project, package, key)
     if not every:
         if current not in builds:

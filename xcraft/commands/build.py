@@ -43,19 +43,16 @@ def _update_ids(
     if packages or dry_run:
         msg = "--ids updates build IDs for all packages. Remove the package arguments and --dry-run."
         raise typer.BadParameter(msg)
-    if against is not None:
-        project = prepared_project(locked=True, arch=arch)
-        with project.exclusive():
-            if buildid.check_against(project, against):
-                console.print(
-                    f"the build IDs are up to date after {against}, which they rewrite. Only the maintainers rewrite "
-                    "an official branch, and only work never published"
-                )
-            else:
-                console.print(f"the build IDs are up to date after {against}")
-        return
-    project = prepared_project(locked=locked, arch=arch)
+    project = prepared_project(locked=locked or against is not None, arch=arch)
     with project.exclusive():
+        if against is not None:
+            console.print(
+                f"the build IDs are up to date after {against}, which they rewrite. Only the maintainers rewrite an "
+                "official branch, and only work never published"
+                if buildid.check_against(project, against)
+                else f"the build IDs are up to date after {against}"
+            )
+            return
         if not scheduler.update_build_ids(project):
             console.print("the build IDs are up to date")
         scheduler.warn_unchecked(project, dev)

@@ -14,7 +14,7 @@ import typer
 from xcraft import branches, process
 from xcraft.buildenv.buildlock import builds_path
 from xcraft.buildenv.lock import lock_path, resolve_conflicts
-from xcraft.commands import Buffers, package_argument, read_buffers, write_buffers
+from xcraft.commands import Buffers, package_argument, read_buffers, unprepared_project, write_buffers
 from xcraft.display import console, hint
 from xcraft.packaging import release
 from xcraft.packaging.specs import main_spec
@@ -106,9 +106,12 @@ def resolve(
     """
     texts = read_buffers() if buffers else {}
     with contextlib.redirect_stdout(sys.stderr) if buffers else contextlib.nullcontext():
-        files, left = _resolved_files(packages, texts, write=not buffers)
+        project = unprepared_project(packages)
+        diff = branches.git(project, "diff", "--name-only", "--relative", "--diff-filter=U")
+        unmerged = diff.splitlines() if diff else []
+        files, left = _resolved_files(project, packages, texts, unmerged, write=not buffers)
         if not buffers and not packages:
-            _resolve_locks(left=left)
+            _resolve_locks(project, unmerged, left=left)
     if buffers:
         write_buffers(files)
     if left:
@@ -122,16 +125,14 @@ def _merge_base(project: Project, path: str) -> str:
     return shown.stdout if shown.returncode == 0 else ""
 
 
-def _resolved_files(packages: list[str] | None, texts: dict[Path, str], *, write: bool) -> tuple[dict[Path, str], bool]:
+def _resolved_files(
+    project: Project, packages: list[str] | None, texts: dict[Path, str], unmerged: list[str], *, write: bool
+) -> tuple[dict[Path, str], bool]:
     """Return the specs of `packages`, or all, with their conflicts resolved, by file, and whether some are left, from
-    `texts` or the disk, showing them; with `write`, write them, and add those resolved to the index of a git merge.
+    `texts` or the disk, showing them; with `write`, write them, and add those `unmerged` resolved to the index of a git
+    merge.
     """
-    project = Project.find()
     dirs = project.package_dirs
-    if unknown := sorted(set(packages or []) - dirs.keys()):
-        msg = f"unknown packages: {', '.join(unknown)}"
-        raise typer.BadParameter(msg)
-    unmerged = set((branches.git(project, "diff", "--name-only", "--relative", "--diff-filter=U") or "").splitlines())
     files: dict[Path, str] = {}
     left, resolved = [], []
     for name in packages or sorted(dirs):
@@ -149,7 +150,6 @@ def _resolved_files(packages: list[str] | None, texts: dict[Path, str], *, write
         resolved.append(name)
         if write and path in unmerged:
             branches.git(project, "add", "--", path)
-            unmerged.discard(path)
     for line in [*(f"{n}: resolved" for n in resolved), *left]:
         console.print(line, markup=False)
     if not resolved and not left:
@@ -159,12 +159,10 @@ def _resolved_files(packages: list[str] | None, texts: dict[Path, str], *, write
     return files, bool(left)
 
 
-def _resolve_locks(*, left: bool) -> None:
+def _resolve_locks(project: Project, unmerged: list[str], *, left: bool) -> None:
     """Write xcraft.lock without its merge conflicts, adding it to the index of a git merge, and hint at resolving those
     of xcraft.builds, but when conflicts are `left` in the specs: their hint says so.
     """
-    project = Project.find()
-    unmerged = (branches.git(project, "diff", "--name-only", "--relative", "--diff-filter=U") or "").splitlines()
     if resolve_conflicts(project) and (path := lock_path(project).name) in unmerged:
         branches.git(project, "add", "--", path)
     if not left and _CONFLICT_RE.search(project.read(builds_path(project)) or ""):

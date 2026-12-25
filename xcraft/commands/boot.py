@@ -27,6 +27,7 @@ from xcraft.commands import (
     dev_ident,
     package_argument,
     staged,
+    unprepared_project,
 )
 from xcraft.commands.iso import made_iso, made_netinstall
 from xcraft.commands.vm import check_port, show
@@ -398,7 +399,7 @@ def boot_iso(
     )  # fmt: skip
     check_port(ssh_port)
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
-    project = Project.find(arch)
+    project = unprepared_project(packages, arch=arch)
     # by a link which names the first disk whatever the order the kernel finds the two disks in
     primary = [f"primary-disk={vm.PRIMARY_DISKS[disk_bus or vm.default_disk_bus(project.arch)]}"]
     quick = project.config.iso.fast if fast else []

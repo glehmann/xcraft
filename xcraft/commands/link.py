@@ -10,23 +10,11 @@ import typer
 from rich.markup import escape
 
 from xcraft.builds.rpmbuild import remove_tree
+from xcraft.commands import package_of_repo
 from xcraft.display import console
 from xcraft.packaging import links
-from xcraft.packaging.patchset import guess_package, repo_name
 from xcraft.process import git
 from xcraft.project import Project
-
-
-def _package(project: Project, tree: Path, package: str | None) -> str:
-    """Return the package to link to `tree`: `package`, or the one named after its repository."""
-    name = repo_name(tree)
-    if not (package := package or (name if name in project.package_dirs else guess_package(name, project.parsed))):
-        msg = f"no package matches the repository {name}, give it with --package"
-        raise typer.BadParameter(msg)
-    if package not in project.package_dirs:
-        msg = f"unknown package: {package}"
-        raise typer.BadParameter(msg)
-    return package
 
 
 def link(
@@ -58,9 +46,10 @@ def link(
         except subprocess.CalledProcessError as e:
             msg = f"{tree} is not a git tree"
             raise typer.BadParameter(msg) from e
-        name = _package(project, root, package)
+        name = package_of_repo(project, root, package)
         with project.exclusive():  # not under a build, nor a shell
             linked = links.links(project)
+            # unlinked first: interrupted here, no build would take the new tree with the build tree of the other files
             if linked.get(name) != root:  # what a build left, of other files than the tree's
                 links.save(project, {n: t for n, t in linked.items() if n != name})
                 remove_tree(project, name)

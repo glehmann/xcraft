@@ -21,11 +21,11 @@ from xcraft.storage import remote
 _MARKS = {"ok": "[green]✓[/]", "warning": "[yellow]![/]", "error": "[red]✗[/]"}
 _TOOLS = {
     # what each tool is needed for, and whether xcraft cannot work at all without it
-    "git": ("by xcraft import, bump and patchset", True),
+    "git": ("by the build IDs, and xcraft import, bump and patchset", True),
     "git-lfs": ("by xcraft import, for the archives of the packaging repositories", False),
     "gpg": ("to sign the packages", False),
-    "rsync": ("by xcraft repo --host", False),
-    "ssh": ("by xcraft repo --host", False),
+    "rsync": ("by the remote builders and xcraft repo --host", False),
+    "ssh": ("by the remote builders and xcraft repo --host", False),
     "qemu-img": ("by xcraft vm boot-iso, to create virtual disks", False),
 }
 
@@ -74,14 +74,12 @@ def _storage(project: Project) -> list[tuple[str, str]]:
 
 
 def _vm(project: Project | None) -> tuple[list[tuple[str, str]], list[str]]:
-    """Check QEMU, the UEFI firmware and the acceleration of the VMs of xcraft vm boot-iso, for x86 and the
-    architectures of `project`.
+    """Return the checks of QEMU, the UEFI firmware and the acceleration of the VMs of xcraft vm boot-iso, for x86 and
+    the architectures of `project`, and the tools missing.
     """
     checks: list[tuple[str, str]] = []
     missing: list[str] = []
-    arches = dict.fromkeys(
-        ["x86_64", *(vm.qemu_arch(p.arch) for p in project.all_platforms())] if project else ["x86_64"]
-    )
+    arches = dict.fromkeys(["x86_64", *(vm.qemu_arch(p.arch) for p in (project.all_platforms() if project else []))])
     for arch in arches:
         if path := shutil.which(tool := f"qemu-system-{arch}"):
             checks.append(("ok", f"{tool}: {path}"))
@@ -96,7 +94,7 @@ def _vm(project: Project | None) -> tuple[list[tuple[str, str]], list[str]]:
         except RuntimeError as exc:
             checks.append(("warning", f"UEFI firmware of {arch}: {exc}"))
             missing.append("aavmf" if arch == "aarch64" else "ovmf")
-        if vm.qemu_arch(arch) != os.uname().machine:
+        if arch != os.uname().machine:
             checks.append(("warning", f"KVM: the {arch} installer VMs need an {arch} host, emulated with TCG here"))
         elif not os.access("/dev/kvm", os.R_OK | os.W_OK):
             checks.append(
@@ -145,7 +143,7 @@ def _checks(project: Project | None, *, builder: bool = False) -> tuple[list[tup
         vm_checks, vm_missing = _vm(project)
         checks += vm_checks
         missing += vm_missing
-    if project and not builder:
+    if project:
         built = builders.builders()
         for arch in (p.arch for p in project.all_platforms() if not p.native):
             if arch in built:
@@ -203,10 +201,10 @@ def doctor(
         done |= {str(f) for f in fixes}
         checks, fixes = _checks(project, builder=builder)
     builder_checks, failing = ([], []) if builder else _builders(project)
-    for name in failing if fix else []:
-        builders.provision(name)
-    if failing and fix:
-        builder_checks = _builders(project)[0]
+    if fix and failing:
+        for name in failing:
+            builders.provision(name)
+        builder_checks, _ = _builders(project)
     checks += builder_checks
     for state, what in checks:
         console.print(f"{_MARKS[state]} {what}")

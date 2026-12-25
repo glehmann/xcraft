@@ -10,7 +10,7 @@ import typer
 
 from xcraft import branches
 from xcraft.display import console
-from xcraft.distribution.released import ReleaseError, UnrecordedReleaseError, released_commit
+from xcraft.distribution.released import UnrecordedReleaseError, released_commit
 from xcraft.process import git, run
 from xcraft.project import Project, StorageName
 
@@ -27,16 +27,10 @@ def _released(project: Project, release: str, stage: str | None, source: Storage
     stable = project.config.publish.stable
     stage, source = stage or (stable.stage if stable else "stable"), source or (stable.storage if stable else "main")
     try:
-        commit = released_commit(project, source, release, stage)
+        return released_commit(project, source, release, stage)
     except UnrecordedReleaseError as e:
         msg = f"{e}: give its commit with --at"
         raise RuntimeError(msg) from None
-    except ReleaseError as e:
-        raise RuntimeError(str(e)) from None
-    if branches.git(project, "rev-parse", "-q", "--verify", f"{commit}^{{commit}}") != commit:
-        msg = f"{commit}, the commit of the release, isn't in the repository: fetch it"
-        raise RuntimeError(msg)
-    return commit
 
 
 _Release = Annotated[
@@ -95,10 +89,27 @@ def _start(project: Project, kind: str, name: str, start: str, message: str) -> 
     return branch, commit
 
 
-def _check_name(kind: str, name: str) -> None:
+def _start_fixes(
+    kind: str, name: str | None, release: str | None, stage: str | None, source: StorageName | None, at: str | None
+) -> None:
+    """Make the `kind` branch of `name`, the release by default, from `at`, or else the commit of the release."""
+    project = Project.find()
+    release = release or project.config.publish.release
+    name = name or release
     if not re.fullmatch(branches.LINE_NAME, name):
         msg = f"the name of the {kind} branch, {name}, isn't letters, digits, ., _ and -, from a letter or a digit"
         raise RuntimeError(msg)
+    private = kind == "embargo"
+    message = (
+        f"Start the {kind} branch {name}\n\nIts xcraft.toml declares it, so that its builds and those of its branches "
+        "are numbered +b<n>.<m>, after those of the release"
+        f"{', and go to the private storage only' if private else ''}.\n"
+    )
+    branch, commit = _start(project, kind, name, at or _released(project, release, stage, source), message)
+    console.print(
+        f"[bold green]✓[/] created {branch} from {commit[:12]}, with its line in xcraft.toml. Make fixes on branches "
+        f"off it{', in the private repository' if private else ''}, then merge them into it."
+    )
 
 
 @app.command()
@@ -115,19 +126,7 @@ def maint(
     first commit declaring maintenance = "<name>" in xcraft.toml: its builds, and those of its branches, are numbered
     +b<n>.<m> after the release's, see docs/build-numbering-design.md. The checkout is left as it is.
     """
-    project = Project.find()
-    release = release or project.config.publish.release
-    _check_name("maintenance", name := name or release)
-    commit = at or _released(project, release, stage, from_)
-    message = (
-        f"Start the maintenance branch {name}\n\nIts xcraft.toml declares the maintenance branch, so that its builds "
-        "and those of its branches are numbered +b<n>.<m>, after those of the release.\n"
-    )
-    branch, commit = _start(project, "maintenance", name, commit, message)
-    console.print(
-        f"[bold green]✓[/] created {branch} from {commit[:12]}, with its line in xcraft.toml. Make fixes on branches "
-        "off it, then merge them into it."
-    )
+    _start_fixes("maintenance", name, release, stage, from_, at)
 
 
 @app.command()
@@ -142,18 +141,7 @@ def embargo(
     first commit declaring embargo = "<name>" in xcraft.toml: a maintenance branch whose builds go to the private
     remote storage only, until the release of the embargo, see docs/embargo-design.md. The checkout is left as it is.
     """
-    project = Project.find()
-    _check_name("embargo", name)
-    commit = at or _released(project, release or project.config.publish.release, stage, from_)
-    message = (
-        f"Start the embargo {name}\n\nIts xcraft.toml declares the embargo, so that its builds and those of its "
-        "branches are numbered as those of a maintenance branch, and go to the private remote storage only.\n"
-    )
-    branch, commit = _start(project, "embargo", name, commit, message)
-    console.print(
-        f"[bold green]✓[/] created {branch} from {commit[:12]}, with its line in xcraft.toml. Make the fix on branches "
-        "off it, in the private repository, then merge them into it."
-    )
+    _start_fixes("embargo", name, release, stage, from_, at)
 
 
 @app.command()
@@ -184,8 +172,7 @@ def preview(
     if not (start := branches.revision_commit(project, at) if at else branches.tip(project, main)):
         msg = f"{at or main} isn't in the repository: fetch it"
         raise RuntimeError(msg)
-    path = git("-C", str(project.root), "rev-parse", "--show-prefix") + "xcraft.toml"
-    if _DECLARATION.search(("\n" + git("-C", str(project.root), "show", f"{start}:{path}")).partition("\n[")[0]):
+    if branches.config_at(project, start).keys() & {*branches.DECLARATIONS}:
         msg = f"the xcraft.toml of {start[:12]} declares a line already: start from {main}"
         raise RuntimeError(msg)
     message = (

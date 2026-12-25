@@ -33,12 +33,9 @@ def _request(
     nocheck: bool,
     only: list[str] | None,
 ) -> IsoRequest:
-    """Return the request of the ISO of the checkout, see made_iso(), checking the packages `only`, and signing the
-    builds as it needs.
+    """Return the request of the ISO of the checkout, see made_iso(), and make its key the one signing
+    the builds.
     """
-    if unknown := sorted(set(only or []) - project.package_dirs.keys()):
-        msg = f"unknown package(s): {', '.join(unknown)}"
-        raise typer.BadParameter(msg)
     signer = build_signer(project, key, final=False)
     cli.sign_builds(project, key, final=ident is None, signer=signer)
     return IsoRequest(
@@ -64,11 +61,12 @@ def made_iso(
     nocheck: bool = False,
     only: list[str] | None = None,
 ) -> Path:
-    """Return the ISO of the checkout, see checkout_iso(), made on the builder of the architecture of `project`, if
-    any, unless `local`, with the development builds `ident`: natively, as the programs of its packages run to make
-    it, emulated here otherwise, and copied back, see builders.iso(), unless cached or in the remote storage, see
-    existing_checkout_iso(); of the developer's key, like its builds. A partial one with `only`, of those packages
-    built only, with a hint at building the packages built against these, see scheduler.hint_unbuilt_dependents().
+    """Return the ISO of the checkout, see checkout_iso(), with the development builds `ident`.
+
+    The builder of the architecture makes it, if any, unless `local`: the programs of its packages run natively there,
+    and emulated here. It is then copied back, see builders.iso(). An ISO that is cached or stored is taken instead, see
+    existing_checkout_iso(). With `only`, it is a partial ISO: only those packages are built, and a hint names the
+    packages built against them, see scheduler.hint_unbuilt_dependents().
     """
     request = _request(project, ident, key, netinstall=netinstall, volid=volid, nocheck=nocheck, only=only)
     if local or not (host := builders.builders().get(project.arch)):
@@ -139,7 +137,7 @@ def iso(
     rather than with the programs of its packages emulated here, then copied back.
     """
     ident = cli.dev_ident(ctx, dev, final=final, nocheck=nocheck)
-    project = Project.find(arch)
+    project = cli.unprepared_project(packages, arch=arch)
     project.frozen = locked
     path = made_iso(
         project, ident, key, output, local=local, netinstall=netinstall, volid=volid, nocheck=nocheck, only=packages

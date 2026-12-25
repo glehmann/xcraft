@@ -76,17 +76,16 @@ def _update(project: Project, packages: list[str], *, write: bool) -> int:
             console.print("locked versions are up to date")
             hint("pin new contents of the same versions with ", "xcraft lock --update")
         return len(changed)
-    current = load_lock(project)  # which may have locked new ones
+    current = load_lock(project)  # again: looking for the versions may have locked other packages
     current.sources |= changed
     save_lock(project, current)
     resolution.prepare(project, repin=set(sources))  # the images and build roots of the updated packages, again
     update_build_ids(project)  # the packages built with them get new numbers
-    pins = {arch: dict(pins) for arch, pins in current.binaries.items()}
     repinned = sorted(
         f"{name} ({arch})"
         for arch, now in load_lock(project).binaries.items()
         for name, pin in now.items()
-        if pin.source not in changed and pins.get(arch, {}).get(name, pin) != pin
+        if pin.source not in changed and current.binaries.get(arch, {}).get(name, pin) != pin
     )
     if repinned:
         console.print(f"updated checksums without changing versions: {', '.join(repinned)}")

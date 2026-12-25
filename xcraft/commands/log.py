@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Annotated
 
 import typer
 
-from xcraft.builds import buildkey, progress
+from xcraft.builds import progress
 from xcraft.builds.cache import cached_build
 from xcraft.builds.devbuilds import dev_keys
 from xcraft.commands import Arch, Dev, Final, dev_ident, package_argument, prepared_project
@@ -51,7 +51,7 @@ def _ready_log(
     project = prepared_project([package], arch=arch, readonly=True)
     if project.packages[package].error:
         return None
-    key = dev_keys(project, dev_ident(ctx, dev, final=final), buildkey.directories(project))[0][package]
+    key = dev_keys(project, dev_ident(ctx, dev, final=final))[0][package]
     return log if (log := cached_build(project, package, key) / "build.log").exists() else None
 
 

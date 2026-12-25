@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sys
+from collections import Counter
 from typing import TYPE_CHECKING, Annotated
 
 import typer
@@ -12,7 +13,7 @@ from rich.table import Table
 
 from xcraft import branches
 from xcraft.buildenv import resolution
-from xcraft.commands import Arch, prepared_project
+from xcraft.commands import Arch, prepared_project, remote_storage
 from xcraft.display import console, print_wide
 from xcraft.distribution import contents
 
@@ -20,12 +21,10 @@ if TYPE_CHECKING:
     from xcraft.distribution.contents import Change, Contents
     from xcraft.project import Project
 
-_BINARY_SETS = ("base", "build", "iso", "install.img")
-
 
 def _table(current: Contents) -> Table:
     """Return the table of the packages of all the sets, by source package, ours first, with the sets of each."""
-    kinds = [k for k in _BINARY_SETS if k in current.sets]
+    kinds = [k for k in contents.SETS if k in current.sets and not k.endswith("/Source")]
     binaries: dict[str, dict[str, contents.Entry]] = {}
     for kind in kinds:
         for name, entry in current.sets[kind].items():
@@ -74,21 +73,14 @@ def _change(new: Contents, kind: str, change: Change, *, markdown: bool) -> str:
     return f"{'- updated' if markdown else '  ~'} {name} {old} → {new_}{source}"
 
 
-_COUNTS = {
-    "added": lambda c: c.old is None,
-    "updated": lambda c: c.old is not None and c.new is not None,
-    "removed": lambda c: c.new is None,
-}
-
-
 def _show_diff(old: Contents, new: Contents, only: str | None, *, markdown: bool) -> None:
     """Show what changed from `old` to `new`, by set: of the binary sets, or `only` one, as Markdown with `markdown`."""
     lines = []
     for kind, changed in contents.changes(old, new).items():
         if (only or kind) != kind or (not only and kind.endswith("/Source")):
             continue
-        counts = {what: sum(test(c) for c in changed) for what, test in _COUNTS.items()}
-        title = f"{kind}: " + ", ".join(f"{n} {what}" for what, n in counts.items() if n)
+        counts = Counter("added" if not c.old else "updated" if c.new else "removed" for c in changed)
+        title = f"{kind}: " + ", ".join(f"{counts[w]} {w}" for w in ("added", "updated", "removed") if counts[w])
         lines += ["", f"**{title}**" if markdown else title]
         lines += [_change(new, kind, c, markdown=markdown) for c in changed]
     text = "\n".join(lines[1:]) if lines else "no change of the packages"
@@ -103,12 +95,10 @@ def _published(project: Project, stage: str) -> Contents:
     if not (match := re.fullmatch(r"([^@/]+)@([^@/]+)(?:/([^@/]+))?", stage)):
         msg = "a published snapshot, as <remote>@<stage>[/<snapshot>], like main@incoming or main@incoming/latest"
         raise typer.BadParameter(msg, param_hint="--diff-stage")
-    name, stage, name_of_snapshot = match[1], str(match[2]), str(match[3] or "latest")
-    if not (storage := next((s for n, s in project.config.remote.items() if n == name), None)):
-        msg = f"no {name} remote storage: see [remote.{name}] in xcraft.toml"
-        raise typer.BadParameter(msg, param_hint="--diff-stage")
+    name, stage, snapshot = match.groups("latest")
+    storage = remote_storage(project, name, write=False)
     with project.tmp_dir("contents") as work:
-        return contents.published(project, storage, stage, name_of_snapshot, work)
+        return contents.published(project, storage, stage, snapshot, work)
 
 
 def contents_(

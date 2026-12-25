@@ -92,13 +92,12 @@ def _on_builder(project: Project, missing: dict[str, Path]) -> builders.OnBuilde
     """Return the builds of the builder of the architecture, if any: those running, and those `missing` here that it
     made, which do not show here until they come back.
     """
-    if not (name := builders.builders().get(project.arch)):
-        return builders.OnBuilder(set(), [], set())
-    try:
-        return builders.on_builder(project, name, missing)
-    except (OSError, subprocess.CalledProcessError) as e:
-        warn(f"the builds of {name} are unknown: {escape(str(e))}")
-        return builders.OnBuilder(set(), [], set())
+    if name := builders.builders().get(project.arch):
+        try:
+            return builders.on_builder(project, name, missing)
+        except (OSError, subprocess.CalledProcessError) as e:
+            warn(f"the builds of {name} are unknown: {escape(str(e))}")
+    return builders.OnBuilder(set(), [], set())
 
 
 def _stored(
@@ -112,19 +111,11 @@ def _stored(
     """Return the builds of `names` the remote storage has, asked for those neither here nor coming, but the development
     builds. Nothing when it cannot be asked.
     """
-    asked = [
-        n
-        for n in names
-        if not builds[n].exists()
-        and n not in there.built
-        and n not in there.building
-        and n not in queue
-        and not is_dev_build(keys[n])
-    ]
+    coming = {*there.built, *there.building, *queue}
+    asked = [n for n in names if not (builds[n].exists() or n in coming or is_dev_build(keys[n]))]
     if not asked or not project.config.remote:
         return set()
-    found = scheduler.stored(project, asked, keys)
-    return {n for n, available in found.items() if available}
+    return {n for n, found in scheduler.stored(project, asked, keys).items() if found}
 
 
 def _state(
@@ -178,17 +169,16 @@ def status(
     """
     ident = dev_ident(ctx, dev, final=final)
     project = prepared_project(packages, arch=arch, readonly=True)
+    shown = sorted(set(packages or project.packages))
     if with_inputs:
-        _show_inputs(project, sorted(set(packages or project.packages)))
+        _show_inputs(project, shown)
         return
     renumbered, conflicted = [], sorted(project.conflicted)
     try:
         renumbered = buildid.update(project)
     except buildid.BuildIdError as e:
         warn(escape(str(e)))
-    hashes = buildkey.directories(project)
-    keys = dev_keys(project, ident, hashes)[0]
-    shown = sorted(set(packages or project.packages))
+    keys = dev_keys(project, ident)[0]
     builds = {name: cached_build(project, name, keys[name]) for name in shown}
     there = _on_builder(project, {name: build for name, build in builds.items() if not build.exists()})
     queue = [
@@ -202,11 +192,8 @@ def status(
     states = Counter[str]()
     for name in shown:
         package = project.packages[name]
-        evr = (
-            package.suffixed(e, e, release_suffix(keys[name]))
-            if (e := package.binaries[0].evr if package.binaries else "")
-            else ""
-        )
+        evr = package.binaries[0].evr if package.binaries else ""
+        evr = package.suffixed(evr, evr, release_suffix(keys[name])) if evr else ""
         state = _state(project, name, builds[name], there, queue, stored)
         states[state] += 1
         if state == "ready" and not (full or packages):

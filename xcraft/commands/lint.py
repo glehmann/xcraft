@@ -7,7 +7,6 @@ from typing import Annotated
 
 import typer
 
-from xcraft.builds import buildkey
 from xcraft.builds import lint as linter
 from xcraft.builds.cache import cached_build
 from xcraft.builds.devbuilds import dev_keys
@@ -72,18 +71,14 @@ def lint(
         return
     ident = dev_ident(ctx, dev, final=final)
     project = prepared_project(packages, arch=arch)
-    keys = dev_keys(project, ident, buildkey.directories(project))[0]
+    keys = dev_keys(project, ident)[0]
     names = sorted(set(packages or project.packages))
     if broken := [n for n in names if project.packages[n].error]:
         console.print(f"[red]specs that cannot be parsed[/]: {', '.join(broken)}")
-    files, unbuilt = {}, []
-    for name in (n for n in names if n not in broken):
-        build = cached_build(project, name, keys[name])
-        files[name] = [linter.spec(project, name), *(linter.binaries(build / "RPMS") if build.exists() else [])]
-        if not build.exists():
-            unbuilt.append(name)
+    builds = {n: cached_build(project, n, keys[n]) for n in names if n not in broken}
+    files = {n: [linter.spec(project, n), *linter.binaries(build / "RPMS")] for n, build in builds.items()}
     found = linter.findings(project, files, show="linting")
-    if unbuilt:
+    if unbuilt := [n for n, build in builds.items() if not build.exists()]:
         console.print(f"[dim]no builds available; linted only the specs for: {', '.join(unbuilt)}[/]")
     if failed := [n for n, failed in found.items() if failed]:
         console.print(f"[bold red]✗[/] errors in {', '.join(failed)}")

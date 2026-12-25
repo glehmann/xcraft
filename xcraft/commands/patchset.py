@@ -9,9 +9,10 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
+from xcraft.commands import package_of_repo
 from xcraft.display import console, hint
 from xcraft.packaging import release, specs
-from xcraft.packaging.patchset import guess_base, guess_package, log_patches, repo_name, update_patchset
+from xcraft.packaging.patchset import guess_base, log_patches, update_patchset
 from xcraft.packaging.specs import main_spec
 from xcraft.project import Project
 
@@ -95,23 +96,15 @@ def patchset(
         msg = "--message is the summary of the changelog entry of a bump: not with --no-bump nor --no-changelog"
         raise typer.BadParameter(msg)
     project = Project.find()
-    dirs = project.package_dirs
-    name = repo_name(repo)
-    # the specs parsed only when the name of the repository is not the one of a package directory
-    if not (package := package or (name if name in dirs else guess_package(name, project.parsed))):
-        msg = f"no package matches the repository {name}, give it with --package"
-        raise typer.BadParameter(msg)
-    if package not in dirs:
-        msg = f"unknown package: {package}"
-        raise typer.BadParameter(msg)
+    pkg_dir = project.package_dirs[package := package_of_repo(project, repo, package)]
     if not base:
-        if not (binaries := specs.parse(project, [dirs[package]])[package].binaries):
+        if not (binaries := specs.parse(project, [pkg_dir])[package].binaries):
             msg = f"the spec of {package} cannot be parsed: give the base of the patchset with --base"
             raise typer.BadParameter(msg)
         base = guess_base(repo, binaries[0].evr.split(":")[-1].rsplit("-", 1)[0])
     # like any edit of the package: the builds hash what they stage; checked as rpm expands it, see _check_applied()
-    spec = main_spec(dirs[package])
-    result = update_patchset(dirs[package], spec, repo, base, first, adopt=adopt, project=project)
+    spec = main_spec(pkg_dir)
+    result = update_patchset(pkg_dir, spec, repo, base, first, adopt=adopt, project=project)
     console.print(
         f"[bold]{package}[/]: patchset from {escape(base)}, {len(result.added)} added, {len(result.removed)} removed, "
         f"{len(result.updated)} updated"

@@ -149,7 +149,7 @@ def clean(
         _policy(days, reset=reset),
         removal,
         shared,
-        sizes | {what: shared_sizes[what] for what in shared if what in shared_sizes},
+        sizes | shared_sizes,
         size + sum(shared_sizes.values()),
         heading="Local" if builders_cleaned else None,
         dry_run=dry_run,

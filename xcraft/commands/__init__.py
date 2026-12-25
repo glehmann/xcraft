@@ -17,6 +17,7 @@ from xcraft import branches
 from xcraft.buildenv import resolution
 from xcraft.buildenv.lock import cached_lock
 from xcraft.packaging import links
+from xcraft.packaging.patchset import guess_package, repo_name
 from xcraft.project import Project, Publish, Remote, StorageName
 from xcraft.signing import Signer, SigningError, build_signer
 from xcraft.storage import remote
@@ -123,6 +124,19 @@ Arch = Annotated[
         autocompletion=complete_arch,
     ),
 ]
+
+
+def package_of_repo(project: Project, repo: Path, package: str | None) -> str:
+    """Return the package of the git tree `repo`: `package`, or the one named after its repository."""
+    name = repo_name(repo)
+    # the specs parsed only when the name of the repository is not the one of a package directory
+    if not (package := package or (name if name in project.package_dirs else guess_package(name, project.parsed))):
+        msg = f"no package matches the repository {name}, give it with --package"
+        raise typer.BadParameter(msg)
+    if package not in project.package_dirs:
+        msg = f"unknown package: {package}"
+        raise typer.BadParameter(msg)
+    return package
 
 
 def unprepared_project(names: list[str] | None = None, *, arch: str | None = None) -> Project:

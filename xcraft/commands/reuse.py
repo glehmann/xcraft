@@ -131,9 +131,7 @@ def _keep(packages: list[str], built_against: list[str]) -> None:
     project = prepared_project(packages)
     with project.exclusive():
         ours = _ours(project, built_against)
-        # first, as it may lock them
-        upstream = [d for d in built_against if d not in ours]
-        sources = upstream_sources(project, upstream) if upstream else []
+        sources = upstream_sources(project, [d for d in built_against if d not in ours])  # first, as it may lock them
         refused: dict[str, str] = {}
         changed = buildid.reuse(project, packages, sources, sorted({*ours.values()}), refused)
         ids, branch = buildid.read(project), branches.fork_branch(project)
@@ -200,14 +198,12 @@ def reuse(
     """Keep the builds of the main branch for packages whose changes don't need a rebuild, like an ABI-compatible update
     of what they are built against.
 
-    Those of the given packages, whatever changed but their own directories, and of those whose only changes are updates
-    of the --built-against packages: upstream ones, like an ABI compatible security fix, or ours they are built against,
-    like a fix of xen leaving its interfaces as they are. Their build IDs accept the changes, until they change again.
-    The packages built against them keep their builds too, unless they changed otherwise. Say why in the commit.
+    The given packages keep their builds unless their own directories changed. With --built-against, so do the packages
+    whose only changes are updates of those packages: upstream ones, like an ABI-compatible security fix, or ours, like
+    a fix of xen leaving its interfaces as they are. Their build IDs accept the changes, until they change again. The
+    packages built against them keep their builds too, unless they changed otherwise. Say why in the commit.
 
-    With --from, restore builds from a first-parent commit of the main branch instead, after a revert, only when their
-    original build keys match the current inputs. Package names limit the selection. With --check, check the build
-    IDs, and that the main remote storage has the builds they restore, for CI.
+    --from restores the builds of an earlier commit instead, after a revert. --check only checks the build IDs, for CI.
     """
     if check or revision:
         if built_against or (check and (packages or revision)):
