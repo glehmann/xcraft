@@ -1233,6 +1233,28 @@ def _versions(storage: Remote, tree: str) -> list[str]:
 
 
 @needs_gpg
+def should_sign_all_the_metadata_of_a_cumulative_stage_again_after_a_key_rotation(root: Path, tmp_path: Path) -> None:
+    stage, config = f"rotated-{secrets.token_hex(4)}", root / "xcraft.toml"
+    config.write_text(
+        f"{REMOTE.replace('build = false', 'build = true')}\n[publish.stages.{stage}]\nretention = {{ days = 30 }}\n"
+    )
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
+    assert code == 0, output
+    other = create_dev_key(Project.find(), "Other")
+    config.write_text(config.read_text().replace('trusted_keys = ["', f'trusted_keys = ["{other.key}", "'))
+    code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--dev-key")
+    assert code == 0, output
+    storage, latest = Project.find().config.remote["main"], f"repos/9.0/{stage}/latest"
+    repomds = [f for f in trees.read_manifest(storage, latest, trusted=other) if f.endswith("/repomd.xml")]
+    # that of the upstream source packages too, the same as before, which no key of ours signs
+    assert "build/Source/repodata/repomd.xml" in repomds
+    for f in repomds:
+        for name in ("repomd.xml", "repomd.xml.asc"):
+            assert remote.download(storage, f"{latest}/{f.removesuffix('repomd.xml')}{name}", tmp_path / name)
+        assert signed_by(other.public_key(), other.key, tmp_path / "repomd.xml", tmp_path / "repomd.xml.asc"), f
+
+
+@needs_gpg
 def should_publish_again_what_the_storage_lost_of_the_latest_snapshot(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

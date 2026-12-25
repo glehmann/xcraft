@@ -679,6 +679,7 @@ class Uploader:
                 listing = {f: d for f, d in before.items() if "/repodata/" not in f}
                 if (
                     complete
+                    and previous.get(KEY_FILE) == manifest.get(KEY_FILE)  # or else signed again, by the new key
                     and packages == listing
                     and f"{repo}/repodata/repomd.xml" in previous
                     and before.keys() - listing.keys() <= previous.keys()
