@@ -653,7 +653,7 @@ def should_keep_the_numbers_of_the_stable_repositories_when_publishing_only_isos
     side = git(root, "rev-parse", "HEAD")
     git(root, "checkout", "-q", "--detach", base)
     project = Project.find()
-    uploader = upload.Uploader(project, project.config.remote["main"], None, build=False)
+    uploader = upload.Uploader(project, project.config.remote["main"], Signer("A" * 40), build=False)
     commits, checked = {"repos": side, "isos": base}, []
 
     def read(latest: str) -> tuple[released.SnapshotInputs, dict[str, str]]:
@@ -1119,18 +1119,16 @@ def should_republish_the_latest_snapshot_only_when_nothing_changed(
     assert not [f for f in manifest if "inputs" in f]
     assert trees.read_manifest(storage, upload.inputs_tree(f"{prefix}/latest")).keys() == {upload.INPUTS}
 
+    signer = release_signer(project)
+    assert signer
     project.config.publish.extra.append("bc")
-    assert not upload.Uploader(project, storage, release_signer(project), build=False).republish(
-        [project], only="repos", isos=[]
-    )
+    assert not upload.Uploader(project, storage, signer, build=False).republish([project], only="repos", isos=[])
     project.config.publish.extra.clear()
     # nor for dev mode, whose packages keep their signatures, even without development builds
-    assert not upload.Uploader(project, storage, release_signer(project), build=False, dev=True).republish(
+    assert not upload.Uploader(project, storage, signer, build=False, dev=True).republish(
         [project], only="repos", isos=[]
     )
     # nor another latest snapshot than the one it was made from
-    signer = release_signer(project)
-    assert signer
     uploader = upload.Uploader(project, storage, signer, build=False)
     latest = trees.read_manifest(storage, f"{prefix}/latest")
     trees.write_manifest(storage, f"{prefix}/latest", {**latest, "other": "0" * 64}, signer=signer)
@@ -2087,13 +2085,13 @@ def should_number_iso_snapshots_by_stage(root: Path, tmp_path: Path) -> None:
     image = isos / "install.iso"
     stages = [f"{STAGE}-incoming", f"{STAGE}-testing"]
     project.config.publish.stage = stages[0]
-    day = upload.Uploader(project, storage, None, build=False).snapshot_name()
+    day = upload.Uploader(project, storage, signer, build=False).snapshot_name()
     for stage in stages:
         project.config.publish.stage = stage
-        assert upload.Uploader(project, storage, None, build=False).snapshot_name() == day
+        assert upload.Uploader(project, storage, signer, build=False).snapshot_name() == day
         image.write_text(stage)
         upload.Uploader(project, storage, signer, build=False).upload_isos(tmp_path, day, {})()
-        assert upload.Uploader(project, storage, None, build=False).snapshot_name() == f"{day}.2"
+        assert upload.Uploader(project, storage, signer, build=False).snapshot_name() == f"{day}.2"
     for stage in stages:
         for name in (day, "latest"):
             prefix = f"isos/9.0/{stage}/{name}"
@@ -2132,11 +2130,11 @@ def should_not_reuse_snapshot_names_taken_by_another_signer(root: Path) -> None:
     signer = release_signer(project)
     assert signer
     assert not storage.trusted_keys
-    day = upload.Uploader(project, storage, None, build=False).snapshot_name()
+    day = upload.Uploader(project, storage, signer, build=False).snapshot_name()
     prefix = f"isos/9.0/{project.config.publish.stage}/{day}"
     trees.write_manifest(storage, prefix, {}, signer=signer)
     assert not trees.tree_exists(storage, prefix)
-    assert upload.Uploader(project, storage, None, build=False).snapshot_name() == f"{day}.2"
+    assert upload.Uploader(project, storage, signer, build=False).snapshot_name() == f"{day}.2"
 
 
 @needs_gpg

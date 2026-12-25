@@ -33,7 +33,7 @@ from xcraft.distribution.publish import ISO_DIR, REPO, snapshot, snapshot_tree
 from xcraft.distribution.upload import Uploader, check_architectures, repo_file, write_snapshot_files
 from xcraft.packaging import links
 from xcraft.project import Project, Remote, StorageName
-from xcraft.signing import SigningError, snapshot_signer
+from xcraft.signing import SigningError, run_signer, snapshot_signer
 from xcraft.storage import trees
 
 app = typer.Typer(name="publish", subcommand_metavar="[COMMAND] [ARGS]...")
@@ -272,7 +272,7 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
     except SigningError as e:
         raise typer.BadParameter(str(e)) from None
     sign_builds(project, key, final=False, signer=signer)  # before the platforms, which copy it
-    signer = project.signer
+    signer = run_signer(project)
     platforms = project.all_platforms() if arch == "all" or (arch is None and not local) else [project]
     if arch is None and len(platforms) < len(others := project.all_platforms()):
         warn(

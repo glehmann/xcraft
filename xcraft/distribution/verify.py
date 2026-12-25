@@ -31,7 +31,7 @@ from xcraft.signing import own_signer
 from xcraft.storage import remote, trees
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable
 
     from xcraft.display import Transfer
     from xcraft.project import Project, Remote
@@ -164,18 +164,9 @@ def plan(
     for prefix in prefixes:
         found = prune.listing(storage, f"{prefix.rstrip('/')}/")
         files |= found or {f: e for f, e in prune.listing(storage, prefix).items() if f == prefix}  # of one file
-    # the source archives, which are their own trees: <sha256>/<file>, but the pages of the directories
+    # the files named after their SHA-256, their own trees: <sha256>/<file> for the source archives, or <sha256>
     expected = {
-        f: (f, f, digest)
-        for f in files
-        if f.startswith(SOURCES) and len(parts := f.removeprefix(SOURCES).split("/")) == len(("sha256", "file"))
-        for digest in parts[:1]
-    }
-    # and so the blobs of the copy of the base images, named after their SHA-256
-    expected |= {
-        f: (f, f, name)
-        for f in files
-        if f.startswith(f"{image_copy.PREFIX}/") and re.fullmatch("[0-9a-f]{64}", name := f.rsplit("/", 1)[1])
+        f: (f, f, m[1]) for f in files if f.startswith(_NAMED) and (m := re.search(r"/([0-9a-f]{64})(/[^/]+)?$", f))
     }
     since = (now or dt.datetime.now(dt.UTC)) - dt.timedelta(days=prune.UNFINISHED)
     problems = [
@@ -216,12 +207,7 @@ def plan(
     return Plan(expected, {f: files[f][0] for f in expected}, missing, problems)
 
 
-@contextlib.contextmanager
-def _unshown(_path: str, _size: int) -> Generator[Callable[[int], None]]:
-    yield lambda _: None
-
-
-def remote_problems(storage: Remote, planned: Plan, shown: Transfer = _unshown) -> list[Problem]:
+def remote_problems(storage: Remote, planned: Plan, shown: Transfer) -> list[Problem]:
     """Return what is broken in `storage` of what was `planned`, READS files read back at once."""
 
     def check(path: str) -> str:
@@ -240,7 +226,7 @@ def remote_problems(storage: Remote, planned: Plan, shown: Transfer = _unshown) 
         by_tree.setdefault(tree, (root, {}))[1][path] = why
     problems = list(planned.problems)
     for tree, (root, broken) in sorted(by_tree.items()):
-        if tree.startswith(SOURCES):  # a source archive, its own tree
+        if tree in broken:  # a file, its own tree
             problems.append(Problem(tree, broken[tree], (tree,)))
         else:
             why = ", ".join(f"{f.removeprefix(f'{root}/')}: {w}" for f, w in sorted(broken.items()))

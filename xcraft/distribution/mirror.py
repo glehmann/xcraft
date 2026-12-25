@@ -51,8 +51,8 @@ def _date(path: Path, date: dt.datetime) -> None:
     os.utime(path, (date.timestamp(), date.timestamp()))
 
 
-def _fetch(storage: Remote, path: str, dest: Path, digest: str | None, date: dt.datetime) -> None:
-    if not remote.download(storage, path, dest) or (digest and sha256_of(dest) != digest):
+def _fetch(storage: Remote, path: str, dest: Path, digest: str, date: dt.datetime) -> None:
+    if not remote.download(storage, path, dest) or sha256_of(dest) != digest:
         msg = f"{path} is missing or corrupted in the storage"
         raise BuildError(msg)
     _date(dest, date)
@@ -97,9 +97,7 @@ def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> boo
         with thread_pool(remote.REQUESTS) as pool:
             list(pool.map(copy, files))
         # the manifest checked, not downloaded again: a publication finished meanwhile would give one of other files
-        if (text := trees.manifest_bytes(storage, tree)) is None:
-            _missing(tree, trees.MANIFEST)
-        (part / trees.MANIFEST).write_bytes(text)
+        (part / trees.MANIFEST).write_bytes(trees.manifest_bytes(storage, tree) or _missing(tree, trees.MANIFEST))
         _date(part / trees.MANIFEST, dated or _missing(tree, trees.MANIFEST))
     except BaseException:  # not left on the disk, of the size of the ISOs
         shutil.rmtree(part, ignore_errors=True)
@@ -123,7 +121,6 @@ def _switch(link: Path, part: Path, version: Path) -> None:
     (swap := link.with_name(f"{link.name}.new")).unlink(missing_ok=True)
     swap.symlink_to(version.name)
     swap.replace(link)
-    _remove_old(link)
 
 
 def _remove_old(link: Path) -> None:

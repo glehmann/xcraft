@@ -14,8 +14,8 @@ from rich.markup import escape
 
 from xcraft.builds.cache import BUILDS, BuildError
 from xcraft.display import warn
-from xcraft.distribution import upload
 from xcraft.distribution.iso import ISOS
+from xcraft.distribution.released import INPUTS, SnapshotInputs, inputs_tree
 from xcraft.process import sha256_of, thread_pool
 from xcraft.storage import pages, remote, trees
 
@@ -76,13 +76,13 @@ def _snapshot(storage: Remote, tree: str) -> dict[str, str]:
 def _inputs(storage: Remote, tree: str) -> dict[str, str]:
     root, files = trees.unverified_manifest(storage, tree) or _unreadable(f"{tree}/{trees.MANIFEST}")
     with tempfile.TemporaryDirectory(prefix="xcraft-inputs-") as tmp:
-        found = remote.download(storage, f"{root}/{upload.INPUTS}", path := Path(tmp) / upload.INPUTS)
-        if not found or sha256_of(path) != files.get(upload.INPUTS):
-            _unreadable(f"{root}/{upload.INPUTS}")
+        found = remote.download(storage, f"{root}/{INPUTS}", path := Path(tmp) / INPUTS)
+        if not found or sha256_of(path) != files.get(INPUTS):
+            _unreadable(f"{root}/{INPUTS}")
         try:
-            return upload.SnapshotInputs.model_validate_json(path.read_bytes()).files
+            return SnapshotInputs.model_validate_json(path.read_bytes()).files
         except ValueError:
-            _unreadable(f"{root}/{upload.INPUTS}")
+            _unreadable(f"{root}/{INPUTS}")
 
 
 _Likeness = tuple[str, int]
@@ -106,7 +106,7 @@ def _published(storage: Remote, published: str, suffix: str) -> tuple[set[str], 
     others = {f: e for f, e in files.items() if f.endswith(suffix) and known.isdisjoint(_ancestors(f))}
     for tree in sorted({"/".join(f.split("/")[:4]) for f in others}):  # <kind>/<release>/<stage>/<snapshot>
         warn(f"{escape(tree)} has no manifest, so the builds and ISOs named like its files are kept")
-    inputs = trees_of(listing(storage, f"{upload.inputs_tree(published)}/"))
+    inputs = trees_of(listing(storage, f"{inputs_tree(published)}/"))
     with thread_pool(remote.REQUESTS) as pool:
         manifests = list(pool.map(lambda tree: _snapshot(storage, tree), tree_paths))
         made = list(pool.map(lambda tree: _inputs(storage, tree), inputs))

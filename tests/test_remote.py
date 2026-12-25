@@ -608,7 +608,11 @@ def should_tell_the_trees_without_a_manifest(root: Path, tmp_path: Path, build_s
 
     def told(under: list[str] | None = None, *, published: bool = False) -> list[str]:
         planned = verify.plan(project, storage, published=published, under=under, now=later)
-        return [f"{p.path}: {p.why.split(':')[0]}" for p in verify.remote_problems(storage, planned)]
+
+        def shown(*_: object) -> contextlib.AbstractContextManager[Callable[[int], None]]:
+            return contextlib.nullcontext(lambda _: None)
+
+        return [f"{p.path}: {p.why.split(':')[0]}" for p in verify.remote_problems(storage, planned, shown)]
 
     assert told() == [
         f"{build}: it has no manifest",

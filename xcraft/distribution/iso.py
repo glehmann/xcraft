@@ -186,6 +186,15 @@ def iso_key(
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
+def _snapshot_iso_keys(project: Project, *, signer: Signer | None, dev: str | None) -> list[str]:
+    """Return the keys of the full and netinstall ISOs of a snapshot of the checkout, as xcraft iso makes them: of dev
+    mode with `dev`, keeping the signatures of our builds.
+    """
+    full = IsoRequest(signer=signer, dev=dev)
+    effective = full.effective_dev(project)
+    return [full.key(project, effective), replace(full, netinstall=True).key(project, effective)]
+
+
 def iso_inputs(project: Project, *, signer: Signer | None, dev: str | None = None) -> dict[str, str]:
     """Return the keys of the full and netinstall ISOs of a snapshot of the checkout, by architecture and variant."""
     full, netinstall = _snapshot_iso_keys(project, signer=signer, dev=dev)
@@ -316,15 +325,6 @@ def _existing_iso(
     except remote.RemoteError as e:
         warn(f"the remote storage is unavailable, so the ISO is made locally: {escape(str(e))}")
     return None
-
-
-def _snapshot_iso_keys(project: Project, *, signer: Signer | None, dev: str | None) -> list[str]:
-    """Return the keys of the full and netinstall ISOs of a snapshot of the checkout, as xcraft iso makes them: of dev
-    mode with `dev`, keeping the signatures of our builds.
-    """
-    full = IsoRequest(signer=signer, dev=dev)
-    effective = full.effective_dev(project)
-    return [full.key(project, effective), replace(full, netinstall=True).key(project, effective)]
 
 
 def fetch_isos(project: Project, *, signer: Signer | None, dev: str | None = None) -> bool:
@@ -487,7 +487,6 @@ def _assemble_iso(project: Project, snapshot: Path, request: IsoRequest, reposit
     mode the signer's key signs all packages. In development mode the ISO also trusts the original package signers.
     """
     iso, signer = project.config.iso, request.signer
-    check_iso_config(project)
     # aarch64's by the tools of the host, natively but for the scriptlets of the installer's packages, see
     # buildenv/scripts/iso.py; x86's by their own, which have the boot loaders of the BIOS
     maker = project if project.arch.startswith("x86_64") else project.on_host()
@@ -624,12 +623,19 @@ def pushed_snapshot_isos(
     dev: str | None,
     fetch_only: bool,
 ) -> tuple[dict[str, publish.StoredFile], dict[str, publish.StoredFile], dict[str, str]]:
-    """Return the ISOs of the `platforms` in `storage`, by file name, for a publication to copy them there: pushed
-    already, or made and pushed; none of dev mode, made only. The packages `stored` are downloaded to make them, unless
-    cached. With the files of the full ISOs that their network repositories need, in `storage` too, by their paths in
-    the snapshot, which those made have already, see _copy_repository_files(); and the keys of all the ISOs, by
-    architecture and variant: of those selected or made, rather than of the checkout, which may have changed since.
-    Raise with `fetch_only` when the storage does not have them all.
+    """Return the ISOs of the `platforms` for a publication to copy them in `storage`.
+
+    In three parts:
+
+    - the ISOs in `storage`, by file name: pushed already, or made and pushed now. None in dev mode, where they are only
+      made, in `snapshot`;
+    - the files of the full ISOs that their network repositories need, in `storage` too, by path in the snapshot, see
+      _copy_repository_files(). The ISOs made here put them in `snapshot` already;
+    - the keys of all the ISOs, by architecture and variant: of those selected or made, as the checkout may have changed
+      since.
+
+    The packages `stored` are downloaded to make the ISOs, unless they are cached. Raise with `fetch_only` when the
+    storage does not have them all.
     """
     # by key with their file names, as selected or made: the checkout may change meanwhile
     final = _final_isos(platforms[0], signer=signer) if storage and dev is None and platforms else {}
@@ -678,16 +684,13 @@ def pushed_snapshot_isos(
 
 
 def _public_key(project: Project, fingerprint: str) -> str | None:
-    """Return the public key `fingerprint` that a remote storage trusts, from the keyring of [sign], or gpg's, or one of
-    them, or None.
+    """Return the public key `fingerprint`, which a remote storage trusts: from the keyring of [sign], or gpg's, or else
+    from the first storage having it, or None.
     """
-    storages = project.config.remote.values()
-    if not any(fingerprint in storage.trusted_keys for storage in storages):
-        return None
     with contextlib.suppress(SigningError):  # offline too, like with the storage unreachable
         if local := key_signer(project, fingerprint):
             return local.public_key()
-    for storage in storages:
+    for storage in project.config.remote.values():
         with contextlib.suppress(remote.RemoteError):
             if public_key := trees.public_key(storage, fingerprint):
                 return public_key
@@ -721,24 +724,23 @@ def _checkout_key(project: Project, request: IsoRequest, effective: str | None) 
     return request.key(project, effective, partial)
 
 
-def _published_signers(project: Project, request: IsoRequest, effective: str | None) -> list[Signer]:
-    """Return the keys of the ISOs CI published that checkout_iso() takes for `request`: none of development builds,
-    nor partial ones.
+def _published_isos(project: Project, request: IsoRequest, effective: str | None) -> dict[str, Signer]:
+    """Return the signers of the ISOs CI published that checkout_iso() takes for `request`, by the key of the ISO: none
+    of development builds, nor partial ones.
     """
     if effective or not request.published or request.only is not None:
-        return []
-    return [ci for ci in _build_signers(project) if ci.key != (request.signer and request.signer.key)]
+        return {}
+    return {
+        iso_key(project, netinstall=request.netinstall, volid=request.volid, signer=ci): ci
+        for ci in _build_signers(project)
+        if ci.key != (request.signer and request.signer.key)
+    }
 
 
 def builder_iso_keys(project: Project, request: IsoRequest) -> list[str]:
     """Return the keys a builder may have produced or fetched from CI, in preference order."""
     effective = request.effective_dev(project)
-    key = _checkout_key(project, request, effective)
-    published = [
-        iso_key(project, netinstall=request.netinstall, volid=request.volid, signer=ci)
-        for ci in _published_signers(project, request, effective)
-    ]
-    return [key, *published]
+    return [_checkout_key(project, request, effective), *_published_isos(project, request, effective)]
 
 
 def existing_checkout_iso(project: Project, request: IsoRequest, output: Path | None = None) -> Path | None:
@@ -754,8 +756,7 @@ def existing_checkout_iso(project: Project, request: IsoRequest, output: Path | 
             project, key, output, name, signer=request.signer, fetch=not effective and not partial
         ):
             return found
-        for ci in _published_signers(project, request, effective):
-            ci_key = iso_key(project, netinstall=request.netinstall, volid=request.volid, signer=ci)
+        for ci_key, ci in _published_isos(project, request, effective).items():
             ci_name = iso_name(project, netinstall=request.netinstall, signer=ci)
             if (public_key := _public_key(project, ci.key)) and (
                 found := _existing_iso(project, ci_key, output, ci_name, signer=ci, public_key=public_key)
