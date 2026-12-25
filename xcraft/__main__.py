@@ -21,7 +21,7 @@ from rich.text import Text
 from typer import _completion_shared
 from typer.core import TyperCommand, TyperGroup, TyperOption
 
-from xcraft import process, timings
+from xcraft import process, signing, timings
 from xcraft.buildenv import buildlock, pinned, resolution
 from xcraft.buildenv.lock import LockedError
 from xcraft.builds import buildid
@@ -149,7 +149,6 @@ class _Group(_Subcommands):
 
 app = typer.Typer(
     cls=_Group,
-    help="Build the XCP-ng distribution.",
     no_args_is_help=True,
     context_settings={"help_option_names": ["-h", "--help"]},
 )
@@ -211,11 +210,6 @@ vm.app.command("st", hidden=True)(vm.status)
 vm.app.command("boot", hidden=True)(boot.boot_iso)
 
 
-def _stop_agents() -> None:
-    if signing := sys.modules.get("xcraft.signing"):
-        signing.stop_agents()
-
-
 def _pinned(root: Path) -> str | None:
     try:
         lock = tomllib.loads((root / "uv.lock").read_text())
@@ -257,7 +251,7 @@ def options(
     resolution.forget()
     pinned.forget()
     buildid.forget()
-    ctx.call_on_close(_stop_agents)
+    ctx.call_on_close(signing.stop_agents)
     ctx.call_on_close(_check_locked)
     _warn_of_another_xcraft()
 
@@ -329,7 +323,7 @@ def _exit_interrupted() -> None:
     """Exit at once, without waiting for the threads still transferring, but stopping the gpg agents the command
     started.
     """
-    _stop_agents()
+    signing.stop_agents()
     timings.save(sys.argv[1:], 130)
     sys.stdout.flush()
     sys.stderr.flush()

@@ -1,5 +1,7 @@
-"""Containerized rpmsign uses the host's gpg so keys can stay in an HSM and out of reach of spec code.
-The developer key has no passphrase and is for test hosts only.
+"""The GPG keys: which one signs the builds and the snapshots, signing files and checking signatures, and the keys of
+the repositories. The RPMs are signed in a container, see xcraft.buildenv.rpmsign, but with the gpg of the host, so that
+the key can stay in an HSM, out of reach of the code of the specs. The developer's key has no passphrase: it is for test
+hosts only.
 """
 
 from __future__ import annotations
@@ -96,12 +98,10 @@ def signed_by(public_key: str, fingerprint: str, file: Path, signature: Path) ->
     of its own, with that key only.
     """
     with tempfile.TemporaryDirectory(prefix="xcraft-verify-") as tmp:
-        keyring = Path(tmp) / "keys"
-        keyring.mkdir(mode=0o700)
-        (Path(tmp) / "key.asc").write_text(public_key)
-        verifier = Signer(key="", gnupghome=keyring)
+        (key := Path(tmp) / "key.asc").write_text(public_key)
+        verifier = Signer(key="", gnupghome=Path(tmp))
         try:
-            verifier.gpg("--import", str(Path(tmp) / "key.asc"))
+            verifier.gpg("--import", str(key))
             status = verifier.gpg("--status-fd", "1", "--verify", str(signature), str(file))
         except SigningError:
             return False
@@ -169,7 +169,7 @@ def own_signer(project: Project) -> Signer | None:
 
 
 def new_dev_key(project: Project) -> Signer:
-    """Make the developer's key when there is none, telling it, and return it."""
+    """Make the developer's key, tell the user, and return its signer. Its callers check that there is none."""
     signer = create_dev_key(project, f"xcraft developer of {getpass.getuser()}@{socket.gethostname()}")
     warn(
         f"created the developer key {signer.key} in {dev_keyring(project)} to sign the builds. Nobody trusts it: it "
@@ -183,14 +183,6 @@ def run_signer(project: Project) -> Signer:
     if not project.signer:
         project.signer = build_signer(project, None, final=False)
     return project.signer
-
-
-def use_signer(project: Project, key: str | None, *, final: bool, signer: Signer | None = None) -> None:
-    """Make `signer`, or else the key of build_signer(), the one of the builds of the command, checked to be in its
-    keyring before the builds, not after one.
-    """
-    project.signer = signer or build_signer(project, key, final=final)
-    project.signer.public_key()
 
 
 def snapshot_signer(
@@ -225,11 +217,7 @@ def create_dev_key(project: Project, name: str) -> Signer:
     signer = Signer(key="", gnupghome=keyring)
     # without passphrase: only for test hosts
     signer.gpg("--passphrase", "", "--quick-generate-key", name, "ed25519", "sign", "never")
-    fingerprints = [
-        line.split(":")[9] for line in signer.gpg("--with-colons", "--list-secret-keys").splitlines()
-        if line.startswith("fpr:")
-    ]  # fmt: skip
-    signer.key = fingerprints[0]
+    signer.key = primary_fingerprints(signer.gpg("--with-colons", "--list-keys"))[0]
     (keyring / "fingerprint").write_text(f"{signer.key}\n")
     return signer
 
@@ -242,14 +230,7 @@ def repo_keys(project: Project) -> list[str]:
 def key_fingerprints(key: Path, work: Path) -> set[str]:
     """Return the fingerprints of the primary keys of the file `key`, read in a keyring of `work`."""
     (home := work / "gnupg").mkdir(mode=0o700, exist_ok=True)
-    try:
-        listing = process.run(
-            ["gpg", "--batch", "--homedir", str(home), "--show-keys", "--with-colons", str(key)], capture=True
-        ).stdout
-    except subprocess.CalledProcessError as e:
-        msg = f"cannot read the key {key.name}: {e.stderr.strip()}"
-        raise SigningError(msg) from e
-    return set(primary_fingerprints(listing))
+    return set(primary_fingerprints(Signer(key="", gnupghome=home).gpg("--show-keys", "--with-colons", str(key))))
 
 
 def key_paths(project: Project, work: Path) -> list[str]:

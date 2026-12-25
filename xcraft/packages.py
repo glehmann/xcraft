@@ -62,7 +62,7 @@ class Package(BaseModel):
         """
         if self.dist and self.dist in evr:
             return text.replace(self.dist, f"{suffix}{self.dist}")
-        return text.replace(evr, f"{evr}{suffix}") if suffix else text
+        return text.replace(evr, f"{evr}{suffix}")
 
     def built_names(self, suffix: str) -> list[str]:
         """Return the names of its binary packages, as built with the release `suffix`."""

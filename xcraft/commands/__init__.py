@@ -18,7 +18,7 @@ from xcraft.buildenv import resolution
 from xcraft.buildenv.lock import cached_lock
 from xcraft.packaging import links
 from xcraft.project import Project, Publish, Remote, StorageName
-from xcraft.signing import Signer, SigningError, use_signer
+from xcraft.signing import Signer, SigningError, build_signer
 from xcraft.storage import remote
 
 
@@ -266,17 +266,6 @@ def dev_ident(ctx: typer.Context, dev: str | None, *, final: bool, nocheck: bool
     return ident
 
 
-BuiltAgainst = Annotated[
-    list[str] | None,
-    typer.Option(
-        "--built-against",
-        help="Also keep the builds of the packages whose only changes are updates of this package, ours or upstream, "
-        "by binary or source name.",
-        show_default=False,
-    ),
-]
-
-
 def builder_ident(ident: str | None, key: str | None) -> str:
     """Require development builds signed with the developer key on a builder."""
     if ident is None or key:
@@ -287,9 +276,10 @@ def builder_ident(ident: str | None, key: str | None) -> str:
 
 def sign_builds(project: Project, key: str | None, *, final: bool, signer: Signer | None = None) -> None:
     """Make `signer`, or else `key`, or the default key, the key signing the builds of the command, see
-    xcraft.signing.use_signer(): of the `final` builds, it must be configured. Its errors are of the options.
+    xcraft.signing.build_signer(): of the `final` builds, it must be configured. Its errors are of the options.
     """
     try:
-        use_signer(project, key, final=final, signer=signer)
+        project.signer = signer or build_signer(project, key, final=final)
+        project.signer.public_key()  # checks that the keyring has it before the builds, rather than after one
     except SigningError as e:
         raise typer.BadParameter(str(e)) from None

@@ -11,7 +11,7 @@ from xcraft import branches
 from xcraft.buildenv.resolution import upstream_sources
 from xcraft.builds import buildid, scheduler
 from xcraft.builds.buildid import BuildIdError
-from xcraft.commands import BuiltAgainst, package_argument, prepared_project
+from xcraft.commands import package_argument, prepared_project
 from xcraft.display import console, hint, warn
 from xcraft.distribution import publish as publisher
 from xcraft.packaging import links
@@ -170,7 +170,15 @@ def reuse(
         list[str] | None,
         package_argument("Packages to keep the builds of the main branch of, or to restore the builds of --from."),
     ] = None,
-    built_against: BuiltAgainst = None,
+    built_against: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--built-against",
+            help="Also keep the builds of the packages whose only changes are updates of this package, ours or "
+            "upstream, by binary or source name.",
+            show_default=False,
+        ),
+    ] = None,
     revision: Annotated[
         str | None,
         typer.Option(

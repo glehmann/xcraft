@@ -15,9 +15,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, PositiveInt, field_validator, model_validator
+from pydantic import AfterValidator, AliasChoices, BaseModel, ConfigDict, Field, PositiveInt, model_validator
 
 from xcraft import branches, timings
 
@@ -28,17 +28,9 @@ if TYPE_CHECKING:
     from xcraft.signing import Signer
 
 
-def _sync(directory: Path) -> None:
-    fd = os.open(directory, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
 def own_id() -> str:
-    """Return the id of this thread of this process, for what it makes at the same time as others: the threads of a
-    command, like the builds running at once, make the same ones.
+    """Return an id of this thread of this process, for the names of temporary files and containers. Several commands,
+    or several threads of one, like builds running at once, can then make the same thing without sharing a name.
     """
     return f"{os.getpid()}-{threading.get_native_id()}"
 
@@ -51,7 +43,11 @@ def write_atomically(path: Path, text: str) -> None:
         f.flush()
         os.fsync(f.fileno())
     tmp.replace(path)
-    _sync(path.parent)
+    directory = os.open(path.parent, os.O_RDONLY)  # synced too, or a power loss could undo the replacement
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 LAST_USE = "last-use"
@@ -67,6 +63,18 @@ class ProjectNotFoundError(RuntimeError):
     """Raised when no project configuration can be found."""
 
 
+def fingerprint(key: str) -> str:
+    """Return the fingerprint `key`, of 40 hexadecimal digits, in uppercase, like the storage has the keys."""
+    if not re.fullmatch(r"[0-9A-Fa-f]{40}", key):
+        msg = f"not the fingerprint of a key, of 40 hexadecimal digits: {key}"
+        raise ValueError(msg)
+    return key.upper()
+
+
+Fingerprint = Annotated[str, AfterValidator(fingerprint)]
+"""The fingerprint of a key, checked and put in uppercase, like gpg's status and the storage have them."""
+
+
 class Repo(BaseModel):
     """A repository of the build environment."""
 
@@ -77,11 +85,11 @@ class Repo(BaseModel):
     gpgkey: str | None = None
     """URL of the key signing its packages: several, separated by spaces."""
     gpgcheck: bool = True
-    """Whether its packages are checked against the keys of `gpgkey`: not for a repository of unsigned packages, whose
-    pins the lock lists in unsigned."""
-    fingerprints: list[str] = []
-    """The fingerprints of the keys the URLs of `gpgkey` must give, but those of the files of the image: a URL could
-    give any other key otherwise."""
+    """Whether the signatures of its packages are checked against `gpgkey`. False is for a repository of unsigned
+    packages, whose pins the lock lists in unsigned."""
+    fingerprints: list[Fingerprint] = []
+    """The fingerprints of the keys that the URLs of `gpgkey` must give, as a URL could give any other key. The keys of
+    the image, with file:// URLs, need none."""
     includepkgs: list[str] = []
     """The only packages taken from the repository, when given."""
     source_baseurl: str = ""
@@ -91,7 +99,6 @@ class Repo(BaseModel):
 
     @model_validator(mode="after")
     def _pinned_keys(self) -> Repo:
-        self.fingerprints = [fingerprint(key) for key in self.fingerprints]
         if self.gpgcheck and not self.gpgkey:
             msg = f"{self.baseurl} needs a gpgkey, or gpgcheck = false, for packages not signed"
             raise ValueError(msg)
@@ -106,10 +113,6 @@ Platform = Literal["linux/amd64/v2", "linux/amd64", "linux/arm64"]
 
 ARCHES: dict[Platform, str] = {"linux/amd64/v2": "x86_64_v2", "linux/amd64": "x86_64", "linux/arm64": "aarch64"}
 """The RPM architecture of each platform."""
-
-
-_HOST: dict[str, Platform] = {"x86_64": "linux/amd64", "aarch64": "linux/arm64"}
-"""The platform of each machine, for a host running none of the project's."""
 
 
 StorageName = str
@@ -138,7 +141,7 @@ class Remote(BaseModel):
     s3_endpoint, without one."""
     bucket: str = ""
     region: str = "garage"
-    trusted_keys: list[str] = Field(default=[], validation_alias=AliasChoices("trusted_keys", "build_keys"))
+    trusted_keys: list[Fingerprint] = Field(default=[], validation_alias=AliasChoices("trusted_keys", "build_keys"))
     """Trusted fingerprints for verifying remote trees, including older release keys, in any order. Named build_keys
     before, which xcraft.toml may still have."""
     private: bool = Field(default=False, exclude=True)
@@ -149,35 +152,16 @@ class Remote(BaseModel):
         """Return the name of its S3 credentials in the keyring: `credentials`, or else its endpoint."""
         return self.credentials or self.s3_endpoint
 
-    @field_validator("trusted_keys")
-    @classmethod
-    def fingerprints(cls, keys: list[str]) -> list[str]:
-        """Check they are fingerprints, and put them in uppercase, like gpg's status."""
-        return [fingerprint(key) for key in keys]
-
-
-def fingerprint(key: str) -> str:
-    """Return the fingerprint `key`, of 40 hexadecimal digits, in uppercase, like the storage has the keys."""
-    if not re.fullmatch(r"[0-9A-Fa-f]{40}", key):
-        msg = f"not the fingerprint of a key, of 40 hexadecimal digits: {key}"
-        raise ValueError(msg)
-    return key.upper()
-
 
 class Sign(BaseModel):
     """The key signing the published packages."""
 
     model_config = ConfigDict(extra="forbid")
 
-    key: str
+    key: Fingerprint
     """Fingerprint of the key, which gpg uses: it can be in an HSM, through gpg."""
     gnupghome: str = ""
     """The gpg keyring, gpg's default one when not given."""
-
-    @field_validator("key")
-    @classmethod
-    def _fingerprint(cls, key: str) -> str:
-        return fingerprint(key)
 
 
 class Retention(BaseModel):
@@ -364,14 +348,6 @@ class Config(BaseModel):
     private one of the embargo branches, without url, used on them only. Any other, like release, is only written, by
     publish and push isos with --to, never read for the builds."""
 
-    @field_validator("remote")
-    @classmethod
-    def _remote_names(cls, remotes: dict[str, Remote]) -> dict[str, Remote]:
-        if bad := [name for name in remotes if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name)]:
-            msg = f"remote names are lowercase letters, digits, _ and -: {', '.join(bad)}"
-            raise ValueError(msg)
-        return remotes
-
     logo: str | None = None
     """Link to the logo image of the project, shown at the top of the pages of the remote storage."""
     publish: Publish = Field(default_factory=Publish)
@@ -388,6 +364,9 @@ class Config(BaseModel):
 
     @model_validator(mode="after")
     def _remotes(self) -> Config:
+        if bad := [name for name in self.remote if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name)]:
+            msg = f"remote names are lowercase letters, digits, _ and -: {', '.join(bad)}"
+            raise ValueError(msg)
         if missing := [name for name, storage in self.remote.items() if not storage.url and name != "private"]:
             msg = f"the url of the public reads of remote.{missing[0]} is missing"
             raise ValueError(msg)
@@ -459,16 +438,15 @@ class Project:
         This process uses it unless not `use`, for the commands only reading the logs, like xcraft log -f during xcraft
         clean.
         """
+        given, executable = os.environ.get("XCRAFT_PROJECT"), Path(sys.argv[0]).resolve()
         # resolved: the containers mount it, and links are resolved against it
         candidates = (
-            [Path(os.environ["XCRAFT_PROJECT"]).resolve()]
-            if "XCRAFT_PROJECT" in os.environ
-            else [Path.cwd(), *Path.cwd().parents, *Path(sys.argv[0]).resolve().parents]
+            [Path(given).resolve()] if given is not None else [Path.cwd(), *Path.cwd().parents, *executable.parents]
         )
         if not (root := next((d for d in candidates if (d / "xcraft.toml").exists()), None)):
-            msg = f"no xcraft.toml in {candidates[0]}" + ("" if "XCRAFT_PROJECT" in os.environ else " or its parents")
-            if "XCRAFT_PROJECT" not in os.environ:
-                msg += f", or the parents of {Path(sys.argv[0]).resolve()}"
+            msg = f"no xcraft.toml in {candidates[0]}"
+            if given is None:
+                msg += f" or its parents, or the parents of {executable}"
             raise ProjectNotFoundError(msg)
         project = cls.at(root, arch)
         if use:
@@ -511,10 +489,11 @@ class Project:
         """Return the project on a platform the host runs natively: one of the configuration's, or else the host's."""
         if native := next((p for p in self.all_platforms() if p.native), None):
             return native
-        if (machine := os.uname().machine) not in _HOST:
+        machine = os.uname().machine
+        if not (platform := next((p for p, arch in ARCHES.items() if arch == machine), None)):
             msg = f"the host runs none of the platforms of the project, nor a supported one: {machine}"
             raise RuntimeError(msg)
-        return replace(self, platform=_HOST[machine])
+        return replace(self, platform=platform)
 
     @property
     def repos(self) -> dict[str, Repo]:
@@ -673,8 +652,8 @@ class Project:
 
     @contextmanager
     def exclusive(self) -> Generator[None]:
-        """Hold the project exclusively, for the commands changing its packages or what xcraft generates, again while
-        held, also through the project on another platform. Not when `readonly`.
+        """Hold the project exclusively, for the commands changing its packages or what xcraft generates. It can be
+        nested, also through the project on another platform. It does nothing when `readonly`.
         """
         if self.root in _held or self.readonly:
             yield

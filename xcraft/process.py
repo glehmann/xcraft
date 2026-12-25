@@ -27,16 +27,14 @@ def thread_pool(workers: int) -> Generator[ThreadPoolExecutor]:
     """Return a pool of `workers` threads, which waits for its tasks at the end, an error included, but on Ctrl-C: the
     tasks not started are cancelled, and those running left to the end of the process.
     """
-    pool = ThreadPoolExecutor(workers)
+    pool, wait = ThreadPoolExecutor(workers), True
     try:
         yield pool
     except KeyboardInterrupt:
-        pool.shutdown(wait=False, cancel_futures=True)
+        wait = False
         raise
-    except BaseException:
-        pool.shutdown()  # like ThreadPoolExecutor: what follows, like a cleanup, may need them done
-        raise
-    pool.shutdown()
+    finally:  # on an error too: what follows, like a cleanup, may need the tasks done
+        pool.shutdown(wait=wait, cancel_futures=not wait)
 
 
 def run(
@@ -91,8 +89,8 @@ def sha256_of(path: Path) -> str:
 
 
 def freed_by(groups: dict[str, list[Path]]) -> tuple[dict[str, int], int]:
-    """Return the disk usage of the files only the paths of each group have, all their hard links there, and of those
-    only all the groups have, reading the files once.
+    """Return the disk space that removing the paths of each group alone would free, and that removing them all would. A
+    file counts only when all its hard links are among the paths removed. The files are read once.
     """
     links: dict[int, tuple[Counter[str], int, int]] = {}  # inode: links by group, links, blocks
     for what, paths in groups.items():

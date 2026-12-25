@@ -6,10 +6,10 @@ summarizes. Recording never fails a command.
 from __future__ import annotations
 
 import json
-import os
 import re
 import threading
 import time
+from contextlib import suppress
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -49,16 +49,11 @@ def save(args: list[str], code: int) -> None:
         "exit": code,
         "steps": _steps,
     }
-    try:
+    with suppress(OSError):
         _logs[0].mkdir(parents=True, exist_ok=True)
-        # one write of one line: those of concurrent commands do not mix
-        f = os.open(_logs[0] / FILE, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
-        try:
-            os.write(f, (json.dumps(run) + "\n").encode())
-        finally:
-            os.close(f)
-    except OSError:
-        pass
+        # unbuffered, for one write of one line: those of concurrent commands do not mix
+        with (_logs[0] / FILE).open("ab", buffering=0) as f:
+            f.write((json.dumps(run) + "\n").encode())
 
 
 _GENERIC = [
