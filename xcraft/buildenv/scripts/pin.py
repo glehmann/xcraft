@@ -13,6 +13,7 @@ downloaded into the store, even in place of damaged ones, and the others only re
 import hashlib
 import json
 import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -68,7 +69,8 @@ def download(arch: str, pins: dict[str, dict[str, str]], *, partial: bool = Fals
             sys.exit(f"{package}: downloaded with other contents than pinned, {pin['sha256']}")
         rpm = pinned_rpm(package.name, pin)
         rpm.parent.mkdir(parents=True, exist_ok=True)
-        part = rpm.with_name(f".{rpm.name}.{os.getpid()}")
+        # unique: the containers of other commands have the same PIDs
+        part = rpm.with_name(f".{rpm.name}.{secrets.token_hex(8)}")
         part.write_bytes(path.read_bytes())
         part.chmod(0o444)
         part.rename(rpm)
