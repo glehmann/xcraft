@@ -2118,7 +2118,7 @@ def should_number_a_rewrite_of_master_after_the_tip_it_replaces(root: Path, monk
     code, output = check_against("1" * 40)
     assert code == 1
     assert "the branch rewritten, isn't fetched" in output
-    code, output = xcraft("build", "--check-against", c)
+    code, output = xcraft("build", "trivial", "--check-against", c)
     assert code == 2
     assert "Add --ids" in output
 

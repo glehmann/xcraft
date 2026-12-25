@@ -34,14 +34,14 @@ def _update_ids(
     the dependencies the lock of the builds cannot check, with the builds of `dev` too, see scheduler.warn_unchecked().
     With `against`, only check them going to the official branch at that commit, see buildid.check_against().
     """
-    if packages or dry_run:
-        msg = "--ids updates build IDs for all packages. Remove the package arguments and --dry-run."
-        raise typer.BadParameter(msg)
     if against is not None and not against.strip():
         msg = "--check-against needs the commit of the branch, like origin/master."
         raise typer.BadParameter(msg)
     if not ids:
         msg = "--check-against only checks the build IDs. Add --ids."
+        raise typer.BadParameter(msg)
+    if packages or dry_run:
+        msg = "--ids updates build IDs for all packages. Remove the package arguments and --dry-run."
         raise typer.BadParameter(msg)
     if against is not None:
         project = prepared_project(locked=True, arch=arch)
