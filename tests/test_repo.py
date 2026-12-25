@@ -20,10 +20,13 @@ from xcraft.project import Project
 
 def should_report_newer_packages_kept_by_test_hosts() -> None:
     rpms = ["xen-4.17-1+b3~2.dev.x86_64.rpm", "xen-libs-4.17-1+b3~2.dev.x86_64.rpm", "qemu-9-1+b5~1.dev.x86_64.rpm"]
+    rpms.append("kernel-6.6-1+b2~1.dev.x86_64.rpm")
     installed = [
         "xen-4.17-1+b3~2.dev.x86_64",  # upgraded
         "xen-libs-4.17-1+b3~4.qcow2.x86_64",  # newer, from another identifier
         "package qemu is not installed",
+        "kernel-6.6-1+b1.x86_64",  # installed side by side
+        "kernel-6.6-1+b2~1.dev.x86_64",
     ]
     assert kept_packages(installed, rpms) == [("xen-libs-4.17-1+b3~4.qcow2.x86_64", "xen-libs-4.17-1+b3~2.dev.x86_64")]
 

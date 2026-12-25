@@ -65,7 +65,7 @@ def kept_packages(installed: list[str], rpms: list[str]) -> list[tuple[str, str]
         for nevra in installed
         if " " not in nevra  # not the packages not installed
         and (name := nevra.rsplit("-", 2)[0]) in built
-        and nevra != built[name]
+        and built[name] not in installed  # rather than next to it, like the kernels
     )
 
 
