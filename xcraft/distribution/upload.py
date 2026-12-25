@@ -673,22 +673,21 @@ class Uploader:
         with self.project.tmp_dir("cumulative") as work:
             listed, unchanged = entries | {f: older[f] for f in kept}, []
             for repo in repos:
-                packages = {f: d for f, d in files.items() if f.rsplit("/", 1)[0] == repo}
+                packages = {f: d for f, d in files.items() if f in listed and f.rsplit("/", 1)[0] == repo}
                 # the same as listed, the metadata all there
                 before = {f: d for f, d in listed_before.items() if f.startswith(f"{repo}/")}
-                listing = {f: d for f, d in before.items() if "/repodata/" not in f}
                 if (
                     complete
                     and previous.get(KEY_FILE) == manifest.get(KEY_FILE)  # or else signed again, by the new key
-                    and packages == listing
+                    and packages == {f: d for f, d in before.items() if f.endswith(".rpm")}  # not the files of the ISO
                     and f"{repo}/repodata/repomd.xml" in previous
-                    and before.keys() - listing.keys() <= previous.keys()
+                    and {f for f in before if "/repodata/" in f} <= previous.keys()
                 ):
                     # the same metadata, rather than a new repomd.xml, which the hosts would download for nothing
                     files |= {f: d for f, d in previous.items() if f.startswith(f"{repo}/repodata/")}
                     unchanged.append(f"{repo}/repodata/repomd.xml")
                     continue
-                repodata.write(work / repo, {f.rsplit("/", 1)[1]: listed[f] for f in packages if f in listed})
+                repodata.write(work / repo, {f.rsplit("/", 1)[1]: listed[f] for f in packages})
                 if self.signer:
                     self.signer.sign_file(work / repo / "repodata/repomd.xml")
             repomds = {
