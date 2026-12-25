@@ -187,6 +187,18 @@ def should_number_the_builds_until_locked(root: Path) -> None:
     edit(root, "changed")
     assert update() == {"trivial": 1, "with-deps": 1}
     assert all(i.key != ids[name].key for name, i in buildid.read(Project.find()).items())
+    # those of a preview too, like in its source archive
+    builds = load_builds(project := Project.find())
+    first = builds.ids["trivial"]
+    builds.ids["trivial"] = first.model_copy(update={"number": 0, "preview": "qcow2", "counter": 1})
+    save_builds(project, builds)
+    edit(root, "changed in the preview")
+    code, output = xcraft("build", "--ids")
+    assert code == 0, output
+    builds = load_builds(project := Project.find())
+    assert builds.ids["trivial"].build == "0.0.qcow2.1"
+    builds.ids["trivial"] = first
+    save_builds(project, builds)
     # a merge conflict of xcraft.builds, which xcraft status says xcraft build --ids resolves
     path = builds_path(Project.find())
     path.write_text(

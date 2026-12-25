@@ -799,9 +799,9 @@ def compute(
             known = snapshots[0].ids.get(name) if snapshots else current.get(name)
             evr = _evr(project, name) or (known.evr if known else None) or ""
             if fork is None:
-                found = known if known and known.matches(key) else None
-                number, sub = (known.number, known.sub) if known else (1, 0)
-                ids[name] = found or BuildId(number=number, sub=sub, key=key, evr=evr or None)
+                known = known or BuildId(number=1, key=key)
+                other = {"key": key, "accepts": None, "reused": None, "evr": evr or None, "restored_from": None}
+                ids[name] = known if known.matches(key) else known.model_copy(update=other)
             else:
                 top, own, kept = _keepable(snapshots, name, evr, known)
                 found = next((i for i in kept if i.matches(key)), None)
