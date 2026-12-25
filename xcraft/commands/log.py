@@ -48,7 +48,7 @@ def _ready_log(
     """Return the log of the build of `package` ready for its inputs, built here or fetched, if any."""
     if not any(project.state.glob(f"cache/builds/*/*/{glob.escape(package)}/*/build.log")):
         return None  # without preparing the project, which may run containers
-    project = prepared_project([package], arch=arch)
+    project = prepared_project([package], arch=arch, readonly=True)
     if project.packages[package].error:
         return None
     key = dev_keys(project, dev_ident(ctx, dev, final=final), buildkey.directories(project))[0][package]
@@ -67,7 +67,7 @@ def log(
     ] = None,
     grep: Annotated[str | None, typer.Option(help="Only show the lines matching a regular expression.")] = None,
     last: Annotated[
-        int | None, typer.Option("--last", "-n", help="Only show the last lines.", show_default=False)
+        int | None, typer.Option("--last", "-n", min=0, help="Only show the last lines.", show_default=False)
     ] = None,
     follow: Annotated[
         bool, typer.Option("--follow", "-f", help="Show the lines added by a running build, until it ends.")
@@ -81,7 +81,7 @@ def log(
     """
     project = Project.find(use=False)  # following a build, during xcraft clean
     path = (None if follow else _ready_log(ctx, project, package, dev, final=final, arch=arch)) or project.log(package)
-    if not path.exists() and not follow:
+    if not path.exists() and not (follow and progress.building(project, package)):
         msg = f"{package} has no build log"
         raise RuntimeError(msg)
     lines: Iterable[str]
@@ -95,7 +95,7 @@ def log(
             raise RuntimeError(msg)
     if grep:
         lines = (line for line in lines if re.search(grep, line))
-    if last:
+    if last is not None:
         lines = deque(lines, maxlen=last)
     if not follow:
         page_log(lines)
