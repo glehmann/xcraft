@@ -64,26 +64,28 @@ def _sides(text: str, base: str | None = None) -> tuple[str, str, str] | None:
     lines out of the conflicts are on all sides. A conflict without its base takes `base`, the base of the whole file,
     raising without it.
     """
-    sides: tuple[list[str], list[str], list[str]] = ([], [], [])
+    sides: dict[str, list[str]] = {"base": [], "ours": [], "theirs": []}
     state: str | None = None
     found = baseless = False
+    size = 0
     for line in text.splitlines(keepends=True):
-        kind = m.group(1)[0] if (m := _MARKER_RE.fullmatch(line)) else ""
-        if (state, kind) in _NEXT:
-            state, found = _NEXT[state, kind], True
-        elif (state, kind) == ("ours", "="):
+        # in a conflict, only the markers of its size: git nests the conflicts of the merge bases, with longer ones
+        marker = m[1] if (m := _MARKER_RE.fullmatch(line)) and (state is None or len(m[1]) == size) else ""
+        if (state, marker[:1]) in _NEXT:
+            state, found, size = _NEXT[state, marker[:1]], True, len(marker)
+        elif (state, marker[:1]) == ("ours", "="):
             state, baseless = "theirs", True
         else:
-            for side in ("base", "ours", "theirs") if state is None else (state,):
-                sides[("base", "ours", "theirs").index(side)].append(line)
+            for side in sides if state is None else (state,):
+                sides[side].append(line)
     if baseless and base is None:
         msg = (
             "a conflict has no base, so it can't be resolved: set merge.conflictStyle = diff3 for git, or "
             "ui.conflict-marker-style = "
         )
         raise typer.BadParameter(msg + '"git" for jj')
-    ours, theirs = ("".join(s) for s in sides[1:])
-    return (base if baseless and base is not None else "".join(sides[0]), ours, theirs) if found else None
+    marked, ours, theirs = ("".join(lines) for lines in sides.values())
+    return (base if baseless and base is not None else marked, ours, theirs) if found else None
 
 
 def resolve(

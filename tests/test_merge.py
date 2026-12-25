@@ -180,6 +180,41 @@ def should_resolve_master_merged_into_a_branch_bumping_the_same_package(root: Pa
     assert not git(root, "diff", "--name-only", "--diff-filter=U")
 
 
+def should_leave_the_conflict_of_branches_merged_into_each_other_marked(root: Path) -> None:
+    spec = root / "base/trivial/trivial.spec"
+    commit_base(root)
+    text = spec.read_text()
+
+    def commit(says: str) -> None:
+        spec.write_text(text.replace('"hello"', f'"{says}"'))
+        git(root, "commit", "-qam", says)
+
+    git(root, "checkout", "-qb", "feature")
+    commit("feature")
+    git(root, "checkout", "-q", "master")
+    commit("master")
+    # each merged into the other, resolved otherwise: git merges their two merge bases first, whose conflict it nests
+    # in the base of this one, with longer markers
+    for branch, other in (("master", "feature"), ("feature", "master~")):
+        git(root, "checkout", "-q", branch)
+        with pytest.raises(subprocess.CalledProcessError):
+            git(root, "merge", "-q", other)
+        commit(f"{branch} again")
+    with pytest.raises(subprocess.CalledProcessError):
+        git(root, "-c", "merge.conflictStyle=diff3", "merge", "-q", "master")
+    assert "<<<<<<<<<" in spec.read_text()
+    code, output = xcraft("resolve")
+    assert code == 1, output
+    assert "conflicts left in base/trivial/trivial.spec" in output
+    # one conflict, of the two sides, and nothing of it out of its markers
+    left = re.findall(r"^<{7} .*?^>{7} .*?\n", spec.read_text(), re.MULTILINE | re.DOTALL)
+    assert len(left) == 1
+    assert spec.read_text().replace(left[0], 'echo "hello" > hello.txt\n') == text
+    ours, theirs = re.split(r"^\|{7} .*?^={7}\n", left[0], flags=re.MULTILINE | re.DOTALL)
+    assert 'echo "feature again"' in ours
+    assert 'echo "master again"' in theirs
+
+
 @pytest.mark.usefixtures("me")
 def should_merge_the_specs_with_the_driver_xcraft_configures(root: Path) -> None:
     (root / ".gitattributes").write_text("*.spec merge=xcraft\n")
