@@ -79,6 +79,8 @@ def verify(
     if msg := (
         "specify --remote to check individual storage paths"
         if paths and remote is None
+        else "--published requires --remote"
+        if published and remote is None
         else "--delete-unreadable requires both --remote and --fix"
         if delete_unreadable and (remote is None or not fix)
         else None

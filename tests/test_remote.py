@@ -945,6 +945,10 @@ def should_verify_the_caches_and_remove_what_fails(root: Path) -> None:
     assert good.exists()
     assert built.exists()
     assert xcraft("verify")[0] == 0
+    # which are not what is published
+    code, output = xcraft("verify", "--published")
+    assert code == 2, output
+    assert "--published requires --remote" in output
 
 
 def should_trust_only_trees_signed_by_a_build_key(root: Path, tmp_path: Path) -> None:
