@@ -204,7 +204,8 @@ def specls_command(project: Project) -> list[str]:
     volumes += [f"{SPEC_DOC}:{SPEC_DOC}:ro"] if SPEC_DOC.exists() else []
     volumes += [f"{specls}:/usr/local/bin/specls:ro"] if (specls := os.environ.get("XCRAFT_SPECLS")) else []
     name, email = (
-        process.run(["git", "config", k], check=False, capture=True).stdout.strip() for k in ("user.name", "user.email")
+        process.run(["git", "-C", str(project.root), "config", k], check=False, capture=True).stdout.strip()
+        for k in ("user.name", "user.email")
     )
     packager = f"%packager {name} <{email}>\n" if name and email else ""
     script = f"printf %s {shlex.quote(packager)} > ~/.rpmmacros && exec {shlex.join(['specls', *args])}"
