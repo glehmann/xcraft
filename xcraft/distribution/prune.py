@@ -43,7 +43,7 @@ class Pruned(NamedTuple):
 
 def listing(storage: Remote, prefix: str) -> dict[str, remote.Entry]:
     """Return the files below `prefix`, by path in the storage, with their sizes and dates, but the pages."""
-    with remote.writing(storage, f"list {prefix}") as s3:
+    with remote.s3_client(storage, f"list {prefix}") as s3:
         return {f"{prefix}{f}": entry for f, entry in remote.objects(s3, storage.bucket, prefix, below=True)[1].items()}
 
 

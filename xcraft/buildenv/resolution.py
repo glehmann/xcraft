@@ -42,7 +42,7 @@ from xcraft.buildenv.lock import (
 from xcraft.buildenv.scripts.metadata import canonical
 from xcraft.display import activity, console, warn
 from xcraft.process import sha256_of, thread_pool
-from xcraft.project import write_atomically
+from xcraft.project import INTERNAL, write_atomically
 from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
@@ -307,7 +307,7 @@ def _cache(project: Project, data: dict[str, object]) -> Path:
 
 def remote_tree(cache: Path) -> str:
     """Return the tree of the remote storage of the cached resolution `cache`."""
-    return f"{remote.RESOLVED}/{cache.parent.name}/{cache.stem}"
+    return f"{INTERNAL}/resolved/{cache.parent.name}/{cache.stem}"
 
 
 _unreachable: set[Path] = set()

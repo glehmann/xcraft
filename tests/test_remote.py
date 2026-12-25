@@ -321,7 +321,7 @@ def should_download_source_archives_from_the_urls_of_the_spec_and_report_those_f
 
 def should_fail_when_the_storage_reports_files_not_deleted(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     storage = Project.find().config.remote["main"]
-    with remote.writing(storage, "delete") as s3:
+    with remote.s3_client(storage, "delete") as s3:
         # in a response of success, which no storage gives on purpose
         error = {"Key": "file", "Code": "InternalError", "Message": "We encountered an internal error"}
         monkeypatch.setattr(s3, "delete_objects", lambda **_: {"Deleted": [], "Errors": [error]})
@@ -336,7 +336,7 @@ def should_upload_with_their_sha256_which_the_storage_checks(root: Path, tmp_pat
     large.write_bytes(secrets.token_bytes(remote.SINGLE + 1))  # in parts
     prefix = f"checked/{secrets.token_hex(4)}"
     remote.transfer(storage, {f"{prefix}/small": small, f"{prefix}/large": large})
-    with remote.writing(storage, "check") as s3:
+    with remote.s3_client(storage, "check") as s3:
         for name in ("small", "large"):
             head = s3.head_object(Bucket=storage.bucket, Key=f"{prefix}/{name}", ChecksumMode="ENABLED")
             assert head.get("ChecksumSHA256"), head

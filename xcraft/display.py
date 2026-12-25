@@ -600,12 +600,12 @@ class TreeProgress:
     finished: set[str] = field(default_factory=set)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def report(self, name: str) -> Callable[[int, int, int], None]:
-        """Return the ``urlretrieve`` report hook of the file `name`."""
+    def report(self, name: str) -> Callable[[int, int], None]:
+        """Return what shows the progress of the file `name`, see process.download()."""
 
-        def report(blocks: int, block_size: int, total: int) -> None:
+        def report(size: int, _total: int) -> None:
             with self.lock:
-                self.downloaded[name] = min(blocks * block_size, total) if total > 0 else blocks * block_size
+                self.downloaded[name] = size
                 self._show()
 
         return report
@@ -622,11 +622,22 @@ class TreeProgress:
         self.on_line(f"{len(self.finished)}/{self.count} files, {size}{total} MiB")
 
 
-def download_progress(on_line: Callable[[str], None], prefix: str = "") -> Callable[[int, int, int], None]:
-    """Return a ``urlretrieve`` report hook giving the downloaded size to `on_line`, after `prefix`."""
+def download_progress(on_line: Callable[[str], None], prefix: str = "") -> Callable[[int, int], None]:
+    """Return what gives the size downloaded to `on_line`, after `prefix`, see process.download()."""
 
-    def report(blocks: int, block_size: int, total: int) -> None:
-        size = min(blocks * block_size, total) if total > 0 else blocks * block_size
+    def report(size: int, total: int) -> None:
         on_line(f"{prefix}{size / 2**20:.1f}{f'/{total / 2**20:.1f}' if total > 0 else ''} MiB")
+
+    return report
+
+
+def chunk_progress(moved: Callable[[int], None]) -> Callable[[int, int], None]:
+    """Return what gives the bytes downloaded since its last call to `moved`, see process.download()."""
+    seen = 0
+
+    def report(size: int, _total: int) -> None:
+        nonlocal seen
+        moved(size - seen)
+        seen = size
 
     return report

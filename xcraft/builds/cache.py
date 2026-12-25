@@ -20,7 +20,7 @@ from xcraft.builds import buildid, buildkey
 from xcraft.display import warn
 from xcraft.process import read_tail, sha256_of
 from xcraft.project import INTERNAL
-from xcraft.signing import KEY_FILE, dev_signer
+from xcraft.signing import KEY_FILE, own_signer
 from xcraft.storage import trees
 
 if TYPE_CHECKING:
@@ -300,7 +300,7 @@ def build_signers(project: Project) -> list[str]:
     """Return the keys whose builds the remote storage gives, in order: the command's, or the developer's, then the
     `trusted_keys` of the storages.
     """
-    own = project.signer or dev_signer(project)
+    own = own_signer(project)
     trusted = sorted({key for storage in project.config.remote.values() for key in storage.trusted_keys})
     return [own.key, *(k for k in trusted if k != own.key)] if own else trusted
 

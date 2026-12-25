@@ -20,7 +20,7 @@ from xcraft.builds.devbuilds import dev_keys
 from xcraft.distribution.publish import build_dependencies
 from xcraft.process import sha256_of
 from xcraft.project import Project
-from xcraft.signing import dev_signer
+from xcraft.signing import own_signer
 from xcraft.storage import remote, trees
 
 if TYPE_CHECKING:
@@ -189,7 +189,7 @@ def published(project: Project, storage: remote.Remote, stage: str, snapshot: st
     contents.json, trusted like its manifest.
     """
     tree = f"repos/{project.config.publish.release}/{stage}/{snapshot}"
-    manifest = trees.read_manifest(storage, tree, trusted=project.signer or dev_signer(project))
+    manifest = trees.read_manifest(storage, tree, trusted=own_signer(project))
     if FILE not in manifest:
         msg = f"no {FILE} in {storage.url}/{tree}: not published, untrusted, or published before xcraft contents"
         raise RuntimeError(msg)

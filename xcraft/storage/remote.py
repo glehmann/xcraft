@@ -36,6 +36,10 @@ if TYPE_CHECKING:
     from xcraft.project import Project, Remote, StorageName
 
 
+type Entry = tuple[int, dt.datetime]
+"""Size and date of a file."""
+
+
 class Located(NamedTuple):
     """A file of another storage of the same S3 service, which the copies read server-side."""
 
@@ -95,11 +99,12 @@ def _absent_or_raise(storage: Remote, path: str, error: OSError) -> bool:
     raise RemoteError(msg) from error
 
 
-def _read_privately[T](storage: Remote, path: str, read: Callable[[S3Client], T]) -> T | None:
+def _read_s3[T](storage: Remote, path: str, read: Callable[[S3Client], T]) -> T | None:
+    """Return what `read` reads of `path` through S3, or None when the storage doesn't have it."""
     from botocore.exceptions import ClientError  # noqa: PLC0415
 
     log.debug("reading %s", _s3_url(storage, path))
-    with writing(storage, f"read {path}") as s3:
+    with s3_client(storage, f"read {path}") as s3:
         try:
             return read(s3)
         except ClientError as e:
@@ -110,15 +115,7 @@ def _read_privately[T](storage: Remote, path: str, read: Callable[[S3Client], T]
 
 def contents(storage: Remote, path: str) -> bytes | None:
     """Return the contents of `path` read through S3, rather than the cached public URL, or None."""
-    from botocore.exceptions import ClientError  # noqa: PLC0415
-
-    with writing(storage, f"read {path}") as s3:
-        try:
-            return s3.get_object(Bucket=storage.bucket, Key=path)["Body"].read()
-        except ClientError as e:
-            if e.response.get("Error", {}).get("Code") == "NoSuchKey":
-                return None
-            raise
+    return _read_s3(storage, path, lambda s3: s3.get_object(Bucket=storage.bucket, Key=path)["Body"].read())
 
 
 def byte_range(storage: Remote, path: str, start: int, end: int) -> bytes | None:
@@ -143,7 +140,7 @@ def byte_range(storage: Remote, path: str, start: int, end: int) -> bytes | None
             finally:
                 found["Body"].close()
 
-        return _read_privately(storage, path, read)
+        return _read_s3(storage, path, read)
     import urllib3  # noqa: PLC0415
 
     url, headers = _url(storage, path), {"Range": wanted}
@@ -175,7 +172,7 @@ def lost(storage: Remote, path: str, digest: str, *, unreadable: bool = False) -
     """
     from botocore.exceptions import ClientError, IncompleteReadError, ResponseStreamingError  # noqa: PLC0415
 
-    with writing(storage, f"read {path}") as s3:
+    with s3_client(storage, f"read {path}") as s3:
         for _ in range(3):
             try:
                 found = hashlib.sha256()
@@ -200,7 +197,7 @@ def lost(storage: Remote, path: str, digest: str, *, unreadable: bool = False) -
 def exists(storage: Remote, path: str) -> bool:
     """Return whether the shared storage has `path`."""
     if storage.private:
-        return _read_privately(storage, path, lambda s3: s3.head_object(Bucket=storage.bucket, Key=path)) is not None
+        return _read_s3(storage, path, lambda s3: s3.head_object(Bucket=storage.bucket, Key=path)) is not None
     url = _url(storage, path)
     log.debug("checking %s", url)
     try:
@@ -234,17 +231,17 @@ def existing(storage: Remote, paths: list[str]) -> set[str]:
 _BLOCK = 1 << 16
 
 
-def _get(url: str, dest: Path, report: Callable[[int, int, int], None]) -> None:
+def _get(url: str, dest: Path, report: Callable[[int, int], None]) -> None:
     import urllib3  # noqa: PLC0415
 
     log.debug("downloading %s to %s", url, dest)
     response = _request("GET", url)
     try:
-        total = int(response.headers.get("Content-Length", -1))
+        size, total = 0, int(response.headers.get("Content-Length", -1))
         with dest.open("wb") as file:
-            for blocks, chunk in enumerate(response.stream(_BLOCK, decode_content=False), 1):
+            for chunk in response.stream(_BLOCK, decode_content=False):
                 file.write(chunk)
-                report(blocks, _BLOCK, total)
+                report(size := size + len(chunk), total)
     except urllib3.exceptions.HTTPError as e:
         raise urllib.error.URLError(e) from e
     finally:
@@ -256,20 +253,18 @@ def download(
     path: str,
     dest: Path,
     on_line: Callable[[str], None] = lambda _: None,
-    report: Callable[[int, int, int], None] | None = None,
+    report: Callable[[int, int], None] | None = None,
 ) -> bool:
-    """Download `path` to `dest`, its progress given to `on_line`, or to the urlretrieve hook `report`, and return
+    """Download `path` to `dest`, its progress given to `on_line`, or to `report`, see process.download(), and return
     whether the storage has it.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     # of its own, not another file of the directory, like one of a tree named so
     part = dest.with_name(f".{dest.name}.{secrets.token_hex(8)}.part")
     if storage.private:
-        if not _read_privately(storage, path, lambda s3: s3.download_file(storage.bucket, path, str(part)) or True):
-            part.unlink(missing_ok=True)
-            return False
-        part.rename(dest)
-        return True
+        if found := _read_s3(storage, path, lambda s3: s3.download_file(storage.bucket, path, str(part)) or True):
+            part.rename(dest)
+        return bool(found)
     try:
         report = report or download_progress(on_line)
         if _pooled(url := _url(storage, path)):
@@ -351,7 +346,7 @@ def _client(storage: Remote, action: str, given: Credentials | None = None) -> S
 def readable(storage: Remote, given: Credentials) -> bool:
     """Return whether the `given` credentials can read the bucket of `storage`."""
     try:
-        with writing(storage, f"access {storage.bucket}", given) as client:
+        with s3_client(storage, f"access {storage.bucket}", given) as client:
             client.head_bucket(Bucket=storage.bucket)
     except RemoteError:
         return False
@@ -362,7 +357,7 @@ def login(storage: Remote, given: Credentials) -> None:
     """Store the `given` credentials in the keyring under the name of those of `storage`, once checked."""
     import keyring  # noqa: PLC0415
 
-    with writing(storage, f"access {storage.bucket}", given) as client:
+    with s3_client(storage, f"access {storage.bucket}", given) as client:
         client.head_bucket(Bucket=storage.bucket)
     keyring.set_password(KEYRING, storage.credentials_name, f"{given.key}:{given.secret}")
 
@@ -380,8 +375,8 @@ def logout(name: str) -> bool:
 
 
 @contextlib.contextmanager
-def writing(storage: Remote, action: str, given: Credentials | None = None) -> Generator[S3Client]:
-    """Return the S3 client of `storage`, reporting the S3 errors of `action` as RemoteError."""
+def s3_client(storage: Remote, action: str, given: Credentials | None = None) -> Generator[S3Client]:
+    """Give the S3 client of `storage`, for reads or writes, and raise the S3 errors of `action` as RemoteError."""
     client = _client(storage, action, given)
     try:
         yield client
@@ -405,7 +400,7 @@ def _etag(source: Located, storage: Remote) -> str:
     `storage`, which reach both buckets on the same service.
     """
     given = credentials(source.storage.credentials_name) or credentials(storage.credentials_name)
-    with writing(source.storage, f"read {source.path}", given) as s3:
+    with s3_client(source.storage, f"read {source.path}", given) as s3:
         return s3.head_object(Bucket=source.storage.bucket, Key=source.path)["ETag"]
 
 
@@ -431,9 +426,9 @@ def transfer(
     uploads = any(isinstance(src, Path) for src in files.values())
     for hook in on_write:
         hook(storage, list(files))
-    with writing(storage, f"write {len(files)} files") as s3:
+    with s3_client(storage, f"write {len(files)} files") as s3:
 
-        def write(dest: str, src: str | Path | Located) -> str:
+        def write(dest: str, src: str | Path | Located) -> None:
             if isinstance(src, Path):
                 log.debug("uploading %s to %s", src, _s3_url(storage, dest))
                 if (size := src.stat().st_size) < SINGLE:  # without the machinery of the uploads in parts
@@ -455,7 +450,7 @@ def transfer(
                 copied: CopySourceTypeDef = {"Bucket": source.storage.bucket, "Key": source.path}
                 if source.storage.s3_endpoint == storage.s3_endpoint:
                     s3.copy_object(Bucket=storage.bucket, Key=dest, CopySource=copied)
-                    return dest
+                    return
                 try:
                     s3.copy_object(
                         Bucket=storage.bucket, Key=dest, CopySource=copied, CopySourceIfMatch=_etag(source, storage)
@@ -469,10 +464,9 @@ def transfer(
                         f"{storage.bucket}"
                     )
                     raise RemoteError(msg) from e
-            return dest
 
         with thread_pool(requests or (REQUESTS if uploads else MANY)) as pool:
-            for dest in pool.map(write, files, files.values()):
+            for dest, _ in zip(files, pool.map(write, files, files.values()), strict=True):
                 on_line(dest)
 
 
@@ -495,7 +489,7 @@ def objects(s3: S3Client, bucket: str, prefix: str, *, below: bool) -> tuple[set
         else paginator.paginate(Bucket=bucket, Prefix=prefix, Delimiter="/")
     )
     dirs: set[str] = set()
-    files: dict[str, tuple[int, dt.datetime]] = {}
+    files: dict[str, Entry] = {}
     for page in pages:
         # which S3 always gives, but its stubs do not require
         dirs |= {p["Prefix"].removeprefix(prefix).rstrip("/") for p in page.get("CommonPrefixes", [])}  # pyright: ignore[reportTypedDictNotRequiredAccess]
@@ -511,13 +505,13 @@ def listing(storage: Remote, prefix: str) -> list[str]:
     """Return the files below the directory `prefix`, relative to it, but the pages, with the S3 credentials, as the
     public reads cannot list.
     """
-    with writing(storage, f"list {prefix}") as s3:
+    with s3_client(storage, f"list {prefix}") as s3:
         return list(objects(s3, storage.bucket, prefix, below=True)[1])
 
 
 def subdirectories(storage: Remote, prefix: str) -> set[str]:
     """Return the subdirectories of `prefix`, with the S3 credentials."""
-    with writing(storage, f"list {prefix}") as s3:
+    with s3_client(storage, f"list {prefix}") as s3:
         return objects(s3, storage.bucket, prefix, below=False)[0]
 
 
@@ -527,7 +521,7 @@ def delete(storage: Remote, paths: list[str]) -> None:
         log.debug("deleting %s", _s3_url(storage, path))
     for hook in on_write:
         hook(storage, paths)
-    with writing(storage, f"delete {len(paths)} files") as s3:
+    with s3_client(storage, f"delete {len(paths)} files") as s3:
         for i in range(0, len(paths), 1000):  # the most S3 deletes at once
             deleted = s3.delete_objects(
                 Bucket=storage.bucket, Delete={"Objects": [{"Key": p} for p in paths[i : i + 1000]]}
@@ -547,7 +541,7 @@ class Unfinished(NamedTuple):
 
 def unfinished_uploads(storage: Remote, before: dt.datetime) -> list[Unfinished]:
     """Return the uploads unfinished, started before `before`: those after may be running."""
-    with writing(storage, "list the unfinished uploads") as s3:
+    with s3_client(storage, "list the unfinished uploads") as s3:
         return [
             Unfinished(u["Key"], u["UploadId"])  # pyright: ignore[reportTypedDictNotRequiredAccess]
             for page in s3.get_paginator("list_multipart_uploads").paginate(Bucket=storage.bucket)
@@ -560,16 +554,14 @@ def cancel(storage: Remote, uploads: Iterable[Unfinished]) -> None:
     """Cancel the unfinished `uploads`, which removes their parts, but those gone meanwhile."""
     for path, upload_id in uploads:
         log.debug("cancelling the upload to %s", _s3_url(storage, path))
-        with writing(storage, f"cancel the upload to {path}") as s3, contextlib.suppress(s3.exceptions.NoSuchUpload):
+        with s3_client(storage, f"cancel the upload to {path}") as s3, contextlib.suppress(s3.exceptions.NoSuchUpload):
             s3.abort_multipart_upload(Bucket=storage.bucket, Key=path, UploadId=upload_id)
 
 
 def modified(storage: Remote, path: str) -> dt.datetime | None:
     """Return the Last-Modified of `path`, or None when the storage does not have it."""
     if storage.private:
-        return _read_privately(
-            storage, path, lambda s3: s3.head_object(Bucket=storage.bucket, Key=path)["LastModified"]
-        )
+        return _read_s3(storage, path, lambda s3: s3.head_object(Bucket=storage.bucket, Key=path)["LastModified"])
     url = _url(storage, path)
     log.debug("getting the date of %s", url)
     try:
@@ -599,8 +591,8 @@ def forget() -> None:
 
 
 def trusting(project: Project, name: StorageName, storage: Remote) -> Remote:
-    """Return `storage` with the keys its trees are trusted signed with: those of all the storages for the builds, as
-    trusted in any, or else its own.
+    """Return `storage` with the keys its trees may be signed with. A build is trusted whichever storage it is in, so
+    main, dev and private trust the keys of all the storages. Another storage trusts only its own.
     """
     if name not in ("main", "dev", "private"):
         return storage
@@ -617,9 +609,9 @@ def storages(project: Project) -> list[Remote]:
 
 
 def named_storage(project: Project, name: StorageName, *, write: bool = True, remove: bool = False) -> Remote:
-    """Return the storage `name`, to `write` to it, or only `remove` from it: only the private one on an embargo branch,
-    for nothing under embargo to go to the others. Raise a RemoteError otherwise, or when the project has no such
-    storage.
+    """Return the storage `name`. On an embargo branch, only the private one can be written, so that nothing under
+    embargo leaks: raise a RemoteError for the others, or when the project has no such storage. When the history can't
+    tell whether there is an embargo, `write` is refused too, but not `remove`, which sends nothing.
     """
     if write and name != "private":
         if embargoed := branches.embargoed(project):
@@ -637,13 +629,5 @@ def named_storage(project: Project, name: StorageName, *, write: bool = True, re
     return found
 
 
-Entry = tuple[int, dt.datetime]
-"""Size and date of a file."""
-
-
 CCACHE = f"{INTERNAL}/ccache"
 """The compiler caches, a tree by release, architecture and package, see xcraft.builds.ccache."""
-
-
-RESOLVED = f"{INTERNAL}/resolved"
-"""The resolutions, a tree by architecture and key, see xcraft.buildenv.resolution."""

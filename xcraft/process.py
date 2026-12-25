@@ -133,25 +133,25 @@ _BLOCK = 1 << 16
 def download(
     url: str,
     dest: Path,
-    report: Callable[[int, int, int], None] | None = None,
+    report: Callable[[int, int], None] | None = None,
     headers: dict[str, str] | None = None,
 ) -> None:
-    """Download `url` to `dest` with the request `headers`, giving the progress to `report`, like urlretrieve, or raise
-    OSError, like when the server closes the connection too soon, or stalls.
+    """Download `url` to `dest` with the request `headers`, giving the size downloaded and the total one, -1 when
+    unknown, to `report`, or raise OSError, like when the server closes the connection too soon, or stalls.
     """
     log.debug("downloading %s to %s", url, dest)
     request = urllib.request.Request(url, headers=headers or {})  # noqa: S310, a URL of the specs or of xcraft.toml
     try:
         # urlretrieve, which has no timeout
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response, dest.open("wb") as file:  # noqa: S310
-            total, size, blocks = int(response.headers.get("Content-Length", -1)), 0, 0
+            total, size = int(response.headers.get("Content-Length", -1)), 0
             if report:
-                report(0, _BLOCK, total)
+                report(0, total)
             while chunk := response.read(_BLOCK):
                 file.write(chunk)
-                size, blocks = size + len(chunk), blocks + 1
+                size += len(chunk)
                 if report:
-                    report(blocks, _BLOCK, total)
+                    report(size, total)
     except http.client.HTTPException as e:
         msg = f"{url}: {str(e) or type(e).__name__}"
         raise OSError(msg) from e

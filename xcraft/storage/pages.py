@@ -150,7 +150,7 @@ def update_pages(project: Project, storage: Remote, prefixes: list[str]) -> int:
     """
     pages: _Pages = {}
     parents: set[str] = set()
-    with remote.writing(storage, "make the directory pages") as s3:
+    with remote.s3_client(storage, "make the directory pages") as s3:
         if remote.objects(s3, storage.bucket, f"{trees.KEYS}/", below=True)[1]:
             prefixes = [*prefixes, f"{trees.KEYS}/"]
         # those under another one are in its listing

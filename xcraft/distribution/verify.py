@@ -22,12 +22,12 @@ from xcraft import process
 from xcraft.buildenv import image_copy, repodata, upstream_copy
 from xcraft.builds import ccache
 from xcraft.builds.cache import BUILDS, BuildError, build_packages
-from xcraft.display import warn
+from xcraft.display import chunk_progress, warn
 from xcraft.distribution import prune, upload, upstream_signed
 from xcraft.distribution.iso import ISOS, Image
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import INTERNAL
-from xcraft.signing import dev_signer
+from xcraft.signing import own_signer
 from xcraft.storage import remote, trees
 
 if TYPE_CHECKING:
@@ -68,18 +68,10 @@ def _read_back(storage: Remote, path: str, read: Callable[[int], None]) -> tuple
     """Return the SHA-256 of `path` read back from the storage, or None, with why it could not be read, giving `read`
     the bytes read as they come.
     """
-    seen = 0
-
-    def report(blocks: int, block: int, total: int) -> None:  # the urlretrieve hook of the downloads
-        nonlocal seen
-        now = min(blocks * block, total) if total > 0 else blocks * block
-        read(now - seen)
-        seen = now
-
     with tempfile.TemporaryDirectory(prefix="xcraft-verify-") as tmp:
         dest = Path(tmp) / "file"
         try:
-            if not remote.download(storage, path, dest, report=report):
+            if not remote.download(storage, path, dest, report=chunk_progress(read)):
                 return None, "missing"
         except (remote.RemoteError, OSError) as e:
             return None, f"unreadable: {e}"
@@ -140,7 +132,7 @@ def _entries(project: Project, storage: Remote, directory: str) -> dict[str, str
     prefix, name = directory.rsplit("/", 1)
     signer = None
     if prefix.startswith(f"{upstream_signed.PREFIX}/"):
-        fingerprint, own = prefix.rsplit("/", 1)[1], project.signer or dev_signer(project)
+        fingerprint, own = prefix.rsplit("/", 1)[1], own_signer(project)
         if own and own.key == fingerprint:
             signer = (fingerprint, own.public_key())
         elif fingerprint in storage.trusted_keys and (key := trees.public_key(storage, fingerprint)):
@@ -191,7 +183,7 @@ def plan(
         for tree in _without_manifest(files, prefixes, since)
     ]
     missing = {}
-    signer = project.signer or dev_signer(project)
+    signer = own_signer(project)
     for tree in prune.trees_of(files):
         on_line(tree)
         root, manifest = trees.read_tree(storage, tree, trusted=signer)
@@ -315,7 +307,7 @@ def _cumulative(project: Project, storage: Remote, latest: str, files: dict[str,
     metadata.
     """
     try:
-        inputs = upload.read_inputs(project, storage, latest, trusted=project.signer or dev_signer(project))
+        inputs = upload.read_inputs(project, storage, latest, trusted=own_signer(project))
     except (OSError, ValueError, remote.RemoteError):
         return True
     return not inputs or inputs.files != files or bool(inputs.snapshot)
@@ -328,7 +320,7 @@ def _deletable(project: Project, storage: Remote, path: str, manifest: bytes | N
     versions, to restore rather than delete.
     """
     if path.startswith(PUBLISHED):
-        trusted = project.signer or dev_signer(project)
+        trusted = own_signer(project)
         if not manifest or not (checked := trees.checked_manifest(storage, path, manifest, trusted=trusted)):
             return {}
         root, files = checked
@@ -376,7 +368,7 @@ def repair(
             manifest = {name: name.split("/")[0]}
         else:
             tree = problem.path
-            root, manifest = trees.read_tree(storage, tree, trusted=project.signer or dev_signer(project))
+            root, manifest = trees.read_tree(storage, tree, trusted=own_signer(project))
         names = [f.removeprefix(f"{root}/") for f in problem.files]
         cached = {f"{root}/{n}": _cached(project, tree, n, manifest[n]) for n in names if n in manifest}
         here = {f: path for f, path in cached.items() if path}

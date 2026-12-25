@@ -163,6 +163,11 @@ def build_signer(project: Project, key: str | None, *, final: bool) -> Signer:
     return new_dev_key(project)
 
 
+def own_signer(project: Project) -> Signer | None:
+    """Return the key of the command, or else the developer's, whose trees are trusted too."""
+    return project.signer or dev_signer(project)
+
+
 def new_dev_key(project: Project) -> Signer:
     """Make the developer's key when there is none, telling it, and return it."""
     signer = create_dev_key(project, f"xcraft developer of {getpass.getuser()}@{socket.gethostname()}")

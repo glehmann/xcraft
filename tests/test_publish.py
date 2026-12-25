@@ -1685,7 +1685,7 @@ def should_cancel_the_uploads_unfinished_for_a_day_when_pruning(root: Path) -> N
     project = Project.find()
     storage = project.config.remote["main"]
     path = f"{prune.ISOS}/{ARCH}/key/image.iso"
-    with remote.writing(storage, "upload") as s3:  # like one whose cancellation fails too, the disk being full
+    with remote.s3_client(storage, "upload") as s3:  # like one whose cancellation fails too, the disk being full
         upload_id = s3.create_multipart_upload(Bucket=bucket, Key=path)["UploadId"]
         s3.upload_part(Bucket=bucket, Key=path, UploadId=upload_id, PartNumber=1, Body=b"part")
     now = datetime.now(UTC)
