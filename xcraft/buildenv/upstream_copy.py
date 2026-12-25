@@ -192,7 +192,7 @@ def add(project: Project, storage: Remote, rpms: list[str]) -> list[str]:
                 localrepo.link(Path(rpm), files / name)
         rpmsign.check_signatures(project, files, sorted(names.values()), what="upstream packages")
         for directory in sorted(set(dirs.values())):
-            entries, hrefs = read(storage, directory, work / f"metadata-{directory}")
+            entries, hrefs = read_stored(storage, directory, work / f"metadata-{directory}")
             located = {repodata.location(e): digest for digest, e in entries.items()}
             copies: Copies = {}
             for name in sorted(n for n, d in dirs.items() if d == directory):

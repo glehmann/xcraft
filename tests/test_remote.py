@@ -2477,6 +2477,12 @@ def should_add_the_given_rpms_to_the_upstream_copy(root: Path, tmp_path: Path) -
         code, output = xcraft("push", "upstream", str(rpm))
         assert code == 0, output
         assert "upstream copy: 0 added, 1 there already" in output
+        # one the storage lost is added again
+        remote.delete(storage, [lost := f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}"])
+        code, output = xcraft("push", "upstream", str(rpm))
+        assert code == 0, output
+        assert "upstream copy: 1 added, 0 there already" in output
+        assert remote.exists(storage, lost)
         # of the architecture of the copy only
         code, output = xcraft("push", "upstream", str(tmp_path / "bc-1.0-1.s390x.rpm"))
         assert code == 1
