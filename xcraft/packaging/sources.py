@@ -80,10 +80,10 @@ def write_manifest(path: Path, entries: dict[str, str]) -> None:
     write_atomically(path, manifest_text(entries))
 
 
-def cache_source(cache_dir: Path, path: Path) -> str:
-    """Store the archive at `path` in the source cache, and return its SHA-256."""
+def cache_source(cache_dir: Path, path: Path, name: str = "") -> str:
+    """Store the archive at `path` in the source cache, as `name` if given, and return its SHA-256."""
     digest = sha256_of(path)
-    dest = cache_dir / digest / path.name
+    dest = cache_dir / digest / (name or path.name)
     if not dest.exists():
         dest.parent.mkdir(parents=True, exist_ok=True)
         # next to it, then renamed: an interrupted copy would never be made again

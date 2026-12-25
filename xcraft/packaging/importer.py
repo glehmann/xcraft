@@ -235,8 +235,7 @@ def _cache_lfs_archives(project: Project, repo: str, url: str, manifests: dict[s
             )  # fmt: skip
     for name, digest in sorted(wanted):
         if objects[digest].exists():
-            (project.source_cache / digest).mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(objects[digest], project.source_cache / digest / name)
+            cache_source(project.source_cache, objects[digest], name)
             wanted.discard((name, digest))
     for digest in objects.keys() - had:  # in the source cache only
         objects[digest].unlink(missing_ok=True)

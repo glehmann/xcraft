@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
+import shutil
 from typing import TYPE_CHECKING
 
 import pytest
@@ -290,6 +292,22 @@ def should_import_nothing_from_a_repository_without_files(root: Path, tmp_path: 
     git(upstream, "init", "-q", "-b", "master")
     git(upstream, "commit", "-q", "--allow-empty", "-m", "nothing yet")
     assert import_history(Project.find(), root / "base/empty", f"file://{upstream}", ["master"]) == ({}, [])
+
+
+def should_import_again_after_the_copy_of_an_archive_was_interrupted(
+    root: Path, upstream: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def filling_the_disk(src: Path, dst: Path, **_: bool) -> None:
+        dst.write_bytes(src.read_bytes()[:1])
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, "copyfile", filling_the_disk)
+        assert xcraft("import", "foo", "--url", f"file://{upstream}")[0] != 0
+    code, output = xcraft("import", "foo", "--url", f"file://{upstream}")
+    assert code == 0, output
+    archive = Project.find().source_cache / hashlib.sha256(b"2.0\n").hexdigest() / "foo-1.0.tar.gz"
+    assert archive.read_text() == "2.0\n"
 
 
 def should_warn_about_archives_that_cannot_be_found(root: Path, upstream: Path) -> None:
