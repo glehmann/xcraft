@@ -188,7 +188,7 @@ def _copied(storage: Remote, directory: str, work: Path) -> tuple[dict[str, Entr
     return {digest: entry for digest, entry in entries.items() if repodata.location(entry) in stored}, hrefs
 
 
-def push_upstream(project: Project, storage: Remote) -> list[str]:
+def push_upstream(project: Project, storage: Remote) -> list[str]:  # noqa: C901
     """Copy to `storage` the pinned packages its copy misses or lost, and the source packages of those the snapshots
     publish, from the store of the machine, the latest snapshot, or the upstream repositories, and return the problems:
     the packages found nowhere, and the file names of others.
@@ -221,6 +221,8 @@ def push_upstream(project: Project, storage: Remote) -> list[str]:
         # the source packages of those the snapshots publish, from their metadata
         binaries = {pins[n].sha256: f"{n}-{pins[n].evr}.{pins[n].arch}" for n in _published(project)}
         srpms = {repodata.sourcerpm(e): binaries[s] for s, e in entries.items() if s in binaries}
+        if nevra := srpms.pop("", None):
+            problems.append(f"{nevra}: no valid source package name in its metadata")
         entries, hrefs = _copied(storage, upstream_copy.SOURCE, work / "source-metadata")
         have = {repodata.location(e) for e in entries.values()}
         if missing := {f: nevra for f, nevra in srpms.items() if f not in have}:

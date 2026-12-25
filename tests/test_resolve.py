@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import TOYS, config
+from xcraft.buildenv import repodata
 from xcraft.buildenv.container import run_natively
 from xcraft.buildenv.lock import load_lock, save_lock
 from xcraft.buildenv.resolution import write_packages
@@ -70,6 +71,12 @@ def should_write_the_repository_metadata_of_our_packages(tmp_path: Path) -> None
     compressed = (tmp_path / "repodata/primary.xml.gz").read_bytes()
     assert gzip.decompress(compressed) == primary([binary])
     assert hashlib.sha256(compressed).hexdigest() in (tmp_path / "repodata/repomd.xml").read_text()
+
+
+@pytest.mark.parametrize("sourcerpm", ["../../x.src.rpm", "/home/me/x.src.rpm", ".."])
+def should_take_no_path_for_a_source_package(sourcerpm: str) -> None:
+    # by an upstream copy which is not signed: a file would be written there
+    assert repodata.sourcerpm((f"<rpm:sourcerpm>{sourcerpm}</rpm:sourcerpm>", "", "")) == ""
 
 
 @pytest.mark.parametrize(

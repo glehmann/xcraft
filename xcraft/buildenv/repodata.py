@@ -31,7 +31,7 @@ _PACKAGE = re.compile(r"<package\b.*?</package>", re.DOTALL)  # their text is es
 _PKGID = re.compile(r'<checksum type="sha256" pkgid="YES">([0-9a-f]{64})</checksum>|\bpkgid="([0-9a-f]{64})"')
 _LOCATION = re.compile(r"<location\b[^>]*/>")
 _HREF = re.compile(r'<location\b[^>]*\bhref="([^"]*)"')
-_SOURCE = re.compile(r"<rpm:sourcerpm>([^<]*)</rpm:sourcerpm>")
+_SOURCE = re.compile(r"<rpm:sourcerpm>([^</]+\.rpm)</rpm:sourcerpm>")  # never a path, where it would be written
 _NAME = re.compile(r"<name>([^<]*)</name>")
 _ARCH = re.compile(r"<arch>([^<]*)</arch>")
 _BUILD_TIME = re.compile(r'<time\b[^>]*\bbuild="(\d+)"')
@@ -147,7 +147,7 @@ def header_range(entry: Entry) -> tuple[int, int] | None:
 
 
 def sourcerpm(entry: Entry) -> str:
-    """Return the source package of a package."""
+    """Return the file name of the source package of a package, empty when its metadata have none."""
     return str(found[1]) if (found := _SOURCE.search(entry[0])) else ""
 
 
