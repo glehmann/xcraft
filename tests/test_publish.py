@@ -352,7 +352,8 @@ def should_sign_published_packages_and_metadata(root: Path) -> None:
     code, output = xcraft("publish", "--to", "main")
     assert code == 2
     assert "no key to sign the packages" in " ".join(output.replace("│", "").split())
-    signer = create_dev_key(Project.find(), "Release <release@example.com>")
+    # not the name of the key of another test, which checks that the main bucket has none of its builds
+    signer = create_dev_key(Project.find(), "Signer <signer@example.com>")
     try:
         # the developer's key, without a release one
         code, output = xcraft("publish", "--local")
