@@ -118,8 +118,9 @@ def _forget(storage: Remote, paths: list[str]) -> None:
         if path.startswith(f"{KEYS}/"):
             _keys.pop((storage.url, path.removeprefix(f"{KEYS}/").removesuffix(".asc")), None)
     trees = {path.rsplit("/", 1)[0] for path in paths if path.endswith(f"/{MANIFEST}")}
-    for key in [k for k in _checked if k[0] == storage.url and k[1] in trees]:
-        del _checked[key]
+    # the keys copied at once: other threads change it meanwhile, like the uploads of several builds
+    for key in [k for k in list(_checked) if k[0] == storage.url and k[1] in trees]:
+        _checked.pop(key, None)
     for tree in trees:
         _manifests.pop((storage.url, tree), None)
 
