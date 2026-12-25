@@ -48,16 +48,16 @@ architectures, and has, one line per package for readable diffs:
   with the tools making the ISO, or signing, or published, for the whole tree, and of these only. On each
   architecture, dnf only sees the binary packages of that version, but the `release_suffixes` of `xcraft.toml`, like
   `[".alma_altarch"]` of the packages AlmaLinux rebuilds for x86_64_v2.
-- `[image]`, by architecture, the upstream source packages of the build environment image, `[root]`, those of its
-  root, where the builds run, and `[roots]`, for each package of ours, those of its build root but the root's, shared by the architectures but for their own entries, in
-  `[roots.<arch>]`: as resolved, for all the architectures, by the commands resolving them, which record them when
-  they change.
+- `[image]`, by architecture, the upstream binary packages of the build environment image, `[root]`, those of its root,
+  where the builds run, and `[roots]`, for each package of ours, those of its build root but the root's. `[roots]` is
+  shared by the architectures but for their own entries, in `[roots.<arch>]`. The commands resolving them do so for all
+  the architectures, and record them when they change.
 - `[runtime]` and `[iso]`, by architecture: the upstream binary packages published, and those of the tools making the
   ISO, but the image's, resolved and recorded with the build roots.
 
-`xcraft.builds`, next to it, is committed too: by package of ours, its build ID, see [Build IDs](builds.md#build-ids), and what
-its builds found, which the specs do not have, each line starting with the name of its package, for line-based merges
-and `jj log -r "diff_lines(regex:'^xen\.', 'xcraft.builds')"`, or `xcraft history xen`:
+`xcraft.builds`, next to it, is committed too: by package of ours, its build ID, see [Build IDs](builds.md#build-ids),
+and what its builds found, which the specs do not have, each line starting with the name of its package, for line-based
+merges and `jj log -r "diff_lines(regex:'^xen\.', 'xcraft.builds')"`, or `xcraft history xen`:
 
 - `requires`, for each binary package of ours, the packages the requirements rpm generated for it resolve to, like
   `lzo` for `xen-dom0-libs`, which links against it: `xen.requires."xen-dom0-libs" = ["lzo"]`;
@@ -116,20 +116,19 @@ So `--locked` does not show its refusals of these changes too: one explanation, 
 `xcraft publish --locked` fails before publishing anything, once the builds are done.
 
 **Updates.** The lock only changes otherwise with `xcraft lock --update`, which takes the latest version all the
-architectures have of all the locked source packages, or of some of them, given by binary or source package name, to
-get updates and security fixes: when the updates of an architecture are late, the others wait for it. It looks for
-them natively, on any machine, and shows the binary packages locked of those it updates, like only `kernel-headers`
-of `kernel`. `xcraft lock --outdated` shows what it would change,
-without changing it, and fails then: a scheduled CI job can run it to notify of the updates, or run the update and propose it, like the one of
-xcp-ng-dist.
+architectures have of all the locked source packages, or of some of them, given by binary or source package name, to get
+updates and security fixes: when the updates of an architecture are late, the others wait for it. It looks for them
+natively, on any machine, and shows the binary packages locked of those it updates, like only `kernel-headers` of
+`kernel`. `xcraft lock --outdated` shows what it would change, without changing it, and fails then: a scheduled CI job
+can run it to notify of the updates, or run the update and propose it, like the one of xcp-ng-dist.
 
 Since the cache key of a package covers the locked versions of its build root, an update rebuilds the packages whose
 build root has an updated package, and the packages built against them.
 
-Rebuilt packages get new build numbers, which `xcraft lock --update` writes, see [Build IDs](builds.md#build-ids), so the
-hosts get them. When an update does not need shipping rebuilds, like most ABI compatible updates, unlike static
-linking, OCaml module hashes or soname changes, `xcraft reuse --built-against` keeps the builds, see
-[Reusing builds](builds.md#reusing-builds).
+Rebuilt packages get new build numbers, which `xcraft lock --update` writes, see [Build IDs](builds.md#build-ids), so
+the hosts get them. When an update does not need shipping rebuilds, like most ABI compatible updates, unlike static
+linking, OCaml module hashes or soname changes, `xcraft reuse --built-against` keeps the builds, see [Reusing
+builds](builds.md#reusing-builds).
 
 **Limits.** What rpm generates for a package of ours, and its dynamic `BuildRequires`, are only known after its first
 build: until then, the keys of the packages built against it miss them, and that build corrects them. A file of ours a

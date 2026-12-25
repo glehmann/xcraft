@@ -40,6 +40,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft build <pkg> --no-deps` | Build only the given packages |
 | `xcraft build <pkg> --dune-cache` | Build with the cache of dune, for the development builds of a developer iterating on a package: faster, but never the same as the builds of the main branch, nor reusing them |
 | `xcraft build [<pkg>...] --jobs 2` (`-j`) | Build two packages at once, those independent of each other, see [Builds at once](builds.md#builds-at-once) |
+| `xcraft build [<pkg>...] --no-reuse` | Give new build IDs to the rebuilds identical to the builds of the main branch, for an architecture lacking those builds |
 | `xcraft build [<pkg>...] --local` | Build here, rather than on the builder of the architecture, see [Remote builders](builds.md#remote-builders) |
 | `xcraft build <pkg> --dependents` | Also build the packages built against them |
 | `xcraft build <pkg> --dry-run` (`-n`) | Show what would be built, and how long it took last time |
@@ -112,7 +113,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft push ccache [<pkg>...]` | Update the compiler caches of the remote storage with those of the packages, for CI |
 | `xcraft fetch [--final]` | Download everything the caches miss: the current builds of all packages, but of those with development builds, unless `--final`, then their source archives |
 | `xcraft fetch sources [<pkg>...]` | Download the source archives missing from the source cache, from the remote storage, or else from the source of the spec with their URL |
-| `xcraft fetch builds [<pkg>...]` | Download the current builds missing from the build cache |
+| `xcraft fetch builds [<pkg>...] [--final]` | Download the current builds missing from the build cache |
 | `xcraft fetch ccache [<pkg>...]` | Add to the local compiler caches of the packages the entries of the remote storage |
 | `xcraft verify [<path>...] [--remote <name>] [--published] [--fix [--delete-unreadable]]` | Check that the files xcraft stored are intact: the local caches, or a remote storage with `--remote`, whose source archives, builds, ISOs and other files are downloaded and compared with their recorded checksums; the published repositories and ISOs too with `--published`; only under the given paths, if any. `--fix` uploads again what the local caches have an identical copy of, or else deletes it, for the next push to upload it again: not during a push or a publication, see [Publishing](publishing.md) |
 

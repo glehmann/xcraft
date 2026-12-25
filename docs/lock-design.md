@@ -33,15 +33,16 @@ One file, for all the architectures, written by xcraft only, one line by entry f
 | `[sources]` | the version-release of each upstream source package used, the same on all the architectures | `prepare()`, for those needed and not locked yet, dropping those no pin uses any more; `xcraft lock --update` |
 | `[binaries.<arch>]` | the pin of each upstream binary package used on `<arch>`: its EVR, architecture, the SHA-256 of its RPM, and its source package | `prepare()`, for those not pinned yet; `xcraft lock --update`, again |
 | `[image]` | by architecture, the upstream binary packages of the build environment image | `prepare()` |
-| `[roots]`, `[roots.<arch>]` | by package of ours, the upstream binary packages of its build root, but the image's | `prepare()` |
+| `[root]` | by architecture, the upstream binary packages of the root of the image, where the builds run | `prepare()` |
+| `[roots]`, `[roots.<arch>]` | by package of ours, the upstream binary packages of its build root, but the root's | `prepare()` |
 | `[runtime]` | by architecture, the upstream binary packages of the published repositories | `prepare()` |
 | `[iso]` | by architecture, those of the tools making the ISO, but the image's | `prepare()` |
 | `[sign]` | by architecture, those of the signing image, but the image's | `prepare()` |
 | `[lint]` | by architecture, those of the lint image, but the image's | `prepare()` |
 | `[unsigned]` | by architecture, the pinned packages of the repositories of `gpgcheck = false`, whose signatures are not checked | `prepare()` |
 
-and `version`, the format, `lock.FORMAT`: 3, this xcraft reading the formats 1, without `[sign]` and `[unsigned]`,
-and 2, without `[lint]`, too, and writing them in the format 3.
+and `version`, the format, `lock.FORMAT`: 4. This xcraft also reads the formats 1, without `[sign]` and `[unsigned]`, 2,
+without `[lint]`, and 3, without `[root]`, and writes them in the format 4.
 
 They say what we take from upstream. What the builds of our packages found, which the specs do not say, is in the lock
 of the builds, see [What the builds record](#what-the-builds-record).
@@ -50,7 +51,7 @@ of the builds, see [What the builds record](#what-the-builds-record).
 
 One version by upstream source package: on each architecture, the resolution only sees the binary packages whose
 source package has that version, from the metadata of the repositories, but the suffixes of `release_suffixes`, like
-AlmaLinux's `.alma_altarch` rebuilds for x86_64_v2, see `resolve.canonical()`. So nothing is to align between the
+AlmaLinux's `.alma_altarch` rebuilds for x86_64_v2, see `metadata.canonical()`. So nothing is to align between the
 architectures.
 
 A source package needed and not locked yet, like for a new BuildRequires, is locked in the latest version all the
@@ -81,14 +82,15 @@ packages keeps those the repositories drop, see `xcraft.buildenv.upstream_copy`.
 A table has one pin by name, of the package dnf chose: another architecture of the same name, like a multilib i686
 package, or another version, which another build root needs, is refused, as it needs another format.
 
-### What is pinned: `[image]`, `[roots]`, `[runtime]`, `[iso]`, `[sign]`, `[lint]`
+### What is pinned: `[image]`, `[root]`, `[roots]`, `[runtime]`, `[iso]`, `[sign]`, `[lint]`
 
 What is installed, by name, each pinned:
 
 - `[image]`: the packages of `packages` of `xcraft.toml` and those xcraft needs, over the base image, without weak
   dependencies, like the Containerfile installs them;
+- `[root]`: those of `packages` alone, in the root of the image where the builds run, without weak dependencies;
 - `[roots]`: for each package of ours, what `dnf builddep` installs for its BuildRequires and dynamic BuildRequires,
-  but the image's and ours, with what our packages it gets require. With weak dependencies, but a recommendation of one
+  but the root's and ours, with what our packages it gets require. With weak dependencies, but a recommendation of one
   of our own packages alone does not put it in a build root: the packages built before another are those it requires,
   and a build needing more has a BuildRequires on it;
 - `[runtime]`: what the published repositories need for our packages, the extra ones of `[publish]`, and those of the
@@ -106,25 +108,26 @@ checked against the keys of the repositories before they are installed or copied
 the resolutions no longer find keeps what the lock has.
 
 They are resolved by dnf, without installing anything, natively for every architecture, against the upstream
-repositories in the locked versions, our copy of them, and a repository of the metadata of our binary packages,
-written from their specs and what their builds recorded, see `xcraft.buildenv.resolution` and
-`buildenv/scripts/resolve.py`. The build roots are resolved on the root installed, like `build.sh` installs them: dnf
-reads an rpmdb of the root, made natively by rpm from its pinned RPMs, their headers only, without their scriptlets,
-for any architecture without its image, and cached by the pins of the root and how their RPMs are checked: the
-packages not signed, and the keys of the repositories. A build root is resolved in one transaction, and `build.sh`
-installs it in several, with the pinned packages only: the distro-sync of ours replacing packages of the root, the
-static BuildRequires, the dynamic ones, then ccache. Their results differ rarely, like when the distro-sync installs a
-recommendation a build requirement conflicts with, but only the pins tell, which the resolutions decide: the build
-then fails, with the error of dnf. A build root from which dnf removes packages of the root, which `[roots]` cannot
-record, is an error, but for those a package of ours obsoletes, like almalinux-release, which xcp-ng-release replaces:
-the specs tell them, and `build.sh` replaces them with the distro-sync of ours. The results are cached by all they are resolved from, the epoch-version-releases of our
-packages too: whether dnf resolves the same with another version depends on what it can install with it, which only
-dnf can tell. A new release resolves them again, and going back to a former one finds its resolution in the cache, or
-in the remote storage, by its key. The architectures not cached are resolved at the same time.
+repositories in the locked versions, our copy of them, and a repository of the metadata of our binary packages, written
+from their specs and what their builds recorded, see `xcraft.buildenv.resolution` and `buildenv/scripts/resolve.py`. The
+build roots are resolved on the root installed, like `build.sh` installs them: dnf reads an rpmdb of the root, made
+natively by rpm from its pinned RPMs, their headers only, without their scriptlets, for any architecture without its
+image, and cached by the pins of the root and how their RPMs are checked: the packages not signed, and the keys of the
+repositories. A build root is resolved in one transaction, and `build.sh` installs it in several, with the pinned
+packages only: the distro-sync of ours replacing packages of the root, the static BuildRequires, the dynamic ones, then
+ccache. Their results differ rarely, like when the distro-sync installs a recommendation a build requirement conflicts
+with, but only the pins tell, which the resolutions decide: the build then fails, with the error of dnf. A build root
+from which dnf removes packages of the root, which `[roots]` cannot record, is an error, but for those a package of ours
+obsoletes, like almalinux-release, which xcp-ng-release replaces: the specs tell them, and `build.sh` replaces them with
+the distro-sync of ours. The results are cached by all they are resolved from, the epoch-version-releases of our
+packages too: whether dnf resolves the same with another version depends on what it can install with it, which only dnf
+can tell. A new release resolves them again, and going back to a former one finds its resolution in the cache, or in the
+remote storage, by its key. The architectures not cached are resolved at the same time.
 
 ### What the builds record
 
-In the lock of the builds, see [`xcraft.builds`](#the-lock-of-the-builds-xcraftbuilds). The resolution of the build roots, before building, needs what only builds know:
+In the lock of the builds, see [`xcraft.builds`](#the-lock-of-the-builds-xcraftbuilds). The resolution of the build
+roots, before building, needs what only builds know:
 
 - the packages the requirements rpm generates resolve to, like `lzo` for `xen-dom0-libs`, which links against it: a
   package built against `xen-dom0-libs` gets `lzo`. By name, not by capability: many have hashes, like `ocaml(Stdlib)
@@ -200,7 +203,7 @@ What a command reads of the packages has two lifetimes:
   again.
 - **The keys** come from one read of both locks, see `buildkey.Inputs`. `scheduler._Run` computes them again, after
   `prepare()`, when the content of the locks changed, still with the hashes of the start, and `build()` plans the
-  builds again, once, when the builds found what changes the build roots of others.
+  builds again, as long as they find more of what changes the build roots of others, see `scheduler.REPLANS`.
 
 The builds change the lock of the builds first, holding the project exclusively, from the file as read, then
 `prepare()` the lock, holding the project only to save it, see `resolution._saved()`, resolving out of it.
@@ -273,11 +276,10 @@ jj does not use git's merge drivers:
 - **a blank line after the lines of each package**, the last one included.
 
 `build` and `key` are the build ID, its number and its key, and `accepts`, only for a build reused, the key it is
-accepted for; `buildrequires`, `requires` and `provides` are what the builds
-recorded, as the lock of the dependencies had them, and `<arch>.` the entries of an architecture that differ. The lock of the
-dependencies keeps `[sources]`, `[binaries.<arch>]`, `[image]`, `[roots]`, `[runtime]` and `[iso]`:
-`[roots]` is by package of ours, but it is what we pin from upstream for it, which an upstream update changes for many
-packages at once, and its review goes with the pins.
+accepted for; `buildrequires`, `requires` and `provides` are what the builds recorded, as the lock of the dependencies
+had them, and `<arch>.` the entries of an architecture that differ. The lock of the dependencies keeps its tables of
+[what we take from upstream](#what-it-has): `[roots]` is by package of ours, but it is what we pin from upstream for it,
+which an upstream update changes for many packages at once, and its review goes with the pins.
 
 ## Build IDs
 
@@ -340,9 +342,9 @@ and since jj's revset aliases cannot build those patterns from a name.
 
 - The provides the specs declare are not recorded, the self-provides included: the specs as parsed have
   `<name> = <evr>`, and `<name>(<isa>) = <evr>` for those of an architecture, like rpm makes them, and the recording
-  compares them without the release suffixes of the builds, see `builds.recordable()`.
+  compares them without the release suffixes of the builds, see `buildlock.recordable()`.
 - A recorded capability with the EVR of its binary package, or its version, has it as `%{evr}`, or `%{version}`, put
-  back when reading, see `builds.locked_packages()`: like `pkgconfig(xenctrl) = %{version}`.
+  back when reading, see `buildlock.locked_packages()`: like `pkgconfig(xenctrl) = %{version}`.
 
 So a bump of a package of ours changes its spec and its `build` and `key` lines, as its key changes, but nothing else:
 what it recorded only changes when what it generates changes, like a new library linked, or when one of our specs starts

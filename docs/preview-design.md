@@ -107,10 +107,10 @@ The final builds of a preview have no tilde. The tilde stays the mark of the dev
 [Development builds](#development-builds).
 
 The name tells the builds of two previews apart, when both change the same package the same way: the same Release and
-numbers otherwise, for different contents, which dnf would never replace, as it would take the installed one as
-current. The names match `[a-z][a-z0-9]*`. A `-` is refused in a Release, and `.`, `~` and `^` would cut the name into
-parts compared apart. rpm also takes `_` and the other punctuation as separators, so it compares `foo_1` and `foo1` as
-equal.
+numbers otherwise, for different contents, which dnf would never replace, as it would take the installed one as current.
+The names match `[a-z][a-z0-9]*`, their numbers without leading zeros, which rpm ignores. A `-` is refused in a Release,
+and `.`, `~` and `^` would cut the name into parts compared apart. rpm also takes `_` and the other punctuation as
+separators, so it compares `foo_1` and `foo1` as equal.
 
 The ordering relies on a dist tag that starts with a letter, like `.xcpng9.0`: rpm sorts the digits of `.0` above the
 letters of the dist tag, which puts `+b5.0.qcow2.3.xcpng9.0` above `+b5.xcpng9.0`. rpm 4.20.1 sorts:
@@ -193,13 +193,13 @@ on:
 
 - `xcraft.builds`, numbered again, as by any merge, with `xcraft build --ids`;
 - `xcraft.lock`, locked again;
-- the Release and the changelog of the packages that both sides bumped. The merge driver of the specs,
-  `xcraft merge-spec`, and `xcraft resolve`, take master as the official side and the preview as the branch: the
-  entries of the preview move above master's, the newest dated of the merge, under master's new release, like
-  `1.1.13.1` for the preview's `1.1.12.2` once master has `1.1.13`. A branch of the preview merging the preview gets
-  the preview's release bumped, `1.1.13.2`, as a branch of master merging master. The entries of the preview master has too, with the same items under another header,
-  like a change landed by a copy, of another day and release, are master's: when the preview has no other entry, the
-  spec takes master's release;
+- the Release and the changelog of the packages that both sides bumped. The merge driver of the specs, `xcraft
+  merge-spec`, and `xcraft resolve`, take master as the official side and the preview as the branch: the entries of the
+  preview move above master's, the newest dated of the merge, under master's new release, like `1.1.13.1` for the
+  preview's `1.1.12.2` once master has `1.1.13`. A branch of the preview merging the preview gets the preview's release
+  bumped, `1.1.13.2`, as a branch of master merging master. The entries of the preview master has too, with the same
+  items under another header, like a change landed by a copy, of another day and release, are master's: when the preview
+  has no other entry, the spec takes master's release;
 - the patches of a package that both sides changed: they are made again from the branch of the preview in the git
   repository of the project, rebased on master's, by `xcraft patchset`.
 
@@ -224,11 +224,11 @@ The compiler caches are kept by line: `push ccache` keeps only the entries of th
 preview pushing the cache of xapi would replace master's, which would lose its hits at its next build, and the other
 way round. The caches of a preview are in `ccache/<release>/<preview>/`.
 
-A build of the preview fetches its cache, then adds the entries of master's cache it does not have, as `fetch ccache`
-does: the cache of the preview has the objects of its last build, those of its own changes, and master's has those of
-the code master changed since, which a merge of master brings to the preview. Only the entries the two caches do not
-share are downloaded twice, mostly what changed since the last build of the preview. Its first build of a package,
-without a cache of its own yet, starts from master's alone.
+A build of the preview fetches master's cache, then its own, whose entries replace master's, as `fetch ccache` does: the
+cache of the preview has the objects of its last build, those of its own changes, and master's has those of the code
+master changed since, which a merge of master brings to the preview. Only the entries the two caches do not share are
+downloaded twice, mostly what changed since the last build of the preview. Its first build of a package, without a cache
+of its own yet, starts from master's alone.
 
 ## Development builds
 
@@ -272,14 +272,14 @@ In xcraft:
   and the numbering of the branches forked from a preview against it;
 - the second build ID of the packages of a line, its counter, numbered, merged and checked like the build numbers;
 - the suffix of the line in the release, `.0.<name>.<c>`, and the names of the previews checked against
-  `[a-z][a-z0-9]*`;
+  `branches.PREVIEW_NAME`;
 - master's build ID taken by the preview for a package whose build key is master's;
 - `xcraft bump` and `xcraft patchset` adding a sub-number to master's release on a preview;
 - `push builds` and `fetch builds` with the keys of the line; the compiler caches by line, a build of the preview
   fetching master's too;
-- the merge driver of the specs taking the preview as the branch side of a merge of master, under master's release,
-  and the side of the preview as the official one of a merge into a branch of it; the entries both sides added with the same items taken
-  from the official side;
+- the merge driver of the specs taking the preview as the branch side of a merge of master, under master's release, and
+  the side of the preview as the official one of a merge into a branch of it; the entries both sides added with the same
+  items taken from the official side;
 - `--locked` refusing the build IDs of a preview out of it;
 - the preview told by `preview` in `xcraft.toml`, checked against the branch the commit goes to, and
   `xcraft branch preview`.

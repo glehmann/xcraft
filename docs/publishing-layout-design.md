@@ -293,7 +293,7 @@ storage only, like vault.almalinux.org or Fedora's archives, and a mirror has on
 updates by its new packages only. Garage serves S3 and HTTP only, and mirrorbits needs a file system too, so a
 **primary mirror** host has the copy the mirrors sync from:
 
-- **`xcraft mirror <stage> <dir>`** makes it from the public HTTP endpoint, without S3 credentials: it checks the
+- **`xcraft mirror <dir> --stage <stage>`** makes it from the public HTTP endpoint, without S3 credentials: it checks the
   signed manifest of `latest/`, hard links the files whose SHA-256 it has already, downloads the others and checks
   them against the manifest, in a new directory, then switches the symlink an rsync module serves, with `ln -sfn` and
   `mv -T`. An rsync session sees one complete tree, checked before any mirror gets it, which the bucket cannot give,
@@ -304,7 +304,7 @@ updates by its new packages only. Garage serves S3 and HTTP only, and mirrorbits
   or after a loss, it is the same for rsync, whose quick check compares sizes and dates, and the mirrors transfer
   nothing again. A hard link has one date: a file is linked only to one of the same SHA-256 and the same date, and
   downloaded otherwise.
-- **The copy is checked against the manifest,** which it has, as the mirrors do: `xcraft mirror --check <dir>`
+- **The copy is checked against the manifest,** which it has, as the mirrors do: `xcraft mirror <dir> --check`
   checks its signature with the release keys only, then the SHA-256 of each file, reports the files the manifest does
   not have, and downloads again the damaged ones, as a periodic timer of the host. Without xcraft, a mirror checks its
   copy with our public key: `gpgv --keyring <keys> manifest.asc && gpg --decrypt manifest.asc | tail -n +2 |

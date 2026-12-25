@@ -24,7 +24,7 @@ When a locked version leaves its repository, which EPEL does at each update, and
 So an update of EPEL forces an update of the lock, and a version we would rather keep, or go back to, cannot be used
 anymore: the lock does not decide the versions alone.
 
-## What we have already
+## What happened
 
 It happened on 2026-11-01: EPEL replaced `xxhash` 0.8.4-1.el10_3 by 0.8.4-2.el10_3, and the checks of xcp-ng-dist's
 master, and its aarch64 builds, failed on `xxhash-libs` and `xxhash-devel`, "pinned, but in no repository anymore",

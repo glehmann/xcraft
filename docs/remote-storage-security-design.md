@@ -114,8 +114,8 @@ signatures and corrupted payloads allow trying the other bucket. Sources check b
 1. A developer changing an archive, like with xcraft bump --version, runs `xcraft push sources`, which uploads it to
    `xcraft-dev`, under `sources/<sha256>/<file>`: their key cannot write the main bucket.
 2. CI runs `xcraft fetch sources` to download the archives listed in the committed `sources` manifests and check their
-   SHA-256. In trusted jobs, `xcraft push --to main` uploads the checked local archives missing from the main bucket, then the
-   builds. Push never fetches sources; it fails if an archive to upload is missing from the local cache.
+   SHA-256. In trusted jobs, `xcraft push --to main` uploads the checked local archives missing from the main bucket,
+   then the builds. Push never fetches sources; it fails if an archive to upload is missing from the local cache.
 3. All source downloads, including pull-request builds, look in the cache, `xcraft`, `xcraft-dev`, then the URL of the
    spec. Each archive is checked against the committed SHA-256 before use. An archive found nowhere, or not matching,
    fails the fetch or build.
@@ -175,7 +175,8 @@ tree path in its signed payload, and the public keys must match locally configur
 or invalid signature must not trigger any build-file or compiler-cache payload downloads.
 
 - **The signature** is in clear, in the manifest, `manifest.asc`: its signed text is the path of the tree's files,
-  then a `<sha256>  <file>` line by file, sorted, like `sha256sum`'s. The path is the tree's, or its generation's,
+  then a `<sha256>  <file>` line by file, sorted, like `sha256sum`'s, or `<sha256> <size> <file>` for the trees written
+  with their sizes. The path is the tree's, or its generation's,
   `<tree>/<sha256>`, the SHA-256 of the tree path and the file lines, for the trees made once: see `trees.MANIFEST`.
   A signed manifest moved under another path, like the key of another build, does not verify.
 - **The verification keys** are trusted public keys in `xcraft.toml`, by fingerprint:
@@ -207,11 +208,11 @@ signed-tree downloads still verify payload hashes before accepting them.
 ### The private key in CI
 
 CI uses the same key for uploads and publishing through its host GPG agent, either in an HSM or imported from a
-protected CI secret into a temporary keyring. Pass `--to main` and its fingerprint with `--key` to `push`, `push builds`,
-`push ccache` and `publish`; the workflow does not modify `xcraft.toml`. Set `GNUPGHOME` when `[sign].gnupghome` is omitted,
-unlock the agent before signing if the key has
-a passphrase, and kill the agent and remove the temporary keyring at job exit. Only trusted jobs receive the private
-key and S3 write credentials. See [the signing key in CI](remote-storage.md#the-signing-key-in-ci). Snapshot manifests use the publishing signer.
+protected CI secret into a temporary keyring. Pass `--to main` and its fingerprint with `--key` to `push`, `push
+builds`, `push ccache` and `publish`; the workflow does not modify `xcraft.toml`. Set `GNUPGHOME` when
+`[sign].gnupghome` is omitted, unlock the agent before signing if the key has a passphrase, and kill the agent and
+remove the temporary keyring at job exit. Only trusted jobs receive the private key and S3 write credentials. See [the
+signing key in CI](remote-storage.md#the-signing-key-in-ci). Snapshot manifests use the publishing signer.
 
 ### What stays as it is
 
@@ -224,10 +225,10 @@ key and S3 write credentials. See [the signing key in CI](remote-storage.md#the-
 
 ## What it does not cover
 
-- **A compromised CI**: it has access to the release key and the S3 credentials of `xcraft`. Who can change the workflows can
-  get them: the protection of the branches and the review of the workflows matter as much.
-- **Deletions by CI's key**: Garage seems to have neither versioning nor objects which cannot be deleted (see below). The
-  builds can be made again, and the sources fetched again from their URLs or the developers; a backup of the storage
+- **A compromised CI**: it has access to the release key and the S3 credentials of `xcraft`. Who can change the
+  workflows can get them: the protection of the branches and the review of the workflows matter as much.
+- **Deletions by CI's key**: Garage seems to have neither versioning nor objects which cannot be deleted (see below).
+  The builds can be made again, and the sources fetched again from their URLs or the developers; a backup of the storage
   would cover the rest, like the archives whose URL is gone.
 - **The public reads**: anyone can read the storage, as today.
 

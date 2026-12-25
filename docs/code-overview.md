@@ -18,17 +18,17 @@ builds/         how our packages are built: their identity, scheduling, checks a
 packaging/      what we build: specs, sources, patches, releases, imports, linked source trees
 buildenv/       what we build against: the upstream lock, the image, the build roots, the containers
 storage/        where everything is shared and trusted: the remote storage and its signed trees
-core            project.py, packages.py, process.py, display.py, signing.py, branches.py
+core            project.py, packages.py, process.py, display.py, signing.py, branches.py, timings.py
 ```
 
 - `storage/` is the remote storage, knowing nothing of what it holds: `remote.py`, its transport by HTTP and S3, and
   the choice of the storages a command reads and writes, only the private one on an embargo branch; `trees.py`, the
   signed trees, directories whose manifest a trusted key signs; `pages.py`, the pages of its directories.
-- `buildenv/` is what every build runs in and against. The upstream packages are pinned in the lock, `lock.py`, by
-  their resolution in the image and the build roots, `resolution.py`, with what the builds found, `buildlock.py`,
-  and the dependencies between the packages, `graph.py`; the pins are kept in a store, `pinned.py`, and copied to the
-  storage, `upstream_copy.py`; the containers run with podman, `container.py`, from local repositories,
-  `localrepo.py`, `repodata.py`, on a host checked by `host.py`, and sign or check RPMs, `rpmsign.py`.
+- `buildenv/` is what every build runs in and against. The upstream packages are pinned in the lock, `lock.py`, by their
+  resolution in the image and the build roots, `resolution.py`, with what the builds found, `buildlock.py`, and the
+  dependencies between the packages, `graph.py`; the pins are kept in a store, `pinned.py`, and copied to the storage,
+  `upstream_copy.py`, with the base image, `image_copy.py`; the containers run with podman, `container.py`, from local
+  repositories, `localrepo.py`, `repodata.py`, on a host checked by `host.py`, and sign or check RPMs, `rpmsign.py`.
   `buildenv/scripts/` holds the files of the image and the scripts run in the containers, mounted there as `/xcraft`.
 - `packaging/` is what we build: the specs, parsed in the build environment, `specs.py`, their source archives,
   `sources.py`, patches, `patchset.py`, versions and releases, `release.py`, imported histories, `importer.py`, and
@@ -37,16 +37,16 @@ core            project.py, packages.py, process.py, display.py, signing.py, bra
   development builds, with their repositories, `devbuilds.py`, its scheduling, `scheduler.py`, its build tree,
   `rpmbuild.py`, its checks, and whether two builds are the same, `checks.py`, `lint.py`, its cache, `cache.py`,
   `ccache.py`, what a running build tells the other commands, `progress.py`, its reproduction, `reproduce.py`, and the
-  removal of what xcraft caches, `clean.py`.
+  removal of what xcraft caches, `clean.py`. `editors.py` is the language server of the specs for the editors.
 - `distribution/` is what we deliver: the snapshots, `publish.py`, the upstream packages signed again for those of
   final mode, `upstream_signed.py`, their upload, `upload.py`, contents, metalinks and mirrors, `contents.py`,
-  `metalink.py`, `mirror.py`, the ISOs, `iso.py`, and what is pushed to the storage and pruned from it, `pushing.py`,
-  `prune.py`.
+  `metalink.py`, `mirror.py`, the ISOs, `iso.py`, what is pushed to the storage and pruned from it, `pushing.py`,
+  `prune.py`, the checks of what it has, `verify.py`, and the commits the releases were made from, `released.py`.
 - `machines/` is where xcraft runs and what it reaches: the builders, which run the commands of every layer below on a
   remote host, `builders.py`, the local VMs, `vm.py`, and the test hosts, `hosts.py`.
 - The core modules are those every layer uses: the project, `project.py`, and its packages, `packages.py`, the
-  processes, `process.py`, the terminal, `display.py`, the GPG keys, `signing.py`, and the branches of the checkout,
-  `branches.py`.
+  processes, `process.py`, the terminal, `display.py`, the GPG keys, `signing.py`, the branches of the checkout,
+  `branches.py`, and the durations of the steps of the commands, `timings.py`.
 
 Above the layers, `commands/` is the command line, a module by command, which parses the options, calls the layers
 and shows the outcome, without rules of its own; `__main__.py` registers them. `rpmlint/` holds the checks xcraft adds
@@ -139,9 +139,9 @@ Paths below are relative to `xcraft/`.
 | CLI option, selection, reporting | Matching `commands/*.py`; registration in `__main__.py`; output helpers in `display.py` |
 | Project setting or architecture selection | `project.py`; consumers of `Config` and platform views |
 | Package metadata or spec parsing | `packages.py`, `packaging/specs.py`, `buildenv/scripts/parse.py` |
-| Dependency rules, upstream versions, pins | `buildenv/graph.py`, `buildenv/resolution.py`, `buildenv/lock.py`, `buildenv/pinned.py`, `buildenv/upstream.py`, `commands/lock.py`; DNF logic in `buildenv/scripts/resolve.py` |
+| Dependency rules, upstream versions, pins | `buildenv/graph.py`, `buildenv/resolution.py`, `buildenv/lock.py`, `buildenv/pinned.py`, `buildenv/upstream.py`, `commands/lock.py`; DNF logic in `buildenv/scripts/`, `resolve.py` and `requires.py` |
 | Build identity, invalidation, reuse | `builds/buildkey.py`, `builds/buildid.py`, `branches.py`, `builds/devbuilds.py`, `builds/cache.py`, `commands/reuse.py` |
-| Build scheduling, execution, validation | `builds/scheduler.py`, `builds/progress.py`, `builds/rpmbuild.py`, `builds/checks.py`, `builds/lint.py`, `buildenv/container.py`; in `buildenv/scripts/`, `build.sh` and the recording scripts `record.py`, `made.py`, `rpmdeps.py`, `requires.py` |
+| Build scheduling, execution, validation | `builds/scheduler.py`, `builds/progress.py`, `builds/rpmbuild.py`, `builds/checks.py`, `builds/lint.py`, `buildenv/container.py`; in `buildenv/scripts/`, `build.sh` and the recording scripts `record.py`, `made.py`, `rpmdeps.py` |
 | Source downloads, imports, version bumps, patches | `packaging/sources.py`, `packaging/importer.py`, `commands/bump.py`, `packaging/release.py`, `packaging/patchset.py` |
 | Local RPM repositories or metadata | `buildenv/localrepo.py`, `buildenv/repodata.py`, `builds/devbuilds.py`, `commands/repo.py` |
 | Snapshot assembly or publication | `distribution/publish.py` and `_Assembler`, `distribution/upload.py` and `Uploader`, with the snapshot files like the .repo ones; orchestration in `commands/publish.py`, its ISOs in `iso.pushed_snapshot_isos()` and `iso.check_emulated_isos()` |
@@ -164,11 +164,10 @@ reuse, and [lock design](lock-design.md) for preparation and findings. For stora
 repositories](publishing-layout-design.md). For CI, read [pull request CI](pr-ci-design.md),
 [CI secrets](ci-secret-management-design.md), [rebuild releases](rebuild-release-workflow-design.md) and
 [security fixes under embargo](embargo-design.md). Preserve
-`--locked`, checksum/signature checks, and existing lock boundaries. The `Containerfile`, `build.sh`,
-`record.py`, `made.py` and `rpmdeps.py` of `buildenv/scripts/` are in [the recipe](build-keys.md#the-recipe) of every
-build key. Changes to these files normally invalidate every build key. For equivalent changes to the hashed build
-scripts, `buildkey._SAME_BUILDS` can explicitly preserve the earlier script hash. This exception does not cover
-`Containerfile` changes.
+`--locked`, checksum/signature checks, and existing lock boundaries. The files of
+`buildkey.SCRIPTS`, like the Containerfiles, `build.sh` and `record.py` of `buildenv/scripts/`, are in
+[the recipe](build-keys.md#the-recipe) of every build key, so changing them normally builds every package again. When
+a change makes the same packages, `buildkey._SAME_BUILDS` can map its hash to the earlier one, to keep the builds.
 
 Tests use `tests/project/` and toy upstream packages, built once from the specs of `tests/upstream/` into
 `tests/upstream/repos/`. The checked-in project has no prepared lock;
