@@ -98,11 +98,14 @@ def import_(
     imports = project.config.import_
     srpm_branch = branch or imports.srpm_branch
     imported: dict[str, list[str]] = {}
+    if all_ and sources:
+        msg = "--all imports all the packages: give it or packages"
+        raise typer.BadParameter(msg)
     if all_:
         imported = _imported_histories(project)
         sources = list(imported)
     if not sources:
-        msg = "no package given"
+        msg = "no package has an import branch of a history" if all_ else "no package given"
         raise typer.BadParameter(msg)
     names = _names(project, sources, repo, url)
     with project.exclusive():

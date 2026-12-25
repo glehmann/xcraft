@@ -259,6 +259,8 @@ def should_import_repositories_of_other_layouts(root: Path, tmp_path: Path) -> N
 
 def should_reject_invalid_import_arguments(root: Path, upstream: Path) -> None:
     assert "no package given" in xcraft("import")[1]
+    assert "--all imports all the packages" in xcraft("import", "a", "--all")[1]
+    assert "no package has an import branch" in xcraft("import", "--all")[1]
     assert "--url applies to a single package" in xcraft("import", "a", "b", "--url", "x")[1]
     assert "not package names: '..'" in xcraft("import", "..", "--url", "x")[1]
     output = xcraft("import", "foo", "--url", f"file://{upstream}", "--repo", "xostor")[1]
