@@ -144,8 +144,14 @@ def byte_range(storage: Remote, path: str, start: int, end: int) -> bytes | None
                 found["Body"].close()
 
         return _read_privately(storage, path, read)
+    import urllib3  # noqa: PLC0415
+
+    url, headers = _url(storage, path), {"Range": wanted}
     try:
-        response = _request("GET", _url(storage, path), {"Range": wanted})
+        if _pooled(url):
+            response = _request("GET", url, headers)
+        else:
+            response = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=process.TIMEOUT)  # noqa: S310, a remote storage of xcraft.toml
     except OSError as e:
         if isinstance(e, urllib.error.HTTPError) and e.code == HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE:
             return None
@@ -154,7 +160,10 @@ def byte_range(storage: Remote, path: str, start: int, end: int) -> bytes | None
     try:
         ranged = response.status == HTTPStatus.PARTIAL_CONTENT
         ranged = ranged and (response.headers.get("Content-Range") or "").startswith(answered)
-        return data if ranged and len(data := response.read(size + 1)) == size else None
+        return data if ranged and len(data := bytes(response.read(size + 1))) == size else None
+    except (urllib3.exceptions.HTTPError, OSError) as e:  # like a connection broken in the middle
+        msg = f"{url}: {e}"
+        raise RemoteError(msg) from e
     finally:
         response.close()  # rather than read the rest of an answer of other bytes, like the whole file
 

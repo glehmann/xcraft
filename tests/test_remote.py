@@ -817,7 +817,7 @@ def should_pull_the_base_image_from_the_storage_once_its_registry_dropped_it(roo
         remote.delete(storage, [f"{image_copy.PREFIX}/{d[7:]}" for d in copied])
 
 
-def should_read_only_the_byte_ranges_asked(root: Path, tmp_path: Path) -> None:
+def should_read_only_the_byte_ranges_asked(root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     storage = Project.find().config.remote["main"]
     (tmp_path / "file").write_bytes(b"0123456789")
     remote.upload(storage, "ranges/file", tmp_path / "file")
@@ -829,18 +829,22 @@ def should_read_only_the_byte_ranges_asked(root: Path, tmp_path: Path) -> None:
         assert remote.byte_range(read, "ranges/missing", 0, 1) is None
 
     class Answering(http.server.BaseHTTPRequestHandler):
-        """A storage answering a range with the whole file, another range, or a part of the range."""
+        """A storage answering a range with the whole file, another range, a part of the range, or breaking the
+        connection in the middle of it. It answers as a proxy too, whose requests have whole URLs.
+        """
 
         def do_GET(self) -> None:
             status, answered, body = {
                 "/whole": (200, None, b"0123456789"),
                 "/other": (206, "bytes 0-2/10", b"012"),
                 "/short": (206, "bytes 2-4/10", b"23"),
+                "/cut": (206, "bytes 2-4/10", b"23"),
+                "http://storage.invalid/range": (206, "bytes 2-4/10", b"234"),
             }[self.path]
             self.send_response(status)
             if answered:
                 self.send_header("Content-Range", answered)
-            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Length", str(len(body) + (self.path == "/cut")))
             self.end_headers()
             self.wfile.write(body)
 
@@ -853,6 +857,14 @@ def should_read_only_the_byte_ranges_asked(root: Path, tmp_path: Path) -> None:
             answering = storage.model_copy(update={"url": f"http://localhost:{server.server_port}"})
             for path in ("whole", "other", "short"):
                 assert remote.byte_range(answering, path, 2, 5) is None, path
+            with pytest.raises(remote.RemoteError, match="/cut: "):
+                remote.byte_range(answering, "cut", 2, 5)
+            monkeypatch.delenv("no_proxy", raising=False)
+            monkeypatch.delenv("NO_PROXY", raising=False)
+            monkeypatch.setenv("http_proxy", answering.url)
+            monkeypatch.setattr(urllib.request, "_opener", None)  # which has the proxies of its first use
+            proxied = storage.model_copy(update={"url": "http://storage.invalid"})
+            assert remote.byte_range(proxied, "range", 2, 5) == b"234"
         finally:
             server.shutdown()
 
