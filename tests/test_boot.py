@@ -369,14 +369,14 @@ def should_refuse_a_fast_boot_without_unattended_boot(unprepared_root: Path, tmp
 
 def should_set_the_answers_in_the_answer_file() -> None:
     text = (
-        '<?xml version="1.0"?>\n<!-- for test VMs -->\n<installation srtype="ext">\n'
+        '<?xml version="1.0"?>\n<!-- the <installation> of test VMs -->\n<installation srtype="ext">\n'
         "  <primary-disk>sda</primary-disk>\n  <keymap>us</keymap>\n</installation>\n"
     )
     edited = vm.answered(
         text, ["keymap=fr", "primary-disk.fs-type=ext4", "system-snapshot.name=installed", ".mode=upgrade"]
     )
     # the text and the attributes of the elements, those missing added, the comments kept
-    assert "<!-- for test VMs -->" in edited
+    assert edited.startswith(text[: text.index("<installation srtype")])
     assert '<primary-disk fs-type="ext4">sda</primary-disk>' in edited
     assert "<keymap>fr</keymap>" in edited
     assert '<system-snapshot name="installed" />' in edited

@@ -429,8 +429,8 @@ def answered(text: str, answers: list[str]) -> str:
             element.text = value
     ET.indent(root)
     # what is before the element of the installation as it is, like the declaration and the comments
-    prolog = text[: text.index(f"<{root.tag}")]
-    return prolog + ET.tostring(root, encoding="unicode") + "\n"
+    prolog = re.match(r"(?:\s|<\?.*?\?>|<!--.*?-->)*", text, re.DOTALL)
+    return (prolog[0] if prolog else "") + ET.tostring(root, encoding="unicode") + "\n"
 
 
 def answer_file(project: Project, answers: list[str]) -> str:
