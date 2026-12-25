@@ -130,9 +130,9 @@ def _remove_old(link: Path) -> None:
     """Remove the versions of the latest snapshot at `link` switched from more than GRACE ago, which an rsync session
     may read still, and the staging directories of the failed runs.
     """
-    current = link.resolve() if link.is_symlink() else None
+    current = link.readlink().name if link.is_symlink() else None  # by name: the parents may be symlinks too
     for old in link.parent.glob(f"{_VERSION}*"):
-        if old.name.endswith(".part") or (old != current and time.time() - old.stat().st_mtime > GRACE):
+        if old.name.endswith(".part") or (old.name != current and time.time() - old.stat().st_mtime > GRACE):
             shutil.rmtree(old)
 
 

@@ -1767,9 +1767,14 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     assert old.exists()
     os.utime(old, (0, 0))
     (link.parent / ".latest-interrupted.part").mkdir()
-    code, output = xcraft("mirror", str(copy), "--stage", stage)
+    # nor the current one, however old, in a directory reached by a symlink
+    current = link.resolve()
+    os.utime(current, (0, 0))
+    (tmp_path / "linked").symlink_to(copy)
+    code, output = xcraft("mirror", str(tmp_path / "linked"), "--stage", stage)
     assert code == 0, output
     assert "is up to date" in output
+    assert current.exists()
     assert not old.exists()
     assert first.exists()
     assert list(link.parent.glob("*.part")) == []
