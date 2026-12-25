@@ -358,18 +358,6 @@ class Config(BaseModel):
     """The embargo branch, like xsa-123 for embargo/xsa-123: its builds are numbered as a maintenance branch's, and go
     to the private remote storage only. Only the branch and its branches set it, from xcraft branch embargo."""
 
-    @model_validator(mode="before")
-    @classmethod
-    def _no_branch_patterns(cls, data: object) -> object:
-        if isinstance(data, dict) and (old := [k for k in branches.OLD_SETTINGS if k in data]):
-            msg = (
-                f"{', '.join(old)} no longer exist: the official branches are master, maint/<name>, embargo/<name> "
-                "and preview/<name>, and the xcraft.toml of a branch declares its line, with maintenance, embargo or "
-                "preview, see xcraft branch"
-            )
-            raise ValueError(msg)
-        return data
-
     import_: Import = Field(default=Import(), alias="import")
     remote: dict[StorageName, Remote] = {}
     """The remote storages, by name: the main and developer buckets, each with its public URL and S3 settings, and the

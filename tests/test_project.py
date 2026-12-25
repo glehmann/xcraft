@@ -191,14 +191,6 @@ def should_require_a_platform() -> None:
         Config.model_validate({**tomllib.loads(TOML), "platforms": []})
 
 
-def should_refuse_the_patterns_of_the_official_branches() -> None:
-    for setting in ("maintenance_branches", "embargo_branches", "preview_branches"):
-        with pytest.raises(
-            ValidationError, match=f"{setting} no longer exist: the official branches are master, maint/"
-        ):
-            Config.model_validate({**tomllib.loads(TOML), setting: ["maint/*"]})
-
-
 def should_declare_one_line_at_most() -> None:
     assert Config.model_validate({**tomllib.loads(TOML), "maintenance": "9.0"}).maintenance == "9.0"
     assert Config.model_validate({**tomllib.loads(TOML), "embargo": "xsa-123"}).embargo == "xsa-123"

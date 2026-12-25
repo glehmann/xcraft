@@ -39,8 +39,6 @@ PUBLIC = r"master|[0-9]+\.[0-9]+|maint/[^/]+|stage/[^/]+/[^/]+"
 """The branches of origin whose history is public in both official repositories, see the repository rules of
 docs/embargo-design.md: the main and version branches, then the maintenance and stage ones, which the private one
 forbids."""
-OLD_SETTINGS = ("maintenance_branches", "embargo_branches", "preview_branches")
-"""The settings of the patterns of the official branches, which the fixed prefixes replace."""
 
 
 class BranchError(RuntimeError):
