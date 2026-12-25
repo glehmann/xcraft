@@ -25,7 +25,7 @@ def _log_patches(project: Project, package: str, spec: Path, repo: Path, *, bump
     if not bump:
         hint(
             "the patches are not listed in the changelog, whose latest entry is released: list them in a new one with ",
-            f"xcraft patchset {escape(str(repo))} --package {package}",
+            f"xcraft patchset {repo} --package {package}",
             ", without --no-bump",
         )
         return
