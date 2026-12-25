@@ -156,7 +156,7 @@ def iso_key(
     config = project.config.model_dump(
         exclude={
             **dict.fromkeys(("remote", "logo", "import_", "sign", "ccache_size", "same_version", "publish"), True),
-            "iso": {"unattended"},
+            "iso": {"unattended", "fast"},
         }
     )
     config["extra"] = project.config.publish.extra

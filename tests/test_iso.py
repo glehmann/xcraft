@@ -40,6 +40,7 @@ def should_change_the_iso_key_only_with_what_the_iso_contains(
     project.config.publish.stage = "other"
     project.config.logo = "https://example.com/logo.png"
     project.config.iso.unattended = "unattended.xml"  # given at boot, not in the ISO
+    project.config.iso.fast = ["selinux=0"]
     assert key() == original
     project.config.iso.packages = ["other"]
     assert key() != original
