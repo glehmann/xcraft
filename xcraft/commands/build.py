@@ -221,7 +221,7 @@ def build(
     if ids or check_against is not None:
         _update_ids(packages, dry_run=dry_run, locked=locked, arch=arch, dev=ident, against=check_against, ids=ids)
         return
-    if not local and (host := builders.builders().get((project := unprepared_project(packages, arch=arch)).arch)):
+    if not local and (host := builders.builders().get(Project.find(arch).arch)):
         options: dict[str, bool | str] = {"--no-deps": no_deps, "--dependents": with_dependents, "--dry-run": dry_run}
         options |= {
             "--verbose": verbose,
@@ -234,6 +234,7 @@ def build(
             "--fetch": fetch,
             "--jobs": str(jobs or ""),
         }
+        project = unprepared_project(packages, arch=arch)
         _build_remotely(project, host, packages, options, cli.builder_ident(ident, key))
         return
     project = prepared_project(packages, locked=locked, arch=arch, readonly=dry_run)

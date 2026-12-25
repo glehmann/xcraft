@@ -47,9 +47,9 @@ def shell(
     On the builder of the architecture, if any, see $XCRAFT_BUILDERS, unless --local: in a copy of the checkout there,
     whose build tree it keeps, like xcraft build.
     """
-    name = package_of(Project.find(arch), package)
-    if not local and (host := builders.builders().get((project := unprepared_project([name], arch=arch)).arch)):
-        if code := builders.shell(project, host, name):
+    name = package_of(project := Project.find(arch), package)
+    if not local and (host := builders.builders().get(project.arch)):
+        if code := builders.shell(unprepared_project([name], arch=arch), host, name):
             raise typer.Exit(code)
         return
     project = prepared_project([name], arch=arch)

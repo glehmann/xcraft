@@ -13,6 +13,7 @@ from xcraft.builds.reproduce import reproduce as reproduced
 from xcraft.commands import package_argument, prepared_project, sign_builds, unprepared_project
 from xcraft.display import console
 from xcraft.machines import builders
+from xcraft.project import Project
 
 _SHOWN = 20
 """How many differences of a package are shown, the others counted."""
@@ -59,7 +60,8 @@ def reproduce(
     On the builder of the architecture, if any, unless --local, like xcraft build, which --final and --key need then.
     """
     ident = cli.dev_ident(ctx, dev, final=final, nocheck=nocheck)
-    if not local and (host := builders.builders().get((project := unprepared_project(packages, arch=arch)).arch)):
+    if not local and (host := builders.builders().get(Project.find(arch).arch)):
+        project = unprepared_project(packages, arch=arch)
         ident = cli.builder_ident(ident, key)
         flags = [*(["--verbose"] if verbose else []), *(["--locked"] if locked else [])]
         flags += [*(["--nocheck"] if nocheck else []), "--dev", ident]
