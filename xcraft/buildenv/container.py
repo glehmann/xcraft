@@ -72,7 +72,7 @@ class ContainerError(RuntimeError):
 
 
 class Tool(NamedTuple):
-    """A static binary, at the top of a .tar.gz archive, pinned by the SHA-256 of the archive."""
+    """A static binary, in a .tar.gz archive, pinned by the SHA-256 of the archive."""
 
     url: str
     sha256: str
@@ -90,10 +90,20 @@ SIDE_TOOLS = {
                 "e811131e87f50e72faf4b45eff25dfc88c197f8e46f3894f92dca40a92de3fb6",
             ),
         },
+        "shellcheck": {
+            "x86_64": Tool(
+                "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz",
+                "11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e",
+            ),
+            "aarch64": Tool(
+                "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.aarch64.tar.gz",
+                "67c620344c90f87fe229844d537bc45499c9e6bb93efeb136d0ccf05b6f51aed",
+            ),
+        },
     }
 }
 """The static binaries of the side images, by kind, name and architecture of the host, which runs them natively: specls,
-the language server of the specs, in the lint image."""
+the language server of the specs, and ShellCheck, which it runs on their scripts, in the lint image."""
 
 
 def _tools(kind: str) -> dict[str, Tool]:
@@ -113,7 +123,8 @@ def _extract_tool(name: str, tool: Tool, directory: Path) -> None:
         msg = f"{tool.url} has the SHA-256 {digest}, not {tool.sha256}"
         raise ContainerError(msg)
     with tarfile.open(archive) as tar:
-        tar.extract(name, directory, filter="data")
+        member = next(m for m in tar if m.isfile() and Path(m.name).name == name)
+        tar.extract(member.replace(name=name), directory, filter="data")
     archive.unlink()
 
 

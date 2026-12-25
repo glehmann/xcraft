@@ -614,8 +614,9 @@ lint, to build faster while iterating: it takes nearly a minute on a large packa
 building: the development builds, or the final ones with `--final`.
 
 It runs in the lint image, the build environment image with rpmlint, of the versions pinned in the lock, see
-[lock-design.md](lock-design.md), and the static binary of specls, pinned by xcraft, see below, natively, for all the architectures: what it finds in the binary packages does not
-depend on theirs. The specs are parsed for the host's.
+[lock-design.md](lock-design.md), and the static binaries of specls and ShellCheck, pinned by xcraft, see below,
+natively, for all the architectures: what it finds in the binary packages does not depend on theirs. The specs are
+parsed for the host's.
 
 xcraft adds its own checks to rpmlint's, in `xcraft/rpmlint/`, installed in the lint image:
 
@@ -652,6 +653,8 @@ stdin and stdout, for the editors speaking LSP, from the directory of the projec
 - the findings of rpmlint as the spec is typed, with the same rules, explained on hover, and a fix filtering them in
   `lint/<package>.rpmlintrc`. rpm parses the spec as it is typed, running its code, without network, with the project
   read-only, but `lint/`;
+- the findings of [ShellCheck](https://www.shellcheck.net/) in the scripts of the spec, like `%build` and `%post`.
+  `xcraft lint` doesn't report them;
 - the findings of all the specs of the project, as on disk, for the diagnostics of the workspace, like Helix's
   `space-D`, linted again when the specs, the rpmlintrc files or `lint/rpmlint.toml` change, when the editor reports
   it, like Helix;

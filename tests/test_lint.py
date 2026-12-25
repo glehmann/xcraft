@@ -374,9 +374,12 @@ class _Editor:
 @pytest.mark.usefixtures("me")
 def should_serve_the_findings_and_the_changes_of_the_specs_to_the_editors(root: Path) -> None:
     spec = _spec_error(root)
+    replace(spec, 'echo "hello"', "echo $HOME")  # not quoted, for ShellCheck
     editor = _Editor(root, spec)
-    # the findings of xcraft lint --spec, as the spec is typed
-    [diagnostic] = [d for d in editor.diagnostics() if d.severity == 1]  # the errors
+    # the findings of xcraft lint --spec, as the spec is typed, and those of ShellCheck
+    found = editor.diagnostics()
+    assert "SC2086" in [d.code for d in found], found
+    [diagnostic] = [d for d in found if d.severity == 1]  # the errors
     assert (diagnostic.code, diagnostic.range["start"]) == ("use-of-RPM_SOURCE_DIR", {"line": 15, "character": 0}), (
         diagnostic
     )
