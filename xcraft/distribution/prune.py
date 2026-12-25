@@ -68,13 +68,12 @@ def _unreadable(path: str) -> NoReturn:
     raise BuildError(msg)
 
 
-def _snapshot(storage: Remote, tree: str) -> dict[str, str]:
-    found = trees.unverified_manifest(storage, tree) or _unreadable(f"{tree}/{trees.MANIFEST}")
-    return found[1]
+def _manifest(storage: Remote, tree: str) -> tuple[str, dict[str, str]]:
+    return trees.unverified_manifest(storage, tree) or _unreadable(f"{tree}/{trees.MANIFEST}")
 
 
 def _inputs(storage: Remote, tree: str) -> dict[str, str]:
-    root, files = trees.unverified_manifest(storage, tree) or _unreadable(f"{tree}/{trees.MANIFEST}")
+    root, files = _manifest(storage, tree)
     with tempfile.TemporaryDirectory(prefix="xcraft-inputs-") as tmp:
         found = remote.download(storage, f"{root}/{INPUTS}", path := Path(tmp) / INPUTS)
         if not found or sha256_of(path) != files.get(INPUTS):
@@ -108,7 +107,7 @@ def _published(storage: Remote, published: str, suffix: str) -> tuple[set[str], 
         warn(f"{escape(tree)} has no manifest, so the builds and ISOs named like its files are kept")
     inputs = trees_of(listing(storage, f"{inputs_tree(published)}/"))
     with thread_pool(remote.REQUESTS) as pool:
-        manifests = list(pool.map(lambda tree: _snapshot(storage, tree), tree_paths))
+        manifests = list(pool.map(lambda tree: _manifest(storage, tree)[1], tree_paths))
         made = list(pool.map(lambda tree: _inputs(storage, tree), inputs))
     return (
         {digest for files in [*manifests, *made] for digest in _packages(files, suffix)},
@@ -150,19 +149,17 @@ def _pruned(storage: Remote, prefix: str, published_in: str, suffix: str, since:
     for tree, found in manifests.items():
         root, names = found or (tree, {})
         current = {f"{root}/{f}" for f in names}
-        copied = {f for f in current & files.keys() if f.endswith(suffix)}
         # an earlier generation published, which another one replaced since, keeps it, with its packages: by likeness,
         # as no manifest has their SHA-256 anymore
         earlier = {
             f for f in below[tree] if f.endswith(suffix) and f not in current and _likeness(f, files[f]) in alike
         }
         if (
-            files[f"{tree}/{trees.MANIFEST}"][1] >= since
-            or (found and published & _packages(found[1], suffix))
-            or any(_likeness(f, files[f]) in like for f in copied)
+            # pushed, or another generation being pushed, its manifest not written yet
+            any(files[f][1] >= since for f in below[tree])
+            or published & _packages(names, suffix)
+            or any(_likeness(f, files[f]) in like for f in current & files.keys() if f.endswith(suffix))
             or earlier
-            # another generation being pushed, its manifest not written yet
-            or any(files[f][1] >= since for f in below[tree])
         ):
             used = current | {f"{tree}/{trees.MANIFEST}"} | earlier
             garbage += [f for f in below[tree] if f not in used and files[f][1] < since]
@@ -173,13 +170,9 @@ def _pruned(storage: Remote, prefix: str, published_in: str, suffix: str, since:
 
 
 def prune(project: Project, storage: Remote, pruning: Pruned) -> None:
-    """Remove what `pruning` has, the manifests first: an interrupted pruning must not leave a tree trusted without all
-    its files. The pages of the directories are updated.
-    """
+    """Remove what `pruning` has, and update the pages of the directories."""
     remote.cancel(storage, pruning.uploads)
-    manifests = [f for f in pruning.files if f.endswith(f"/{trees.MANIFEST}")]
-    remote.delete(storage, manifests)
-    remote.delete(storage, [f for f in pruning.files if f not in manifests])
+    trees.delete_files(storage, pruning.files)
     prefixes = tuple(f"{prefix}/" for prefix in _KINDS)
     used = {d for prefix in prefixes for f in listing(storage, prefix) for d in _ancestors(f)}
     emptied = {d for f in pruning.files for d in _ancestors(f) if d.startswith(prefixes) and d not in used}

@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib
 import re
 from xml.etree import ElementTree as ET
-from xml.sax.saxutils import escape, quoteattr
+from xml.sax.saxutils import escape
 
 FILE = "metalink.xml"
 """The metalink of a repository, in its repodata/ directory, next to repomd.xml."""
@@ -43,7 +43,7 @@ def text(urls: list[str], repomd: bytes, previous: str | None = None) -> str:
         '<?xml version="1.0" encoding="utf-8"?>\n'
         '<metalink version="3.0" xmlns="http://www.metalinker.org/" '
         'xmlns:mm0="http://fedorahosted.org/mirrormanager">\n'
-        f"<files><file name={quoteattr('repomd.xml')}>{current}\n"
+        f'<files><file name="repomd.xml">{current}\n'
         f"<mm0:alternates>{''.join(alternates)}</mm0:alternates>\n"
         f'<resources maxconnections="1">\n{resources}</resources>\n'
         "</file></files>\n</metalink>\n"

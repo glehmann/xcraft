@@ -156,8 +156,7 @@ def update_pages(project: Project, storage: Remote, prefixes: list[str]) -> int:
         # those under another one are in its listing
         for prefix in sorted(p for p in set(prefixes) if not any(p != q and p.startswith(q) for q in prefixes)):
             _add_listing(pages, prefix, remote.objects(s3, storage.bucket, prefix, below=True)[1])
-            above = prefix.rstrip("/").split("/")[:-1] if prefix else []
-            parents |= {"", *("".join(f"{p}/" for p in above[: i + 1]) for i in range(len(above)))}
+            parents |= {"", *(prefix[: i + 1] for i, c in enumerate(prefix[:-1]) if c == "/")}
         # the parents are only listed, the deepest first, with the totals of their subdirectories' pages
         for parent in sorted(parents - pages.keys(), key=lambda p: -p.count("/")):
             dirs, files = remote.objects(s3, storage.bucket, parent, below=False)

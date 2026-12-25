@@ -480,6 +480,13 @@ def upload_tree(
     return manifest
 
 
+def delete_files(storage: Remote, files: list[str]) -> None:
+    """Delete `files`, the manifests first: an interrupted removal must not leave a tree trusted without all of them."""
+    manifests = {f for f in files if f.endswith(f"/{MANIFEST}")}
+    remote.delete(storage, sorted(manifests))
+    remote.delete(storage, [f for f in files if f not in manifests])
+
+
 def copy_tree(source: Remote, storage: Remote, prefix: str, *, signer: str) -> bool:
     """Copy the trusted tree `prefix` signed by `signer` from `source` to `storage`, server-side: its files, the public
     key, then its manifest as it was read, even when `source` gets another generation meanwhile. Return whether `source`

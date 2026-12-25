@@ -4,6 +4,7 @@ server-side.
 
 from __future__ import annotations
 
+import functools
 from typing import TYPE_CHECKING
 
 from xcraft.buildenv import pinned, repodata, upstream_copy
@@ -109,10 +110,8 @@ def copy_packages(
     if archives:
         with activity(f"copying {len(archives)} source archives"):
             remote.transfer(storage, {path: remote.Located(source, path) for path in archives})
-    keys, trusted = (
-        cache_keys(project) if builds else {},
-        source.model_copy(update={"trusted_keys": storage.trusted_keys}),
-    )
+    keys = cache_keys(project) if builds else {}
+    trusted = source.model_copy(update={"trusted_keys": storage.trusted_keys})
     paths = {
         (name, fingerprint): build_path(project, name, keys[name], fingerprint)
         for name in names
@@ -177,19 +176,13 @@ def _wanted(
     )
 
 
-def push_upstream(project: Project, storage: Remote) -> list[str]:  # noqa: C901
+def push_upstream(project: Project, storage: Remote) -> list[str]:
     """Copy to `storage` the pinned packages its copy misses or lost, and the source packages of those the snapshots
     publish, from the store of the machine, the latest snapshot, or the upstream repositories, and return the problems:
     the packages found nowhere, and the file names of others.
     """
     pins = pinned.pins(project)
-    snapshot: list[tuple[dict[str, tuple[Entry, str]], dict[str, str]]] = []
-
-    def latest() -> tuple[dict[str, tuple[Entry, str]], dict[str, str]]:
-        if not snapshot:  # read once, when needed
-            snapshot.append(publish.published_packages(project, storage, None))
-        return snapshot[0]
-
+    latest = functools.cache(lambda: publish.published_packages(project, storage, None))  # read when needed
     with project.tmp_dir("upstream") as work:
         entries, hrefs = upstream_copy.read_stored(storage, project.arch, work / "metadata")
         wanted, problems = _wanted(entries, {pinned.file_name(n, p): (n, p) for n, p in pins.items()})

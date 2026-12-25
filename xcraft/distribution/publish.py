@@ -62,10 +62,10 @@ ISO_DIR = "iso"
 
 _MODULES = (
     "distribution/publish.py", "buildenv/localrepo.py", "buildenv/repodata.py", "distribution/upstream_signed.py",
-    "distribution/contents.py", "commands/publish.py",
+    "distribution/contents.py",
 )  # fmt: skip
-"""The modules making the snapshots, their .repo and contents files: whole, rather than a list of what they use, easy to
-get incomplete."""
+"""The modules making the snapshots and their contents files: whole, as a list of what they use could miss some. Not
+distribution/upload.py: a republication writes the .repo files and the metalinks again."""
 
 
 def snapshot_key(project: Project, keys: dict[str, str], *, signer: Signer | None, build: bool, dev: bool) -> str:

@@ -84,17 +84,13 @@ def _delete_stale(storage: Remote, prefix: str, keep: set[str]) -> None:
 
 def remove_trees(project: Project, storage: Remote, prefixes: list[str]) -> int:
     """Remove the directories `prefixes` with their pages, update the pages of their parents, and return the number of
-    files removed. The manifests go first: an interrupted removal must not leave a tree trusted without all its files.
+    files removed.
     """
     files = [f"{prefix}/{f}" for prefix in prefixes for f in remote.listing(storage, f"{prefix}/")]
     directories = {
         str(d) for f in files for d in PurePosixPath(f).parents if any(f"{d}/".startswith(f"{p}/") for p in prefixes)
     }
-    manifests = [f for f in files if f.endswith(f"/{trees.MANIFEST}")]
-    remote.delete(storage, manifests)
-    remote.delete(
-        storage, [f for f in files if f not in manifests] + [f"{d}/{remote.INDEX}" for d in sorted(directories)]
-    )
+    trees.delete_files(storage, files + [f"{d}/{remote.INDEX}" for d in sorted(directories)])
     parents = sorted({f"{PurePosixPath(prefix).parent}/" for prefix in prefixes})
     pages.update_pages(project, storage, parents)
     return len(files)
