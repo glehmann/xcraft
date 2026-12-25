@@ -56,9 +56,9 @@ class Base(NamedTuple):
     branches.numbered_from(), then those of the commits of other lines it incorporates, see branches.incorporated()."""
     commits: tuple[str, ...]
     """The commits of the snapshots: a package whose directory changed since that of a build doesn't reuse it."""
-    preview: str | None = None
+    preview: str | None
     """The preview line of the fork point, whose builds are numbered after the main branch's, if any."""
-    point: str | None = None
+    point: str
     """The commit of the fork point, on the first-parent line of the official branch."""
 
 
@@ -67,17 +67,14 @@ def read(project: Project) -> dict[str, BuildId]:
     return load_builds(project).ids
 
 
-def _builds_at(project: Project, commit: str) -> Builds:
-    return parse_builds(branches.file_at(project, commit, builds_path(project).name) or "")
-
-
 _snapshots: dict[tuple[str, str], Builds] = {}
 
 
 def _snapshot(project: Project, commit: str) -> Builds:
     """Return the lock of the builds of `commit`, read once."""
     if (str(project.root), commit) not in _snapshots:
-        _snapshots[str(project.root), commit] = _builds_at(project, commit)
+        text = branches.file_at(project, commit, builds_path(project).name) or ""
+        _snapshots[str(project.root), commit] = parse_builds(text)
     return _snapshots[str(project.root), commit]
 
 
@@ -170,13 +167,13 @@ def base(project: Project, previous: str | None = None) -> Base | None:
     numbered = previous or branches.numbered_from(project, fork)
     if not previous and branches.pushed_to_line(project, fork):
         numbered = _check_released(project, fork, numbered) or numbered
-    commits = [numbered, *branches.incorporated(project, fork, numbered)]
-    commits += filter(None, [_adopted(project, fork, numbered)])
+    others = branches.incorporated(project, fork, numbered), _adopted(project, fork, numbered)
+    commits = (numbered, *filter(None, others))
     return Base(
         _at(project, fork.commit),
         fork.maintenance,
         tuple(_snapshot(project, c) for c in commits),
-        tuple(commits),
+        commits,
         fork.preview,
         fork.commit,
     )
@@ -562,13 +559,11 @@ def _upstream_changes(before: dict[str, list[object]], after: dict[str, list[obj
     """Return the upstream binary packages pinned differently in the lock inputs `before` and `after` of a package, on
     the architectures of both.
     """
-    pins = [
-        (b, a) for arch in before.keys() & after.keys() for b, a in zip(before[arch][:2], after[arch][:2], strict=True)
-    ]
     return sorted(
         {
             n
-            for b, a in pins
+            for arch in before.keys() & after.keys()
+            for b, a in zip(before[arch][:2], after[arch][:2], strict=True)
             if isinstance(b, dict) and isinstance(a, dict)
             for n in b.keys() | a.keys()
             if b.get(n) != a.get(n)
@@ -596,7 +591,7 @@ class _Reuses:
             raise BuildIdError(msg)
         self.project, self.names, self.identical, self.refused = project, names, identical, refused
         self.fork = found.commit
-        self.forked, self.forked_builds = _at(project, self.fork), _builds_at(project, self.fork)
+        self.forked, self.forked_builds = _at(project, self.fork), _snapshot(project, self.fork)
         self.forked_lock = parse_lock(branches.git(project, "show", f"{self.fork}:./{lock_path(project).name}") or "")
         self.lock, self.builds = load_lock(project), load_builds(project)
         self.updated, self.dependencies = set(sources), set(ours or [])
@@ -714,7 +709,7 @@ class Restores:
         """Return the build `name` restores, of build `key` and epoch-version-release `evr`, below its `top` number,
         whose build ID is `recorded`.
         """
-        if fork.maintenance or fork.preview or not fork.point:
+        if fork.maintenance or fork.preview:
             return None
         if self.commit and name in (self.names or [name]) and (old := _at(self.project, self.commit).get(name)):
             # the build of the key, without the reuse it may have had then
@@ -816,7 +811,7 @@ def compute(
                     and not directory_changed(project, name, c)
                 ):
                     found = k.model_copy(update={"accepts": key, "reused": i.reused})
-                if found and fork.point and (why := restore_problem(project, name, found, fork.point)):
+                if found and (why := restore_problem(project, name, found, fork.point)):
                     msg = f"{name} +b{found.build}, accepted, restores a build that can't be verified: {why}"
                     raise BuildIdError(msg)
                 if found := found or restores(fork, name, current.get(name), key, evr, top):

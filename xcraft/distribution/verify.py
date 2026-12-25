@@ -314,15 +314,11 @@ def _cumulative(project: Project, storage: Remote, latest: str, files: dict[str,
     say, whatever the checkout configures, or when they are missing, untrusted or of other files: not to delete its
     metadata.
     """
-    with project.tmp_dir("snapshot-inputs") as work:
-        try:
-            trusted = project.signer or dev_signer(project)
-            if not trees.download_tree(storage, upload.inputs_tree(latest), work, trusted=trusted):
-                return True
-            inputs = upload.SnapshotInputs.model_validate_json((work / upload.INPUTS).read_bytes())
-        except (OSError, ValueError, remote.RemoteError):
-            return True
-    return inputs.files != files or bool(inputs.snapshot)
+    try:
+        inputs = upload.read_inputs(project, storage, latest, trusted=project.signer or dev_signer(project))
+    except (OSError, ValueError, remote.RemoteError):
+        return True
+    return not inputs or inputs.files != files or bool(inputs.snapshot)
 
 
 def _deletable(project: Project, storage: Remote, path: str, manifest: bytes | None) -> dict[str, str]:

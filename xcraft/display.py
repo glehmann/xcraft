@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass, field
-from itertools import zip_longest
+from itertools import pairwise, zip_longest
 from typing import TYPE_CHECKING
 
 from rich.console import Console, ConsoleDimensions, Group
@@ -275,11 +275,8 @@ def log_step(lines: list[str], step: str = "last") -> list[str]:
     starts = [(i, m.group(1)) for i, line in enumerate(lines) if (m := _STEP_RE.match(line))]
     if not starts:
         return lines if step == "last" else []
-    matching = [n for n, (_, name) in enumerate(starts) if step in ("last", name)]
-    if not matching:
-        return []
-    n = matching[-1]
-    return lines[starts[n][0] : starts[n + 1][0] if n + 1 < len(starts) else None]
+    steps = pairwise([*starts, (len(lines), "")])
+    return next((lines[i:end] for (i, name), (end, _) in reversed([*steps]) if step in ("last", name)), [])
 
 
 def amount(size: int) -> str:
@@ -339,81 +336,64 @@ def activity(
     announced: bool = True,
     shown: Callable[[str], None] | None = None,
 ) -> Generator[Callable[[str], None]]:
-    """Show `description` with the elapsed time and the last line given to the returned function, see _shown(), and
-    record how long it took, see xcraft.timings.
-    """
-    started, package = time.monotonic(), _package.get()
-    try:
-        with _shown(description, expected, log=log, still=still, announced=announced, shown=shown) as on_line:
-            yield on_line
-    finally:
-        timings.record(Text.from_markup(description).plain, time.monotonic() - started, package and package[0])
-
-
-@contextlib.contextmanager
-def _shown(
-    description: str,
-    expected: float | None = None,
-    *,
-    log: bool = False,
-    still: str | None = None,
-    announced: bool = True,
-    shown: Callable[[str], None] | None = None,
-) -> Generator[Callable[[str], None]]:
     """Show `description` with the elapsed time, and the last line given to the returned function.
 
     With an `expected` duration, the board of the builds shows the elapsed time over it. In CI, it shows `description`,
     unless not `announced`, then every minute that it is still running, as `still`. With `log`, other non-interactive
     output shows the progress at most every 30 seconds. The activities of a package show after its name, see
-    for_package().
+    for_package(). How long it took is recorded, see xcraft.timings.
     """
-    if _board:
-        with _board.line(description, expected) as on_line:
-            yield on_line
-        return
-    if not messages.is_interactive:
-        if in_ci() and not log:
-            plain = Text.from_markup(description).plain
-            if package := _package.get():  # after its name, like the lines of its build
-                name, width = package
-                plain, shown = plain.removesuffix(f" of {name}"), shown or tagged(name, width)
-            if announced:
-                (shown or messages.print)(plain if package else description)
-            with _still(still or plain, shown) as on_line:
+    started, package = time.monotonic(), _package.get()
+    try:
+        if _board:
+            with _board.line(description, expected) as on_line:
                 yield on_line
             return
-        if not log:
-            yield lambda _: None
+        if not messages.is_interactive:
+            if in_ci() and not log:
+                plain = Text.from_markup(description).plain
+                if package:  # after its name, like the lines of its build
+                    name, width = package
+                    plain, shown = plain.removesuffix(f" of {name}"), shown or tagged(name, width)
+                if announced:
+                    (shown or messages.print)(plain if package else description)
+                with _still(still or plain, shown) as on_line:
+                    yield on_line
+                return
+            if not log:
+                yield lambda _: None
+                return
+            last = time.monotonic()
+            lock = threading.Lock()
+            messages.print(description)
+
+            def update(line: str) -> None:
+                nonlocal last
+                with lock:
+                    if time.monotonic() - last >= _LOG_INTERVAL:
+                        messages.print(f"{description}: {Text.from_ansi(line).plain.strip()}", markup=False)
+                        last = time.monotonic()
+
+            yield update
+            messages.print(f"{description} finished in {duration(time.monotonic() - started)}")
             return
-        started = last = time.monotonic()
-        lock = threading.Lock()
-        messages.print(description)
-
-        def update(line: str) -> None:
-            nonlocal last
-            with lock:
-                if time.monotonic() - last >= _LOG_INTERVAL:
-                    messages.print(f"{description}: {Text.from_ansi(line).plain.strip()}", markup=False)
-                    last = time.monotonic()
-
-        yield update
-        messages.print(f"{description} finished in {duration(time.monotonic() - started)}")
-        return
-    with Progress(
-        SpinnerColumn(),
-        TextColumn("{task.description}"),
-        _Elapsed(),
-        # the space left, not to resize the other columns as the lines come
-        TextColumn("{task.fields[line]}", style="dim", markup=False, table_column=Column(ratio=1, no_wrap=True)),
-        console=messages,
-        transient=True,
-        expand=True,
-    ) as progress:
-        task = progress.add_task(description, line="")
-        yield lambda line: progress.update(task, line=Text.from_ansi(line).plain.strip()[:100])
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("{task.description}"),
+            _Elapsed(),
+            # the space left, not to resize the other columns as the lines come
+            TextColumn("{task.fields[line]}", style="dim", markup=False, table_column=Column(ratio=1, no_wrap=True)),
+            console=messages,
+            transient=True,
+            expand=True,
+        ) as progress:
+            task = progress.add_task(description, line="")
+            yield lambda line: progress.update(task, line=Text.from_ansi(line).plain.strip()[:100])
+    finally:
+        timings.record(Text.from_markup(description).plain, time.monotonic() - started, package and package[0])
 
 
-@dataclass
+@dataclass(eq=False)  # each a line of its own, even of the same activity
 class _Line:
     """A line of a Board: an activity, its `step` and the `last` line it gave."""
 
@@ -438,7 +418,7 @@ class Board:
     """The time left, if known better than by the `total` left divided by the `jobs`."""
     done: float = 0
     summary: str = ""
-    lines: dict[int, _Line] = field(default_factory=dict)
+    lines: list[_Line] = field(default_factory=list)
     started: float = field(default_factory=time.monotonic)
     lock: threading.Lock = field(default_factory=threading.Lock)
     spinner: Spinner = field(default_factory=lambda: Spinner("dots"))
@@ -450,8 +430,7 @@ class Board:
         """
         entry = _Line(description, expected)
         with self.lock:
-            key = max(self.lines, default=0) + 1
-            self.lines[key] = entry
+            self.lines.append(entry)
 
         def update(line: str) -> None:
             plain = Text.from_ansi(line).plain.strip()
@@ -463,13 +442,13 @@ class Board:
             yield update
         finally:
             with self.lock:
-                del self.lines[key]
+                self.lines.remove(entry)
 
     def render(self) -> Group:
         """Return what the board shows now."""
         now = time.monotonic()
         with self.lock:
-            lines = list(self.lines.values())
+            lines = list(self.lines)
         # the running ones count for their elapsed time, up to what they are expected to take
         done = self.done + sum(min(now - e.started, e.expected) for e in lines if e.expected)
         if self.left:
@@ -647,10 +626,7 @@ def download_progress(on_line: Callable[[str], None], prefix: str = "") -> Calla
     """Return a ``urlretrieve`` report hook giving the downloaded size to `on_line`, after `prefix`."""
 
     def report(blocks: int, block_size: int, total: int) -> None:
-        size = blocks * block_size / 2**20
-        if total > 0:
-            on_line(f"{prefix}{min(size, total / 2**20):.1f}/{total / 2**20:.1f} MiB")
-        else:
-            on_line(f"{prefix}{size:.1f} MiB")
+        size = min(blocks * block_size, total) if total > 0 else blocks * block_size
+        on_line(f"{prefix}{size / 2**20:.1f}{f'/{total / 2**20:.1f}' if total > 0 else ''} MiB")
 
     return report

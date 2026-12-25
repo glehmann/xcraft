@@ -75,7 +75,7 @@ def _restore(names: list[str], revision: str) -> None:
     links.check_none(project, "restoring builds")
     with project.exclusive():
         fork = buildid.base(project)
-        if not fork or fork.maintenance or fork.preview or not fork.point:
+        if not fork or fork.maintenance or fork.preview:
             msg = f"restoring builds is for the branches of {project.config.main_branch}, in a git repository"
             raise typer.BadParameter(msg)
         if not (commit := branches.revision_commit(project, revision)):

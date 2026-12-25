@@ -54,7 +54,7 @@ class Fork(NamedTuple):
     """The latest commit of the official branch the checkout has, see _accepted(): its build IDs are final ones."""
     maintenance: bool
     """Whether it is a commit of a maintenance branch, rather than of the main branch."""
-    branch: str = ""
+    branch: str
     """The branch it is a commit of: the main one, or the one xcraft.toml declares."""
     preview: str | None = None
 
@@ -83,7 +83,7 @@ def revision_commit(project: Project, revision: str) -> str | None:
     """Return the commit of `revision`, or None: a revision of git, like master or a commit id, or else, in a checkout
     of jj colocated with git, a revset of jj of one revision, like a change id or @-.
     """
-    if found := git(project, "rev-parse", "-q", "--verify", f"{revision}^{{commit}}"):
+    if found := _resolve(project, revision):
         return found
     commits = (_jj(project, revision, 'commit_id ++ "\\n"') or "").split()
     return commits[0] if len(commits) == 1 else None
@@ -233,14 +233,14 @@ def destination(project: Project) -> str | None:
     return target if target and expected(project, target) is not None else None
 
 
-_chains: dict[tuple[str, str], frozenset[str]] = {}
+_chains: dict[tuple[str, str], dict[str, None]] = {}
 
 
-def _chain(project: Project, commit: str) -> frozenset[str]:
+def _chain(project: Project, commit: str) -> dict[str, None]:
     """Return the commits of the first-parent chain of `commit`, read once."""
     if (str(project.root), commit) not in _chains:
         chain = git(project, "rev-list", "--first-parent", commit) or ""
-        _chains[str(project.root), commit] = frozenset(chain.split())
+        _chains[str(project.root), commit] = dict.fromkeys(chain.split())
     return _chains[str(project.root), commit]
 
 
@@ -301,8 +301,8 @@ def _accepted(project: Project, tip: str, checkout: list[str]) -> str | None:
     """
     if not (bests := (git(project, "merge-base", "--all", tip, *checkout) or "").split()):
         return None
-    chain = (git(project, "rev-list", "--first-parent", tip) or "").split()
-    if found := next((c for c in bests if c in set(chain)), None):
+    chain = _chain(project, tip)
+    if found := next((c for c in bests if c in chain), None):
         return found
     has = set((git(project, "rev-list", *bests) or "").split())
     return next((c for c in chain if c in has), None)
@@ -458,13 +458,13 @@ def numbered_from(project: Project, fork: Fork) -> str:
     return before or _new_line(project, fork)
 
 
-def incorporated(project: Project, fork: Fork, numbered: str) -> list[str]:
+def incorporated(project: Project, fork: Fork, numbered: str) -> str | None:
     """Return the accepted commits of other lines whose build IDs and history the checkout incorporates, besides those
     of `numbered`, see numbered_from(): on a preview, the tip of the main branch, as last fetched, when the checkout
     descends from it, a merge in progress too, and `numbered` doesn't yet. Neither an older commit of the main branch,
     nor one of a topic branch it merged, counts: their build IDs were never accepted as the main branch's tip.
     """
-    return [main] if fork.preview and (main := tip(project)) and incorporates(project, main, numbered) else []
+    return main if fork.preview and (main := tip(project)) and incorporates(project, main, numbered) else None
 
 
 def incorporates(project: Project, commit: str, numbered: str) -> bool:
@@ -501,12 +501,8 @@ def merges_other_lines(project: Project, fork: Fork, numbered: str) -> bool:
         elif not declaring:
             _brought[key] = True
         else:
-            within = {
-                c
-                for h in checkout
-                for c in _output(project, "rev-list", "--ancestry-path", f"{declaring}..{h}").split()
-            }
-            _brought[key] = bool(set(commits) - within - {declaring})
+            within = _output(project, "rev-list", "--ancestry-path", *checkout, f"^{declaring}").split()
+            _brought[key] = bool(set(commits) - {*within, declaring})
     return _brought[key]
 
 
@@ -518,8 +514,6 @@ def _declare_lines(project: Project, commits: list[str]) -> bool:
     """Return whether one of `commits` has an xcraft.toml declaring a maintenance or embargo line, or one that can't
     be read.
     """
-    if not commits:
-        return False
     path = _output(project, "rev-parse", "--show-prefix") + "xcraft.toml"
     found = process.run(
         ["git", "-C", str(project.root), "cat-file", "--batch-check=%(objectname)"],
@@ -530,7 +524,7 @@ def _declare_lines(project: Project, commits: list[str]) -> bool:
     for blob in {line for line in found.stdout.splitlines() if " " not in line}:
         try:
             config = _SETTINGS.validate_python(tomllib.loads(_output(project, "cat-file", "blob", blob)))
-        except (tomllib.TOMLDecodeError, BranchError, UnicodeDecodeError, ValueError):
+        except (ValueError, BranchError):  # not TOML, not UTF-8, or not fetched
             return True
         if config.get("maintenance") is not None or config.get("embargo") is not None:
             return True
@@ -597,23 +591,16 @@ def embargoed(project: Project) -> bool | None:
         return None
 
 
-def _merging(project: Project) -> list[str]:
-    """Return the other parents of a merge in progress: all those of git's, an octopus merge too, in the worktree of the
-    checkout, and those of the working copy of jj, which git does not have.
+def heads(project: Project) -> list[str]:
+    """Return the commits the checkout descends from: HEAD, and the other parents of a merge in progress: all those of
+    git's, an octopus merge too, in the worktree of the checkout, and those of the working copy of jj, which git does
+    not have.
     """
-    found = []
+    found = ["HEAD"]
     if merge_head := _location(project, "--git-path", "MERGE_HEAD"):  # out of git, none
         path = Path(project.root, merge_head)
-        found = path.read_text().split() if path.is_file() else []
-    jj = (_jj(project, "@", 'parents.map(|c| c.commit_id()).join(" ")') or "").split()[1:]
-    return [*found, *jj]
-
-
-def heads(project: Project) -> list[str]:
-    """Return the commits the checkout descends from: HEAD, and the other parents of a merge in progress, see
-    _merging().
-    """
-    return ["HEAD", *_merging(project)]
+        found += path.read_text().split() if path.is_file() else []
+    return [*found, *(_jj(project, "@", 'parents.map(|c| c.commit_id()).join(" ")') or "").split()[1:]]
 
 
 def preview(project: Project) -> str | None:
