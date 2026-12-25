@@ -53,7 +53,7 @@ def signed(project: Project, signer: Signer, rpms: dict[str, Path]) -> dict[str,
         with project.tmp_dir("upstream-signed") as work:
             for digest, rpm in todo.items():
                 (work / digest).mkdir()
-                shutil.copy2(rpm, work / digest / rpm.name)  # a copy: signing changes it
+                shutil.copyfile(rpm, work / digest / rpm.name)  # writable, for signing to change it
             sign_rpms(signer, project, work)
             files = [f"{d}/{rpm.name}" for d, rpm in todo.items()]
             check_signatures(

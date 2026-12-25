@@ -193,9 +193,7 @@ def should_publish_dated_and_latest_snapshots_of_all_architectures(
     code, output = xcraft("publish", "isos", "--to", "main")
     assert code == 2
     assert "no ISO to publish: see [iso] in xcraft.toml" in output
-    # a local one is of the host's architecture, unless asked; signed again, from the originals, which the snapshots
-    # do not have, but the upstream copy
-    shutil.rmtree(root / ".xcraft/cache/rpms")
+    # a local one is of the host's architecture, unless asked; signed again, from the originals of the pinned packages
     code, output = xcraft("publish", "--local")
     assert code == 0, output
     # with the source packages their headers say, rather than those of the repositories, which may have dropped them
@@ -1085,7 +1083,7 @@ def should_republish_the_latest_snapshot_only_when_nothing_changed(
     assert code == 0, output
     project = Project.find()
     project.config.publish.stage = stage
-    for name in ("publish", "cache/builds", "cache/rpms", "cache/srpms", "cache/checks"):
+    for name in ("publish", "cache/builds", "cache/srpms", "cache/checks"):
         shutil.rmtree(project.state / name, ignore_errors=True)
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
         summary = project.state.parent / "summary.md"

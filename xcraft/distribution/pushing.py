@@ -212,7 +212,7 @@ def push_upstream(project: Project, storage: Remote) -> list[str]:
             copies = {f: (known[s][1], known[s][0]) for f in missing if (s := sources.get(f, "")) in known}
             if left := {f: nevra for f, nevra in missing.items() if f not in copies}:
                 try:
-                    cache = publish.download_sources(project, left)
+                    cache = publish.download_sources(project, left, available=True)
                 except ContainerError as e:
                     problems.append(f"source packages: {e}")
                 else:

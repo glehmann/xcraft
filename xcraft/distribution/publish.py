@@ -97,58 +97,44 @@ def snapshot_tree(project: Project, kind: str, name: str) -> str:
     return f"{kind}/{project.config.publish.release}/{project.config.publish.stage}/{name}"
 
 
-def _download(
-    project: Project,
-    files: dict[str, str],
-    on_line: Callable[[str], None],
-    *,
-    source: bool,
-    available: bool = False,
-    digests: dict[str, str] | None = None,
+def download_sources(
+    project: Project, files: dict[str, str], on_line: Callable[[str], None] = lambda _: None, *, available: bool = False
 ) -> Path:
-    """Download the upstream packages `files`, file name: NEVRA, to their cache, and return it: those found only, if
-    `available`. A copy of the storage is taken only with its SHA-256 in `digests`: one of an older build under the same
-    name is not.
+    """Download the upstream source packages `files`, file name: NEVRA of one of their binary packages, to their cache,
+    and return it. With `available`, those found nowhere are skipped.
 
-    They come from the latest snapshot, for the source packages, the upstream copy, or else the repositories, natively.
-    The snapshots have the binary packages signed by our key, not the originals. The signatures of the source packages
-    are checked before the cache, which would keep a bad one.
+    They come from the latest snapshot, the upstream copy, or else the repositories, natively. Their signatures are
+    checked before the cache, which would keep a bad one.
     """
-    cache = project.used("cache/srpms" if source else "cache/rpms")
+    cache = project.used("cache/srpms")
     if not (missing := {f: nevra for f, nevra in files.items() if not (cache / f).exists()}):
         return cache
     with project.tmp_dir("download") as work:
         if storage := project.config.remote.get("main"):
-            latest, directory = snapshot_tree(project, "repos", "latest"), "Source" if source else project.arch
-            copy = f"{upstream_copy.PREFIX}/{directory}"
-            paths = [*([f"{latest}/{REPO}/{directory}", f"{latest}/{BUILD}/{directory}"] if source else []), copy]
+            latest = snapshot_tree(project, "repos", "latest")
+            paths = [f"{latest}/{REPO}/Source", f"{latest}/{BUILD}/Source", f"{upstream_copy.PREFIX}/Source"]
 
-            def fetch(f: str) -> None:
-                for path in paths:  # where it is, if anywhere
-                    if not remote.download(storage, f"{path}/{f}", work / f):
-                        continue
-                    if (expected := (digests or {}).get(f)) is None or sha256_of(work / f) == expected:
-                        on_line(f)
-                        return
-                    (work / f).unlink()
+            def fetch(f: str, storage: Remote = storage) -> None:
+                if any(remote.download(storage, f"{path}/{f}", work / f) for path in paths):
+                    on_line(f)
 
             with contextlib.suppress(remote.RemoteError), thread_pool(remote.REQUESTS) as pool:
                 list(pool.map(fetch, missing))
         if left := sorted({nevra for f, nevra in missing.items() if not (work / f).exists()}):
-            options = [*(["--source"] if source else []), *(["--setopt=strict=0"] if available else [])]
+            options = ["--source", *(["--setopt=strict=0"] if available else [])]
             run_natively(
                 project,
                 "download",
                 ["dnf", "-q", "download", f"--forcearch={project.arch}", *options, "--destdir", "/work", *left],
                 volumes=[f"{work}:/work"],
-                show=f"downloading {len(left)} upstream {'source ' if source else ''}packages of {project.arch}",
-                repos=source_repos(project.repos) if source else None,
+                show=f"downloading {len(left)} upstream source packages of {project.arch}",
+                repos=source_repos(project.repos),
             )
         found = [f for f in missing if (work / f).exists()]
         locked = pinned.pins(project)
         unsigned = {_nevra(locked, name) for name in pinned.unsigned(project)}
-        if source and (checked := [f for f in found if missing[f] not in unsigned]):
-            check_signatures(project, work, checked, what="upstream source packages")
+        checked = [f for f in found if missing[f] not in unsigned]
+        check_signatures(project, work, checked, what="upstream source packages")
         cache.mkdir(parents=True, exist_ok=True)
         for f in found:
             (work / f).rename(cache / f)
@@ -159,10 +145,6 @@ def _nevra(packages: dict[str, Pin], name: str) -> str:
     return f"{name}-{packages[name].evr}.{packages[name].arch}"
 
 
-def _rpm_name(packages: dict[str, Pin], name: str) -> str:
-    return f"{name}-{packages[name].evr.split(':')[-1]}.{packages[name].arch}.rpm"
-
-
 def as_pinned(packages: dict[str, Pin], name: str, entry: Entry) -> bool:
     """Return whether the metadata `entry` is the one of the package `name` as pinned: its name, epoch-version-release,
     architecture and location, which forged metadata of the unsigned upstream copy could change for a package of the
@@ -170,33 +152,20 @@ def as_pinned(packages: dict[str, Pin], name: str, entry: Entry) -> bool:
     """
     pin = packages[name]
     return repodata.nevra(entry) == (name, pin.evr, pin.arch) and bool(
-        re.fullmatch(rf"([0-9a-f]{{64}}/)?{re.escape(_rpm_name(packages, name))}", repodata.location(entry))
+        re.fullmatch(rf"([0-9a-f]{{64}}/)?{re.escape(pinned.file_name(name, pin))}", repodata.location(entry))
     )
 
 
-def _upstream_rpms(project: Project, names: list[str], on_line: Callable[[str], None]) -> list[Path]:
+def _upstream_rpms(project: Project, names: list[str]) -> list[Path]:
+    """Return the RPMs of the pinned packages `names` in the store of the machine, downloaded there when missing."""
     locked = pinned.pins(project)
-    rpms = {name: _rpm_name(locked, name) for name in names}
-    cache = _download(
-        project,
-        {rpms[name]: _nevra(locked, name) for name in names},
-        on_line,
-        source=False,
-        digests={rpms[name]: locked[name].sha256 for name in names},
-    )
-    for name in names:
-        if sha256_of(cache / rpms[name]) != locked[name].sha256:
-            (cache / rpms[name]).unlink()
-            msg = f"{rpms[name]} does not have the SHA-256 of its pin in the lock"
-            raise BuildError(msg)
-    return [cache / rpm for rpm in rpms.values()]
-
-
-def download_sources(project: Project, files: dict[str, str]) -> Path:
-    """Download the upstream source packages `files` that are found, file name: NEVRA of one of their binary packages,
-    to their cache, and return it.
-    """
-    return _download(project, files, lambda _: None, source=True, available=True)
+    if missing := {name: locked[name] for name in names if not pinned.pinned_rpm(name, locked[name])}:
+        pinned.download(project, missing)
+    rpms = {name: pinned.pinned_rpm(name, locked[name]) for name in names}
+    if lost := sorted(name for name, rpm in rpms.items() if not rpm):
+        msg = f"in no repository, nor in the store of the pinned RPMs: {', '.join(lost)}"
+        raise BuildError(msg)
+    return [rpm for rpm in rpms.values() if rpm]
 
 
 def _srpm_names(project: Project, names: list[str]) -> dict[str, str]:
@@ -663,7 +632,7 @@ class _Assembler:
         `extra` RPMs, trusted by the SHA-256 of xcraft.toml, without sources.
         """
         locked, unsigned = pinned.pins(project), pinned.unsigned(project)
-        rpms = {name: _rpm_name(locked, name) for name in names}
+        rpms = {name: pinned.file_name(name, locked[name]) for name in names}
         extras = {sha256_of(rpm): rpm for rpm in extra or []}
         (self.dest / repo).mkdir(parents=True, exist_ok=True)
         added = []
@@ -682,19 +651,16 @@ class _Assembler:
                     and self.copy_stored(repo, rpms[name], digest)
                 )
             ]
-            with activity(f"getting the upstream packages for {repo}", log=True) as on_line:
-                for rpm in _upstream_rpms(project, missing, on_line):
-                    localrepo.link(rpm, self.dest / repo / rpm.name)
+            for rpm in _upstream_rpms(project, missing):
+                localrepo.link(rpm, self.dest / repo / rpm.name)
             added = [f"{repo}/{rpms[name]}" for name in missing if name not in unsigned]
         if self.with_sources:
             # as the metadata of the packages added say, those signed again too
-            added_digests = {
-                name: stored.digest for name in names if (stored := self.stored.get(repo, {}).get(rpms[name]))
-            }
+            stored = self.stored.get(repo, {})
             srpms = {
                 name: repodata.sourcerpm(self.known[digest][0])
                 for name in names
-                if (digest := added_digests.get(name, locked[name].sha256)) in self.known
+                if (digest := stored[rpms[name]].digest if rpms[name] in stored else locked[name].sha256) in self.known
             }
             # or else as the headers of those put in the snapshot say, signed again here too
             srpms |= {
@@ -711,7 +677,7 @@ class _Assembler:
                     for name, srpm in srpms.items()
                     if not self.has(source, srpm) and not self.copy_stored(source, srpm, self.sources.get(srpm, ""))
                 }
-                cache = _download(project, new, on_line, source=True)
+                cache = download_sources(project, new, on_line)
                 (self.dest / source).mkdir(parents=True, exist_ok=True)
                 for srpm in new:
                     localrepo.link(cache / srpm, self.dest / source / srpm)
@@ -745,13 +711,10 @@ class _Assembler:
             missing = [name for name in names if originals[name] not in copies]
             todo = {d: rpm for d, rpm in extras.items() if d not in copies}
             if todo or missing:
-                with activity(f"signing the upstream packages of {repo}", log=True) as on_line:
-                    if missing:
-                        found = _upstream_rpms(project, missing, on_line)
-                        unsigned = {_rpm_name(locked, n) for n in pinned.unsigned(project)}
-                        checked = [rpm.name for rpm in found if rpm.name not in unsigned]
-                        check_signatures(project, found[0].parent, checked, what="upstream packages")
-                        todo |= {originals[n]: rpm for n, rpm in zip(missing, found, strict=True)}
+                with activity(f"signing the upstream packages of {repo}"):
+                    found = _upstream_rpms(project, missing)
+                    pinned.check_signed(project, {name: locked[name] for name in missing})
+                    todo |= {originals[n]: rpm for n, rpm in zip(missing, found, strict=True)}
                     made = upstream_signed.signed(project, signer, todo)
                 if self.storage:
                     copies |= upstream_signed.push(project, self.storage, signer, made, work, known)
@@ -859,9 +822,9 @@ def _main(project: Project, storage: Remote | None, *, keep: bool) -> Remote | N
     """Return the main bucket, if any, which a snapshot of dev mode copies our final builds and upstream packages
     from.
     """
-    if not (keep and storage and (main := project.config.remote.get("main")) and main.bucket != storage.bucket):
-        return None
-    return next(s for s in remote.storages(project) if s.bucket == main.bucket)
+    if keep and storage and (main := project.config.remote.get("main")) and main.bucket != storage.bucket:
+        return remote.trusting(project, "main", main)
+    return None
 
 
 def snapshot(

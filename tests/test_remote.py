@@ -77,7 +77,7 @@ from xcraft.signing import KEY_FILE, Signer, create_dev_key, dev_signer, key_sig
 from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Generator, Mapping
 
 
 @pytest.fixture
@@ -2322,23 +2322,30 @@ def _copied(storage: Remote, directory: str, work: Path) -> dict[str, str]:
     return {digest: repodata.location(e) for digest, e in (repodata.read(work) or {}).items()}
 
 
+@contextlib.contextmanager
+def _new_store() -> Generator[None]:
+    """Give the commands an empty store of pinned packages, like on a new machine, in a volume removed after them."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(pinned, "VOLUME", volume := f"xcraft-pinned-test-{os.getpid()}-{secrets.token_hex(4)}")
+        patch.setattr(pinned, "_checked", set())
+        try:
+            yield
+        finally:
+            subprocess.run(["podman", "volume", "rm", "-f", volume], check=False, capture_output=True)
+
+
 def _pins_from_the_copy(caplog: pytest.LogCaptureFixture) -> None:
     """Check that a new machine gets the pinned packages from the upstream copy, with its metadata, without the
     upstream repositories, nor a container.
     """
     pins = pinned.pins(Project.find())
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(pinned, "VOLUME", volume := f"xcraft-pinned-test-{os.getpid()}-{secrets.token_hex(4)}")
-        patch.setattr(pinned, "_checked", set())
-        try:
-            with caplog.at_level(logging.DEBUG, logger="xcraft"):
-                repo = pinned.repository(Project.find())
-            assert not [m for m in caplog.messages if m.startswith("running ") and ("pin.py" in m or "createrepo" in m)]
-            files = {pinned.file_name(n, p) for n, p in pins.items()}
-            assert {repodata.location(e) for e in (repodata.read(repo) or {}).values()} == files
-            assert {f.name for f in repo.glob("*.rpm")} == files
-        finally:
-            subprocess.run(["podman", "volume", "rm", "-f", volume], check=False, capture_output=True)
+    with _new_store():
+        with caplog.at_level(logging.DEBUG, logger="xcraft"):
+            repo = pinned.repository(Project.find())
+        assert not [m for m in caplog.messages if m.startswith("running ") and ("pin.py" in m or "createrepo" in m)]
+        files = {pinned.file_name(n, p) for n, p in pins.items()}
+        assert {repodata.location(e) for e in (repodata.read(repo) or {}).values()} == files
+        assert {f.name for f in repo.glob("*.rpm")} == files
     caplog.clear()
 
 
@@ -2425,7 +2432,8 @@ def should_copy_the_pinned_upstream_packages_to_the_storage_once(
         assert not [m for m in caplog.messages if m.startswith("uploading ") and "/bc-" in m]
         # one the storage lost is got from its repository instead, by a stage without it
         remote.delete(storage, [f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}"])
-        code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"lost-{STAGE}", "--dev", "copy")
+        with _new_store():
+            code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"lost-{STAGE}", "--dev", "copy")
         assert code == 0, output
         # and so is one of other contents under its name, like of an older build, without the SHA-256 of its pin
         work = tmp_path / "5"
@@ -2436,12 +2444,12 @@ def should_copy_the_pinned_upstream_packages_to_the_storage_once(
             remote.upload(storage, f"{prefix}/{ARCH}/repodata/{f.name}", f)
         (tmp_path / "stale.rpm").write_bytes(b"stale")
         remote.upload(storage, f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}", tmp_path / "stale.rpm")
-        (Project.find().state / "cache/rpms" / pinned.file_name("bc", bc)).unlink(missing_ok=True)
         # the main bucket, which the packages are downloaded from, this one
         dev = REMOTE.replace(WEB, WEB.replace("xcraft.web", "xcraft-dev.web"))
         dev = dev.replace('bucket = "xcraft"\n', 'bucket = "xcraft-dev"\n')
         (root / "xcraft.toml").write_text(f'{dev}extra = ["bc"]\n')
-        code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"stale-{STAGE}", "--dev", "copy")
+        with _new_store():
+            code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"stale-{STAGE}", "--dev", "copy")
         assert code == 0, output
     finally:
         clean()
