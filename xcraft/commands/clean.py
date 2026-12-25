@@ -128,7 +128,7 @@ def clean(
         msg = "--reset removes files whatever their age, so --keep-days can't keep any"
         raise typer.BadParameter(msg, param_hint="--keep-days")
     days = 0 if reset else GRACE if keep_days is None else keep_days
-    project = prepared_project(packages, arch=arch, readonly=dry_run)
+    project = prepared_project(packages, arch=arch, excluded=True, readonly=dry_run)
     names = packages or None
     keys = [cache_keys(project), cache_keys(project, built_dev_suffixes(project))]  # the development ones as last built
     isos = checkout_iso_keys(project, os.environ.get("XCRAFT_DEV") or "dev")

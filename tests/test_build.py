@@ -627,6 +627,9 @@ def should_not_build_packages_whose_specs_exclude_the_architecture(root: Path) -
     assert f"the RPM specs exclude {ARCH} for these packages: elsewhere, excluded" in " ".join(
         output.replace("│", " ").split()
     )
+    # but they are cleaned, like by the clean of another architecture on its builder
+    code, output = xcraft("clean", "elsewhere", "--dry-run", "--local")
+    assert code == 0, output
     # numbered all the same, with its release, from the specs of the architectures it is built for
     builds = (root / "xcraft.builds").read_text()
     assert "elsewhere.build = 1\n" in builds
