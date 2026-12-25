@@ -822,7 +822,7 @@ def should_read_only_the_byte_ranges_asked(root: Path, tmp_path: Path) -> None:
     (tmp_path / "file").write_bytes(b"0123456789")
     remote.upload(storage, "ranges/file", tmp_path / "file")
     # publicly, or through S3: all the bytes asked, or none
-    for read in (storage, storage.model_copy(update={"url": ""})):
+    for read in (storage, storage.model_copy(update={"private": True, "url": "http://127.0.0.1:1"})):
         assert remote.byte_range(read, "ranges/file", 2, 5) == b"234"
         assert remote.byte_range(read, "ranges/file", 8, 12) is None
         assert remote.byte_range(read, "ranges/file", 20, 30) is None

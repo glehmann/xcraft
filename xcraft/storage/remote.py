@@ -127,7 +127,7 @@ def byte_range(storage: Remote, path: str, start: int, end: int) -> bytes | None
     """
     size, wanted = end - start, f"bytes={start}-{end - 1}"
     answered = f"bytes {start}-{end - 1}/"
-    if not storage.url:
+    if storage.private:
         from botocore.exceptions import ClientError  # noqa: PLC0415
 
         def read(s3: S3Client) -> bytes | None:
