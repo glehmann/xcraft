@@ -192,6 +192,9 @@ def lock(
         }
         _set(set_, arch, values)
         return
+    if arch or requires or provides or buildrequires or no_requires or no_provides or no_buildrequires:
+        msg = "--arch, --requires, --provides and --buildrequires need --set, like their --no- options"
+        raise typer.BadParameter(msg)
     if packages and not (update or outdated):
         msg = "specify --update or --outdated when passing package names"
         raise typer.BadParameter(msg)

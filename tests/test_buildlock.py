@@ -82,6 +82,8 @@ def should_refuse_what_lock_set_cannot_record(root: Path) -> None:
         (["--set", "nothing", "--requires", "bash"], "nothing is not a binary package of the project"),
         (["--set", "trivial", "--requires", "bash", "--no-requires"], "--requires and --no-requires cannot be used"),
         (["--set", "trivial"], "--set needs --requires, --provides or --buildrequires"),
+        (["--requires", "bash"], "--arch, --requires, --provides and --buildrequires need --set"),
+        (["--update", "--arch", "aarch64"], "--arch, --requires, --provides and --buildrequires need --set"),
         (["--set", "trivial", "--update", "--no-requires"], "--set records the dependencies of one package"),
     ]:
         code, output = xcraft("lock", *args)
