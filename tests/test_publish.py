@@ -1862,6 +1862,20 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     assert code == 1
     assert f"{manifests[0]} isn't signed by a trusted key" in " ".join(output.split())
     assert _stats((tmp_path / "repos-only" / latest).resolve()) == _stats(link.resolve())
+    # like a snapshot the storage fails to give
+    with monkeypatch.context() as patch:
+        modified = remote.modified
+
+        def failing(storage: Remote, path: str) -> datetime | None:
+            if path.startswith(latest):
+                msg = f"{path}: timed out"
+                raise remote.RemoteError(msg)
+            return modified(storage, path)
+
+        patch.setattr(remote, "modified", failing)
+        code, output = xcraft("mirror", str(copy), "--stage", stage)
+    assert code == 1
+    assert f"{manifests[1]}: timed out; {manifests[0]} isn't signed by a trusted key" in " ".join(output.split())
     remote.upload(storage, manifests[1], untrusted)
     current = link.resolve()
     code, output = xcraft("mirror", str(copy), "--stage", stage)

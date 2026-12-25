@@ -161,7 +161,7 @@ def mirrored(project: Project, storage: Remote, dest: Path, trusted: Signer | No
             try:
                 if _copy(storage, tree, dest / tree, trusted):
                     changed.append(tree)
-            except BuildError as e:
+            except (BuildError, remote.RemoteError) as e:
                 problems.append(str(e))
     if problems:
         raise BuildError("; ".join(problems))
@@ -201,7 +201,7 @@ def _checked(project: Project, storage: Remote, dest: Path, trusted: Signer | No
                 )
                 (version / f).parent.mkdir(parents=True, exist_ok=True)
                 part.replace(version / f)
-            except BuildError as e:
+            except (BuildError, remote.RemoteError) as e:
                 problems.append(f"{tree}/{f}: not repaired, {e}: the copy is to make again")
             finally:
                 shutil.rmtree(version.with_name(f"{version.name}.part"), ignore_errors=True)
