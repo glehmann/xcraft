@@ -76,7 +76,7 @@ def parse(spec_file: str, target: str) -> dict[str, object]:
         spec = _load(spec_file, target)
     except ValueError:
         # parse again with rpmspec, to get the error message
-        cmd = ["rpmspec", "-D", f"_sourcedir {pkg_dir}", "-q", spec_file]
+        cmd = ["rpmspec", "--target", target, "-D", f"_sourcedir {pkg_dir}", "-q", spec_file]
         return {
             "error": subprocess.run(cmd, capture_output=True, text=True, check=False).stderr.strip()
             or "cannot parse spec"
