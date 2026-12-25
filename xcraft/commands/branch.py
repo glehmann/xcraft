@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 from typing import Annotated
 
 import typer
@@ -72,29 +71,28 @@ def _declared(config: str, kind: str, name: str) -> str:
     return f'{kind} = "{name}"\n' + _DECLARATION.sub("", top[1:]) + table + tables
 
 
-def _start(project: Project, kind: str, name: str, start: str, message: str) -> str:
+def _start(project: Project, kind: str, name: str, start: str, message: str) -> tuple[str, str]:
     """Make the official branch of the line `kind` of `name`, like maint/9.0, from the commit `start`, with a first
-    commit declaring it in xcraft.toml, and return the branch. The checkout is left as it is.
+    commit declaring it in xcraft.toml, and return the branch and the commit it starts from. The checkout is left as it
+    is.
     """
     branch, repo = branches.PREFIXES[kind] + name, str(project.root)
-    try:
-        git("-C", repo, "cat-file", "-e", f"{start}^{{commit}}")
-    except subprocess.CalledProcessError as e:
-        msg = f"the commit to start {branch} from, {start}, is not in the repository: fetch it"
-        raise RuntimeError(msg) from e
+    if not (commit := branches.revision_commit(project, start)):
+        msg = f"{start}, the commit to start {branch} from, isn't in the repository: fetch it"
+        raise RuntimeError(msg)
     if git("-C", repo, "for-each-ref", f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"):
         msg = f"{branch} exists already"
         raise RuntimeError(msg)
     path = git("-C", repo, "rev-parse", "--show-prefix") + "xcraft.toml"
-    config = _declared(git("-C", repo, "show", f"{start}:{path}") + "\n", kind, name)
+    config = _declared(git("-C", repo, "show", f"{commit}:{path}") + "\n", kind, name)
     blob = run(["git", "-C", repo, "hash-object", "-w", "--stdin"], capture=True, input=config)
     with project.tmp_dir("branch-index") as work:
         env = {**os.environ, "GIT_INDEX_FILE": str(work / "index")}
-        run(["git", "-C", repo, "read-tree", start], env=env)
+        run(["git", "-C", repo, "read-tree", commit], env=env)
         run(["git", "-C", repo, "update-index", "--cacheinfo", f"100644,{blob.stdout.strip()},{path}"], env=env)
         tree = run(["git", "-C", repo, "write-tree"], capture=True, env=env).stdout.strip()
-    git("-C", repo, "branch", branch, git("-C", repo, "commit-tree", tree, "-p", start, "-m", message))
-    return branch
+    git("-C", repo, "branch", branch, git("-C", repo, "commit-tree", tree, "-p", commit, "-m", message))
+    return branch, commit
 
 
 def _check_name(kind: str, name: str) -> None:
@@ -125,7 +123,7 @@ def maint(
         f"Start the maintenance branch {name}\n\nIts xcraft.toml declares the maintenance branch, so that its builds "
         "and those of its branches are numbered +b<n>.<m>, after those of the release.\n"
     )
-    branch = _start(project, "maintenance", name, commit, message)
+    branch, commit = _start(project, "maintenance", name, commit, message)
     console.print(
         f"[bold green]✓[/] created {branch} from {commit[:12]}, with its line in xcraft.toml. Make fixes on branches "
         "off it, then merge them into it."
@@ -151,7 +149,7 @@ def embargo(
         f"Start the embargo {name}\n\nIts xcraft.toml declares the embargo, so that its builds and those of its "
         "branches are numbered as those of a maintenance branch, and go to the private remote storage only.\n"
     )
-    branch = _start(project, "embargo", name, commit, message)
+    branch, commit = _start(project, "embargo", name, commit, message)
     console.print(
         f"[bold green]✓[/] created {branch} from {commit[:12]}, with its line in xcraft.toml. Make the fix on branches "
         "off it, in the private repository, then merge them into it."
@@ -194,7 +192,7 @@ def preview(
         f"Start the preview {name}\n\nIts xcraft.toml declares the preview, so that its builds and those of its "
         f"branches are numbered +b<n>.0.{name}.<c>.\n"
     )
-    branch = _start(project, "preview", name, start, message)
+    branch, _ = _start(project, "preview", name, start, message)
     console.print(
         f"[bold green]✓[/] created {branch} from {start[:12]}, with its preview in xcraft.toml. Make changes on "
         "branches off it, then merge them into it, and merge the main branch into it."

@@ -987,6 +987,7 @@ def should_start_maintenance_and_embargo_branches_at_the_latest_published_commit
     assert config.startswith('embargo = "xsa-123"\n')
     assert "maintenance =" not in config
     code, output = xcraft("branch", "embargo", "xsa-124", "--at", "maint/xsa-1")
+    assert f"from {git(root, 'rev-parse', 'maint/xsa-1')[:12]}" in output, output
     assert code == 0, output
     config = git(root, "show", "embargo/xsa-124:xcraft.toml")
     assert config.startswith('embargo = "xsa-124"\n')
