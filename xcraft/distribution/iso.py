@@ -263,13 +263,15 @@ def _check_signature(tree: Path, signer: Signer, public_key: str | None = None) 
 def _copy_iso(
     project: Project, tree: Path, output: Path | None, name: str, signer: Signer | None, public_key: str | None = None
 ) -> Path:
-    """Give the cached ISO in `tree` as `output`, or `name` in .xcraft/iso/, and return it: a read-only hard link on the
-    same file system, not to change the cache through it. Its signature by `signer` is checked.
+    """Give the cached ISO in `tree` as `output`, in it when it is a directory, or as `name` in .xcraft/iso/, and return
+    it: a read-only hard link on the same file system, not to change the cache through it. Its signature by `signer` is
+    checked.
     """
     image = _verified_image(tree)
     if signer:
         _check_signature(tree, signer, public_key)
-    output = (output or project.state / "iso" / name).absolute()
+    output = output or project.state / "iso" / name
+    output = (output / name if output.is_dir() else output).absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
     signature = output.with_name(f"{output.name}.asc")
     signature.unlink(missing_ok=True)
@@ -606,10 +608,8 @@ def snapshot_isos(
     isos = {}
     for netinstall in (False, True):
         request = IsoRequest(netinstall=netinstall, signer=signer, dev=dev)
-        iso, key = _snapshot_iso(project, snapshot, checkout, request, request.effective_dev(project))
-        isos[Path(shutil.move(iso, dest / iso.name))] = key
-        if (signature := iso.with_name(f"{iso.name}.asc")).exists():
-            shutil.move(signature, dest / signature.name)
+        iso, key = _snapshot_iso(project, snapshot, checkout, request, request.effective_dev(project), dest)
+        isos[iso] = key
     return isos
 
 

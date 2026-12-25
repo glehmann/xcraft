@@ -196,6 +196,19 @@ def should_refuse_a_snapshot_of_another_checkout(
         snapshot_isos(project, project.root, checkout, tmp_path / "isos", signer=None)
 
 
+def should_leave_the_iso_of_the_user_when_publishing_the_same_one(project: Project, tmp_path: Path) -> None:
+    (image := tmp_path / "test.iso").write_bytes(b"made by xcraft iso")
+    for netinstall in (False, True):
+        cache_image(project, image, netinstall=netinstall)
+    (given := project.state / "iso" / iso_name(project, netinstall=False, signer=None)).parent.mkdir(parents=True)
+    shutil.copyfile(image, given)
+    checkout = publish.checkout_state(project)
+    published = snapshot_isos(project, tmp_path / "snapshot", checkout, tmp_path / "isos", signer=None)
+    assert [iso.read_bytes() for iso in published] == [image.read_bytes()] * 2
+    assert {iso.parent for iso in published} == {tmp_path / "isos"}
+    assert given.exists()
+
+
 def should_reject_iso_versions_that_are_paths() -> None:
     with pytest.raises(ValueError, match="version"):
         Iso(name="toy", version="../../outside")
