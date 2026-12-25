@@ -488,21 +488,8 @@ def stop(
             time.sleep(1)
         if vm.running(root):
             display.warn(f"the guest did not shut down in {timeout:g}s after the ACPI power button: QEMU stops at once")
-    _stopped(root)
+    vm.stop(root)
     typer.echo("stopped")
-
-
-def _stopped(root: Path) -> None:
-    """Stop the QEMU of the session `root`, if it runs, and wait for it to exit."""
-    if vm.running(root):
-        with vm.Monitor(root) as monitor:
-            monitor.execute("quit")
-    for _ in range(100):
-        if not vm.running(root):
-            return
-        time.sleep(0.1)
-    msg = f"QEMU did not stop: see {root / 'qemu.log'}"
-    raise RuntimeError(msg)
 
 
 @app.command()
@@ -531,7 +518,7 @@ def destroy(
         if not confirmed:
             raise typer.Abort
     with vm.held(root):  # no launch between the VM stopping and its directory going
-        _stopped(root)
+        vm.stop(root)
         shutil.rmtree(root)
     typer.echo(f"destroyed{'' if disk.is_relative_to(root) else f', keeping the disk {disk}'}")
 

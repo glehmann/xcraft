@@ -125,7 +125,7 @@ class Monitor:
         self.stream = self.client.makefile("rw", encoding="utf-8")
         with contextlib.ExitStack() as opened:
             opened.push(self)  # closed, unless negotiated
-            if "QMP" not in json.loads(self.stream.readline()):
+            if "QMP" not in json.loads(self.stream.readline() or "{}"):  # empty when QEMU exits
                 msg = "not a QMP monitor"
                 raise RuntimeError(msg)
             self.execute("qmp_capabilities")
@@ -220,8 +220,9 @@ def _started(proc: subprocess.Popen[bytes], directory: Path, *, events: bool) ->
                     msg = f"QEMU exited with {proc.returncode}{_failure(directory)}"
                     raise RuntimeError(msg)
                 break
-            if events and not monitor and (directory / "events.sock").exists():
-                monitor = opened.enter_context(Monitor(directory, "events.sock"))
+            if events and not monitor:
+                with contextlib.suppress(FileNotFoundError, ConnectionRefusedError):  # not listening yet
+                    monitor = opened.enter_context(Monitor(directory, "events.sock"))
             if (monitor or not events) and running(directory):
                 break
             time.sleep(0.05)
@@ -658,13 +659,11 @@ def wait(
         if paused and reason == "guest-reset" and not panicked.is_set():
             return reason
         if paused:
-            stop(proc, directory)
+            stop(directory)
         if code := proc.wait():
             raise subprocess.CalledProcessError(code, proc.args)
     except KeyboardInterrupt:
-        if running(directory):
-            with Monitor(directory) as monitor:
-                monitor.execute("quit")
+        stop(directory)
         proc.wait(timeout=10)
         raise
     finally:
@@ -690,7 +689,7 @@ def _stop_on_panic(directory: Path, panicked: threading.Event, done: threading.E
                 panicked.set()
                 if done.wait(2):  # the rest of its message: not once its VM stopped, another may run there
                     return
-                with contextlib.suppress(OSError), Monitor(directory) as monitor:
+                with contextlib.suppress(OSError, RuntimeError), Monitor(directory) as monitor:
                     monitor.execute("quit")
                 return
             seen = log.tell()
@@ -710,11 +709,16 @@ def _stop_reason(events: Monitor, *, first: bool = False) -> str | None:
     return reason
 
 
-def stop(proc: subprocess.Popen[bytes], directory: Path) -> None:
-    """Stop the QEMU `proc` of `directory` at once, and wait for it to exit."""
-    with contextlib.suppress(OSError, RuntimeError), Monitor(directory) as monitor:  # exited meanwhile
+def stop(directory: Path) -> None:
+    """Stop the QEMU of `directory` at once, if it runs, and wait for it to exit."""
+    with contextlib.suppress(ConnectionError, FileNotFoundError, RuntimeError), Monitor(directory) as monitor:
         monitor.execute("quit")
-    proc.wait(timeout=10)
+    for _ in range(100):
+        if not running(directory):
+            return
+        time.sleep(0.1)
+    msg = f"QEMU did not stop: see {directory / 'qemu.log'}"
+    raise RuntimeError(msg)
 
 
 def boot_disk(directory: Path) -> None:

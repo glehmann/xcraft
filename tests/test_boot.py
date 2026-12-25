@@ -728,6 +728,17 @@ def should_not_stop_the_next_vm_of_a_directory_for_the_panic_of_the_previous_one
 
 
 @pytest.mark.skipif(not (shutil.which("qemu-system-x86_64") and shutil.which("qemu-img")), reason="needs QEMU")
+def should_stop_a_vm_exiting_meanwhile(tmp_path: Path) -> None:
+    # its QEMU closes the connection to the monitor before its greeting, then the monitor
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(str(tmp_path / "qmp.sock"))
+        server.listen()
+        exiting = threading.Thread(target=lambda: (server.accept()[0].close(), server.close()))
+        exiting.start()
+        vm.stop(tmp_path)
+        exiting.join()
+
+
 def should_destroy_the_vm_but_keep_a_given_disk(unprepared_root: Path, tmp_path: Path, echo_disk: Path) -> None:
     directory = unprepared_root / "vm"
     iso = tmp_path / "installer.iso"

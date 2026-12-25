@@ -198,7 +198,7 @@ def _ended(proc: subprocess.Popen[bytes], vm_dir: Path, events: vm.Monitor, *, u
         _show_end(reason, vm_dir, unattended=unattended, start=start)
     except typer.Exit:
         if start and reason == "guest-reset":  # the installer rebooted after it failed
-            vm.stop(proc, vm_dir)
+            vm.stop(vm_dir)
         raise
     if start:
         vm.boot_disk(vm_dir)
