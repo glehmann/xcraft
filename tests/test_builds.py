@@ -165,7 +165,15 @@ def should_show_the_history_of_a_package(tmp_path: Path, monkeypatch: pytest.Mon
     builds = builds_path(Project.find())
     builds.write_text(f'\n# xen\nxen.build = 1\nxen.key = "{"ab" * 32}"\n')
     git(tmp_path, "add", "-A")
-    git(tmp_path, "commit", "-qm", "xen built")
+    # signed, with the settings of git which add the check of the signature to the commits it lists
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", tmp_path / "key"], check=True)
+    for name, value in (
+        ("log.showSignature", "true"),
+        ("gpg.format", "ssh"),
+        ("user.signingkey", str(tmp_path / "key")),
+    ):
+        git(tmp_path, "config", name, value)
+    git(tmp_path, "commit", "-S", "-qm", "xen built")
     builds.write_text(builds.read_text() + f'\n# xen-tools\nxen-tools.build = 1\nxen-tools.key = "{"cd" * 32}"\n')
     git(tmp_path, "commit", "-qam", "xen-tools built")
     # the commits of its directory and of its lines, not those of another package with its name as prefix

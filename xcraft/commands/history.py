@@ -8,6 +8,7 @@ from typing import Annotated
 from xcraft import process
 from xcraft.buildenv.buildlock import builds_path, toml_key
 from xcraft.commands import package_argument
+from xcraft.process import git
 from xcraft.project import Project
 
 
@@ -16,13 +17,16 @@ def history(package: Annotated[str, package_argument("Package whose commits to s
     what its builds recorded.
     """
     project = Project.find()
-    git = ["git", "-C", str(project.root), "log"]
+    root = str(project.root)
     regex = "^" + re.sub(r"([.+*?^$()\[\]{}|\\])", r"\\\1", toml_key(package)) + r"\."
-    paths = [f"{repo}/{package}" for repo in project.config.repositories]
-    commits = {
-        *process.run([*git, "--format=%H", "--", *paths], capture=True).stdout.split(),
-        *process.run([*git, "--format=%H", "-G", regex, "--", builds_path(project).name], capture=True).stdout.split(),
+
+    def commits(*args: str) -> list[str]:
+        return git("-C", root, "log", "--no-show-signature", "--format=%H", *args).split()
+
+    changing = {
+        *commits("--", *(f"{repo}/{package}" for repo in project.config.repositories)),
+        *commits("-G", regex, "--", builds_path(project).name),
     }
     # in the order of git log, children first
-    if shown := [c for c in process.run([*git, "--format=%H"], capture=True).stdout.split() if c in commits]:
-        process.run([*git, "--no-walk=unsorted", *shown])
+    if shown := [c for c in commits() if c in changing]:
+        process.run(["git", "-C", root, "log", "--no-walk=unsorted", *shown])

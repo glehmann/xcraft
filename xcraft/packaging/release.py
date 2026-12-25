@@ -483,7 +483,15 @@ def upstream_release(project: Project, spec: Path) -> str | None:
     in the latest commit changing it with an Imported-from trailer, or None without one.
     """
     path = _path(project, spec)
-    log = ["log", "-1", "--full-history", "--format=%H", "--grep=^Imported-from: ", *branches.heads(project)]
+    log = [
+        "log",
+        "--no-show-signature",
+        "-1",
+        "--full-history",
+        "--format=%H",
+        "--grep=^Imported-from: ",
+        *branches.heads(project),
+    ]
     if not (commit := branches.git(project, *log, "--", path)):
         return None
     text = branches.git(project, "show", f"{commit}:./{path}") or ""

@@ -123,7 +123,7 @@ def source_tree(project: Project, name: str) -> SourceTree | None:
     if files == _git(path, "rev-parse", "HEAD^{tree}"):
         commit = head
     else:  # of the date of HEAD, by xcraft: the same commit for the same files
-        date = _git(path, "log", "-1", "--format=%cI", "HEAD")
+        date = _git(path, "log", "--no-show-signature", "-1", "--format=%cI", "HEAD")
         identity = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER") for what, value in
                     (("NAME", "xcraft link"), ("EMAIL", "xcraft@localhost"), ("DATE", date))}  # fmt: skip
         commit = _git(path, "commit-tree", files, "-p", head, "-m", "xcraft link", env={**os.environ, **identity})
