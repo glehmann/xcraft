@@ -44,50 +44,13 @@ RECIPE = hashlib.sha256("".join([REPO_FILE, *((BUILDENV / s).read_text() for s i
 """What makes the builds, besides the settings of the image and the packages: a change to it rebuilds them all, but see
 _SAME_BUILDS."""
 _SAME_BUILDS: dict[str, str] = {
-    # the macros undefined by xcraft.toml, none before
-    "789d616e336ba9f1107c9670be93c265201bcde3e70c59156f5e4741a0b00177": (
-        "22da793efe192c632edd8408e87a6f30c58b5a98fef97c20f3bcad86892b3eae"
-    ),
-    # rpmbuild without gaining privileges by setpriv rather than offline.py, whose network namespace the container
-    # without the network made useless
-    "237cf1c277ddacde33ac98ea4bc6d5590549287df6e26c8b140491ec0c45da38": (
-        "6bec4158f5303f57a1b4996c6901e214bf126dff1755fa651a643659f4221144"
-    ),
-    # the directories of the packages linked to their source trees as the root parses their specs, the others untouched
-    "67f03f3b9b6db2b8f5a09b573efebe0f90bc1fb23a9149a59aae954b4be4edca": (
-        "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
-    ),
-    # the mark of the packages linked to their source trees renamed, the packages not linked untouched
-    "db8df4afcf8074a2e110b21a79fff0cc4d0873b10fa47dfcea6dd73f63a4b839": (
-        "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
-    ),
-    # the message of rpmbuild in xcraft shell when the archive of a linked source tree is not made again
-    "88d844b7f1ec9b86d7c2e1561fcf02ff42fd1efcbc747fccd34ac2322a33a790": (
-        "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
-    ),
-    # the names of the modules in the comments of the scripts, the packages untouched
-    "5859e61833f205a6f7555f5ee5fc454b9038c364aec9e0df01e454a36a31b8d9": (
-        "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
-    ),
-    # the dynamic BuildRequires of included files, whose builds failed
-    "3973157be103392a26f4916e3e553b72009cbb07c79f65aa9f6716da27279996": (
-        "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
-    ),
-    # the rules of ty renamed in the comments of the scripts, the packages untouched
-    "20fab22a09a21128a73bb69535de7cb692f3a73b5380623b07063357e35042fc": (
-        "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
-    ),
-    # the dynamic BuildRequires found by rpmbuild -br for every spec, whose builds failed when rpmspec -P hid them
-    "f989227cdaa06daf5aa790638582059ba28833afaa7de017ba7170f03c35e5ce": (
-        "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
-    ),
     # the imports of rpm without ignore comments, typed by the stubs of stubs/, the packages untouched
     "7e1da6a8c6b6baacffe72cf3a65a01f6b011b64173e6fead6fc49d55185fbc57": (
         "1da9998b4f1e8a3386c949cb6d8dae7bf85e38dc8e1c0d82c149b14904f9ff8f"
     ),
 }
-"""Recipes making the same packages as an earlier one, by their hash, with the earliest one: their builds keep its
-keys."""
+"""The current recipe, by its hash, with the earliest one making the same packages, whose keys its builds keep. Only the
+current one is read: replace it when the recipe changes again."""
 
 
 def recipe_key() -> str:
