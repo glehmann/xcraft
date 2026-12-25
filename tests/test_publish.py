@@ -635,6 +635,12 @@ def should_publish_to_the_stable_stage_only_the_promotions_of_commits(root: Path
     code, output = xcraft(*promote, "--dev-key")
     assert code == 0, output
     assert "republished" not in output
+    # nor removed as a whole
+    published = remote.listing(storage, f"repos/9.0/{stable}/")
+    code, output = xcraft("unpublish", "--to", "main", "--stage", stable)
+    assert code == 2, output
+    assert f"{stable} is the stable stage of main" in " ".join(output.replace("│", "").split())
+    assert remote.listing(storage, f"repos/9.0/{stable}/") == published
 
 
 def should_keep_the_numbers_of_the_stable_repositories_when_publishing_only_isos(

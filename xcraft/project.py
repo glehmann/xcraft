@@ -252,6 +252,10 @@ class Publish(BaseModel):
             raise ValueError(msg)
         return self
 
+    def is_stable(self, storage: StorageName) -> bool:
+        """Return whether the stage published to is the stable one, in the remote storage `storage`."""
+        return bool(self.stable and (self.stable.stage, self.stable.storage) == (self.stage, storage))
+
     def current(self) -> Stage:
         """Return what the stage published to keeps of its snapshots."""
         return self.stages.get(self.stage, Stage())

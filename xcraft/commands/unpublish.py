@@ -24,9 +24,13 @@ def unpublish(
     All its snapshots, repositories and ISOs, and what xcraft keeps of them, for the release of xcraft.toml.
 
     Its files are its own, copies of the builds and of the upstream packages, or development builds, which nothing else
-    refers to: the other stages, the builds and the upstream copy are left as they are.
+    refers to: the other stages, the builds and the upstream copy are left as they are. The stable stage, the release
+    users have, can't be removed.
     """
     project = staged(unprepared_project(), stage)
+    if project.config.publish.is_stable(to):
+        msg = f"{stage} is the stable stage of {to}, whose packages are never withdrawn, so it can't be removed"
+        raise typer.BadParameter(msg)
     storage, release = remote_storage(project, to, remove=True), project.config.publish.release
     if not release:
         msg = "no release: see [publish] in xcraft.toml"

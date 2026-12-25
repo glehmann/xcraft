@@ -85,7 +85,7 @@ fails, naming the packages, when the snapshot withdraws one of the latest snapsh
 The packages of the latest snapshot are those of its signed metadata and manifest, those the storage lost too, which
 hosts may have. A publication interrupted, which hosts may have a part of, is checked against the snapshot it
 replaces, whose files its signed inputs record: only its pending commit completes it. A stage without withdrawals
-publishes the snapshot anyway with `--withdraw`. The stable stage refuses `--withdraw`.
+publishes the snapshot anyway with `--withdraw`. The stable stage refuses `--withdraw`, and `xcraft unpublish`.
 
 ```toml
 [publish.stages.release]

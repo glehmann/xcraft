@@ -287,12 +287,7 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
         raise typer.BadParameter(msg)
     with_isos = _iso_platforms(project, platforms, only)
     # the release users have: only a promotion of a commit, see _check_promotion(), never withdrawing packages
-    stable = bool(
-        (protected := project.config.publish.stable)
-        and protected.stage == project.config.publish.stage
-        and protected.storage == to
-        and storage
-    )
+    stable = bool(storage) and project.config.publish.is_stable(to)
     if stable and not (project.promoted and branches.git(project, "rev-parse", "-q", "--verify", "HEAD")):
         msg = (
             f"{project.config.publish.stage} is the stable stage, which only the promotion of a commit publishes: "
