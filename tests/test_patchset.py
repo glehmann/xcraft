@@ -147,6 +147,21 @@ def should_export_the_same_patches_whatever_the_git_configuration(
         "diff.renames": "copies",
         "format.signature": "a signature",
         "format.numbered": "true",
+        "format.coverLetter": "true",
+        "format.subjectPrefix": "PATCH xen",
+        "format.signOff": "true",
+        "format.thread": "true",
+        "format.attach": "true",
+        "format.to": "list@example.com",
+        "format.cc": "copy@example.com",
+        "format.headers": "X-Header: value",
+        "format.suffix": ".txt",
+        "format.from": "Exporter <exporter@example.com>",
+        "format.useAutoBase": "whenAble",
+        "format.filenameMaxLength": "12",
+        "format.noprefix": "true",
+        "format.notes": "true",
+        "format.encodeEmailHeaders": "false",
     }
     monkeypatch.setenv("GIT_CONFIG_COUNT", str(len(config)))
     for i, (key, value) in enumerate(config.items()):

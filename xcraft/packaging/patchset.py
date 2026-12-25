@@ -79,6 +79,9 @@ def export(repo: Path, base: str, dest: Path) -> list[Path]:
     # given rather than those of the user's configuration
     output = git(
         "-C", str(repo), "format-patch", "--no-numbered", "--no-signature", "--zero-commit", "--no-stat",
+        "--no-cover-letter", "--subject-prefix=PATCH", "--suffix=.patch", "--filename-max-length=64",
+        "--default-prefix", "--no-attach", "--no-thread", "--no-signoff", "--no-notes", "--no-base", "--no-from",
+        "--no-to", "--no-cc", "--no-add-header", "--encode-email-headers",
         "--abbrev=12", "--diff-algorithm=myers", "-o", str(dest), f"{base}..HEAD",
     )  # fmt: skip
     return [Path(line) for line in output.splitlines()]
