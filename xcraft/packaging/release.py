@@ -222,13 +222,10 @@ def _three_way(base: str, ours: str, theirs: str, *, labels: tuple[str, str]) ->
     """
     with tempfile.TemporaryDirectory(prefix="xcraft-merge-") as tmp:
         names = (labels[0], "base", labels[1])
-        paths = [Path(tmp, f"{i}-{name}") for i, name in enumerate(names)]
-        for path, text in zip(paths, (ours, base, theirs), strict=True):
-            path.write_text(text)
-        labels_args = [arg for name in names for arg in ("-L", name)]
-        merged = process.run(
-            ["git", "merge-file", "-p", "--diff3", *labels_args, *map(str, paths)], check=False, capture=True
-        )
+        for name, text in zip(names, (ours, base, theirs), strict=True):
+            Path(tmp, name).write_text(text)
+        # with the names of the files as the labels
+        merged = process.run(["git", "-C", tmp, "merge-file", "-p", "--diff3", *names], check=False, capture=True)
     if not 0 <= merged.returncode <= _MOST_CONFLICTS:  # the number of conflicts, or 255 for an error
         msg = f"git merge-file failed: {merged.stderr.strip()}"
         raise RuntimeError(msg)
@@ -265,8 +262,8 @@ def _items(entry: str) -> str:
 
 
 def _new(base: _Spec, spec: _Spec) -> list[str]:
-    """Return the changelog entries `spec` added since `base`: an entry of the same header is another one when its text
-    differs.
+    """Return the changelog entries `spec` added since `base`: those whose header `base` does not have, so not the
+    entries only changed since.
     """
     before = {_header(e) for e in base.entries}
     return [e for e in spec.entries if _header(e) not in before]
@@ -292,10 +289,11 @@ def _versioned(old: _Spec, new: _Spec) -> bool:
 def _merged_entries(
     base: _Spec, official: _Spec, branch: _Spec, *, merge: _Merge, above: bool, sub: bool, day: date
 ) -> tuple[str, bool]:
-    """Return the changelog entries of the merge of `official` and `branch` from `base`, and whether they conflict:
-    those of `official` with the changes of `branch` merged by `merge`, and the new ones of `branch` by date, its newest
-    first, of `day`, above the newest of `official` with `above`, under its release with `sub`. An entry one side
-    removed and the other changed is left marked.
+    """Return the changelog entries of the merge of `official` and `branch` from `base`, and whether they conflict.
+
+    The entries of `official` come with the changes `branch` made to them, merged by `merge`. The new entries of
+    `branch` are inserted by date. With `above`, its newest one goes first instead, dated `day`, with the release after
+    the newest of `official`, or under it with `sub`. An entry one side removed and the other changed is left marked.
     """
     before, theirs = ({_header(e): e for e in s.entries} for s in (base, branch))
     added = _added(base, official, branch)
@@ -336,11 +334,13 @@ def merged_spec(
     """Return the merge of the specs `ours` and `theirs` from `base`, and whether it has conflicts left, marked with
     ours first, as the merge tools expect. One is of the official line, like master: `theirs` when `theirs_official`.
 
-    When both bumped the release, the branch moves above the official line, as it lands after it: its newest entry gets
-    the official release bumped, or with `sub` a release under it, like a preview's under master's, see sub_release(),
-    of `day`, unless the branch changed the version. Its other entries are merged by date,
-    and its changes to the official ones kept. The entries the official line has too, like a change of a preview landed
-    on master, are the official line's. The rest of the spec is merged by git merge-file.
+    The branch lands after the official line. When both bumped the release, the newest entry of the branch moves first,
+    dated `day`. Its release is the official one bumped, or with `sub` a release under it, like a preview's under
+    master's, see sub_release(). A branch that changed the version keeps its own release and entries.
+
+    The other new entries of the branch are placed by date, and its changes to the official entries are kept. When the
+    official line already has an entry of the branch, like a change of a preview landed on master, its version is kept.
+    git merge-file merges the rest of the spec.
     """
     official, branch = (theirs, ours) if theirs_official else (ours, theirs)
 

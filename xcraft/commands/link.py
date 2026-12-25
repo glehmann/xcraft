@@ -70,8 +70,8 @@ def link(
         return
     linked = links.links(project)
     for name, path in linked.items():
-        state = links.source_tree(project, name)
-        console.print(f"[bold]{name}[/] ← {escape(str(path))}" + (f" {escape(state.describe)}" if state else ""))
+        state = git("-C", str(path), "describe", "--tags", "--always", "--dirty", "--abbrev=12")
+        console.print(f"[bold]{name}[/] ← {escape(str(path))} {escape(state)}")
     if not linked:
         console.print("no package linked")
 

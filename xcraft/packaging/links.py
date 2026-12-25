@@ -89,11 +89,9 @@ def check_none(project: Project, what: str) -> None:
 def _git(tree: Path, *args: str, env: dict[str, str] | None = None) -> str:
     try:
         return process.run(["git", "-C", str(tree), *args], capture=True, env=env).stdout.strip()
-    except subprocess.CalledProcessError as e:
-        msg = f"{tree}: git {' '.join(args)}: {e.stderr.strip()}"
-        raise LinkError(msg) from None
-    except OSError as e:
-        msg = f"{tree}: git {' '.join(args)}: {e}"
+    except (subprocess.CalledProcessError, OSError) as e:
+        error = e.stderr.strip() if isinstance(e, subprocess.CalledProcessError) else e
+        msg = f"{tree}: git {' '.join(args)}: {error}"
         raise LinkError(msg) from None
 
 
@@ -103,7 +101,6 @@ class SourceTree(NamedTuple):
     path: Path
     commit: str
     """The commit git archive makes the archive of: HEAD, or a commit of the files of the tree on top of it."""
-    describe: str
 
 
 def source_tree(project: Project, name: str) -> SourceTree | None:
@@ -114,7 +111,7 @@ def source_tree(project: Project, name: str) -> SourceTree | None:
         return None
     if _git(path, "rev-parse", "--is-bare-repository") == "true":
         commit = _git(path, "rev-parse", "--verify", f"{PUSHED}^{{commit}}")
-        return SourceTree(path, commit, commit[:12])
+        return SourceTree(path, commit)
     head = _git(path, "rev-parse", "--verify", "HEAD^{commit}")
     with tempfile.TemporaryDirectory(prefix="xcraft-link-") as tmp:
         index = Path(tmp) / "index"
@@ -130,11 +127,7 @@ def source_tree(project: Project, name: str) -> SourceTree | None:
         identity = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER") for what, value in
                     (("NAME", "xcraft link"), ("EMAIL", "xcraft@localhost"), ("DATE", date))}  # fmt: skip
         commit = _git(path, "commit-tree", files, "-p", head, "-m", "xcraft link", env={**os.environ, **identity})
-    try:
-        describe = _git(path, "describe", "--tags", "--always", "--dirty", "--abbrev=12")
-    except LinkError:
-        describe = head[:12]
-    return SourceTree(path, commit, describe)
+    return SourceTree(path, commit)
 
 
 def push(source_tree: SourceTree, repository: str, ssh: str) -> None:

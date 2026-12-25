@@ -205,8 +205,7 @@ def fetch_sources(project: Project, name: str, manifest: dict[str, str] | None =
     nowhere.
     """
     if manifest is None:
-        path = project.package_dirs[name] / "sources"
-        manifest = read_manifest(path) if path.exists() else {}
+        manifest = dict(package_archives(project, [name]))
     return [
         filename
         for filename, digest in manifest.items()

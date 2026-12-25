@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 from xcraft import process
 from xcraft.buildenv import container
-from xcraft.packaging.sources import cache_source, has_cached_source, parse_manifest, source_path, write_manifest
+from xcraft.packaging.sources import cache_source, has_cached_source, manifest_text, parse_manifest, source_path
 from xcraft.process import git
 from xcraft.storage import remote
 
@@ -74,7 +74,7 @@ def _unpack_srpm(project: Project, srpm: Path, dest: Path, *, on_line: Callable[
             else:
                 shutil.copy2(path, dest / path.name)
         if manifest:
-            write_manifest(dest / "sources", manifest)
+            (dest / "sources").write_text(manifest_text(manifest))
     return removed
 
 
@@ -123,14 +123,9 @@ def _parse(stream: bytes) -> list[_Commit]:
 
 def _lfs_pointers(repo: str, blobs: set[bytes]) -> dict[bytes, str]:
     """Return the SHA-256 of the archive of each of the `blobs` which is a pointer of git LFS."""
-    if not blobs:  # git cat-file would read an empty line
-        return {}
-    small = [
-        oid for oid, _, size in (line.split() for line in process.run_bytes(
-            ["git", "-C", repo, "cat-file", "--batch-check"], b"\n".join(sorted(blobs)) + b"\n"
-        ).splitlines()) if int(size) < _LFS_SIZE
-    ]  # fmt: skip
-    output, pos = process.run_bytes(["git", "-C", repo, "cat-file", "--batch"], b"\n".join(small) + b"\n"), 0
+    sizes = process.run_bytes(["git", "-C", repo, "cat-file", "--batch-check"], b"".join(b"%s\n" % b for b in blobs))
+    small = [oid for oid, _, size in map(bytes.split, sizes.splitlines()) if int(size) < _LFS_SIZE]
+    output, pos = process.run_bytes(["git", "-C", repo, "cat-file", "--batch"], b"".join(b"%s\n" % b for b in small)), 0
     pointers: dict[bytes, str] = {}
     for oid in small:
         end = output.index(b"\n", pos)
@@ -165,7 +160,7 @@ def _layout(
             manifest[rel.rsplit(b"/", 1)[-1].decode()] = pointers[blob]
         else:
             files[prefix + rel] = (mode, blob)
-    return files, "".join(f"{digest}  {name}\n" for name, digest in sorted(manifest.items())).encode()
+    return files, manifest_text(manifest).encode()
 
 
 def _with_trailer(message: bytes, trailer: bytes) -> bytes:
@@ -314,7 +309,7 @@ def import_history(project: Project, pkg_dir: Path, url: str, branches: list[str
 
 
 def import_srpm(
-    project: Project, srpm: Path, pkg_dir: Path, branch: str, *, on_line: Callable[[str], None] = lambda _: None
+    project: Project, srpm: Path, pkg_dir: Path, branch: str, *, on_line: Callable[[str], None]
 ) -> str | None:
     """Commit the content of `srpm` on the branch import/<pkg>/<branch> of the package in `pkg_dir`, started from the
     first commit of the project for a new one, and return the commit, or None when it is the same.

@@ -73,7 +73,7 @@ def guess_base(repo: Path, version: str) -> str:
     raise PatchsetError(msg)
 
 
-def export(repo: Path, base: str, dest: Path) -> list[Path]:
+def _export(repo: Path, base: str, dest: Path) -> list[Path]:
     """Export the commits of `base`..HEAD in `repo` as patches in `dest`, in order."""
     # the patches stay the same when the commits are only rebased, --zero-commit, and whoever exports them: the options
     # given rather than those of the user's configuration
@@ -212,7 +212,7 @@ def _place(
     return lines, start, start, [], []
 
 
-def check_applied(project: Project, pkg_dir: Path, patches: list[str]) -> None:
+def _check_applied(project: Project, pkg_dir: Path, patches: list[str]) -> None:
     """Check that the %prep of the spec in `pkg_dir` applies the `patches` on each target, or raise PatchsetError."""
     for platform in project.all_platforms():
         package = specs.parse(platform, [pkg_dir])[pkg_dir.name]
@@ -242,7 +242,7 @@ def update_patchset(
     would not apply the patches.
     """
     with tempfile.TemporaryDirectory(prefix="xcraft-patchset-") as tmp:
-        patches = export(repo, base, Path(tmp))
+        patches = _export(repo, base, Path(tmp))
         if not patches:
             msg = f"no commit in {base}..HEAD"
             raise PatchsetError(msg)
@@ -287,7 +287,7 @@ def update_patchset(
             with project.tmp_dir("patchset") as staged:
                 shutil.copytree(pkg_dir, staged / pkg_dir.name)
                 write(staged / pkg_dir.name)
-                check_applied(project, staged / pkg_dir.name, names)
+                _check_applied(project, staged / pkg_dir.name, names)
         write(pkg_dir)
     return Update(added=added, removed=removed, updated=updated, replaced=replaced)
 

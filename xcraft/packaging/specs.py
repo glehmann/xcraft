@@ -26,9 +26,9 @@ if TYPE_CHECKING:
 
 
 _SCRIPTS = [(BUILDENV / script).read_text() for script in ("parse.py", "rpmdeps.py")]
+"""The parser of the specs, in the cache key of what it parsed."""
 _FORMAT = 2
 """The version of how the specs are parsed, in the keys of their cache: changed with it, to parse them again."""
-"""The parser of the specs, in the cache key of what it parsed."""
 
 
 _Packages = TypeAdapter(dict[str, Package])
@@ -54,13 +54,13 @@ def hash_dir(
     stage: Callable[[str, bytes, bool], None] | None = None,
     texts: dict[Path, str] | None = None,
 ) -> str:
-    """Return a hash of the files in `path`, but its origin, giving each one to `stage` with its content and whether it
-    is executable: what the build trees get, from the same reads. The files of `texts`, by resolved path, have their
-    text there rather than on disk, like the specs an editor changes.
+    """Return a hash of the files in `path`, except its origin file. Each file is also given to `stage`, with its
+    content and whether it is executable, so the build trees get exactly what was hashed. A file in `texts`, by resolved
+    path, has its text there rather than on disk, like a spec being changed in an editor.
 
-    Like git, it covers their paths, contents, and whether their owners may run them: the rest of their modes depends on
-    the umask and the mounts. A symbolic link is the file it points to in `root`, and the empty directories are left
-    out.
+    Like git, the hash covers the paths, the contents, and whether the owners may run the files: the rest of the modes
+    depends on the umask and the mounts. A symbolic link counts as the file it points to, which must be in `root`. The
+    empty directories are left out.
     """
     h = hashlib.sha256()
     for file in sorted(p for p in path.rglob("*") if p.is_symlink() or (p.is_file() and p != path / "origin")):
