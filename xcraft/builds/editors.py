@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import difflib
+import io
 import itertools
 import os
 import queue
@@ -115,7 +116,7 @@ def _edits(old: str, new: str) -> list[JsonValue]:
     """Return the edits of `old` into `new`, one for each block of lines that differ, for the editor to keep the cursor
     where it is, but in those blocks. Their ranges are those of `old`, as LSP has them.
     """
-    before, after = old.splitlines(keepends=True), new.splitlines(keepends=True)
+    before, after = (io.StringIO(text).readlines() for text in (old, new))  # splitlines() splits on form feeds too
     edits: list[JsonValue] = []
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
         if tag == "equal":

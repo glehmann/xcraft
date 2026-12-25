@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import itertools
 import json
 import subprocess
@@ -277,7 +278,7 @@ def _edited(text: str, edit: _Edit) -> str:
     """Return `text` with `edit`, a range of it replaced or the whole of it, of ASCII characters."""
     if edit.range is None:
         return edit.text
-    lines = text.splitlines(keepends=True)
+    lines = io.StringIO(text).readlines()  # splitlines() splits on form feeds too
     start, end = (sum(map(len, lines[: p["line"]])) + p["character"] for p in (edit.range["start"], edit.range["end"]))
     return f"{text[:start]}{edit.newText or edit.text}{text[end:]}"
 
@@ -441,8 +442,10 @@ def should_serve_the_findings_and_the_changes_of_the_specs_to_the_editors(root: 
 
 
 def should_edit_only_the_lines_that_change_for_the_editors() -> None:
-    old = "Release: 1\n" + "".join(f"line {i}\n" for i in range(20)) + "%changelog\n- old"
-    new = "Release: 3\n" + "".join(f"line {i}\n" for i in range(20)) + "%changelog\n- old\n- new"
+    # a form feed and a line separator of Unicode, which end no line for the editors
+    lines = "a\fform feed, a\u2028separator\n" + "".join(f"line {i}\n" for i in range(1, 20))
+    old = f"Release: 1\n{lines}%changelog\n- old"
+    new = f"Release: 3\n{lines}%changelog\n- old\n- new"
     edits = [_Edit.model_validate(e) for e in _edits(old, new)]
     # the release and the changelog apart, the lines between them untouched
     assert [(e.range, e.newText) for e in edits] == [

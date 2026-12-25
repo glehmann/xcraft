@@ -40,7 +40,7 @@ def _line(spec: Path, finding: str) -> str:
     """
     if match := _RPM_LINE.search(finding):
         return f":{match[1]}"
-    lines = [line.strip().removeprefix("*").lstrip() for line in spec.read_text(errors="replace").splitlines()]
+    lines = [line.strip().removeprefix("*").lstrip() for line in spec.read_text(errors="replace").split("\n")]
     found = next((i for i, line in enumerate(lines, 1) if line and finding.endswith(f": {line}")), None)
     return f":{found}" if found else ""
 
