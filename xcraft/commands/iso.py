@@ -71,21 +71,18 @@ def made_iso(
     built only, with a hint at building the packages built against these, see scheduler.hint_unbuilt_dependents().
     """
     request = _request(project, ident, key, netinstall=netinstall, volid=volid, nocheck=nocheck, only=only)
-    found = None
-    if not local and (host := builders.builders().get(project.arch)):
+    if local or not (host := builders.builders().get(project.arch)):
+        path = checkout_iso(project, request, output)
+    else:
         ident = cli.builder_ident(ident, key)
-        flags = [*(["--netinstall"] if netinstall else []), *(["--volume-id", volid] if volid else [])]
-        flags += [*(["--nocheck"] if nocheck else []), *(["--locked"] if project.frozen else [])]
-        args = [*(only or []), *flags, "--dev", ident, "--arch", project.arch, "--local"]
-
-        def made() -> list[str]:
-            return builder_iso_keys(project, request)
-
-        if not (found := existing_checkout_iso(project, request, output)):
+        if not (path := existing_checkout_iso(project, request, output)):
+            flags = [*(["--netinstall"] if netinstall else []), *(["--volume-id", volid] if volid else [])]
+            flags += [*(["--nocheck"] if nocheck else []), *(["--locked"] if project.frozen else [])]
+            args = [*(only or []), *flags, "--dev", ident, "--arch", project.arch, "--local"]
             with project.exclusive():
-                if code := builders.iso(project, host, args, made, ident):
+                if code := builders.iso(project, host, args, lambda: builder_iso_keys(project, request), ident):
                     raise typer.Exit(code)
-    path = found or checkout_iso(project, request, output)
+            return checkout_iso(project, request, output)  # the builder gave the hint already
     scheduler.hint_unbuilt_dependents(project, only or [], ident)
     return path
 
