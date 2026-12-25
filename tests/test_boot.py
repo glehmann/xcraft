@@ -781,6 +781,17 @@ def should_skip_ssh_ports_in_use() -> None:
         assert vm.free_port(port) > port
 
 
+def should_take_the_ssh_port_of_a_vm_just_stopped() -> None:
+    # QEMU closes the connections of ssh first, which leaves them in TIME_WAIT
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        with socket.create_connection(("127.0.0.1", port)) as client:
+            server.accept()[0].close()
+            assert client.recv(1) == b""
+        assert not vm.port_free(port)
+    assert vm.port_free(port)
+
+
 def should_refuse_an_ssh_port_in_use(unprepared_root: Path, tmp_path: Path) -> None:
     with socket.socket() as taken:
         taken.bind(("127.0.0.1", 0))

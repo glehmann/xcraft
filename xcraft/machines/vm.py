@@ -625,6 +625,7 @@ def qemu_command(
 def port_free(port: int) -> bool:
     """Return whether `port` is free on localhost, for QEMU to forward."""
     with socket.socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # free too just after its VM stopped, in TIME_WAIT
         try:
             sock.bind(("127.0.0.1", port))
         except OSError:
