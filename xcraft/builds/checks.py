@@ -15,6 +15,7 @@ from xcraft.buildenv.buildlock import load_builds, recordable, save_builds
 from xcraft.buildenv.graph import providers, reachable
 from xcraft.buildenv.lock import Locked, load_lock
 from xcraft.buildenv.resolution import Resolved, resolve_rpm_deps, rpm_deps_context
+from xcraft.builds import lint
 from xcraft.builds.cache import BuildError, cached_build, release_suffix, usable_build
 from xcraft.display import warn
 from xcraft.packages import dep_name, is_debug
@@ -150,10 +151,6 @@ def check_made(project: Project, name: str, tree: Path, *, suffix: str) -> None:
         raise BuildError(msg)
 
 
-def _rpms(build: Path) -> list[Path]:
-    return [p for p in (build / "RPMS").rglob("*.rpm") if not is_debug(p.name.rsplit("-", 2)[0])]
-
-
 RECORDING = 2
 """The version of how xcraft records what rpm generated for a build, in its rpm-deps.json: changed with it, to record
 the builds again."""
@@ -189,7 +186,7 @@ def _record_new_rpm_deps(
     ours `supplied`, by package and cache key: those that cannot be resolved yet, shown unless `quiet`, are kept as
     unresolved, to resolve again.
     """
-    current = [rpm for n, k in supplied.items() for rpm in _rpms(cached_build(project, n, k))]
+    current = [rpm for n, k in supplied.items() for rpm in lint.binaries(cached_build(project, n, k) / "RPMS")]
     # the binary packages of the builds, by their names as built, with the release suffix, to their names in the specs
     names = {
         name: dict(
@@ -204,9 +201,10 @@ def _record_new_rpm_deps(
     in_specs = {as_built: parsed for binaries in names.values() for as_built, parsed in binaries.items()}
     owners = {b.name: n for n in supplied for b in project.parsed[n].binaries}
     binaries = {
-        name: [b for rpm in _rpms(build) if (b := rpm.name.rsplit("-", 2)[0]) in names[name]]
+        name: [b for rpm in lint.binaries(build / "RPMS") if (b := rpm.name.rsplit("-", 2)[0]) in names[name]]
         for name, build in builds.items()
     }
+    base = rpm_deps_context(project, {})
     result = resolve_rpm_deps(project, {b: names[n][b] for n, bs in binaries.items() for b in bs}, current)
     by_capability = providers(project.packages)
     for name, build in builds.items():
@@ -226,7 +224,7 @@ def _record_new_rpm_deps(
         recorded = _RpmDeps(
             version=RECORDING,
             context=context,
-            base=rpm_deps_context(project, {}),
+            base=base,
             present=sorted(supplied),
             ours={o: supplied[o] for o in sorted({owners[r] for rs in requires.values() for r in rs if r in owners})},
             requires=requires,
@@ -256,27 +254,6 @@ def _rpm_deps(project: Project, build: Path) -> _RpmDeps | None:
     except (OSError, ValueError):  # ValueError: pydantic's ValidationError too
         return None
     return recorded if recorded.version == RECORDING else None
-
-
-def _kept_rpm_deps(
-    project: Project, build: Path, context: str, base: str, supplied: dict[str, str], *, loose: bool
-) -> _RpmDeps | None:
-    """Return the rpm-deps.json of `build` if it holds, or else None.
-
-    It holds when its `context` is the current one, or else when these are the same as when it was resolved: the context
-    without the builds of ours, `base`; the packages of ours with builds there, `supplied`; and the cache keys of the
-    builds of ours its requirements resolved to. When `loose`, the base context is enough.
-    """
-    if not (recorded := _rpm_deps(project, build)):
-        return None
-    if recorded.context == context:
-        return recorded
-    if recorded.base != base:
-        return None
-    if loose:
-        return recorded
-    ours = recorded.ours.items()
-    return recorded if recorded.present == sorted(supplied) and all(supplied.get(n) == k for n, k in ours) else None
 
 
 def _waits(recorded: _RpmDeps, supplied: dict[str, str], providers: dict[str, set[str]]) -> bool:
@@ -328,11 +305,21 @@ def _supplied(project: Project, keys: dict[str, str]) -> dict[str, str]:
 
 
 def _finder(project: Project, supplied: dict[str, str], *, loose: bool) -> Callable[[Path], _RpmDeps | None]:
-    """Return the function returning what a build kept, if it holds with the builds of ours `supplied`, see
-    _kept_rpm_deps().
+    """Return the function returning the rpm-deps.json of a build if it holds, or else None.
+
+    It holds when its context is the current one, or else when these are the same as when it was resolved: the context
+    without the builds of ours; the packages of ours with builds there, `supplied`; and the cache keys of the builds of
+    ours its requirements resolved to. When `loose`, the context without the builds of ours is enough.
     """
     context, base = rpm_deps_context(project, supplied), rpm_deps_context(project, {})
-    return lambda build: _kept_rpm_deps(project, build, context, base, supplied, loose=loose)
+
+    def found(build: Path) -> _RpmDeps | None:
+        if not (recorded := _rpm_deps(project, build)):
+            return None
+        same = recorded.present == sorted(supplied) and recorded.ours.items() <= supplied.items()
+        return recorded if recorded.context == context or (recorded.base == base and (loose or same)) else None
+
+    return found
 
 
 def _entries(project: Project, name: str, recorded: _RpmDeps, key: str) -> list[tuple[str, str, list[str]]]:
@@ -352,7 +339,7 @@ def _entries(project: Project, name: str, recorded: _RpmDeps, key: str) -> list[
 
 
 def differing_records(project: Project, keys: dict[str, str]) -> list[str]:
-    """Return the packages whose cached builds with `keys` kept what rpm generated, still holding, see _kept_rpm_deps(),
+    """Return the packages whose cached builds with `keys` kept what rpm generated, still holding, see _finder(),
     and different from the lock of the builds, on the architecture of `project`: as record_rpm_deps() would record
     it, without resolving anything.
     """
@@ -377,7 +364,7 @@ def record_rpm_deps(
     `keys`, without their release suffixes, nor the provides of their specs, and return whether it changed.
 
     What a build generated is kept with it, with what its requirements are resolved with, see rpm_deps_context(), and
-    used while it holds, see _kept_rpm_deps(): a new build of another package of ours resolves it again only when its
+    used while it holds, see _finder(): a new build of another package of ours resolves it again only when its
     requirements resolved to that package. So a build of ours providing what they resolved upstream is not noticed. The
     binary packages that cannot be resolved yet are shown, unless `quiet`, and resolved again each time, but those
     waiting for packages of ours without builds.
@@ -398,15 +385,16 @@ def record_rpm_deps(
         if not (kept := found(build)) or (kept.unresolved and not _waits(kept, supplied, by_capability))
     }:
         _record_new_rpm_deps(project, new, supplied, context, quiet=quiet)
+    records = {name: found(build) for name, build in builds.items()}
     if not quiet:
-        _log_waiting([kept for build in builds.values() if (kept := found(build))], by_capability)
-    _note_waits(project, {name: found(build) for name, build in builds.items()})
+        _log_waiting([r for r in records.values() if r], by_capability)
+    _note_waits(project, records)
     # what dry runs do too, in memory only
     with project.exclusive():
         lock = load_builds(project)
         before = lock.model_dump()
-        for name, recorded in {n: r for n, build in builds.items() if (r := found(build))}.items():
-            for field, binary, values in _entries(project, name, recorded, keys[name]):
+        for name, recorded in records.items():
+            for field, binary, values in _entries(project, name, recorded, keys[name]) if recorded else ():
                 getattr(lock, field).record(project.arch, project.first, binary, values)
         if lock.model_dump() == before:
             return False

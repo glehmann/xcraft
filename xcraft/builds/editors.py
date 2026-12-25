@@ -13,7 +13,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, NamedTuple
+from typing import IO, TYPE_CHECKING
 from urllib.parse import unquote, urlparse
 
 from pydantic import BaseModel, JsonValue, TypeAdapter
@@ -63,11 +63,6 @@ class _Params(BaseModel):
     context: _Context = _Context()
     command: str = ""
     arguments: list[JsonValue] = []
-
-
-class _Opened(NamedTuple):
-    version: int
-    text: str
 
 
 def _read(stream: IO[bytes]) -> _Message | None:
@@ -128,7 +123,7 @@ def _edits(old: str, new: str) -> list[JsonValue]:
     return edits
 
 
-def _changes(path: Path, new: str, uri: str | None, opened: dict[str, _Opened]) -> list[JsonValue]:
+def _changes(path: Path, new: str, uri: str | None, opened: dict[str, _Document]) -> list[JsonValue]:
     """Return the changes of the file `path` into `new`: of its text in the editor, open as `uri`, or else on disk, the
     file created when missing.
     """
@@ -158,7 +153,7 @@ class _Proxy:
     def __init__(self, project: Project, editor: IO[bytes], server: IO[bytes]) -> None:
         self.project, self.editor, self.server = project, editor, server
         self.locks = threading.Lock(), threading.Lock()
-        self.opened: dict[str, _Opened] = {}
+        self.opened: dict[str, _Document] = {}
         self.latest = ""
         """The spec the editor opened, changed or asked actions for last, which the commands naming none change."""
         self.initialize: JsonValue = None
@@ -206,13 +201,14 @@ class _Proxy:
         self.to_editor({"jsonrpc": "2.0", "id": id_, "method": method, "params": params})
         return answer.get()
 
-    def command(self, name: str, arguments: list[JsonValue], opened: dict[str, _Opened]) -> str:
+    def command(self, name: str, arguments: list[JsonValue], opened: dict[str, _Document]) -> str:
         """Run xcraft bump or xcraft resolve on the spec in `arguments`, or the latest one, with the specs as the editor
         has them in `opened`, and return the messages of the command. The editor takes the files it changed as an edit,
         but when one of those it has open changed since: it fails then. The disk is left as it is.
 
-        xcraft.bump takes the new version too, otherwise the one typed in the Version of the spec, which goes back to
-        the one of its latest changelog entry for xcraft bump --version to update it.
+        xcraft.bump updates the spec to the version in `arguments`, or else bumps its release. When the Version of the
+        spec is that version already, as typed in the editor, it first goes back to the one of the latest changelog
+        entry, for xcraft bump --version to update it.
         """
         uri = next((a for a in arguments if isinstance(a, str) and "://" in a), self.latest)
         version = next((a for a in arguments if isinstance(a, str) and "://" not in a), "")
@@ -244,7 +240,7 @@ class _Proxy:
             raise RuntimeError(msg)
         return output
 
-    def execute(self, id_: JsonValue, name: str, arguments: list[JsonValue], opened: dict[str, _Opened]) -> None:
+    def execute(self, id_: JsonValue, name: str, arguments: list[JsonValue], opened: dict[str, _Document]) -> None:
         """Answer the request `id_` to run the command `name`, showing its output, see command()."""
         try:
             output = self.command(name, arguments, opened)
@@ -261,9 +257,9 @@ class _Proxy:
         if method in ("textDocument/didOpen", "textDocument/didChange", "textDocument/codeAction"):
             self.latest = document.uri
         if method == "textDocument/didOpen":
-            self.opened[document.uri] = _Opened(document.version, document.text)
+            self.opened[document.uri] = document
         elif method == "textDocument/didChange" and (opened := self.opened.get(document.uri)):
-            self.opened[document.uri] = _Opened(document.version, _changed(opened.text, changes))
+            self.opened[document.uri] = document.model_copy(update={"text": _changed(opened.text, changes)})
         elif method == "textDocument/didClose":
             self.opened.pop(document.uri, None)
 
@@ -274,8 +270,8 @@ class _Proxy:
             if isinstance(id_, str) and id_ in self.waiting:
                 answer = message.get("result")
                 self.waiting.pop(id_).put(answer if isinstance(answer, dict) else {})
-                return
-            self.to_server(message)
+            else:
+                self.to_server(message)
             return
         params = _Params.model_validate(message.get("params") or {})
         if document := params.textDocument:

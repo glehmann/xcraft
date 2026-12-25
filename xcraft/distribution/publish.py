@@ -20,7 +20,7 @@ from xcraft.buildenv.buildlock import builds_path, load_builds
 from xcraft.buildenv.container import BUILDENV, run_natively, source_repos
 from xcraft.buildenv.localrepo import extra_rpms, fresh_dir
 from xcraft.buildenv.lock import load_lock, lock_path
-from xcraft.buildenv.rpmsign import check_signatures, sign_rpms
+from xcraft.buildenv.rpmsign import check_signatures
 from xcraft.builds import buildid, buildkey, devbuilds, scheduler
 from xcraft.builds.cache import (
     BUILD_FILES,
@@ -34,9 +34,8 @@ from xcraft.builds.cache import (
     check_signed_build,
     is_dev_build,
     latest_build,
+    sign_build,
     signed_build,
-    write_build_manifest,
-    write_build_repodata,
 )
 from xcraft.display import activity, console
 from xcraft.distribution import upstream_signed
@@ -650,10 +649,7 @@ class _Assembler:
             if not trees.download_tree(main, build_path(project, name, key, fingerprint), build, signer=fingerprint):
                 msg = f"the build of {name} of the main remote storage can't be downloaded, or isn't the one signed"
                 raise BuildError(msg)
-            sign_rpms(signer, project, build / "RPMS", build / "SRPMS")
-            (build / KEY_FILE).write_text(signer.public_key())
-            write_build_repodata(project, build)
-            write_build_manifest(project, name, key, build, signer)
+            sign_build(project, name, key, build, signer)
             rpms = [p.relative_to(build).as_posix() for p in build.rglob("*.rpm")]
             check_signatures(project, build, rpms, what="packages of ours", public_key=signer.public_key())
             trees.upload_tree(storage, path, build, BUILD_FILES, signer=signer)

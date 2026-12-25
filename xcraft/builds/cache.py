@@ -1,4 +1,4 @@
-"""The cache of the builds, by cache key: the build key, see xcraft.builds.buildid, and the release suffix, %autorev."""
+"""The cache of the builds, by cache key: the build key, see xcraft.builds.buildkey, and the %autorev suffix."""
 
 from __future__ import annotations
 
@@ -101,6 +101,14 @@ def cached_build(project: Project, name: str, key: str) -> Path:
     return own if own.exists() else next(iter(cached_builds(project, name, key)), own)
 
 
+def sign_build(project: Project, name: str, key: str, build: Path, signer: Signer) -> None:
+    """Sign the packages of `build`, of `name` with `key`, by `signer`, then write its key, REPODATA and MANIFEST."""
+    sign_rpms(signer, project, build / "RPMS", build / "SRPMS")
+    (build / KEY_FILE).write_text(signer.public_key())
+    write_build_repodata(project, build)
+    write_build_manifest(project, name, key, build, signer)
+
+
 def signed_build(project: Project, name: str, key: str, signer: Signer) -> Path:
     """Return the cached build of `name` with `key` signed by `signer`, signing a copy of another key's if needed: a
     build is signed once by key, as signatures have a date, so that the storage has one of each.
@@ -114,10 +122,7 @@ def signed_build(project: Project, name: str, key: str, signer: Signer) -> Path:
         shutil.rmtree(work, ignore_errors=True)
         build_packages(build)  # whole
         shutil.copytree(build, work)  # a copy: signing changes the packages
-        sign_rpms(signer, project, work / "RPMS", work / "SRPMS")
-        (work / KEY_FILE).write_text(signer.public_key())
-        write_build_repodata(project, work)
-        write_build_manifest(project, name, key, work, signer)
+        sign_build(project, name, key, work, signer)
         work.rename(signed)
     os.utime(signed)  # used, see xcraft clean --keep-days
     return signed

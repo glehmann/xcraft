@@ -235,18 +235,21 @@ class _Image(BaseModel):
     names: list[str] = Field([], alias="Names")
 
 
+def _images(*filters: str) -> list[_Image]:
+    """Return the images of the machine that match the podman `filters`, an image once by name."""
+    args = [a for f in filters for a in ("--filter", f)]
+    listed = process.run(["podman", "images", "--format", "json", *args], capture=True).stdout
+    return TypeAdapter(list[_Image]).validate_json(listed)
+
+
 def other_images(kept: set[str], retention: Retention = ANY_AGE) -> list[str]:
     """Return the tags of the images of the machine but `kept`, of images unused since the retention, from the markers
     of their uses, see container._record_use().
     """
     names = [BUILD_IMAGE, *map(side_name, SIDE_IMAGES)]
-    listed = process.run(
-        ["podman", "images", "--format", "json", *(a for n in names for a in ("--filter", f"reference={n}"))],
-        capture=True,
-    ).stdout
     return sorted({
         tag
-        for image in TypeAdapter(list[_Image]).validate_json(listed)  # an image once by name
+        for image in _images(*(f"reference={n}" for n in names))
         for tag in image.names
         if tag.startswith(tuple(f"{n}:" for n in names)) and tag not in kept and retention.unused(_image_use(image.id))
     })  # fmt: skip
@@ -261,13 +264,7 @@ def untagged_images(retention: Retention = ANY_AGE) -> list[str]:
     """Return the images xcraft built that lost their tag, unused since the retention: replaced, or left by an
     interrupted build. Removing one removes its layers, which podman build keeps without the label.
     """
-    listed = process.run(
-        ["podman", "images", "--format", "json", "--filter", "dangling=true", "--filter", f"label={IMAGE_LABEL}"],
-        capture=True,
-    ).stdout
-    return sorted(
-        image.id for image in TypeAdapter(list[_Image]).validate_json(listed) if retention.unused(_image_use(image.id))
-    )
+    return sorted(i.id for i in _images("dangling=true", f"label={IMAGE_LABEL}") if retention.unused(_image_use(i.id)))
 
 
 def forget_removed_images() -> None:

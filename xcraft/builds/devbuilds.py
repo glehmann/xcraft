@@ -64,9 +64,11 @@ def _suffixes(
     current: tuple[Inputs, dict[str, BuildId], dict[str, str], set[str]],
     suffix: Callable[[dict[str, str], str], dict[str, str]],
 ) -> dict[str, str]:
-    """Return the suffixes of the development builds of `current` by package, from `suffix`, for the developed packages
-    of each component, with the keys of their counters and the fingerprint of the component: the hash of the final cache
-    keys of its packages and of those they are built against out of it.
+    """Return the suffixes of the development builds by package, given `current`, see _current().
+
+    `suffix` is called for each component with developed packages, the dependencies first. It gets the keys of the
+    counters of these packages, by package, and the fingerprint of the component: the hash of the final cache keys of
+    its packages, and of the cache keys of those they are built against out of it. It returns their suffixes.
     """
     inputs, ids, final, developed = current
     suffixes: dict[str, str] = {}
@@ -183,9 +185,9 @@ def make_repo(project: Project, names: list[str], dest: Path, keys: dict[str, st
             for n in project.packages[name].built_names(release_suffix(keys[name]))
             if not is_debug(n)
         )
+    checked.index()
     # without best=False, repoclosure only considers the newest version of each package, even when the
     # priority of our repository makes dnf install an older one
-    checked.index()
     try:
         run_dnf(
             project,
@@ -219,10 +221,8 @@ def sign_repo(project: Project, output: Path, developed: list[str], keys: dict[s
         public_key = signers.setdefault(build.parents[2].name, (build / KEY_FILE).read_text())
         check_signatures(project, output, rpms, what="development packages", public_key=public_key)
     signer.sign_file(output / "repodata/repomd.xml")
-    (output / DEV_KEY_FILE).write_text(signer.public_key())
-    files = [DEV_KEY_FILE]
-    for fingerprint, public_key in signers.items():
-        if fingerprint != signer.key:
-            (output / (file := f"{DEV_KEY_FILE}-{fingerprint}")).write_text(public_key)
-            files.append(file)
-    return files
+    files = {DEV_KEY_FILE: signer.public_key()}
+    files |= {f"{DEV_KEY_FILE}-{f}": public_key for f, public_key in signers.items() if f != signer.key}
+    for file, public_key in files.items():
+        (output / file).write_text(public_key)
+    return list(files)

@@ -14,7 +14,6 @@ from rich.text import Text
 
 from xcraft import process
 from xcraft.buildenv import container
-from xcraft.buildenv.container import side_image
 from xcraft.display import activity, console, messages, tagged
 from xcraft.packages import is_debug
 from xcraft.packaging.specs import main_spec
@@ -122,7 +121,7 @@ def findings(
     not `tag`, like for the editors.
     """
     native = project.on_host()
-    image = side_image(native, "lint")
+    image = container.side_image(native, "lint")
     mounts = {d: f"/in/{i}" for i, d in enumerate(sorted({f.parent for paths in files.values() for f in paths}))}
     specs = {f.name: f for paths in files.values() for f in paths if f.suffix == ".spec"}
     with project.tmp_dir("lint") as work, activity(show) as progress:
@@ -187,7 +186,7 @@ def specls_command(project: Project) -> list[str]:
     XCRAFT_SPECLS is the path of a static binary of specls to run in place of the one of the image, to test it.
     """
     native = project.on_host()
-    image = side_image(native, "lint")
+    image = container.side_image(native, "lint")
     _config_dir(project, (lsp := project.state / "lsp") / "config", linked=True)
     (macros := lsp / "macros").mkdir(parents=True, exist_ok=True)
     (packages := packages_file(project)).parent.mkdir(exist_ok=True)

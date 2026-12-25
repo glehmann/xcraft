@@ -12,7 +12,6 @@ from rich.markup import escape
 
 from xcraft import branches
 from xcraft.buildenv import container, pinned
-from xcraft.buildenv.container import DNF_LOCK
 from xcraft.buildenv.lock import cached_lock
 from xcraft.display import activity, warn
 from xcraft.process import sha256_of
@@ -25,7 +24,7 @@ if TYPE_CHECKING:
     from xcraft.signing import Signer
 
 
-INSTALL = f"{DNF_LOCK} dnf -q -y --disablerepo='*' --enablerepo={pinned.REPO_ID} install ccache"
+INSTALL = f"{container.DNF_LOCK} dnf -q -y --disablerepo='*' --enablerepo={pinned.REPO_ID} install ccache"
 """Installs the pinned ccache in a container of the build environment, whose image does not have it."""
 LEVEL = 9
 """The zstd level of the shared entries: higher than ccache's, which favors the speed of the builds, for smaller
@@ -153,9 +152,8 @@ def fetch(project: Project, name: str) -> bool:
     start = time.time()
     paths = dict.fromkeys([remote_path(project, name, released=True), remote_path(project, name)])
     with activity(f"downloading the ccache of {name}") as on_line:
-        found = [trees.update_tree(project, tree, cache, wanted, on_line) for tree in paths]
-    skipped = None if all(s is None for s in found) else sum(s or 0 for s in found)
-    if skipped:
+        found = [n for tree in paths if (n := trees.update_tree(project, tree, cache, wanted, on_line)) is not None]
+    if skipped := sum(found):
         warn(f"{skipped} entries of the ccache of {name} could not be downloaded")
     # dated before the last build, which did not use them, to push those it used only
     if (last := cache / LAST_BUILD).exists():
@@ -163,7 +161,7 @@ def fetch(project: Project, name: str) -> bool:
         for path in cache.rglob("*"):
             if path.is_file() and path.stat().st_mtime >= start:
                 os.utime(path, (before, before))
-    return skipped is not None
+    return bool(found)
 
 
 def fetch_missing(project: Project, name: str) -> None:
