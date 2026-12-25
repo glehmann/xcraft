@@ -397,7 +397,7 @@ class Uploader:
             )
             raise BuildError(msg)
         # those the storage lost too, which the hosts may have
-        repos = published_repos(self.project, self.storage, self.signer, latest, manifest, lost=True)
+        repos = published_repos(self.project, self.storage, latest, manifest)
         if unread := sorted(repo for repo, entries in repos.items() if entries is None):
             msg = (
                 f"the metadata of {', '.join(unread)} in {latest} can't be read, so the withdrawals of their packages "

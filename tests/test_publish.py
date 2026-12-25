@@ -1476,7 +1476,7 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
     }
     trees.write_manifest(storage, latest, manifest | copied, signer=other, sizes=sizes)
     # read in each of its repositories, for the check of the withdrawals, which compares them one by one
-    repos = upload.published_repos(Project.find(), storage, None, latest)
+    repos = upload.published_repos(Project.find(), storage, latest, trees.read_manifest(storage, latest, trusted=other))
     assert repos[f"build/{ARCH}"] == repos[f"base/{ARCH}"] != {}
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--dev-key")
     assert code == 0, output

@@ -796,20 +796,14 @@ class _Assembler:
                 self.copy_stored(repo, file, digest)
 
 
-def _fetch_metadata(work: Path, repo: str, fetch: Callable[[str], bool]) -> bool:
-    if not fetch(repomd := f"{repo}/repodata/repomd.xml"):
-        return False
-    hrefs = repodata.files((work / repomd).read_bytes()).values()
-    with thread_pool(remote.REQUESTS) as pool:
-        return all(pool.map(fetch, [f"{repo}/{href}" for href in hrefs]))
-
-
-def _published_repos(
-    project: Project, storage: Remote, latest: str, manifest: dict[str, str], stored: set[str] | None
+def published_repos(
+    project: Project, storage: Remote, latest: str, manifest: dict[str, str], stored: set[str] | None = None
 ) -> dict[str, dict[str, Entry] | None]:
-    """Return the metadata of the packages of each repository of the snapshot `latest`, by SHA-256, for those of its
-    `manifest` that the storage has, `stored`, or all of them without it: None for a repository whose metadata cannot be
-    read.
+    """Return the metadata of the packages of each repository of the snapshot `latest`, by SHA-256: None for a
+    repository whose metadata cannot be read.
+
+    Only what matches its trusted `manifest` is read. The packages are those of `stored`, the files the storage has.
+    Without it, those the storage lost are there too, as the hosts may have them.
     """
     repos: dict[str, dict[str, Entry] | None] = {}
     with project.tmp_dir("previous") as work, activity(f"reading the metadata of {latest}", log=True):
@@ -822,15 +816,16 @@ def _published_repos(
                 and (sha256_of(work / path) == manifest[path])
             )
 
-        for repo in (f.removesuffix("/repodata/repomd.xml") for f in manifest if f.endswith("/repodata/repomd.xml")):
-            hrefs = {}
-            if not _fetch_metadata(work, repo, fetch):
-                listed = [f.removeprefix(f"{repo}/") for f in manifest if f.startswith(f"{repo}/repodata/")]
-                with thread_pool(remote.REQUESTS) as pool:
-                    found = (hrefs := repodata.named(listed)) and all(
-                        pool.map(fetch, [f"{repo}/{href}" for href in hrefs.values()])
-                    )
-                if not found:
+        def fetch_all(repo: str, hrefs: dict[str, str]) -> bool:
+            with thread_pool(remote.REQUESTS) as pool:
+                return bool(hrefs) and all(pool.map(fetch, [f"{repo}/{href}" for href in hrefs.values()]))
+
+        for repomd in (f for f in manifest if f.endswith("/repodata/repomd.xml")):
+            repo = repomd.removesuffix("/repodata/repomd.xml")
+            hrefs = repodata.files((work / repomd).read_bytes()) if fetch(repomd) else {}
+            if not fetch_all(repo, hrefs):  # repomd.xml changed since: the files the manifest lists
+                hrefs = repodata.named([f.removeprefix(f"{repo}/") for f in manifest if f.startswith(f"{repo}/")])
+                if not fetch_all(repo, hrefs):
                     repos[repo] = None
                     continue
             read = repodata.read(work / repo, hrefs)
@@ -841,26 +836,6 @@ def _published_repos(
                 and (stored is None or path in stored)
             }
     return repos
-
-
-def published_repos(
-    project: Project,
-    storage: Remote,
-    signer: Signer | None,
-    tree: str | None = None,
-    manifest: dict[str, str] | None = None,
-    *,
-    lost: bool = False,
-) -> dict[str, dict[str, Entry] | None]:
-    """Return the metadata of the packages of each repository of the latest snapshot, or of `tree`, by SHA-256, read
-    like published_packages(): None for a repository whose metadata cannot be read. With `lost`, those the storage
-    lost too, which the hosts may have.
-    """
-    latest = tree or snapshot_tree(project, "repos", "latest")
-    if manifest is None:
-        manifest = trees.read_manifest(storage, latest, trusted=trusted_key(project, signer))
-    stored = None if lost else set(remote.listing(storage, f"{latest}/")) if manifest else set()
-    return _published_repos(project, storage, latest, manifest, stored)
 
 
 def published_packages(
@@ -883,7 +858,7 @@ def published_packages(
     stored = set(remote.listing(storage, f"{latest}/")) if manifest else set()
     known = {
         digest: (entry, f"{latest}/{repo}/{repodata.location(entry)}")
-        for repo, entries in _published_repos(project, storage, latest, manifest, stored).items()
+        for repo, entries in published_repos(project, storage, latest, manifest, stored).items()
         for digest, entry in (entries or {}).items()
     }
     sources = {
