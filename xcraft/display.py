@@ -559,7 +559,7 @@ def board(title: str, total: float, jobs: int, left: Callable[[], float] | None 
     if not messages.is_interactive or _board:
         yield shown
         return
-    above = console.is_terminal  # rather than a pipe, like that of tee
+    above = console.is_interactive  # rather than a pipe, like that of tee, even when FORCE_COLOR colors it
     with Live(get_renderable=shown.render, console=messages, transient=True, refresh_per_second=8):
         _board = shown
         if above:

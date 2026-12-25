@@ -219,7 +219,7 @@ def _out() -> Console:
     """Return the console of the findings: the messages' when both are the terminal, to show above the progress, which
     other consoles would overwrite.
     """
-    return messages if messages.is_interactive and console.is_terminal else console
+    return messages if messages.is_interactive and console.is_interactive else console
 
 
 def _failed(work: Path, name: str) -> bool:

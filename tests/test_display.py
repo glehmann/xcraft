@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fcntl
 import os
+import pty
 import subprocess
 import sys
 import threading
@@ -241,6 +242,21 @@ def should_show_colours_without_progress_frames_in_ci() -> None:
     env = {**os.environ, "FORCE_COLOR": "1"}
     output = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout
     assert output == "\x1b[32mbuilt\x1b[0m\n"
+
+
+def should_write_the_results_to_a_redirected_output_even_coloured() -> None:
+    code = (
+        "from xcraft.display import board, console\n"
+        "with board('building', 1, 1):\n"
+        "    console.print('[green]built[/]')\n"
+    )
+    terminal, stderr = pty.openpty()
+    env = {**os.environ, "FORCE_COLOR": "1", "TERM": "xterm"}
+    # the messages, with the board, on a terminal, but not the results
+    run = subprocess.run([sys.executable, "-c", code], env=env, stdout=subprocess.PIPE, stderr=stderr, check=True)
+    os.close(stderr)
+    os.close(terminal)
+    assert run.stdout == b"\x1b[32mbuilt\x1b[0m\n"
 
 
 def should_highlight_the_xcraft_commands_in_messages() -> None:
