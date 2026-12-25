@@ -157,7 +157,6 @@ def should_start_again_from_the_disk_it_created(unprepared_root: Path, tmp_path:
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        (["--accel", "unknown"], "--accel must be kvm or tcg"),
         (["--arch", "aarch64", "--bios"], "--bios is for x86 only, not aarch64, which boots with UEFI"),
         (["--arch", "aarch64", "--disk-bus", "sata"], "--disk-bus sata is for x86 only, not aarch64"),
         (["--disk-bus", "ide"], "'ide' is not one of 'sata',"),

@@ -245,7 +245,7 @@ def ssh_copy_id(
         if not _terminal():
             msg = "there is no terminal to ask for the root password of the VM"
             display.hint("give it with ", "sshpass -p PASSWORD xcraft vm ssh-copy-id --ask-password")
-            raise RuntimeError(msg) from None
+            raise RuntimeError(msg)
         process.run(command)
         return
     with _askpass(password) as env:
@@ -292,24 +292,16 @@ class _Waited(BaseModel):
     serial: int
 
 
-def _panicked(log: Path, start: int) -> bool:
-    """Return whether the serial console `log` shows a panic of Linux or Xen after `start` bytes."""
-    with contextlib.suppress(OSError), log.open("rb") as f:
-        f.seek(start)
-        return bool(vm.PANIC.search(f.read()))
-    return False
-
-
 def _check_panic(root: Path, session: vm.Session, waited: _Waited | None) -> None:
     """Raise when the serial console of the VM of `root` shows a panic after the one `waited` looked at, recording its
     end then: the next wait no longer reports it, like for the next boot.
     """
-    log = root / "serial.log"
-    if not _panicked(log, waited.serial if waited else 0):
+    log, start = root / "serial.log", waited.serial if waited else 0
+    data = log.read_bytes()[start:] if log.is_file() else b""
+    if not vm.PANIC.search(data):
         return
-    serial = log.stat().st_size
-    boot = waited.boot if waited else ""
-    (root / "wait.json").write_text(_Waited(pid=session.pid, boot=boot, serial=serial).model_dump_json() + "\n")
+    seen = _Waited(pid=session.pid, boot=waited.boot if waited else "", serial=start + len(data))
+    (root / "wait.json").write_text(seen.model_dump_json() + "\n")
     output = root / f"panic-{time.time_ns()}"
     vm.collect(root, output)
     msg = f"the VM panicked, as its serial console shows; diagnostics: {output}"

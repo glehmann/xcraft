@@ -4,7 +4,6 @@ on a copy of the checkout, see docs/remote-builders-design.md.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import importlib.metadata
 import json
@@ -17,7 +16,7 @@ import sys
 import tempfile
 import tomllib
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from threading import Thread
 from typing import TYPE_CHECKING, NamedTuple
@@ -93,10 +92,6 @@ def _source(work: Path) -> Path | str:
         return f"xcraft=={dist.version}"
     process.run(["uv", "build", "--wheel", "--quiet", "--out-dir", str(work), str(tree)], capture=True)
     return next(work.glob("*.whl"))
-
-
-def _rsync(host: Host, *args: str) -> None:
-    process.run(["rsync", "-a", "-e", shlex.join(["ssh", *host.options]), *args], capture=True)
 
 
 def _xcraft(host: Host, work: Path) -> list[str]:
@@ -227,7 +222,7 @@ def _copy_source_trees(project: Project, host: Host, remote: str) -> dict[str, t
         _push_source_tree(project, host, name, linked[name], path)
     with tempfile.TemporaryDirectory(prefix="xcraft-link-") as tmp:
         (Path(tmp) / "links.json").write_text(json.dumps(paths, indent=1, sort_keys=True))
-        _rsync(host, f"{tmp}/links.json", f"{host.destination}:{remote}/.xcraft/links.json")
+        host.rsync(f"{tmp}/links.json", f"{host.destination}:{remote}/.xcraft/links.json")
     return {name: (linked[name], path) for name, path in paths.items()}
 
 
@@ -291,9 +286,9 @@ def _copy_git(project: Project, host: Host, remote: str) -> None:
         return
     git_dir, common = (Path(project.root, line) for line in found.stdout.splitlines())
     process.run(host.ssh(f"cd {remote} && if [ -f .git ]; then rm .git; fi"), capture=True)
-    _rsync(host, "--delete", "--exclude=/worktrees/", f"{common}/", f"{host.destination}:{remote}/.git/")
+    host.rsync("--delete", "--exclude=/worktrees/", f"{common}/", f"{host.destination}:{remote}/.git/")
     if (project.root / ".git").is_file():
-        _rsync(host, f"{git_dir}/HEAD", f"{git_dir}/index", f"{host.destination}:{remote}/.git/")
+        host.rsync(f"{git_dir}/HEAD", f"{git_dir}/index", f"{host.destination}:{remote}/.git/")
 
 
 def _ignored(project: Project) -> bytes:
@@ -320,7 +315,7 @@ class _Copy(NamedTuple):
     """Where the copy is, relative to the home of the user of the builder."""
     prefix: list[str]
     """The command of the xcraft of the builder."""
-    env: dict[str, str]
+    env: str
     """The environment of the xcraft of the builder, which ssh does not give: $XCRAFT_DEV_COUNTER, if any. The copy has
     the xcraft.toml declaring the line its builds are numbered on."""
     source_trees: dict[str, tuple[Path, str]]
@@ -333,9 +328,8 @@ class _Copy(NamedTuple):
 
     def script(self, *command: str, marker: str | None = None) -> str:
         """Return the shell script running the xcraft `command` in the copy, touching `marker` first, if given."""
-        env = "".join(f"{name}={shlex.quote(value)} " for name, value in self.env.items())
         touch = f"touch {marker} && " if marker else ""
-        return f"cd {self.remote} && {touch}PATH=$HOME/.local/bin:$PATH XCRAFT_PROJECT=$PWD {env}" + shlex.join(
+        return f"cd {self.remote} && {touch}PATH=$HOME/.local/bin:$PATH XCRAFT_PROJECT=$PWD {self.env}" + shlex.join(
             [*self.prefix, *command]
         )
 
@@ -385,22 +379,22 @@ def _copy_checkout(project: Project, host: Host, remote: str, work: Path) -> dic
     (ignored := work / "ignored").write_bytes(_ignored(project))
     # the ignored files excluded on this side only: deleted there, like those ignored since the last copy
     filters = ["--exclude=/.xcraft/", "--exclude=/.jj/", "--exclude=/.git", f"--filter=merge,-s {ignored}"]
-    _rsync(host, "--delete", "--checksum", "--from0", *filters, f"{project.root}/", f"{destination}/")
+    host.rsync("--delete", "--checksum", "--from0", *filters, f"{project.root}/", f"{destination}/")
     _copy_git(project, host, remote)
     if state := [p for p in ("dev-builds.json", "key") if (project.state / p).exists()]:
-        _rsync(host, "--checksum", "--relative", *(f"{project.root}/./.xcraft/{p}" for p in state), f"{destination}/")
+        host.rsync("--checksum", "--relative", *(f"{project.root}/./.xcraft/{p}" for p in state), f"{destination}/")
     return _copy_source_trees(project, host, remote)
 
 
 @contextmanager
 def _copied(project: Project, name: str, *, space: bool = True, sync: bool = True) -> Generator[_Copy]:
-    """Hold the builder checkout while the command runs. Sync .git, development counters and the developer's key,
-    keeping the builder's caches. A different recipe would give different build keys. A clean dry run skips both sync
-    and the recipe check.
+    """Connect to the builder `name`, and yield its copy of the checkout, held for this command. With `sync`, the copy
+    is updated first, keeping its caches, and its xcraft must have the same recipe as this one, or the build keys would
+    differ. Without it, like for a dry run of xcraft clean, the copy is used as it is, and must exist. With `space`,
+    warn when the disk of the builder is nearly full.
     """
     remote = f"{ROOT}/{project.id}"
-    env = {"XCRAFT_DEV_COUNTER": dev_counter()}
-    env = {variable: str(value) for variable, value in env.items() if value}
+    env = f"XCRAFT_DEV_COUNTER={counter} " if (counter := dev_counter()) else ""
     with tempfile.TemporaryDirectory(prefix="xcraft-builder-") as tmp, connected(ssh_host(name)) as host:
         with activity(f"checking {name}"):
             check(host)
@@ -497,7 +491,7 @@ def _copy_builds_back(project: Project, copy: _Copy) -> None:
     with project.tmp_dir("builds-back") as work:
         (work / "paths").write_text("".join(f"{path}\n" for path in wanted))
         source = f"{copy.destination}/.xcraft/cache/builds/"
-        _rsync(copy.host, "-r", f"--files-from={work / 'paths'}", source, f"{work}/builds/")
+        copy.host.rsync("-r", f"--files-from={work / 'paths'}", source, f"{work}/builds/")
         for path in wanted:
             (cache / path).parent.mkdir(parents=True, exist_ok=True)
             if (cache / path).exists():
@@ -506,23 +500,21 @@ def _copy_builds_back(project: Project, copy: _Copy) -> None:
             shutil.rmtree(work / "replaced", ignore_errors=True)
 
 
-def _copy_back(project: Project, name: str, copy: _Copy, marker: str) -> None:
-    """Copy back from the copy on the builder `name` its builds, the logs of the builds it made, the counters, the lock
+def _copy_back(project: Project, copy: _Copy, marker: str) -> None:
+    """Copy back from the `copy` on a builder its builds, the logs of the builds it made, the counters, the lock
     and xcraft.builds. The logs are those newer than `marker`: not those of earlier builds there, which would replace
     newer ones here.
     """
-    with activity(f"copying the builds back from {name}"):
+    with activity(f"copying the builds back from {copy.host.name}"):
         host, destination = copy.host, copy.destination
         _copy_builds_back(project, copy)
         written = f"cd {copy.remote} && {{ find .xcraft/logs -maxdepth 1 -name '[!_.]*.log' -newer {marker}"
         written += f" -printf '%f\\n' 2>/dev/null; rm -f {marker}; }}"  # none when the command never started
         logs = [f"--include=/{log}" for log in process.run(host.ssh(written), capture=True).stdout.split()]
-        _rsync(host, *logs, "--exclude=*", f"{destination}/.xcraft/logs/", f"{project.state}/logs/")
-        _rsync(
-            host, "--checksum", "--ignore-missing-args", f"{destination}/.xcraft/dev-builds.json", f"{project.state}/"
-        )
+        host.rsync(*logs, "--exclude=*", f"{destination}/.xcraft/logs/", f"{project.state}/logs/")
+        host.rsync("--checksum", "--ignore-missing-args", f"{destination}/.xcraft/dev-builds.json", f"{project.state}/")
         locks = [f"{destination}/{name}" for name in ("xcraft.lock", "xcraft.builds")]
-        _rsync(host, "--checksum", "--ignore-missing-args", *locks, f"{project.root}/")
+        host.rsync("--checksum", "--ignore-missing-args", *locks, f"{project.root}/")
 
 
 _MISSING = """mkdir -p {cache} {incoming} && cd {cache} || exit 1
@@ -549,14 +541,13 @@ def _lacking(copy: _Copy, cache: str, paths: list[str]) -> list[str]:
     return process.run(copy.host.ssh(script), capture=True, input="".join(f"{p}\n" for p in paths)).stdout.splitlines()
 
 
-def _send(project: Project, name: str, copy: _Copy, cache: str, paths: list[str], what: str) -> None:
-    """Send to the copy on the builder `name` the `paths` of the cache `cache` it lacks, `what` they are: to an incoming
+def _send(project: Project, copy: _Copy, cache: str, paths: list[str], what: str) -> None:
+    """Send to the `copy` on a builder the `paths` of the cache `cache` it lacks, `what` they are: to an incoming
     directory, then moved into the cache once all came.
     """
-    with activity(f"sending {len(paths)} {what} to {name}"):
+    with activity(f"sending {len(paths)} {what} to {copy.host.name}"):
         here = project.state / "cache" / cache
-        _rsync(
-            copy.host,
+        copy.host.rsync(
             "--relative",
             *(f"{here}/./{p}" for p in paths),
             f"{copy.destination}/.xcraft/cache/incoming/{cache}/",
@@ -566,8 +557,8 @@ def _send(project: Project, name: str, copy: _Copy, cache: str, paths: list[str]
         process.run(copy.host.ssh(script), capture=True, input="".join(f"{p}\n" for p in paths))
 
 
-def _send_builds(project: Project, name: str, copy: _Copy, dev: str) -> None:
-    """Send to the copy on the builder `name` the development builds of `dev` it lacks, rather than make them again
+def _send_builds(project: Project, copy: _Copy, dev: str) -> None:
+    """Send to the `copy` on a builder the development builds of `dev` it lacks, rather than make them again
     there: the remote storage never has them.
     """
     keys = copy.keys("--dev", dev, "--arch", project.arch).keys
@@ -579,11 +570,11 @@ def _send_builds(project: Project, name: str, copy: _Copy, dev: str) -> None:
         for path in cached_builds(project, package, key)
     ]
     if builds and (lacking := _lacking(copy, "builds", builds)):
-        _send(project, name, copy, "builds", lacking, "builds")
+        _send(project, copy, "builds", lacking, "builds")
 
 
-def _send_sources(project: Project, name: str, copy: _Copy) -> None:
-    """Send to the copy on the builder `name` the source archives it lacks and the remote storage does not have, like
+def _send_sources(project: Project, copy: _Copy) -> None:
+    """Send to the `copy` on a builder the source archives it lacks and the remote storage does not have, like
     those imported here, from git LFS, not pushed yet.
     """
     # by their paths in the cache, and in the remote storage
@@ -596,29 +587,27 @@ def _send_sources(project: Project, name: str, copy: _Copy) -> None:
         return
     stored: set[str] = set()
     for storage in remote.storages(project):
-        with contextlib.suppress(remote.RemoteError, OSError):  # unreachable: sent
+        with suppress(remote.RemoteError, OSError):  # unreachable: sent
             stored |= remote.existing(storage, [archives[a] for a in lacking])
     if unstored := [a for a in lacking if archives[a] not in stored]:
-        _send(project, name, copy, "sources", unstored, "source archives")
-
-
-def _marker() -> str:
-    """Return the path of the marker of the start of this command in a copy, relative to it."""
-    return f".xcraft/logs/.run-{uuid.uuid4().hex}"
+        _send(project, copy, "sources", unstored, "source archives")
 
 
 @contextmanager
 def _built(
     project: Project, name: str, dev: str, command: str, args: list[str], *, dry_run: bool = False
 ) -> Generator[tuple[_Copy, int]]:
-    """Copy back even failed builds before looking up keys, while the builder checkout is held."""
+    """Run the xcraft `command` with `args` on the builder `name`, and yield its copy, still held, with the exit code.
+    The sources and development builds the copy lacks are sent first. The builds made are copied back, even when the
+    command failed, unless `dry_run`.
+    """
     with _copied(project, name) as copy:
-        _send_sources(project, name, copy)
-        _send_builds(project, name, copy, dev)
-        marker = None if dry_run else _marker()
+        _send_sources(project, copy)
+        _send_builds(project, copy, dev)
+        marker = None if dry_run else f".xcraft/logs/.run-{uuid.uuid4().hex}"  # when the command starts, in the copy
         code = copy.run(command, *args, marker=marker)
         if marker:
-            _copy_back(project, name, copy, marker)
+            _copy_back(project, copy, marker)
         yield copy, code
 
 
@@ -641,7 +630,7 @@ def iso(project: Project, name: str, args: list[str], keys: Callable[[], list[st
             tree.parent.mkdir(parents=True, exist_ok=True)
             with activity(f"copying the ISO back from {name}"):
                 try:
-                    _rsync(copy.host, f"{copy.host.destination}:{isos}/{key}/", f"{tree}/")
+                    copy.host.rsync(f"{copy.host.destination}:{isos}/{key}/", f"{tree}/")
                 except subprocess.CalledProcessError as e:
                     error = (e.stderr or "").strip() or f"rsync exited with {e.returncode}"
                     msg = f"could not copy the ISO from {name} (cache key {key}): {error}"
@@ -669,5 +658,5 @@ def shell(project: Project, name: str, package: str) -> int:
     rpmbuild of the shell.
     """
     with _copied(project, name) as copy, _pushing(project, copy.host, copy.source_trees):
-        _send_sources(project, name, copy)
+        _send_sources(project, copy)
         return copy.run("shell", package, "--arch", project.arch, "--local")

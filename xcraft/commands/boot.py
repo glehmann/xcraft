@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import urllib.parse
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import typer
 from rich.markup import escape
@@ -41,9 +41,6 @@ _VM, _FIRMWARE, _INSTALLATION = "Virtual machine", "Firmware", "Installation"
 
 
 def _check_host(arch: str, accel: str, *, new_disk: bool, bios: bool, disk_bus: vm.DiskBus | None) -> None:
-    if accel not in {"kvm", "tcg"}:
-        msg = "--accel must be kvm or tcg"
-        raise typer.BadParameter(msg)
     if arch not in {"x86_64", "x86_64_v2", "aarch64"}:
         msg = "boot currently supports x86_64, x86_64_v2 and aarch64 only"
         raise typer.BadParameter(msg)
@@ -189,37 +186,32 @@ _STOPS = {
 """What stopped the VM, by the reason of the SHUTDOWN event of QEMU, but the installer asking to reboot."""
 
 
-def _ended(proc: subprocess.Popen[bytes], vm_dir: Path, events: vm.Monitor, *, unattended: bool, start: bool) -> None:
-    """Wait for the end of the installer of the VM, show it, see _show_end(), then with `start` boot the installed disk
-    in the same QEMU, paused meanwhile, or stop it when the installation failed.
+def _failure(reason: str | None, vm_dir: Path, *, unattended: bool) -> str | None:
+    """Return why the installation failed, by the `reason` QEMU stopped for, or None once the installer asked to reboot.
+    With `unattended`, its log must say it succeeded too: it reboots after a failure as well.
     """
-    reason = vm.wait(proc, vm_dir, events, paused=start)
-    try:
-        _show_end(reason, vm_dir, unattended=unattended, start=start)
-    except typer.Exit:
-        if start and reason == "guest-reset":  # the installer rebooted after it failed
+    if reason != "guest-reset":
+        why = _STOPS.get(reason or "", f"QEMU stopped: {reason}" if reason else "QEMU stopped without telling why")
+        return f"{why}, rather than the installer asking to reboot: see {vm_dir / 'serial.log'}"
+    log = vm_dir / vm.INSTALL_LOG
+    if unattended and (failed := vm.installation_failure(log.read_text(errors="replace") if log.exists() else "")):
+        return f"{failed}\nsee {log}"
+    return None
+
+
+def _ended(proc: subprocess.Popen[bytes], vm_dir: Path, events: vm.Monitor, *, unattended: bool, start: bool) -> None:
+    """Wait for the end of the installer of the VM, and fail unless it installed the system. With `start`, boot the
+    installed disk then, in the same QEMU, paused meanwhile.
+    """
+    if failed := _failure(vm.wait(proc, vm_dir, events, paused=start), vm_dir, unattended=unattended):
+        if start:  # paused, when the installer rebooted after it failed
             vm.stop(vm_dir)
-        raise
+        console.print(f"[bold red]✗[/] {escape(failed)}")
+        raise typer.Exit(1)
+    then = "starting the installed system" if start else "xcraft vm start boots the installed system"
+    console.print(f"[bold green]✓[/] the installer finished and asked to reboot: {then}")
     if start:
         vm.boot_disk(vm_dir)
-
-
-def _show_end(reason: str | None, vm_dir: Path, *, unattended: bool = False, start: bool = False) -> None:
-    """Show how the VM ended, by the `reason` QEMU gave, and fail unless the installer asked to reboot, once it
-    installed the system. With `unattended`, its log must say it succeeded too: it reboots after a failure as well.
-    With `start`, tell that the installed system starts, rather than how to start it.
-    """
-    if reason == "guest-reset":
-        log = vm_dir / vm.INSTALL_LOG
-        if unattended and (failed := vm.installation_failure(log.read_text(errors="replace") if log.exists() else "")):
-            console.print(f"[bold red]✗[/] {escape(failed)}\nsee {log}")
-            raise typer.Exit(1)
-        then = "starting the installed system" if start else "xcraft vm start boots the installed system"
-        console.print(f"[bold green]✓[/] the installer finished and asked to reboot: {then}")
-        return
-    why = _STOPS.get(reason or "", f"QEMU stopped: {reason}" if reason else "QEMU stopped without telling why")
-    console.print(f"[bold red]✗[/] {why}, rather than the installer asking to reboot: see {vm_dir / 'serial.log'}")
-    raise typer.Exit(1)
 
 
 def boot_iso(
@@ -251,8 +243,8 @@ def boot_iso(
         typer.Option(
             "--netinstall",
             help="Boot the netinstall ISO, made here, and serve its repository to the VM over HTTP, at the URL "
-            "shown, for as long as xcraft vm boot-iso runs: the local snapshot it is made of. Not with --iso nor "
-            "--background.",
+            "shown, for as long as xcraft vm boot-iso runs: the local snapshot it is made of. With --stage, boot the "
+            "published one, with the repository of the stage. Not with --iso, nor with --background without --stage.",
             rich_help_panel=_INSTALLATION,
         ),
     ] = False,
@@ -328,7 +320,7 @@ def boot_iso(
         typer.Option(help="UEFI firmware VARS template, copied only for a new session.", rich_help_panel=_FIRMWARE),
     ] = None,
     accel: Annotated[
-        str | None,
+        Literal["kvm", "tcg"] | None,
         typer.Option(
             help="QEMU accelerator: kvm, or tcg for software emulation; kvm for the architecture of the host, when "
             "it gives aarch64 VMs EL2, for Xen, tcg otherwise, by default.",
@@ -439,12 +431,8 @@ def boot_iso(
         project, ident, key, iso, stage=stage, source=source, netinstall=netinstall, local=local, locked=locked,
         nocheck=nocheck, only=packages,
     )  # fmt: skip
-    # with the repository of the netinstall ISO for its source
-    answers = (
-        _answer_file(project, [*edits, f"source={repository}", "source.type=url"])
-        if repository and answers
-        else answers
-    )
+    if repository and answers:  # the repository of the netinstall ISO for its source
+        answers = _answer_file(project, [*edits, f"source={repository}", "source.type=url"])
     with project.exclusive():
         vm.check_stopped(vm_dir)
         ssh_port = vm.free_port() if ssh_port is None else ssh_port

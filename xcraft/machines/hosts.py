@@ -28,6 +28,10 @@ class Host:
         """Return the command running `command` on the host, through ssh."""
         return ["ssh", *self.options, self.destination, command]
 
+    def rsync(self, *args: str) -> None:
+        """Copy files to or from the host with rsync, through the same ssh."""
+        process.run(["rsync", "-a", "-e", shlex.join(["ssh", *self.options]), *args], capture=True)
+
 
 def ssh_host(name: str) -> Host:
     """Return the host `name` as ssh takes it, or as ssh://[user@]host[:port], whose port rsync cannot take. Raise
@@ -91,8 +95,7 @@ def copy_repo(host: Host, output: Path, ident: str) -> str:
     """
     remote, repo = f"{REMOTE}/{ident}", f"/etc/yum.repos.d/xcraft-{ident}.repo"
     process.run(host.ssh(f"mkdir -p {remote}"), capture=True)
-    rsh = ["-e", shlex.join(["ssh", *host.options])] if host.options else []
-    process.run(["rsync", "-a", "--delete", *rsh, f"{output}/", f"{host.destination}:{remote}/"], capture=True)
+    host.rsync("--delete", f"{output}/", f"{host.destination}:{remote}/")
     setup = (
         f"install -m 644 {remote}/xcraft-{ident}.repo /etc/yum.repos.d/"
         f" && rpm --import $(sed -n 's|^gpgkey=file://||p' {repo})"

@@ -27,7 +27,6 @@ from xcraft.project import write_atomically
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
-    from types import TracebackType
 
     from xcraft.project import Project
 
@@ -135,9 +134,7 @@ class Monitor:
         """Keep the connection open for a group of commands."""
         return self
 
-    def __exit__(
-        self, exc_type: type[BaseException] | None, exc: BaseException | None, traceback: TracebackType | None
-    ) -> None:
+    def __exit__(self, *_: object) -> None:
         """Close the stream and socket."""
         self.stream.close()
         self.client.close()
@@ -327,7 +324,7 @@ def _kvm_el2() -> bool:
     return _kernel_el2() and _qemu_version("aarch64") >= (10, 1)
 
 
-def default_accel(arch: str) -> str:
+def default_accel(arch: str) -> Literal["kvm", "tcg"]:
     """Return the accelerator of the VMs of `arch` by default: KVM when it can run them, software emulation
     otherwise.
     """
@@ -414,13 +411,10 @@ def answered(text: str, answers: list[str]) -> str:
     """
     root = ET.fromstring(text, ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))  # noqa: S314, the project's
     for answer in answers:
-        if not (match := re.fullmatch(r"([A-Za-z][\w-]*)?(?:\.([A-Za-z][\w-]*))?=(.*)", answer, re.DOTALL)):
+        if not (match := re.fullmatch(r"(?!=)([A-Za-z][\w-]*)?(?:\.([A-Za-z][\w-]*))?=(.*)", answer, re.DOTALL)):
             msg = f"{answer}: not NAME=VALUE nor NAME.ATTR=VALUE"
             raise ValueError(msg)
         name, attribute, value = match.groups()
-        if not name and not attribute:
-            msg = f"{answer}: not NAME=VALUE nor NAME.ATTR=VALUE"
-            raise ValueError(msg)
         element = root.find(name) if name else root
         if element is None:
             element = ET.SubElement(root, name)
