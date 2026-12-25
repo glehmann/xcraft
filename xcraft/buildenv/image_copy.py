@@ -83,11 +83,11 @@ class _Token(BaseModel):
     access_token: str = ""
 
 
-def _registry(ref: str) -> tuple[str, str, str]:
-    """Return the URL of the registry of the image `ref`, its repository and its digest: of Docker Hub without a
-    registry, and over http for one of this machine, like Docker.
+def _registry(ref: str) -> tuple[str, str]:
+    """Return the URL of the registry of the image `ref`, and its repository: of Docker Hub without a registry, and
+    over http for one of this machine, like Docker.
     """
-    name, digest = ref.split("@", 1)
+    name = ref.split("@", 1)[0]
     host, _, path = name.partition("/")
     if not path or ("." not in host and ":" not in host and host != "localhost"):
         host, path = "docker.io", name
@@ -96,7 +96,7 @@ def _registry(ref: str) -> tuple[str, str, str]:
     if ":" in path.rsplit("/", 1)[-1]:  # its tag, which the digest overrides
         path = path.rsplit(":", 1)[0]
     scheme = "http" if host.split(":")[0] in ("localhost", "127.0.0.1") else "https"
-    return f"{scheme}://{host}", path, digest
+    return f"{scheme}://{host}", path
 
 
 def _token(challenge: str) -> str:
@@ -115,12 +115,12 @@ def _token(challenge: str) -> str:
 
 
 def _from_registry(ref: str) -> Get:
-    url, repository, pinned = _registry(ref)
+    url, repository = _registry(ref)
     token: list[str] = []
 
     def get(digest: str, dest: Path) -> bool:
         # the index and the manifests, named so by _manifests(), by the API of the manifests, as the registry wants
-        kind = "manifests" if digest == pinned or dest.name.endswith(".manifest") else "blobs"
+        kind = "manifests" if dest.name.endswith(".manifest") else "blobs"
         headers = {"Accept": _ACCEPT} | ({"Authorization": f"Bearer {token[0]}"} if token else {})
         try:
             process.download(f"{url}/v2/{repository}/{kind}/{digest}", dest, headers=headers)

@@ -52,7 +52,7 @@ def should_list_the_packages_of_the_hosts_and_the_iso(root: Path) -> None:
     assert {"trivial-1.0-1+b1.xcpng8.99.src", "with-deps-1.0-1+b1.xcpng8.99.src"} <= set(sources)
     # and the build repository has the pinned packages, with their sources, rather than the extra ones
     pin = pinned.pins(Project.find())["which"]
-    rpm = pinned.repository(Project.find(), ["which"]) / pinned.file_name("which", pin)
+    rpm = pinned.repository(Project.find(), {"which": pin}) / pinned.file_name("which", pin)
     config = (root / "xcraft.toml").read_text()
     (root / "xcraft.toml").write_text(
         f'{config}[extra_upstream.which]\nurl = "{rpm.as_uri()}"\nsha256 = "{sha256_of(rpm)}"\n'

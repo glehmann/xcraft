@@ -127,7 +127,10 @@ def _from_copies(project: Project, pinned: dict[str, Pin], directory: Path) -> b
     return False
 
 
-def _run_pin(project: Project, pinned: dict[str, Pin], *directory: str) -> None:
+def download(project: Project, pinned: dict[str, Pin], *directory: str) -> None:
+    """Download into the store the `pinned` packages it misses, or has damaged, that the repositories still have. With
+    a `directory` of the store, make it of all of them, only downloading those missing, or fail: see pin.py.
+    """
     from xcraft.buildenv.container import run_natively  # noqa: PLC0415, which builds the image of the pins
 
     with project.tmp_dir("pin") as work:
@@ -148,7 +151,7 @@ def _make_repository(project: Project, pinned: dict[str, Pin], store: Path, iden
 
     part = f"repos/.{ident}.{os.getpid()}"
     if not _from_copies(project, pinned, store / part):
-        _run_pin(project, pinned, part)
+        download(project, pinned, part)
         # with the tool of the host, in this container only
         run_natively(
             project.on_host(),
@@ -170,20 +173,14 @@ def ident(pinned: dict[str, Pin]) -> str:
     return hashlib.sha256(json.dumps({n: p.text() for n, p in sorted(pinned.items())}).encode()).hexdigest()
 
 
-def repository(
-    project: Project,
-    names: Iterable[str] | None = None,
-    pinned: dict[str, Pin] | None = None,
-    unchecked: Iterable[str] = (),
-) -> Path:
-    """Return the repository of the pinned binary packages `names`, all by default, of the lock, or of `pinned`, of
-    which only those `unchecked` are not signed, made if needed with checked RPMs: those missing or of other contents
-    are downloaded again, and the repository made again, one command at a time. The RPMs are shared by the repositories.
+def repository(project: Project, pinned: dict[str, Pin] | None = None, unchecked: Iterable[str] | None = None) -> Path:
+    """Return the repository of the `pinned` packages, by default all those of the lock, made if needed. Its RPMs are
+    checked against their pins, and their signatures too, but those of the packages `unchecked`, by default those the
+    lock lists as unsigned. The RPMs missing or of other contents are downloaded again, and the repository made again,
+    one command at a time. The repositories share the RPMs.
     """
-    skipped = unsigned(project) if pinned is None else set(unchecked)
+    skipped = unsigned(project) if unchecked is None else set(unchecked)
     pinned = pins(project) if pinned is None else pinned
-    if names is not None:
-        pinned = {name: pinned[name] for name in names}
     store = _store()
     repo = store / "repos" / ident(pinned)
     checked = (repo, frozenset(skipped & pinned.keys()))  # checked with as many signatures, not fewer
@@ -278,8 +275,3 @@ def remove_repositories(names: list[str], used_since: float = math.inf) -> tuple
 def pinned_rpm(name: str, pin: Pin) -> Path | None:
     """Return the RPM of the pinned package `name` in the store, if it has it."""
     return path if _intact(path := _store() / "rpms" / pin.sha256 / file_name(name, pin), pin) else None
-
-
-def download(project: Project, pinned: dict[str, Pin]) -> None:
-    """Download into the store the `pinned` packages it misses, or has damaged, that the repositories still have."""
-    _run_pin(project, pinned)

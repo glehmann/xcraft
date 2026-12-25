@@ -27,8 +27,6 @@ from xcraft.process import thread_pool
 from xcraft.storage import pages, remote, trees
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from xcraft.buildenv.lock import Pin
     from xcraft.buildenv.repodata import Entry
     from xcraft.buildenv.upstream_copy import Copies
@@ -179,15 +177,6 @@ def _wanted(
     )
 
 
-def _copied(storage: Remote, directory: str, work: Path) -> tuple[dict[str, Entry], list[str]]:
-    """Return the metadata entries of the upstream copy `directory`, but of the packages lost, and its metadata
-    files.
-    """
-    entries, hrefs = upstream_copy.read(storage, directory, work)
-    stored = set(remote.listing(storage, f"{upstream_copy.PREFIX}/{directory}/")) if entries else set()
-    return {digest: entry for digest, entry in entries.items() if repodata.location(entry) in stored}, hrefs
-
-
 def push_upstream(project: Project, storage: Remote) -> list[str]:  # noqa: C901
     """Copy to `storage` the pinned packages its copy misses or lost, and the source packages of those the snapshots
     publish, from the store of the machine, the latest snapshot, or the upstream repositories, and return the problems:
@@ -202,7 +191,7 @@ def push_upstream(project: Project, storage: Remote) -> list[str]:  # noqa: C901
         return snapshot[0]
 
     with project.tmp_dir("upstream") as work:
-        entries, hrefs = _copied(storage, project.arch, work / "metadata")
+        entries, hrefs = upstream_copy.read_stored(storage, project.arch, work / "metadata")
         wanted, problems = _wanted(entries, {pinned.file_name(n, p): (n, p) for n, p in pins.items()})
         copies: Copies = {f: (rpm, None) for f, (n, p) in wanted.items() if (rpm := pinned.pinned_rpm(n, p))}
         if left := [f for f in wanted if f not in copies]:
@@ -223,7 +212,7 @@ def push_upstream(project: Project, storage: Remote) -> list[str]:  # noqa: C901
         srpms = {repodata.sourcerpm(e): binaries[s] for s, e in entries.items() if s in binaries}
         if nevra := srpms.pop("", None):
             problems.append(f"{nevra}: no valid source package name in its metadata")
-        entries, hrefs = _copied(storage, upstream_copy.SOURCE, work / "source-metadata")
+        entries, hrefs = upstream_copy.read_stored(storage, upstream_copy.SOURCE, work / "source-metadata")
         have = {repodata.location(e) for e in entries.values()}
         if missing := {f: nevra for f, nevra in srpms.items() if f not in have}:
             known, sources = latest()

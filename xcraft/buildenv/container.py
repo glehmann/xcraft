@@ -67,6 +67,10 @@ RPMLINT_CHECKS = Path(__file__).parent.parent / "rpmlint"
 environment image, nor the cache keys."""
 
 
+class ContainerError(RuntimeError):
+    """Raised when a command fails in the build environment."""
+
+
 class Tool(NamedTuple):
     """A static binary, at the top of a .tar.gz archive, pinned by the SHA-256 of the archive."""
 
@@ -111,10 +115,6 @@ def _extract_tool(name: str, tool: Tool, directory: Path) -> None:
     with tarfile.open(archive) as tar:
         tar.extract(name, directory, filter="data")
     archive.unlink()
-
-
-class ContainerError(RuntimeError):
-    """Raised when a command fails in the build environment."""
 
 
 def _tail(log: Path) -> str:
@@ -288,12 +288,9 @@ _existing: set[str] = set()
 
 def _exists(tag: str) -> bool:
     """Return whether the image `tag` exists, recording its use once by process, see _record_use()."""
-    if tag in _existing:
-        return True
-    if not _record_use(tag):
-        return False
-    _existing.add(tag)
-    return True
+    if tag not in _existing and _record_use(tag):
+        _existing.add(tag)
+    return tag in _existing
 
 
 def _record_use(tag: str) -> bool:
@@ -369,16 +366,15 @@ def _podman_build(
             (context / name).write_text(content)
         for name, tool in (tools or {}).items():
             _extract_tool(name, tool, context)
-        build_args = [arg for name, value in args.items() for arg in ("--build-arg", f"{name}={value}")]
-        # the metadata of the dnf cache, which the containers solved, slow to solve again under emulation, in an
-        # overlay, in which the build changes nothing, without those of the pinned packages, see _own_metadata()
+        # the build reads the dnf cache through an overlay, so it changes nothing there: its metadata, which the
+        # containers loaded, is slow to load again under emulation
         cache = pinned.volume(_dnf_cache(project))
-        cmd = ["podman", "build", "--platform", _tools_project(project).platform, "--security-opt", "label=disable"]
-        cmd += ["--label", IMAGE_LABEL]
-        volumes = [f"{cache}:/var/cache/dnf:O", f"{repository}:/pinned:ro"]
-        cmd += [a for v in volumes for a in ("--volume", v)]
-        cmd += build_args
-        cmd += ["--tag", tag, str(context)]
+        cmd = [
+            "podman", "build", "--platform", _tools_project(project).platform, "--security-opt", "label=disable",
+            "--label", IMAGE_LABEL, "--volume", f"{cache}:/var/cache/dnf:O", "--volume", f"{repository}:/pinned:ro",
+            *(arg for name, value in args.items() for arg in ("--build-arg", f"{name}={value}")),
+            "--tag", tag, str(context),
+        ]  # fmt: skip
         log = project.state / f"logs/_{step}.log"
         with activity(f"building {show}") as on_line:
             if _run_logged(cmd, log, on_line, None):
@@ -437,7 +433,6 @@ def run(
     volumes: Sequence[str] = (),
     show: str = "",
     on_line: Callable[[str], None] | None = None,
-    network: bool = False,
     image: str = "",
     install: bool = False,
     options: Sequence[str] = (),
@@ -453,7 +448,6 @@ def run(
                 script,
                 container=f"xcraft-{step}-{own_id()}",
                 volumes=list(volumes),
-                network=network,
                 log=log,
                 on_line=progress,
                 image=image,
@@ -480,34 +474,27 @@ def image_packages(project: Project, image: str, root: str = "/") -> dict[str, L
         return {name: Locked.model_validate(p) for name, p in installed.items()}
 
 
-def _build_image(
-    project: Project,
-    tag: str,
-    args: dict[str, str],
-    files: dict[str, str],
-    *,
-    root: bool,
-) -> None:
-    """Build the image `tag` of the tools of the platform, or of its `root`, and check that it has the packages resolved
-    for it: under a tag of its own until then, not to be used unchecked, even when this command is killed.
+def _build_image(project: Project, kind: str, tag: str, args: dict[str, str], files: dict[str, str]) -> None:
+    """Build the image `tag` of the `kind`, "image" for the tools of the platform or "root" for its root, and check that
+    it has the packages resolved for it. It has a temporary tag until then, so it is never used unchecked, even when
+    this command is killed.
     """
-    what, pins = ("root", _pins(project, "root")) if root else ("image", _pins(project, "image"))
+    pins = _pins(project, kind)
     unchecked = f"{tag}-{os.getpid()}"
     _podman_build(
         project,
-        what,
+        kind,
         unchecked,
         files,
         args,
-        show=f"the build environment {what}",
+        show=f"the build environment {kind}",
         repository=pinned.repository(project, pins),  # its own only
     )
     try:
         resolved = {f"{n}-{p.evr}.{p.arch}" for n, p in pins.items()}
-        installed = image_packages(project, unchecked, ROOT if root else "/")
+        installed = image_packages(project, unchecked, ROOT if kind == "root" else "/")
         if differences := changes(resolved, {f"{n}-{p.evr}.{p.arch}" for n, p in installed.items()}):
-            msg = f"the build environment {what} doesn't have the packages resolved for it: "
-            msg += ", ".join(differences)
+            msg = f"the build environment {kind} doesn't have the packages resolved for it: {', '.join(differences)}"
             raise ContainerError(msg)
         process.run(["podman", "tag", unchecked, tag], capture=True)
     finally:  # only the tag once tagged `tag`, the image otherwise
@@ -520,16 +507,17 @@ def built_image(project: Project) -> str:
     """
     if not project.native and (problem := host.emulation_problem(project.arch)):
         raise ContainerError(problem)
-    tag, args, files = _image_definition(project)
+    tag = (definition := _image_definition(project))[0]
     if _exists(tag):
         return tag
     try:
         with project.exclusive():
             tools = _tools_project(project)
-            if not _exists(tools_tag := (definition := _tools_definition(tools))[0]):
-                _build_image(tools, tools_tag, *definition[1:], root=False)
+            tools_definition = _tools_definition(tools)
+            if not _exists(tools_definition[0]):
+                _build_image(tools, "image", *tools_definition)
             if not _exists(tag):
-                _build_image(project, tag, args, files, root=True)
+                _build_image(project, "root", *definition)
             return tag
     except ProjectLockedError:
         msg = (
@@ -556,8 +544,7 @@ def run_dnf(
         (work / "repos").mkdir()
         # the host's is on /pinned
         url = "file:///platform-pinned"
-        repo = f"[{pinned.REPO_ID}]\nname={pinned.REPO_ID}\nbaseurl={url}\ngpgcheck=0\nmetadata_expire=0\n"
-        for name, text in {"pinned.repo": repo, **(repos or {})}.items():
+        for name, text in {"pinned.repo": pinned.REPO_FILE.replace(pinned.URL, url), **(repos or {})}.items():
             (work / "repos" / name).write_text(text)
         run(
             project.on_host(),
@@ -662,14 +649,10 @@ def side_name(kind: str) -> str:
     return f"localhost/xcraft-{kind}"
 
 
-def _side_files(kind: str) -> list[Path]:
-    """Return the files of xcraft installed in the side image `kind`: the checks of rpmlint."""
-    return sorted(p for p in RPMLINT_CHECKS.iterdir() if p.suffix in (".py", ".toml")) if kind == "lint" else []
-
-
 def _side_definition(project: Project, kind: str) -> tuple[str, dict[str, str]]:
     """Return the tag of the side image `kind` and its files, from those of the build environment."""
-    tools, checks = _tools(kind), _side_files(kind)
+    tools = _tools(kind)
+    checks = sorted(p for p in RPMLINT_CHECKS.iterdir() if p.suffix in (".py", ".toml")) if kind == "lint" else []
     # rpmlint's checks in its package, their descriptions in its descriptions
     install = (
         "RUN d=$(python3 -c 'import os, rpmlint; print(os.path.dirname(rpmlint.__file__))')"

@@ -82,34 +82,38 @@ def read(
         if not all(pool.map(lambda href: remote.download(storage, f"{prefix}/{href}", work / href), hrefs)):
             msg = f"{prefix}/repodata/repomd.xml lists metadata the storage does not have"
             raise UpstreamError(msg)
-    sums = repodata.checksums(repomd.read_bytes())
-    if signer and any(sha256_of(work / href) != sums.get(href) for href in hrefs):
-        msg = f"{prefix}: metadata not matching its repomd.xml"
-        raise UpstreamError(msg)
+    if signer:
+        sums = repodata.checksums(repomd.read_bytes())
+        if any(sha256_of(work / href) != sums.get(href) for href in hrefs):
+            msg = f"{prefix}: metadata not matching its repomd.xml"
+            raise UpstreamError(msg)
     if (entries := repodata.read(work)) is None:
         msg = f"cannot read the metadata of {prefix}"
         raise UpstreamError(msg)
     return entries, hrefs
 
 
+def read_stored(
+    storage: Remote, directory: str, work: Path, prefix: str = PREFIX, signer: tuple[str, str] | None = None
+) -> tuple[dict[str, Entry], list[str]]:
+    """Return what read() does, but the entries of the packages the storage lost."""
+    entries, hrefs = read(storage, directory, work, prefix, signer)
+    listed = set(remote.listing(storage, f"{prefix}/{directory}/")) if entries else set()
+    return {digest: entry for digest, entry in entries.items() if repodata.location(entry) in listed}, hrefs
+
+
 def stored(project: Project, storage: Remote, arches: list[str]) -> tuple[dict[str, tuple[Entry, str]], dict[str, str]]:
     """Return the packages of the copies of `arches` and the source packages, by SHA-256, with their metadata and paths
     in `storage`, and the SHA-256 of the source packages by file name: not those the storage lost.
     """
-    known: dict[str, tuple[Entry, str]] = {}
-    sources: dict[str, str] = {}
     with project.tmp_dir("upstream-copy") as work:
-        for directory in [*arches, SOURCE]:
-            if not (entries := read(storage, directory, work / directory)[0]):
-                continue
-            listed = set(remote.listing(storage, f"{PREFIX}/{directory}/"))
-            for digest, entry in entries.items():
-                if (name := repodata.location(entry)) not in listed:
-                    continue
-                known[digest] = (entry, f"{PREFIX}/{directory}/{name}")
-                if directory == SOURCE:
-                    sources[name] = digest
-    return known, sources
+        found = {d: read_stored(storage, d, work / d)[0] for d in [*arches, SOURCE]}
+    known = {
+        digest: (entry, f"{PREFIX}/{directory}/{repodata.location(entry)}")
+        for directory, entries in found.items()
+        for digest, entry in entries.items()
+    }
+    return known, {repodata.location(entry): digest for digest, entry in found[SOURCE].items()}
 
 
 def update(
@@ -161,6 +165,11 @@ def update(
     return new
 
 
+def _of(project: Project, nevra: str) -> bool:
+    """Return whether the binary package `nevra` is of the architecture of `project`, or one it runs, or noarch."""
+    return (arch := nevra.rsplit(".", 1)[-1]) == "noarch" or project.arch.startswith(arch)
+
+
 def add(project: Project, storage: Remote, rpms: list[str]) -> list[str]:
     """Add the RPMs `rpms`, by URL or path, to the copy of `storage`, and return those it has already: for the versions
     their repositories dropped before any copy, like those of a vault. They must be signed with the keys of the
@@ -199,8 +208,3 @@ def add(project: Project, storage: Remote, rpms: list[str]) -> list[str]:
         with activity("making the pages of the directories"):
             pages.update_pages(project, storage, [f"{PREFIX}/"])
     return known
-
-
-def _of(project: Project, nevra: str) -> bool:
-    """Return whether the binary package `nevra` is of the architecture of `project`, or one it runs, or noarch."""
-    return (arch := nevra.rsplit(".", 1)[-1]) == "noarch" or project.arch.startswith(arch)
