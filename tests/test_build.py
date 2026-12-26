@@ -677,6 +677,19 @@ def should_bump_the_release_with_a_changelog_entry(root: Path) -> None:
         "the release of those of master" in " ".join(errors.split())
     )
     assert "hint: bump it, once in the branch: xcraft bump trivial" in " ".join(errors.split())
+    # a spec that cannot be parsed, like after a merge of two patches of the same number: its error, not a bump to do
+    spec_path.write_text(spec_path.read_text().replace("%description\n", "Patch1: a\nPatch1: b\n%description\n", 1))
+    recorded = (root / "xcraft.builds").read_text()
+    code, output = xcraft("build", "--ids")
+    assert code == 1, output
+    assert output == "the specs cannot be parsed: trivial: patch 1 defined multiple times"
+    assert (root / "xcraft.builds").read_text() == recorded
+    # the builds, which go on for the other packages, warn of it
+    code, output, errors = streams("build", "trivial")
+    assert code == 1, output
+    warning = "trivial: its spec cannot be parsed, so its release is unknown: patch 1 defined multiple times\n"
+    assert f"warning: {warning}" in errors
+    assert "bump it" not in errors
     # not a change of the spec alone
     git(root, "checkout", "-qf", "master")
     edit(root, "changed")

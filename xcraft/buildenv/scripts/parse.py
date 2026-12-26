@@ -67,6 +67,14 @@ def _applied(spec: rpm.spec, pkg_dir: pathlib.Path) -> list[str]:
     return [name for name in patches if rpm.expandMacro(f"%{{uncompress:{pkg_dir / name}}}") in piped]
 
 
+def _errors(output: str) -> str:
+    """Return the errors in the `output` of rpmspec, without their error: prefix, which xcraft shows itself, nor the
+    warnings and the last error, which only says that the spec could not be parsed.
+    """
+    lines = (line for line in output.splitlines() if not line.startswith(("warning: ", "error: query of specfile ")))
+    return "\n".join(line.removeprefix("error: ") for line in lines).strip()
+
+
 def parse(spec_file: str, target: str) -> dict[str, object]:
     """Return the binary packages, BuildRequires, %dist and sources of a spec, whether it excludes the architecture, or
     why it cannot be parsed.
@@ -78,7 +86,7 @@ def parse(spec_file: str, target: str) -> dict[str, object]:
         # parse again with rpmspec, to get the error message
         cmd = ["rpmspec", "--target", target, "-D", f"_sourcedir {pkg_dir}", "-q", spec_file]
         return {
-            "error": subprocess.run(cmd, capture_output=True, text=True, check=False).stderr.strip()
+            "error": _errors(subprocess.run(cmd, capture_output=True, text=True, check=False).stderr)
             or "cannot parse spec"
         }
     parsed = {

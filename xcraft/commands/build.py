@@ -17,6 +17,7 @@ from xcraft.builds.devbuilds import dev_keys
 from xcraft.commands import package_argument, prepared_project, sign_builds, unprepared_project
 from xcraft.display import console, duration, hint
 from xcraft.machines import builders
+from xcraft.packaging import release
 from xcraft.project import Project
 
 
@@ -32,6 +33,7 @@ def _update_ids(
 ) -> None:
     """Update the build IDs of all the packages, for xcraft build --ids, or check them with `locked`, then warn about
     the dependencies the lock of the builds cannot check, with the builds of `dev` too, see scheduler.warn_unchecked().
+    Fail when a spec cannot be parsed: its package would be numbered with the release recorded before.
     With `against`, only check them going to the official branch at that commit, see buildid.check_against().
     """
     if against is not None and not against.strip():
@@ -44,6 +46,7 @@ def _update_ids(
         msg = "--ids updates build IDs for all packages. Remove the package arguments and --dry-run."
         raise typer.BadParameter(msg)
     project = prepared_project(locked=locked or against is not None, arch=arch)
+    release.check_parsed(project.parsed, sorted(project.parsed))
     with project.exclusive():
         if against is not None:
             console.print(

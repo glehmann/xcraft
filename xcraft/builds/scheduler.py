@@ -236,14 +236,19 @@ def _hint_ended_reuses(project: Project, before: dict[str, BuildId], ids: dict[s
 
 def _warn_unbumped(project: Project, names: list[str], ids: dict[str, BuildId]) -> None:
     """Warn of the packages of `names` whose changelog changed since the main branch, but not their release in `ids`:
-    their builds would have the release of the main branch's, for other changes.
+    their builds would have the release of the main branch's, for other changes. The release of a spec that cannot be
+    parsed is unknown, `ids` having the one recorded before: warn of its error instead.
     """
+    for name in names:
+        if (package := project.parsed.get(name)) and package.error:
+            warn(f"{name}: its spec cannot be parsed, so its release is unknown: {escape(package.error)}")
     if not (fork := buildid.base(project)):
         return
     for name in names:
         evr = (i := ids.get(name)) and i.evr
         if (
             evr
+            and not project.parsed[name].error
             and (f := fork.ids.get(name))
             and f.evr == evr
             and release.changelog_changed(project, main_spec(project.package_dirs[name]))

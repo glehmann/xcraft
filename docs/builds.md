@@ -116,6 +116,10 @@ package or resolving a merge conflict, to commit them; `xcraft status` shows the
 warns of a package whose changelog changed since the main branch, but not its release, like after a rebase on a main
 branch which bumped it too: its builds would have the release of those of the main branch, for other changes.
 
+`xcraft build --ids` fails when a spec can't be parsed, as the release of its package is unknown, and shows the error of
+rpm. It happens after a merge without conflicts, when both sides added a patch of the same number. The builds only warn
+of it, to still build the other packages.
+
 With `--locked`, the builds fail instead of changing the build IDs or their history, which it computes again from the
 accepted commit, even when git merged `xcraft.builds` cleanly, like a revert restoring an older one. So a merge
 conflict resolved by keeping one side, a rebase keeping a stale `xcraft.builds`, or an edited history fail, and

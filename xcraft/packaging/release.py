@@ -382,7 +382,8 @@ def merged_spec(
     return f"{head}%changelog\n{preamble}{entries}", conflicted or conflict
 
 
-def _check_parsed(packages: dict[str, Package], names: list[str]) -> None:
+def check_parsed(packages: dict[str, Package], names: list[str]) -> None:
+    """Check that the specs of the packages `names` could be parsed, raising with the errors of rpm."""
     if errors := [f"{name}: {packages[name].error}" for name in names if packages[name].error]:
         msg = f"the specs cannot be parsed: {'; '.join(errors)}"
         raise RuntimeError(msg)
@@ -438,7 +439,7 @@ def same_version(groups: list[list[str]], name: str) -> list[str]:
 
 def check_version(packages: dict[str, Package], names: list[str], version: str) -> None:
     """Require a newer RPM version for every package being updated."""
-    _check_parsed(packages, names)
+    check_parsed(packages, names)
     for name in names:
         if evr_compare(version, packages[name].version) <= 0:
             msg = f"{name}: --version {version} must be greater than current version {packages[name].version}"
@@ -543,7 +544,7 @@ def updated_files(
     )
     # the packages of the other platforms, and of the new version, parsed the first time here
     for packages in [*original[1:], *probed]:
-        _check_parsed(packages, names)
+        check_parsed(packages, names)
     bumped = {
         package: reset_release(versioned[package])
         if version and _advanced(original, probed, package)
@@ -553,7 +554,7 @@ def updated_files(
     # parsed again, for their new releases with their macros expanded
     updated = [load_packages(p, texts | {spec: bumped[package] for package, spec in specs.items()}) for p in platforms]
     for packages in updated:
-        _check_parsed(packages, names)
+        check_parsed(packages, names)
     _check_increased(original, updated, names)
     after = updated[0]
     entries = {
