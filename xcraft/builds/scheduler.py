@@ -22,7 +22,6 @@ from xcraft.buildenv.buildlock import load_builds
 from xcraft.buildenv.container import ContainerError, built_image
 from xcraft.buildenv.graph import build_order, dep_names, dependents, providers, reachable
 from xcraft.buildenv.lock import lock_path
-from xcraft.buildenv.rpmsign import sign_rpms
 from xcraft.builds import buildid, buildkey, ccache, checks, lint, progress
 from xcraft.builds.cache import (
     NOCHECK,
@@ -36,11 +35,10 @@ from xcraft.builds.cache import (
     previous_duration,
     release_suffix,
     remove_unusable_builds,
+    sign_build,
     signed_build_dir,
     unchecked,
     usable_build,
-    write_build_manifest,
-    write_build_repodata,
 )
 from xcraft.builds.checks import (
     BuildRootChangedError,
@@ -75,7 +73,7 @@ from xcraft.packaging import links, release
 from xcraft.packaging.specs import hash_dir, main_spec
 from xcraft.process import log, read_tail, thread_pool
 from xcraft.project import Project, write_atomically
-from xcraft.signing import KEY_FILE, run_signer
+from xcraft.signing import run_signer
 from xcraft.storage import remote, trees
 
 if TYPE_CHECKING:
@@ -1312,7 +1310,6 @@ class _Run:
         rpmbuild is gone: the specs never get near the key.
         """
         project, signer = self.project, run_signer(self.project)
-        sign_rpms(signer, project, tree / "RPMS", tree / "SRPMS")
         build_dir = signed_build_dir(project, signer.key, name, key)
         # assembled next to it, and renamed, not to leave a partial build in the cache
         new = build_dir.with_name(f".{build_dir.name}")
@@ -1320,9 +1317,7 @@ class _Run:
         new.mkdir(parents=True)
         for output in ("RPMS", "SRPMS"):
             (tree / output).rename(new / output)
-        (new / KEY_FILE).write_text(signer.public_key())
-        write_build_repodata(project, new)
-        write_build_manifest(project, name, key, new, signer)
+        sign_build(project, name, key, new, signer)
         if name in self.autorev:
             # the suffixes of all the development builds of the run, its own and those of the dependencies built with it
             (new / "autorev").write_text(json.dumps(self.autorev, sort_keys=True))

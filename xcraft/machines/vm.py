@@ -808,9 +808,9 @@ def _render(data: bytes, columns: int = 200, lines: int = 60) -> list[str]:
     return screen.display
 
 
-def _wait_serial(directory: Path, found: Callable[[bytes], bool], what: str, timeout: float, start: int = 0) -> bytes:
-    """Return the serial output from `start` once `found` in it, before `timeout`."""
-    deadline = time.monotonic() + timeout
+def _wait_serial(directory: Path, found: Callable[[bytes], bool], what: str, start: int = 0) -> bytes:
+    """Return the serial output from `start` once `found` in it, within two minutes."""
+    deadline = time.monotonic() + 120
     while not found(data := (directory / "serial.log").read_bytes()[start:]):
         if time.monotonic() > deadline:
             msg = f"timed out waiting for {what} on the serial console"
@@ -822,17 +822,17 @@ def _wait_serial(directory: Path, found: Callable[[bytes], bool], what: str, tim
     return data
 
 
-def edit_default_entry(directory: Path, args: str, timeout: float = 120) -> None:
+def edit_default_entry(directory: Path, args: str) -> None:
     """Add `args` to the kernel command line of the default entry of the GRUB menu, and wait for the kernel booted with
     them.
     """
-    _wait_serial(directory, lambda data: b"Press enter to boot" in data, "GRUB's menu", timeout)
+    _wait_serial(directory, lambda data: b"Press enter to boot" in data, "GRUB's menu")
     start = (directory / "serial.log").stat().st_size
     # QEMU's monitor takes one connection at a time, like the one of running(), which waiting checks
     with Monitor(directory) as monitor:
         press(monitor, ["e"])
     editor = _wait_serial(
-        directory, lambda data: "/vmlinuz" in "".join(_render(data)), "the kernel in GRUB's editor", timeout, start
+        directory, lambda data: "/vmlinuz" in "".join(_render(data)), "the kernel in GRUB's editor", start
     )
     with Monitor(directory) as monitor:
         for _ in range(kernel_line(_render(editor))):
@@ -841,7 +841,7 @@ def edit_default_entry(directory: Path, args: str, timeout: float = 120) -> None
         type_text(monitor, f" {args}")
         press(monitor, ["ctrl", "x"])
     booted = re.compile(rb"Kernel command line: [^\r\n]*" + re.escape(args.encode()))
-    _wait_serial(directory, lambda data: bool(booted.search(data)), "the kernel booted with them", timeout, start)
+    _wait_serial(directory, lambda data: bool(booted.search(data)), "the kernel booted with them", start)
 
 
 def boot_with(proc: subprocess.Popen[bytes], directory: Path, args: str) -> None:

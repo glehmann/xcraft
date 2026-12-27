@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,14 +12,12 @@ import typer
 
 from xcraft import branches, process
 from xcraft.buildenv.buildlock import builds_path
-from xcraft.buildenv.lock import conflict_sides, lock_path, resolve_conflicts
+from xcraft.buildenv.lock import CONFLICT, conflict_sides, lock_path, resolve_conflicts
 from xcraft.commands import Buffers, package_argument, read_buffers, unprepared_project, write_buffers
 from xcraft.display import console, hint
 from xcraft.packaging import release
 from xcraft.packaging.specs import main_spec
 from xcraft.project import Project, ProjectNotFoundError
-
-_CONFLICT_RE = re.compile(r"^<{7}", re.MULTILINE)
 
 
 def _official(project: Project | None, spec: str, path: str | None, *, preview: bool = False) -> bool:
@@ -144,7 +141,7 @@ def _resolve_locks(project: Project, unmerged: list[str], *, left: bool) -> None
     """
     if resolve_conflicts(project) and (path := lock_path(project).name) in unmerged:
         branches.git(project, "add", "--", path)
-    if not left and _CONFLICT_RE.search(project.read(builds_path(project)) or ""):
+    if not left and CONFLICT.search(project.read(builds_path(project)) or ""):
         hint("use ", "xcraft build --ids", " to resolve the conflicts in xcraft.builds")
 
 

@@ -223,9 +223,9 @@ def usable_build(project: Project, name: str, key: str) -> Path | None:
     return build
 
 
-def check_signed_build(project: Project, name: str, key: str, signer: Signer) -> Path:
-    """Return the cached build of `name` with `key` signed by `signer`, with its packages checked against its manifest,
-    before a manifest of the storage records them, which a fetch trusts.
+def check_signed_build(project: Project, name: str, key: str, signer: Signer) -> None:
+    """Check the packages of the cached build of `name` with `key` signed by `signer` against its manifest, before a
+    manifest of the storage records them, which a fetch trusts.
     """
     try:
         packages = build_packages(build := signed_build_dir(project, signer.key, name, key))
@@ -234,7 +234,6 @@ def check_signed_build(project: Project, name: str, key: str, signer: Signer) ->
         raise BuildError(msg) from None
     rpms = [p for p in packages if p.endswith(".rpm")]
     check_signatures(project, build, rpms, what="packages of ours", public_key=signer.public_key())
-    return build
 
 
 NOCHECK = "nocheck"

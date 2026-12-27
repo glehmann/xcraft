@@ -581,9 +581,10 @@ rm -rf "$incoming"
 directory in the cache is a finished build, or an archive."""
 
 
-def _lacking(copy: _Copy, cache: str, paths: list[str]) -> list[str]:
+def _in_cache(copy: _Copy, script: str, cache: str, paths: list[str]) -> list[str]:
+    """Return the lines `script`, _MISSING or _PLACE, prints for the `paths` of the `cache` of the `copy`."""
     there = f"{copy.remote}/.xcraft/cache"
-    script = _MISSING.format(cache=shlex.quote(f"{there}/{cache}"), incoming=shlex.quote(f"{there}/incoming/{cache}"))
+    script = script.format(cache=shlex.quote(f"{there}/{cache}"), incoming=shlex.quote(f"{there}/incoming/{cache}"))
     return process.run(copy.host.ssh(script), capture=True, input="".join(f"{p}\n" for p in paths)).stdout.splitlines()
 
 
@@ -598,9 +599,7 @@ def _send(project: Project, copy: _Copy, cache: str, paths: list[str], what: str
             *(f"{here}/./{p}" for p in paths),
             f"{copy.destination}/.xcraft/cache/incoming/{cache}/",
         )
-        there = f"{copy.remote}/.xcraft/cache"
-        script = _PLACE.format(cache=shlex.quote(f"{there}/{cache}"), incoming=shlex.quote(f"{there}/incoming/{cache}"))
-        process.run(copy.host.ssh(script), capture=True, input="".join(f"{p}\n" for p in paths))
+        _in_cache(copy, _PLACE, cache, paths)
 
 
 def _send_builds(project: Project, copy: _Copy, dev: str) -> None:
@@ -615,7 +614,7 @@ def _send_builds(project: Project, copy: _Copy, dev: str) -> None:
         if is_dev_build(key)
         for path in cached_builds(project, package, key)
     ]
-    if builds and (lacking := _lacking(copy, "builds", builds)):
+    if builds and (lacking := _in_cache(copy, _MISSING, "builds", builds)):
         _send(project, copy, "builds", lacking, "builds")
 
 
@@ -629,7 +628,7 @@ def _send_sources(project: Project, copy: _Copy) -> None:
         for filename, digest in package_archives(project, project.package_dirs)
         if (project.source_cache / digest / filename).exists()
     }
-    if not archives or not (lacking := _lacking(copy, "sources", sorted(archives))):
+    if not archives or not (lacking := _in_cache(copy, _MISSING, "sources", sorted(archives))):
         return
     stored: set[str] = set()
     for storage in remote.storages(project):

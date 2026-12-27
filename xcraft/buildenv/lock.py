@@ -250,7 +250,7 @@ def _recorded(entries: dict[str, object]) -> dict[str, dict[str, object]]:
 
 _MARKER = re.compile(r"(([<>|=%+\\-])\2{6,})(?: .*)?\n?")
 """A marker of a merge conflict, git's or jj's, whatever its style."""
-_CONFLICT = re.compile(r"^<{7}", re.MULTILINE)
+CONFLICT = re.compile(r"^<{7}", re.MULTILINE)
 """The start of a merge conflict."""
 _KINDS = {"|": "base", "-": "base", "=": "side", "+": "side", "%": "diff"}
 """The kind of the lines after a marker in a conflict, by its character."""
@@ -390,7 +390,7 @@ def cached_lock(project: Project) -> Lock:
     """Return the lock of the project, empty without one, shared by the callers: not to change."""
     if (text := project.read(path := lock_path(project))) is None:
         return Lock()
-    if project.frozen and _CONFLICT.search(text):
+    if project.frozen and CONFLICT.search(text):
         msg = f"{path.name} has merge conflicts, so --locked refuses it: xcraft resolve resolves them"
         raise LockedError(msg)
     if (cached := _parsed.get(path)) is None or cached[0] != text:
@@ -406,7 +406,7 @@ def resolve_conflicts(project: Project) -> bool:
     """Write the lock of the project without its merge conflicts, as parse_lock() merges them, holding the project
     exclusively, and return whether it had any. The source packages the sides locked in other versions are told.
     """
-    if not _CONFLICT.search(project.read(lock_path(project)) or ""):
+    if not CONFLICT.search(project.read(lock_path(project)) or ""):
         return False
     with project.exclusive():  # read again: another command may have resolved them meanwhile
         if not (resolved := _resolved(project.read(lock_path(project)) or "")):

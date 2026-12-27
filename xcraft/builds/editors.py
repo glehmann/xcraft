@@ -8,7 +8,6 @@ import io
 import itertools
 import os
 import queue
-import re
 import subprocess
 import sys
 import threading
@@ -21,6 +20,7 @@ from rpm_version import evr_compare
 
 from xcraft import process
 from xcraft.buildenv import resolution
+from xcraft.buildenv.lock import CONFLICT
 from xcraft.builds.lint import packages_file, specls_command
 from xcraft.packaging import release
 from xcraft.packaging.specs import main_spec
@@ -30,7 +30,6 @@ if TYPE_CHECKING:
 
 BUMP = "xcraft.bump"
 RESOLVE = "xcraft.resolve"
-_CONFLICT_RE = re.compile(r"^<{7}", re.MULTILINE)
 _FAILED = -32803
 """The error of a request that failed, LSP's RequestFailed."""
 
@@ -179,7 +178,7 @@ class _Proxy:
         if not (opened := self.opened.get(uri)) or not (package := self.package(_path(uri))):
             return []
         text, actions = opened.text, []
-        if _CONFLICT_RE.search(text):
+        if CONFLICT.search(text):
             actions.append(
                 ("quickfix", f"Resolve the conflicts of the release and changelog of {package}", RESOLVE, [])
             )
