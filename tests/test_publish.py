@@ -1624,15 +1624,21 @@ def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> No
     upload.remove_trees(project, storage, [dated])
     remote.delete(storage, [f"{latest}/{trees.MANIFEST}"])
     # a publication which cannot be read may need any build: nothing is removed
-    unreadable = f"repos/9.0/unreadable/{trees.MANIFEST}"
+    unreadable = f"repos/9.0/unreadable/2026-12-26/{trees.MANIFEST}"
     (tmp_path / "unreadable").write_text("not a manifest")
     remote.upload(storage, unreadable, tmp_path / "unreadable")
     code, output = xcraft("prune", "--to", "main", "--keep-days", "0")
     assert code == 1
     assert f"{unreadable} can't be read, so nothing is removed" in " ".join(output.split())
-    remote.delete(storage, [unreadable])
+    # but its removal is advised, and unblocks it
+    advised = "unpublish --to main --stage unreadable --snapshot 2026-12-26"
+    assert f"xcraft {advised}" in " ".join(output.split())
+    code, output = xcraft(*advised.split())
+    assert code == 0, output
     with pytest.raises(BuildError, match=r"manifest.asc can't be read"):  # listed, but not read, by another URL
         prune.pruned(storage.model_copy(update={"url": f"{web}/elsewhere"}), 0, datetime.now(UTC))
+    with pytest.raises(BuildError, match=r"manifest.asc can't be read.*http://127.0.0.1:1/"):  # nor sent
+        prune.pruned(storage.model_copy(update={"url": "http://127.0.0.1:1"}), 0, datetime.now(UTC))
     inputs = upload.inputs_tree(latest)
     # of the generation its manifest names, rather than of an earlier one, like that of the pending publication
     moved = f"{trees.read_tree(storage, inputs)[0].removeprefix(f'{inputs}/')}/{upload.INPUTS}"

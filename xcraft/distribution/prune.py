@@ -8,7 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import tempfile
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, NamedTuple, NoReturn
+from typing import TYPE_CHECKING, NamedTuple
 
 from rich.markup import escape
 
@@ -28,6 +28,17 @@ UNFINISHED = 1
 """The days after which an unfinished upload is not running anymore, but failed."""
 _KINDS = {BUILDS: ("repos", ".rpm"), ISOS: ("isos", ".iso")}
 """The publications of the trees of each prefix, and the files they copy."""
+
+
+class UnreadableError(BuildError):
+    """Raised when the file `path` of a publication can't be read."""
+
+    def __init__(self, path: str, cause: remote.RemoteError | None = None) -> None:
+        """Tell that `path` can't be read, for `cause`, if known."""
+        super().__init__(
+            f"{path} can't be read, so nothing is removed: it may need any build or ISO{f'. {cause}' if cause else ''}"
+        )
+        self.path = path
 
 
 class Pruned(NamedTuple):
@@ -63,25 +74,31 @@ def _ancestors(path: str) -> list[str]:
     return [str(d) for d in PurePosixPath(path).parents][:-1]
 
 
-def _unreadable(path: str) -> NoReturn:
-    msg = f"{path} can't be read, so nothing is removed: it may need any build or ISO"
-    raise BuildError(msg)
-
-
 def _manifest(storage: Remote, tree: str) -> tuple[str, dict[str, str]]:
-    return trees.unverified_manifest(storage, tree) or _unreadable(f"{tree}/{trees.MANIFEST}")
+    path = f"{tree}/{trees.MANIFEST}"
+    try:
+        found = trees.unverified_manifest(storage, tree)
+    except remote.RemoteError as e:  # like a damaged file, which the storage sends only a part of
+        raise UnreadableError(path, e) from e
+    if not found:
+        raise UnreadableError(path)
+    return found
 
 
 def _inputs(storage: Remote, tree: str) -> dict[str, str]:
     root, files = _manifest(storage, tree)
+    inputs = f"{root}/{INPUTS}"
     with tempfile.TemporaryDirectory(prefix="xcraft-inputs-") as tmp:
-        found = remote.download(storage, f"{root}/{INPUTS}", path := Path(tmp) / INPUTS)
+        try:
+            found = remote.download(storage, inputs, path := Path(tmp) / INPUTS)
+        except remote.RemoteError as e:
+            raise UnreadableError(inputs, e) from e
         if not found or sha256_of(path) != files.get(INPUTS):
-            _unreadable(f"{root}/{INPUTS}")
+            raise UnreadableError(inputs)
         try:
             return SnapshotInputs.model_validate_json(path.read_bytes()).files
-        except ValueError:
-            _unreadable(f"{root}/{INPUTS}")
+        except ValueError as e:
+            raise UnreadableError(inputs) from e
 
 
 _Likeness = tuple[str, int]

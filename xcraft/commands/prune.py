@@ -3,14 +3,35 @@
 from __future__ import annotations
 
 import datetime as dt
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
-from xcraft.commands import remote_storage, unprepared_project
+from xcraft.builds.cache import BuildError
+from xcraft.commands import remote_storage, staged, unprepared_project
 from xcraft.display import activity, amount, console
 from xcraft.distribution import prune as pruner
+from xcraft.distribution.upload import DATED
 from xcraft.project import StorageName
+
+if TYPE_CHECKING:
+    from xcraft.project import Project
+
+
+def _advice(project: Project, to: str, path: str) -> str:
+    """Return how to remove the snapshot whose file `path` can't be read from the storage `to`, if xcraft unpublish can:
+    a dated one of the release, but of the stable stage.
+    """
+    parts = path.split("/")
+    if len(parts) != 5 or parts[1] != project.config.publish.release or not DATED.fullmatch(parts[3]):  # noqa: PLR2004
+        return ""
+    stage, snapshot = parts[2:4]
+    if staged(project, stage).config.publish.is_stable(to):
+        return ""
+    return (
+        ". If trying again doesn't help, the snapshot is damaged. Remove it: "
+        f"xcraft unpublish --to {to} --stage {stage} --snapshot {snapshot}"
+    )
 
 
 def prune(
@@ -42,7 +63,11 @@ def prune(
     project = unprepared_project()
     storage = remote_storage(project, to, remove=True)
     with activity("finding the builds and ISOs no publication has"):
-        found = pruner.pruned(storage, keep_days, dt.datetime.now(dt.UTC))
+        try:
+            found = pruner.pruned(storage, keep_days, dt.datetime.now(dt.UTC))
+        except pruner.UnreadableError as e:
+            msg = f"{e}{_advice(project, to, e.path)}"
+            raise BuildError(msg) from e
     for tree in found.trees:
         console.print(f"{'would remove' if dry_run else 'removing'} {tree}")
     for upload in found.uploads:
