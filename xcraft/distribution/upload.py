@@ -478,8 +478,9 @@ class Uploader:
                 p.arch: snapshot_key(p, cache_keys(p), signer=self.signer, build=self.build, dev=self.dev)
                 for p in platforms
             }
-        if isos:
-            wanted["isos"] = {name: key for p in isos for name, key in iso_inputs(p, signer=self.signer).items()}
+        if isos:  # the repositories have files of the full ISOs too, see iso.pushed_snapshot_isos()
+            iso_keys = {name: key for p in isos for name, key in iso_inputs(p, signer=self.signer).items()}
+            wanted = {kind: keys | iso_keys for kind, keys in wanted.items()} | {"isos": iso_keys}
         return wanted
 
     def _read_latest(self, latest: str) -> tuple[SnapshotInputs | None, dict[str, str]]:
@@ -788,12 +789,13 @@ class Uploader:
         platforms: list[tuple[Project, dict[str, str]]],
         src: Path,
         name: str,
+        iso_keys: dict[str, str],
         *,
         stored: dict[str, StoredFile],
     ) -> Callable[[], None]:
-        """Upload the repositories of the snapshot in `src` of the `platforms` as `name`, and return what makes them the
-        latest ones, see _upload(). The packages the storage has already, in the latest snapshot or the builds, are
-        copied there, and so are those of `stored`, not in `src`.
+        """Upload the repositories of the snapshot in `src` of the `platforms` as `name`, with files of the ISOs of
+        `iso_keys`, and return what makes them the latest ones, see _upload(). The packages the storage has already, in
+        the latest snapshot or the builds, are copied there, and so are those of `stored`, not in `src`.
         """
         signed = [f"{BUILDS}/{self.signer.key}/{p.arch}/" for p, _ in platforms if not self.dev]
         return self._upload(
@@ -803,7 +805,8 @@ class Uploader:
             inputs={
                 p.arch: snapshot_key(p, keys, signer=self.signer, build=self.build, dev=self.dev)
                 for p, keys in platforms
-            },
+            }
+            | iso_keys,
             stored=self._built(platforms) | stored,
             dirs=signed,
         )

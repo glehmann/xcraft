@@ -341,7 +341,7 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
             name, latest = uploader.snapshot_name(), []
             if only != "isos":
                 write_snapshot_files(built, dest, uploader.storage, name, keep=dev is not None)
-                latest.append(uploader.upload_snapshot(built, dest, name, stored=stored | repository))
+                latest.append(uploader.upload_snapshot(built, dest, name, iso_keys, stored=stored | repository))
             if with_isos:
                 latest.append(uploader.upload_isos(dest, name, iso_keys, stored=isos))
             # once all the dated snapshots are: a failure before leaves all the latest ones as they were

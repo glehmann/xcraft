@@ -744,6 +744,26 @@ def should_keep_the_stable_stage_from_downgrades_and_complete_its_interrupted_pu
     assert released.released_commit(Project.find(), "main", "9.0", stable) == upgrade
 
 
+def should_publish_the_files_of_the_isos_in_the_repositories_published_before_them(root: Path, tmp_path: Path) -> None:
+    config = (root / "xcraft.toml").read_text()
+    (root / "xcraft.toml").write_text(config.replace("[iso]\n", '[iso]\ninstaller = ["bash"]\n'))
+    assert xcraft("build", "--ids")[0] == 0
+    signer = release_signer(project := Project.find())
+    for netinstall in (False, True):
+        (image := tmp_path / f"{netinstall}.iso").write_bytes(secrets.token_bytes(2048))
+        tree = cache_image(project, image, signer=signer, netinstall=netinstall)
+        if not netinstall:  # with the files of its network repository
+            (tree / REPOSITORY).mkdir()
+            (tree / REPOSITORY / ".treeinfo").write_text("[keys]\n")
+    stage = f"treeinfo-{secrets.token_hex(4)}"
+    for only in (["repos"], ["isos"], []):
+        code, output = xcraft("publish", *only, "--to", "main", "--stage", stage)
+        assert code == 0, output
+    assert f"base/{ARCH}/.treeinfo" in trees.read_manifest(
+        project.config.remote["main"], f"repos/9.0/{stage}/latest", trusted=signer
+    )
+
+
 def should_restore_the_builds_of_a_commit_of_the_main_branch(root: Path) -> None:
     (root / ".gitignore").write_text(".xcraft/\n")
     assert xcraft("publish", "repos", "--to", "main")[0] == 0  # the builds of master, as its CI pushes them
