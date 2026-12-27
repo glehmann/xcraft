@@ -13,7 +13,7 @@ import typer
 
 from xcraft import branches, process
 from xcraft.buildenv.buildlock import builds_path
-from xcraft.buildenv.lock import lock_path, resolve_conflicts
+from xcraft.buildenv.lock import conflict_sides, lock_path, resolve_conflicts
 from xcraft.commands import Buffers, package_argument, read_buffers, unprepared_project, write_buffers
 from xcraft.display import console, hint
 from xcraft.packaging import release
@@ -21,14 +21,6 @@ from xcraft.packaging.specs import main_spec
 from xcraft.project import Project, ProjectNotFoundError
 
 _CONFLICT_RE = re.compile(r"^<{7}", re.MULTILINE)
-_MARKER_RE = re.compile(r"(<{7,}|\|{7,}|={7,}|>{7,})(?: .*)?\n?")
-_NEXT: dict[tuple[str | None, str], str | None] = {
-    (None, "<"): "ours",
-    ("ours", "|"): "base",
-    ("base", "="): "theirs",
-    ("theirs", ">"): None,
-}
-"""The side of a conflict after a marker, by side before it and marker."""
 
 
 def _official(project: Project | None, spec: str, path: str | None, *, preview: bool = False) -> bool:
@@ -60,32 +52,19 @@ def _merged(project: Project | None, base: str, ours: str, theirs: str, path: st
 
 
 def _sides(text: str, base: str | None = None) -> tuple[str, str, str] | None:
-    """Return the base, ours and theirs of `text`, with conflicts marked as git's diff3, or jj's git style, or None. The
-    lines out of the conflicts are on all sides. A conflict without its base takes `base`, the base of the whole file,
-    raising without it.
+    """Return the base, ours and theirs of `text`, with conflicts marked, see conflict_sides(), or None. A conflict
+    without its base takes `base`, the base of the whole file, raising without it.
     """
-    sides: dict[str, list[str]] = {"base": [], "ours": [], "theirs": []}
-    state: str | None = None
-    found = baseless = False
-    size = 0
-    for line in text.splitlines(keepends=True):
-        # in a conflict, only the markers of its size: git nests the conflicts of the merge bases, with longer ones
-        marker = m[1] if (m := _MARKER_RE.fullmatch(line)) and (state is None or len(m[1]) == size) else ""
-        if (state, marker[:1]) in _NEXT:
-            state, found, size = _NEXT[state, marker[:1]], True, len(marker)
-        elif (state, marker[:1]) == ("ours", "="):
-            state, baseless = "theirs", True
-        else:
-            for side in sides if state is None else (state,):
-                sides[side].append(line)
-    if baseless and base is None:
-        msg = (
-            "a conflict has no base, so it can't be resolved: set merge.conflictStyle = diff3 for git, or "
-            "ui.conflict-marker-style = "
-        )
-        raise typer.BadParameter(msg + '"git" for jj')
-    marked, ours, theirs = ("".join(lines) for lines in sides.values())
-    return (base if baseless and base is not None else marked, ours, theirs) if found else None
+    marked, sides = conflict_sides(text)
+    if len(sides) == 1:
+        return None
+    if (base := base if marked is None else marked) is None:
+        msg = "a conflict has no base, so it can't be resolved: set merge.conflictStyle = diff3 for git"
+        raise typer.BadParameter(msg)
+    if len(sides) > 2:  # noqa: PLR2004, ours and theirs
+        msg = f"a conflict has {len(sides)} sides, so it can't be resolved: merge two at once"
+        raise typer.BadParameter(msg)
+    return base, sides[0], sides[1]
 
 
 def resolve(
@@ -96,9 +75,9 @@ def resolve(
     rebase or a cherry-pick.
 
     The sides of the conflicts marked in the specs are merged, with the conflicts resolved by hand kept. They must have
-    their base, git's diff3 style, or jj's "git" one, but in a merge of git in progress, whose index has it. The spec of
-    a branch bumped as its official line, like master, takes the release after it, and its changelog entry the first
-    place, of today, see xcraft merge-spec. The other conflicts are left marked in the specs. Exits with 1 then.
+    their base, like in git's diff3 style, but in a merge of git in progress, whose index has it. The spec of a branch
+    bumped as its official line, like master, takes the release after it, and its changelog entry the first place, of
+    today, see xcraft merge-spec. The other conflicts are left marked in the specs. Exits with 1 then.
 
     Without packages, xcraft.lock is written without its conflicts too: with the newer version of the upstream packages
     the sides locked differently, and without the entries in conflict, which the next command resolves again. The

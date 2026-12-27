@@ -177,8 +177,8 @@ rebased on it.
 
   for `jj resolve --tool xcraft <spec>`, which resolves the conflicts of any revision, without its checkout.
 - `xcraft resolve [<pkg>...]` resolves the conflicts already in the checkout: from the versions of git's index, which it
-  then marks resolved, or else from the conflicts marked in the specs, with their base, git's diff3 style, or jj's
-  `ui.conflict-marker-style = "git"`. Without packages, it writes `xcraft.lock` without its conflicts too, see
+  then marks resolved, or else from the conflicts marked in the specs, with their base, like git's diff3
+  style or any of jj's. Without packages, it writes `xcraft.lock` without its conflicts too, see
   [Merge conflicts](lock-design.md#merge-conflicts).
 
 The conflicts of the locks don't stop the commands: they read `xcraft.lock` as the merge of the sides of its

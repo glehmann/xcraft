@@ -248,7 +248,7 @@ def _recorded(entries: dict[str, object]) -> dict[str, dict[str, object]]:
     }
 
 
-_MARKER = re.compile(r"([<>|=%+\\-])\1{6,}(?: .*)?\n?")
+_MARKER = re.compile(r"(([<>|=%+\\-])\2{6,})(?: .*)?\n?")
 """A marker of a merge conflict, git's or jj's, whatever its style."""
 _CONFLICT = re.compile(r"^<{7}", re.MULTILINE)
 """The start of a merge conflict."""
@@ -256,40 +256,48 @@ _KINDS = {"|": "base", "-": "base", "=": "side", "+": "side", "%": "diff"}
 """The kind of the lines after a marker in a conflict, by its character."""
 
 
-def _sides(text: str) -> list[str]:
-    """Return the sides of the merge conflicts of `text`, git's or jj's, each with the lines out of the conflicts: one,
-    `text`, without conflicts. A diff of jj from the base gives the side it goes to.
+def _versions(sections: list[tuple[str, list[str]]], kind: str, other: str) -> list[list[str]]:
+    """Return the lines of the `sections` of a conflict of `kind`, "side" or "base", with those of the diffs of jj but
+    the lines of the `other` one, "-" or "+".
     """
+    return [
+        [e[1:] if e[0] in " +-" else e for e in lines if e[0] != other] if k == "diff" else lines
+        for k, lines in sections
+        if k in (kind, "diff")
+    ]
+
+
+def conflict_sides(text: str) -> tuple[str | None, list[str]]:
+    """Return the base, None when a conflict has none, and the sides of the merge conflicts of `text`, git's or jj's,
+    each with the lines out of the conflicts: one side, `text`, without conflicts.
+    """
+    base: list[str] | None = []
     sides: list[list[str]] = [[]]
-    sections: list[tuple[str, list[str]]] | None = None
+    sections: list[tuple[str, list[str]]] = []
+    size = 0  # of the markers of the conflict: git nests the conflicts of the merge bases, with longer ones
     for line in text.splitlines(keepends=True):
-        char = m[1][0] if (m := _MARKER.fullmatch(line)) else ""
-        if sections is None and char != "<":
-            for side in sides:
-                side.append(line)
-        elif char == "<":
-            sections = [("side", [])]  # git's first side, or none before a marker of jj
-        elif sections is None or char == "\\":  # jj's line saying which side a diff goes to
-            continue
-        elif char == ">":
-            found = [
-                [line[1:] if line[:1] in " +" else line for line in lines if line[:1] != "-"]
-                if kind == "diff"
-                else lines
-                for kind, lines in sections
-                if kind != "base"
-            ]
-            sides = [list(sides[0]) for _ in found] if len(sides) == 1 else sides
-            for side, lines in zip(sides, found, strict=False):
-                side.extend(lines)
-            sections = None
-        elif char:
-            if sections == [("side", [])] and char in "%+-":
+        marker = m[1] if (m := _MARKER.fullmatch(line)) and size in (0, len(m[1])) else ""
+        if not size and marker[:1] != "<":
+            for version in [*sides, *([] if base is None else [base])]:
+                version.append(line)
+        elif not size:
+            sections, size = [("side", list[str]())], len(marker)  # git's first side, or none before a marker of jj
+        elif marker[:1] == ">":
+            found, bases = _versions(sections, "side", "-"), _versions(sections, "base", "+")
+            sides = sides * len(found) if len(sides) == 1 else sides
+            sides = [side + lines for side, lines in zip(sides, found, strict=False)]
+            base = None if base is None or not bases else base + bases[0]
+            size = 0
+        elif marker[:1] in _KINDS:
+            if sections == [("side", [])] and marker[0] in "%+-":
                 sections.clear()
-            sections.append((_KINDS[char], []))
-        else:
+            sections.append((_KINDS[marker[0]], []))
+        elif marker[:1] != "\\":  # jj's line saying which side a diff goes to
             sections[-1][1].append(line)
-    return ["".join(side) for side in sides]
+    if size:
+        msg = "a merge conflict has no end, so it can't be resolved"
+        raise ValueError(msg)
+    return None if base is None else "".join(base), ["".join(side) for side in sides]
 
 
 def _same(sides: list[dict[str, list[str]]], pins: dict[str, dict[str, Pin]]) -> dict[str, list[str]]:
@@ -368,7 +376,7 @@ def _read(text: str, *, side: bool = False) -> Lock:
 
 def _resolved(text: str) -> tuple[Lock, dict[str, list[str]]] | None:
     """Return the merge of the sides of the merge conflicts of a lock file, see _merged(), None without conflicts."""
-    return _merged([_read(side, side=True) for side in sides]) if len(sides := _sides(text)) > 1 else None
+    return _merged([_read(side, side=True) for side in sides]) if len(sides := conflict_sides(text)[1]) > 1 else None
 
 
 def parse_lock(text: str) -> Lock:

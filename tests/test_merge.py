@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import commit_base, git, xcraft
+from tests import commit_base, git, jj_conflict, xcraft
 from xcraft.packaging import release
 from xcraft.packaging.release import merged_spec
 
@@ -142,7 +142,10 @@ def should_leave_an_entry_marked_when_one_side_removes_it_and_the_other_changes_
     assert f"<<<<<<< official\n{ours}||||||| base\n{MASTER}\n=======\n{theirs}>>>>>>> branch\n" in text
 
 
-@pytest.mark.parametrize("source", ["index", "markers"])
+_DIFF3 = re.compile(r"^<{7} [^\n]*\n(.*?)^\|{7} [^\n]*\n(.*?)^={7}\n(.*?)^>{7} [^\n]*\n", re.MULTILINE | re.DOTALL)
+
+
+@pytest.mark.parametrize("source", ["index", "markers", "jj"])
 def should_resolve_master_merged_into_a_branch_bumping_the_same_package(root: Path, source: str) -> None:
     spec = root / "base/trivial/trivial.spec"
     commit_base(root)
@@ -157,14 +160,17 @@ def should_resolve_master_merged_into_a_branch_bumping_the_same_package(root: Pa
     git(root, "commit", "-qam", "fix")
     git(root, "checkout", "-q", "feature")
     # without their base in the file, for a merge in progress, whose index has it
-    style = "diff3" if source == "markers" else "merge"
+    style = "merge" if source == "index" else "diff3"
     with pytest.raises(subprocess.CalledProcessError):
         git(root, "-c", f"merge.conflictStyle={style}", "merge", "-q", "master")
-    if source == "markers":  # in the file only, like those of jj
+    if source != "index":  # in the file only, like those of jj
         git(root, "add", "base/trivial/trivial.spec")
     # the conflict of %build resolved by hand, kept
     hunk = re.compile(r'^<<<<<<< [^\n]*\necho "feature".*?^>>>>>>> [^\n]*\n', re.MULTILINE | re.DOTALL)
     spec.write_text(hunk.sub('echo "by hand" > hello.txt\n', spec.read_text(), count=1))
+    if source == "jj":  # as jj marks them by default: a side as a diff from the base
+        spec.write_text(_DIFF3.sub(lambda m: jj_conflict(m[2], m[1], m[3]), spec.read_text()))
+        assert "%%%%%%%" in spec.read_text()
     code, output = xcraft("resolve")
     assert code == 0, output
     assert "trivial: resolved" in output

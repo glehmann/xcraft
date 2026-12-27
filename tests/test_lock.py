@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import difflib
 import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import TOML, config, xcraft
+from tests import TOML, config, jj_conflict, xcraft
 from xcraft.buildenv import resolution
 from xcraft.buildenv.lock import (
     Lock,
@@ -121,18 +120,6 @@ def should_reject_invalid_locks(tmp_path: Path) -> None:
         load_lock(project)
 
 
-def _jj_conflict(base: str, ours: str, theirs: str) -> str:
-    """Return the conflict of the whole of `ours` and `theirs`, as jj marks it by default: a diff from the base."""
-    diff = (
-        f"{line[0]}{line[2:]}" for line in difflib.ndiff(base.splitlines(keepends=True), ours.splitlines(keepends=True))
-    )
-    return (
-        f"<<<<<<< conflict 1 of 1\n%%%%%%% diff from: base\n\\\\\\\\\\\\\\        to: side #1\n"
-        f"{''.join(line for line in diff if not line.startswith('?'))}"
-        f"+++++++ side #2\n{theirs}>>>>>>> conflict 1 of 1 ends\n"
-    )
-
-
 @pytest.mark.parametrize("style", ["merge", "diff3", "jj"])
 def should_merge_the_sides_of_the_merge_conflicts_of_the_lock(project: Project, tmp_path: Path, style: str) -> None:
     def pin(evr: str, source: str) -> Pin:
@@ -157,7 +144,7 @@ def should_merge_the_sides_of_the_merge_conflicts_of_the_lock(project: Project, 
         save_lock(project, lock)
         texts.append(lock_path(project).read_text())
     if style == "jj":
-        conflict = _jj_conflict(texts[1], texts[0], texts[2])
+        conflict = jj_conflict(texts[1], texts[0], texts[2])
     else:
         for name, text in zip(("ours", "base", "theirs"), texts, strict=True):
             (tmp_path / name).write_text(text)

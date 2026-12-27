@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import os
 import re
@@ -137,6 +138,18 @@ def write_spec(root: Path, name: str, requires: str = "", files: str = "/usr/sha
         + (f"BuildRequires: {requires}\n" if requires else "")
         + f"%description\ntest\n%install\nmkdir -p %{{buildroot}}{files.rsplit('/', 1)[0]}\n"
         + f"touch %{{buildroot}}{files}\n%files\n{files}\n"
+    )
+
+
+def jj_conflict(base: str, ours: str, theirs: str) -> str:
+    """Return the conflict of the whole of `ours` and `theirs`, as jj marks it by default: a diff from the base."""
+    diff = (
+        f"{line[0]}{line[2:]}" for line in difflib.ndiff(base.splitlines(keepends=True), ours.splitlines(keepends=True))
+    )
+    return (
+        f"<<<<<<< conflict 1 of 1\n%%%%%%% diff from: base\n\\\\\\\\\\\\\\        to: side #1\n"
+        f"{''.join(line for line in diff if not line.startswith('?'))}"
+        f"+++++++ side #2\n{theirs}>>>>>>> conflict 1 of 1 ends\n"
     )
 
 
