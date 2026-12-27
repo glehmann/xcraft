@@ -314,6 +314,12 @@ def should_list_the_patches_changed_since_the_fork_in_the_changelog(root: Path, 
     )
 
 
+def should_keep_the_token_of_the_repository_out_of_the_spec(repo: Path, pkg: Path) -> None:
+    git(repo, "remote", "add", "origin", "https://me:token@example.com/foo.git")
+    update_patchset(pkg, pkg / "foo.spec", repo, "v1.0", 1000)
+    assert f"{BEGIN}https://example.com/foo.git 1.0-xcpng" in (pkg / "foo.spec").read_text()
+
+
 def should_guess_the_base_and_package_of_a_repository(repo: Path) -> None:
     git(repo, "remote", "add", "origin", "git@github.com:xcp-ng/foo.git")
     assert repo_name(repo) == "foo"

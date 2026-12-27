@@ -41,7 +41,8 @@ class PatchsetError(RuntimeError):
 
 def _origin(repo: Path) -> str:
     try:
-        return git("-C", str(repo), "remote", "get-url", "origin")
+        # without the user and the token or password it may have: the spec is published
+        return re.sub(r"(?<=://)[^/@]*@", "", git("-C", str(repo), "remote", "get-url", "origin"))
     except subprocess.CalledProcessError:
         return str(repo.resolve())
 
