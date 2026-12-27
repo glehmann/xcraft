@@ -183,30 +183,27 @@ def _rpmdb(project: Project, pins: dict[str, Pin]) -> Path:
     its image.
     """
     rpmdb = project.state / "cache/rpmdb" / _rpmdb_key(pins, project)
-    if rpmdb.exists():
+    if (made := rpmdb / "rpmdb.sqlite").exists():
         os.utime(rpmdb)  # used, for xcraft clean
         return rpmdb
     started = time.monotonic()
     repo = pinned.repository(project, pinned=pins, unchecked=_image(project).unsigned)
     timings.record("fetching the pinned RPMs of the root", time.monotonic() - started)
     started = time.monotonic()
-    work = rpmdb.with_name(f".{rpmdb.name}-{os.getpid()}")
-    work.mkdir(parents=True)
     script = (
         "rpm --root /tmp/root --initdb && rpm --root /tmp/root -i --justdb --noscripts --notriggers --ignorearch"
         " /rpms/*.rpm && cp /tmp/root/usr/lib/sysimage/rpm/rpmdb.sqlite /out/"
     )
-    run_natively(
-        project,
-        f"rpmdb-{project.arch}",
-        ["bash", "-c", script],
-        volumes=[f"{repo}:/rpms:ro", f"{work}:/out"],
-        show=f"making the rpmdb of the root of {project.arch}",
-    )
-    try:
-        work.rename(rpmdb)
-    except OSError:  # made meanwhile, by another command
-        shutil.rmtree(work)
+    with project.tmp_dir(f"rpmdb-{project.arch}") as work:
+        run_natively(
+            project,
+            f"rpmdb-{project.arch}",
+            ["bash", "-c", script],
+            volumes=[f"{repo}:/rpms:ro", f"{work}:/out"],
+            show=f"making the rpmdb of the root of {project.arch}",
+        )
+        rpmdb.mkdir(parents=True, exist_ok=True)
+        (work / made.name).replace(made)
     timings.record("making the rpmdb of the root", time.monotonic() - started)
     return rpmdb
 
