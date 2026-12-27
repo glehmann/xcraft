@@ -263,7 +263,8 @@ xcraft reuse --from <a commit of master before it>
   its spec builds it for. Otherwise the build isn't restored, and the packages built against it aren't either. The
   local caches and the development builds don't count.
 - Packages linked to their source trees can't be restored.
-- Only the branches of master restore builds. The previews and the maintenance branches don't.
+- Only the branches of master restore builds. The previews and the maintenance branches don't, but a preview merging
+  master keeps the builds master restored.
 
 The build ID then has the number and the key of the old build, and `restored_from`, the full commit it comes from. The
 history keeps the highest number of the epoch-version-release, so the next change of the package takes the number after

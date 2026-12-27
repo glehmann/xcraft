@@ -742,14 +742,16 @@ class Restores:
 
 
 def _keepable(
-    snapshots: tuple[Builds, ...], name: str, evr: str, known: BuildId | None
+    snapshots: tuple[Builds, ...], name: str, evr: str, known: BuildId | None, *, restored: bool
 ) -> tuple[str | None, bool, list[BuildId]]:
     """Return the highest number of `name` at `evr` in `snapshots`, whether `known`, the build of the first one, is
-    kept, and the builds kept: that one, then those of the other snapshots at the highest number, see compute().
+    kept, and the builds kept: that one, then those of the other snapshots at the highest number, or, with `restored`,
+    restored below it, see compute().
     """
     top = _highest(snapshots, name, evr)
     # the builds of the other snapshots at the highest number, like a release
-    at_top = [i for s in snapshots[1:] if (i := s.ids.get(name)) and _alike(i.evr or evr, evr) and str(i.build) == top]
+    others = [i for s in snapshots[1:] if (i := s.ids.get(name)) and _alike(i.evr or evr, evr)]
+    at_top = [i for i in others if str(i.build) == top or (restored and i.restored_from)]
     # the build of the line, at the highest number or below, unless another snapshot raised it, or has that number too,
     # for another build: that of a release is the one hosts may have
     own = bool(
@@ -775,10 +777,11 @@ def compute(
 
     For the epoch-version-release of its spec, a package keeps or takes a build ID of the snapshots of `fork` at the
     highest number they have, see _highest(), while it has its key, or reuses its build; or the build ID of the first
-    snapshot, below, while no other snapshot raised that number, like one restored. Otherwise, on the main branch, it
-    restores an older build of its history, of its key, see Restores, by default those the build IDs record; a package
-    `reuse` takes reuses that build, and the others get the next number, see _next(). So the numbers never depend on
-    the commits between the snapshots, nor on how often they are computed.
+    snapshot, below, while no other snapshot raised that number, like one restored; or, on a preview, the one the main
+    branch restored, as dnf distro-sync is fine for its testers. Otherwise, on the main branch, it restores an older
+    build of its history, of its key, see Restores, by default those the build IDs record; a package `reuse` takes
+    reuses that build, and the others get the next number, see _next(). So the numbers never depend on the commits
+    between the snapshots, nor on how often they are computed.
 
     Without the main branch, the numbers are those of the working tree, 1 for new packages.
     """
@@ -798,7 +801,7 @@ def compute(
                 other = {"key": key, "accepts": None, "reused": None, "evr": evr or None, "restored_from": None}
                 ids[name] = known if known.matches(key) else known.model_copy(update=other)
             else:
-                top, own, kept = _keepable(snapshots, name, evr, known)
+                top, own, kept = _keepable(snapshots, name, evr, known, restored=bool(fork.preview))
                 found = next((i for i in kept if i.matches(key)), None)
                 # or still a reuse of a build kept, which only takes the key it accepts, and how, while the package
                 # didn't change itself since the commit of that build

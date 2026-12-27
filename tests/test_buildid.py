@@ -578,6 +578,33 @@ def should_refuse_a_preview_build_numbered_below_master_at_the_tip_of_the_previe
 
 
 @pytest.mark.usefixtures("me")
+def should_keep_the_builds_master_restores_on_a_preview(root: Path) -> None:
+    commit_base(root)
+    good = git(root, "rev-parse", "HEAD")
+    assert xcraft("branch", "preview", "qcow2")[0] == 0
+    before = buildid.read(Project.find())
+    edit(root, "broken")
+    edit(root, "broken", name="with-deps")
+    assert update() == {"trivial": 2, "with-deps": 2}
+    git(root, "commit", "-qam", "broken")
+    git(root, "revert", "--no-commit", "HEAD")
+    # as xcraft reuse --from restores them, once the storage has them
+    builds = load_builds(Project.find())
+    builds.ids = {n: i.model_copy(update={"restored_from": good}) for n, i in before.items()}
+    builds.history = {n: {i.evr or "": "2"} for n, i in before.items()}
+    save_builds(Project.find(), builds)
+    assert update() == {"trivial": 1, "with-deps": 1}
+    git(root, "commit", "-qam", "restore")
+    git(root, "checkout", "-q", "preview/qcow2")
+    git(root, "merge", "-q", "--no-commit", "master")
+    assert update() == {"trivial": 1, "with-deps": 1}
+    git(root, "commit", "-qm", "merge master")
+    locked()
+    # above the highest of master once changed there
+    xcraft("bump", "trivial", "-m", "Add the feature")
+    assert update() == {"trivial": "0.0.qcow2.1", "with-deps": "2.0.qcow2.1"}
+
+
 def should_number_a_preview_after_the_build_of_master_reverting_a_change(root: Path) -> None:
     commit_base(root)
     assert xcraft("branch", "preview", "qcow2")[0] == 0
