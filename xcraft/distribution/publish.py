@@ -802,10 +802,12 @@ def published_packages(
 
 
 def _with_copy(
-    platforms: list[Project], storage: Remote, signer: Signer | None, main: Remote | None
+    platforms: list[Project], storage: Remote, signer: Signer | None, main: Remote | None, *, keep: bool
 ) -> tuple[_Stored, dict[str, str]]:
     """Return the packages of the latest snapshot, of the upstream copy of the storage, and of the `main` bucket, if
-    any: copied from there, without being uploaded.
+    any: copied from there, without being uploaded. Without `keep`, the source packages are those of the snapshot only:
+    the lock doesn't have their SHA-256, nor a signature the metadata of the copies, so the others are downloaded and
+    checked.
     """
     arches = [p.arch for p in platforms]
     known: _Stored = {}
@@ -815,7 +817,7 @@ def _with_copy(
         known = {digest: (entry, remote.Located(main, path)) for digest, (entry, path) in found.items()}
     found, own = upstream_copy.stored(platforms[0], storage, arches)
     latest, latest_sources = published_packages(platforms[0], storage, signer)
-    return known | found | latest, sources | own | latest_sources
+    return known | found | latest, (sources | own if keep else {}) | latest_sources
 
 
 def _main(project: Project, storage: Remote | None, *, keep: bool) -> Remote | None:
@@ -865,7 +867,7 @@ def snapshot(
         dest,
         signer,
         storage,
-        *(_with_copy(platforms, storage, signer, main) if storage else ({}, {})),
+        *(_with_copy(platforms, storage, signer, main, keep=keep) if storage else ({}, {})),
         keep=keep,
         with_sources=sources,
         main=main,

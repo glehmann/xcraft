@@ -2451,6 +2451,22 @@ def should_copy_the_pinned_upstream_packages_to_the_storage_once(
         with _new_store():
             code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"stale-{STAGE}", "--dev", "copy")
         assert code == 0, output
+        # a source package forged in the copy, whose metadata isn't signed, isn't in a final snapshot
+        forged = next(root.glob(f".xcraft/cache/builds/*/{ARCH}/trivial/*/SRPMS/*.src.rpm"))
+        name = f"bc-{bc.evr.split(':')[-1]}.src.rpm"
+        _copied(storage, "Source", work := tmp_path / "6")
+        entries = {repodata.location(e): (d, e) for d, e in (repodata.read(work) or {}).items()}
+        digest, (primary, filelists, other) = entries[name]
+        entry = tuple(text.replace(digest, sha256_of(forged)) for text in (primary, filelists, other))
+        repodata.write(work, {name: (entry[0], entry[1], entry[2])})
+        for f in sorted((work / "repodata").iterdir(), key=lambda f: f.name == "repomd.xml"):
+            remote.upload(storage, f"{prefix}/Source/repodata/{f.name}", f)
+        remote.upload(storage, f"{prefix}/Source/{name}", forged)
+        code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"forged-{STAGE}")
+        assert code == 0, output
+        signer = dev_signer(Project.find())
+        manifest = trees.read_manifest(storage, f"repos/9.0/forged-{STAGE}/latest", trusted=signer)
+        assert manifest[f"base/Source/{name}"] == digest
     finally:
         clean()
 
