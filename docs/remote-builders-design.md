@@ -130,6 +130,10 @@ held exclusively during the whole build, keeps from changing meanwhile. With `--
 - `xcraft clean` cleans the copies of the checkout on the builders too, unless `--local`, with the same options, by
   xcraft clean run there, like the builds: with `--shared`, the images and repositories of the builders too. `xcraft clean`
   on the host itself works as usual.
+- Copying the checkout and xcraft needs some room, which a full disk doesn't have. With less than 256 MiB free,
+  `xcraft clean` first makes room with a shell script which only removes files: the RPMs dnf downloaded, then the build
+  trees and compiler caches of the copy, the least recently used first, whatever their age, until there is enough. It
+  tells what it removed. A dry run removes nothing, so it fails there.
 
 ## Security
 

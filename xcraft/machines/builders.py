@@ -17,6 +17,7 @@ import tempfile
 import tomllib
 import uuid
 from contextlib import contextmanager, suppress
+from functools import partial
 from pathlib import Path
 from threading import Thread
 from typing import TYPE_CHECKING, NamedTuple
@@ -156,6 +157,41 @@ def check_space(host: Host) -> None:
             f"the builder {host.name} has {amount(free)} free in its home: a large build may fill it. xcraft clean "
             "frees some, and xcraft clean --keep-days 0 more"
         )
+
+
+ROOM = 256 * 2**20
+"""The free space xcraft clean needs on a builder, for the copy of the checkout, xcraft and its caches."""
+
+_MAKE_ROOM = """short() { [ "$(df -Pk . | awk 'NR == 2 {print $4}')" -lt "$room" ]; }
+short || exit 0
+if [ "$shared" = 1 ]; then
+    for volume in $(podman volume ls -q --filter name=^xcraft-dnf-); do
+        cache=$(podman volume inspect --format '{{.Mountpoint}}' "$volume") &&
+            podman unshare flock -w 60 "$cache/.xcraft.lock" find "$cache" -path '*/packages/*.rpm' -delete &&
+            echo "the downloads of $volume"
+    done
+fi
+cd "$copy/.xcraft" 2>/dev/null || exit 0
+for tree in build/*/ ccache/*/; do
+    tree=${tree%/}
+    [ -d "$tree" ] || continue
+    used=$(stat -c %Y "last-use/$tree" "$tree/xcraft-last-build" "$tree" 2>/dev/null | sort -n | tail -n 1)
+    echo "$used $tree"
+done | sort -n | while read -r _ tree; do
+    short || break
+    rm -rf "$tree" "last-use/$tree" && echo ".xcraft/$tree"
+done
+"""
+"""Free $room KiB on a builder, only by removing files, as nothing can be written on a full disk, and tell what was
+removed: the RPMs dnf downloaded, if $shared, then the build trees and compiler caches of $copy, the least recently used
+first, until there is enough room."""
+
+
+def _make_room(host: Host, remote: str, *, shared: bool) -> None:
+    """Make room on `host` for a cleanup, when its disk is full, see _MAKE_ROOM."""
+    script = f"room={ROOM // 1024} copy={remote} shared={int(shared)}\n{_MAKE_ROOM}"
+    if removed := process.run(host.ssh(script), capture=True).stdout.splitlines():
+        warn(f"the disk of the builder {host.name} was full. Removed first, to clean it: {', '.join(removed)}")
 
 
 UV_INSTALLER = "https://astral.sh/uv/install.sh"
@@ -387,11 +423,18 @@ def _copy_checkout(project: Project, host: Host, remote: str, work: Path) -> dic
 
 
 @contextmanager
-def _copied(project: Project, name: str, *, space: bool = True, sync: bool = True) -> Generator[_Copy]:
+def _copied(
+    project: Project,
+    name: str,
+    *,
+    space: bool = True,
+    sync: bool = True,
+    make_room: Callable[[Host, str], None] | None = None,
+) -> Generator[_Copy]:
     """Connect to the builder `name`, and yield its copy of the checkout, held for this command. With `sync`, the copy
     is updated first, keeping its caches, and its xcraft must have the same recipe as this one, or the build keys would
     differ. Without it, like for a dry run of xcraft clean, the copy is used as it is, and must exist. With `space`,
-    warn when the disk of the builder is nearly full.
+    warn when the disk of the builder is nearly full. `make_room` is called before the copy, which a full disk fails.
     """
     remote = f"{ROOT}/{project.id}"
     env = f"XCRAFT_DEV_COUNTER={counter} " if (counter := dev_counter()) else ""
@@ -401,6 +444,9 @@ def _copied(project: Project, name: str, *, space: bool = True, sync: bool = Tru
             if space:
                 check_space(host)
         with _held(host, remote):
+            if make_room:
+                with activity(f"checking the disk of {name}"):
+                    make_room(host, remote)
             if sync:
                 with activity(f"copying the checkout to {name}"):
                     source_trees = _copy_checkout(project, host, remote, Path(tmp))
@@ -644,12 +690,19 @@ def reproduce(project: Project, name: str, args: list[str], dev: str) -> int:
         return code
 
 
-def clean(project: Project, name: str, args: list[str]) -> int:
+def clean(project: Project, name: str, args: list[str], *, shared: bool) -> int:
     """Run xcraft clean with `args` in the copy on the builder `name`, and on the shared images and repositories there
-    of the machine, and return its exit code. A dry run uses the copy as it is.
+    of the machine, and return its exit code. When its disk is full, room is made first, also in the dnf caches of the
+    machine if `shared`. A dry run uses the copy as it is, and makes no room.
     """
-    with _copied(project, name, space=False, sync="--dry-run" not in args) as copy:
-        return copy.run("clean", *args)
+    dry_run = "--dry-run" in args
+    make_room = None if dry_run else partial(_make_room, shared=shared)
+    try:
+        with _copied(project, name, space=False, sync=not dry_run, make_room=make_room) as copy:
+            return copy.run("clean", *args)
+    except subprocess.CalledProcessError as e:
+        error = e.stderr.decode(errors="replace") if isinstance(e.stderr, bytes) else e.stderr or ""
+        raise BuilderError(error.strip() or str(e)) from e
 
 
 def shell(project: Project, name: str, package: str) -> int:

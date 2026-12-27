@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 import os
-import subprocess
 import time
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Annotated
@@ -123,6 +122,9 @@ def clean(
 
     Clean the host architecture by default. Unless --local, also clean each builder for its own architecture. Package
     names limit cleanup to those packages: their build trees, builds and compiler caches.
+
+    When the disk of a builder is full, first remove there the RPMs dnf downloaded, then the least recently used build
+    trees and compiler caches, whatever their age and package, until there is enough room to clean it.
     """
     if reset and keep_days:
         msg = "--reset removes files whatever their age, so --keep-days can't keep any"
@@ -165,8 +167,9 @@ def clean(
     for builder_arch, host in sorted(builders_cleaned.items()):
         console.print(f"\n[bold]Builder {host} ({builder_arch})[/]")
         try:
-            failed |= builders.clean(project, host, [*(packages or []), *flags, "--arch", builder_arch, "--local"])
-        except (builders.BuilderError, subprocess.CalledProcessError) as e:
+            args = [*(packages or []), *flags, "--arch", builder_arch, "--local"]
+            failed |= builders.clean(project, host, args, shared=os.environ.get(SHARED) != "0")
+        except builders.BuilderError as e:
             warn(f"the builder {host} was not cleaned: {e}")
     if failed:
         raise typer.Exit(1)

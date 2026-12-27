@@ -134,6 +134,35 @@ def should_clean_the_builders_too(
     assert not stale.exists()
 
 
+def should_make_room_on_a_full_builder_to_clean_it(
+    root: Path, builder: Path, build_environment: Path, tmp_path: Path
+) -> None:
+    copy = builder / builders.ROOT / Project.find().id
+    copy_project(copy, build_environment)
+    state = copy / ".xcraft"
+    trees = [state / "build/oldest", state / "ccache/old", state / "build/recent"]
+    for age, tree in zip((3, 2, 1), trees, strict=True):
+        tree.mkdir(parents=True)
+        os.utime(tree, (used := time.time() - age * 3600, used))
+    # full until the two oldest are removed: nothing can be copied before
+    full = f'[ -e "{trees[0]}" ] || [ -e "{trees[1]}" ]'
+    tools = tmp_path / "tools"
+    (tools / "df").write_text(f"#!/bin/sh\nfree=99999999; if {full}; then free=0; fi\necho; echo a b c $free\n")
+    (tools / "df").chmod(0o755)
+    rsync = (tools / "rsync").read_text().removeprefix("#!/bin/sh\n")
+    (tools / "rsync").write_text(f"#!/bin/sh\nif {full}; then echo 'No space left on device' >&2; exit 11; fi\n{rsync}")
+    code, output = xcraft("clean")
+    assert code == 0, output
+    output = " ".join(output.split())
+    assert "Removed first, to clean it: .xcraft/build/oldest, .xcraft/ccache/old" in output
+    assert "was not cleaned" not in output
+    assert [tree.exists() for tree in trees] == [False, False, True]
+    # what a cleanup can't make room for is told by the error, not by the command failing
+    (tools / "rsync").write_text("#!/bin/sh\necho 'No space left on device' >&2; exit 11\n")
+    output = " ".join(xcraft("clean")[1].split())
+    assert "the builder h was not cleaned: No space left on device" in output
+
+
 def should_clean_here_when_a_builder_is_out_of_reach(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XCRAFT_BUILDERS", f"{os.environ['XCRAFT_BUILDERS']},{ARCH}=unreachable.invalid")
     (here := root / ".xcraft/tmp/here").mkdir(parents=True)
