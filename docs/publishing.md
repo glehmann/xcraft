@@ -298,8 +298,8 @@ epoch-version-release of its spec, and the preview `xcraft.toml` declares, if an
 the whole build of each of them, on each architecture, signed by a key it trusts, before anything is written: the
 local cache doesn't stand for it, nor does the latest snapshot republished. A promotion to another storage, like the
 release one, signs those builds of main again, downloaded and checked against their signed manifests, whatever the
-local cache has. Its ISOs are only taken from the storage it publishes to. The lock can't change,
-and the checkout must have no changes.
+local cache has. The builds a previous promotion signed there are published as they are, even once pruned from main.
+Its ISOs are only taken from the storage it publishes to. The lock can't change, and the checkout must have no changes.
 
 A stage branch, `stage/<release>/<stage>`, selects the commit of a stage in CI. Its publication must be such a
 promotion, to the stage and the `[publish] release` of its name, from a git checkout of the commit pushed, without

@@ -312,6 +312,14 @@ def should_publish_releases_with_the_builds_of_main_signed_again_by_the_release_
         assert not remote.listing(storage, ".xcraft/upstream/")
         # and the main bucket nothing of it
         assert not remote.listing(main, f".xcraft/builds/{release.key}/")
+        # published again from the builds it signed, once the main bucket pruned them
+        builds = f"{build_path(project, 'trivial', keys['trivial'], signer.key)}/"
+        remote.delete(main, [builds + f for f in remote.listing(main, builds)])
+        trees.forget()
+        code, output = xcraft(
+            "publish", "repos", "--to", "release-9", "--dev-key", "--stage", f"{stage}-2", "--fetch-only", "--locked"
+        )
+        assert code == 0, output
     finally:
         subprocess.run(["gpgconf", "--homedir", str(release.gnupghome), "--kill", "gpg-agent"], check=False)
 

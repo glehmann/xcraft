@@ -206,19 +206,19 @@ def main_signer(project: Project, main: Remote, name: str, key: str) -> str | No
     )
 
 
-def unsigned_builds(platforms: list[Project], ids: dict[str, BuildId]) -> list[str]:
-    """Return the builds of the build IDs `ids` the main remote storage hasn't whole, signed by a key it trusts, see
-    main_signer(), like "xen +b42 on x86_64": on those of the `platforms` their specs build them for, whatever the local
-    caches have. Without any `ids`, the project needs no remote storage.
+def unsigned_builds(platforms: list[Project], ids: dict[str, BuildId], *others: Remote) -> list[str]:
+    """Return the builds of the build IDs `ids` that neither the main remote storage nor the `others` have whole, signed
+    by a key they trust, see main_signer(), like "xen +b42 on x86_64": on those of the `platforms` their specs build
+    them for, whatever the local caches have. Without any `ids`, the project needs no remote storage.
     """
     if not ids:
         return []
-    main = remote.named_storage(platforms[0], "main", write=False)
+    storages = [remote.named_storage(platforms[0], "main", write=False), *others]
     return [
         f"{name} +b{i.build} on {p.arch}"
         for p in platforms
         for name, i in ids.items()
-        if name in p.packages and not main_signer(p, main, name, f"{i.key}+b{i.build}")
+        if name in p.packages and not any(main_signer(p, s, name, f"{i.key}+b{i.build}") for s in storages)
     ]
 
 

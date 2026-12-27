@@ -223,12 +223,13 @@ def _check_promotion(project: Project, *, promotion: bool) -> None:
         raise typer.BadParameter(msg)
 
 
-def _check_promoted_builds(platforms: list[Project]) -> None:
+def _check_promoted_builds(platforms: list[Project], *promoted: Remote) -> None:
     """Check that the main remote storage has the builds a promotion publishes, of the build IDs as recorded, on each
     of the `platforms`: whole, and signed by one of its trusted keys, whatever the local cache has. Its builds are those
-    published, signed again by the key of another storage, like the release one.
+    published, signed again by the key of another storage, like the release one, or those a previous promotion signed
+    there: `promoted`, trusting this key only.
     """
-    if missing := publisher.unsigned_builds(platforms, buildid.read(platforms[0])):
+    if missing := publisher.unsigned_builds(platforms, buildid.read(platforms[0]), *promoted):
         msg = (
             f"the main remote storage has no build of {', '.join(missing)} signed by a key it trusts, which a "
             "promotion publishes: push them, or promote a commit whose builds it has"
@@ -300,7 +301,8 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
     with project.exclusive():
         update_build_ids(project)  # the final builds are numbered by them, or checked as recorded for a promotion
         if project.promoted and storage:  # before anything is written, the latest snapshot republished too
-            _check_promoted_builds(platforms)
+            signed = storage.model_copy(update={"trusted_keys": [signer.key]})
+            _check_promoted_builds(platforms, *([] if to == "main" else [signed]))
         check_emulated_isos(with_isos, storage, signer=signer, dev=dev)  # before the snapshot, long to make for nothing
         # of ctx.params, which typer does not convert
         dest = (Path(output) if output else project.used("publish")).absolute()
