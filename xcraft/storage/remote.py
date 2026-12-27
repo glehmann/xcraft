@@ -194,20 +194,40 @@ def lost(storage: Remote, path: str, digest: str, *, unreadable: bool = False) -
     return True
 
 
-def exists(storage: Remote, path: str) -> bool:
-    """Return whether the shared storage has `path`."""
+def _head(storage: Remote, path: str) -> Mapping[str, str] | None:
+    """Return the headers of `path`, named in lower case, or None when the storage does not have it."""
     if storage.private:
-        return _read_s3(storage, path, lambda s3: s3.head_object(Bucket=storage.bucket, Key=path)) is not None
+        return _read_s3(
+            storage,
+            path,
+            lambda s3: s3.head_object(Bucket=storage.bucket, Key=path)["ResponseMetadata"]["HTTPHeaders"],
+        )
     url = _url(storage, path)
     log.debug("checking %s", url)
     try:
         if _pooled(url):
-            _request("HEAD", url).release_conn()
-        else:
-            urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=process.TIMEOUT).close()  # noqa: S310, a remote storage of xcraft.toml
+            (response := _request("HEAD", url)).release_conn()
+            return response.headers
+        with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=process.TIMEOUT) as found:  # noqa: S310, a remote storage of xcraft.toml
+            return {str(name).lower(): str(value) for name, value in found.headers.items()}
     except OSError as e:
-        return _absent_or_raise(storage, path, e)
-    return True
+        _absent_or_raise(storage, path, e)
+        return None
+
+
+def exists(storage: Remote, path: str) -> bool:
+    """Return whether the shared storage has `path`."""
+    return _head(storage, path) is not None
+
+
+def modified(storage: Remote, path: str) -> dt.datetime | None:
+    """Return the Last-Modified of `path`, or None when the storage does not have it."""
+    if (headers := _head(storage, path)) is None:
+        return None
+    if not (date := headers.get("last-modified")):
+        msg = f"{path}: no Last-Modified"
+        raise RemoteError(msg)
+    return email.utils.parsedate_to_datetime(date)
 
 
 REQUESTS = 16
@@ -471,7 +491,7 @@ def transfer(
 
 
 def upload(storage: Remote, path: str, file: Path) -> None:
-    """Upload `file` as `path`, with the S3 credentials of the environment."""
+    """Upload `file` as `path`."""
     transfer(storage, {path: file})
 
 
@@ -556,29 +576,6 @@ def cancel(storage: Remote, uploads: Iterable[Unfinished]) -> None:
         log.debug("cancelling the upload to %s", _s3_url(storage, path))
         with s3_client(storage, f"cancel the upload to {path}") as s3, contextlib.suppress(s3.exceptions.NoSuchUpload):
             s3.abort_multipart_upload(Bucket=storage.bucket, Key=path, UploadId=upload_id)
-
-
-def modified(storage: Remote, path: str) -> dt.datetime | None:
-    """Return the Last-Modified of `path`, or None when the storage does not have it."""
-    if storage.private:
-        return _read_s3(storage, path, lambda s3: s3.head_object(Bucket=storage.bucket, Key=path)["LastModified"])
-    url = _url(storage, path)
-    log.debug("getting the date of %s", url)
-    try:
-        if _pooled(url):
-            response = _request("HEAD", url)
-            response.release_conn()
-            date = response.headers.get("Last-Modified")
-        else:
-            with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=process.TIMEOUT) as found:  # noqa: S310, a remote storage of xcraft.toml
-                date = found.headers.get("Last-Modified")
-    except OSError as e:
-        _absent_or_raise(storage, path, e)
-        return None
-    if not date:
-        msg = f"{url}: no Last-Modified"
-        raise RemoteError(msg)
-    return email.utils.parsedate_to_datetime(date)
 
 
 _embargoed: dict[str, bool] = {}

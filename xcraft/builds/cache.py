@@ -186,9 +186,9 @@ def build_packages(build: Path) -> dict[str, str]:
     if (known := _trusted.get(build)) and known[0] == state:
         return dict(known[1])
     verified = trees.verified_manifest("/".join([BUILDS, *build.parts[-4:]]), text, [key])
-    if not verified or fingerprint.upper() not in verified[3]:
+    if not verified or fingerprint.upper() not in verified.signers:
         raise BuildError(invalid)
-    listed = {p: d for p, d in verified[1].items() if p.split("/")[0] in ("RPMS", "SRPMS")}
+    listed = {p: d for p, d in verified.files.items() if p.split("/")[0] in ("RPMS", "SRPMS")}
     try:
         found = {p: sha256_of(f) for p, f in files.items()}
     except OSError:

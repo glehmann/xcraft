@@ -9,7 +9,7 @@ import hashlib
 import re
 import tempfile
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from xcraft.display import Transfer, TreeProgress, chunk_progress
 from xcraft.process import log, sha256_of, thread_pool
@@ -18,7 +18,7 @@ from xcraft.signing import Signer, SigningError, own_signer, primary_fingerprint
 from xcraft.storage import remote
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
     from xcraft.project import Project, Remote
 
@@ -89,13 +89,23 @@ def _parse(prefix: str, text: str) -> tuple[str, dict[str, str], dict[str, int]]
     return root, files, {e[3]: int(e[2]) for e in entries if e and e[2]}
 
 
-_checked: dict[tuple[str, str, frozenset[str]], tuple[str, dict[str, str], frozenset[str]] | None] = {}
-"""The manifests checked, by storage, tree and trusted fingerprints, with the directory of their files and the keys
-signing them, or None, until written, or the next command."""
+class Checked(NamedTuple):
+    """A MANIFEST whose signature is checked: the directory of its files, their SHA-256, the sizes of those which have
+    one, and the fingerprints of the keys signing it.
+    """
+
+    root: str
+    files: dict[str, str]
+    sizes: dict[str, int]
+    signers: frozenset[str]
+
+    def total(self, names: Iterable[str]) -> int | None:
+        """Return the size of the files `names`, or None without that of one."""
+        return sum(self.sizes[n] for n in names) if self.sizes.keys() >= set(names) else None
 
 
-_sizes: dict[tuple[str, str], dict[str, int]] = {}
-"""The sizes of the files of the manifests checked, by storage and tree."""
+_checked: dict[tuple[str, str, frozenset[str]], Checked | None] = {}
+"""The manifests checked, by storage, tree and trusted fingerprints, or None, until written, or the next command."""
 
 
 _manifests: dict[tuple[str, str], bytes | None] = {}
@@ -125,7 +135,6 @@ def forget() -> None:
     """Forget the manifests and keys read in the storages, and which storages the checkout uses, for a new command."""
     remote.forget()
     _checked.clear()
-    _sizes.clear()
     _manifests.clear()
     _keys.clear()
 
@@ -151,10 +160,8 @@ def public_key(storage: Remote, fingerprint: str) -> str | None:
 
 def _checked_manifest(
     storage: Remote, prefix: str, trusted: Signer | None, fingerprints: frozenset[str], text: bytes | None = None
-) -> tuple[str, dict[str, str], frozenset[str]] | None:
-    """Return the directory of the files of the MANIFEST of `prefix`, stored or `text`, those files, and the keys of
-    `fingerprints` signing it, when one does.
-    """
+) -> Checked | None:
+    """Return the MANIFEST of `prefix`, stored or `text`, when one of the keys `fingerprints` signs it."""
     if text is None and (storage.url, prefix) not in _manifests:
         with tempfile.TemporaryDirectory(prefix="xcraft-manifest-") as tmp:
             found = remote.download(storage, f"{prefix}/{MANIFEST}", manifest := Path(tmp) / MANIFEST)
@@ -165,15 +172,12 @@ def _checked_manifest(
     if not (verified := verified_manifest(prefix, text, [*keys, *([trusted.public_key()] if trusted else [])])):
         log.warning("ignoring invalid remote tree %s", prefix)
         return None
-    root, files, _sizes[storage.url, prefix], signers = verified
-    return (root, files, signers & fingerprints) if signers & fingerprints else None
+    return verified._replace(signers=signers) if (signers := verified.signers & fingerprints) else None
 
 
-def verified_manifest(
-    prefix: str, text: bytes, keys: list[str]
-) -> tuple[str, dict[str, str], dict[str, int], frozenset[str]] | None:
-    """Return the directory of the files of the MANIFEST `text` of `prefix`, the files, their sizes and the fingerprints
-    of the `keys` signing it, or None when invalid. Only the text gpg verified is read.
+def verified_manifest(prefix: str, text: bytes, keys: list[str]) -> Checked | None:
+    """Return the MANIFEST `text` of `prefix` signed by some of the `keys`, or None when invalid. Only the text gpg
+    verified is read.
     """
     with tempfile.TemporaryDirectory(prefix="xcraft-manifest-") as tmp:
         work = Path(tmp)
@@ -187,24 +191,20 @@ def verified_manifest(
             if keys:
                 verifier.gpg("--import", str(work / "keys.asc"))
             status = verifier.gpg("--status-fd", "1", "--output", str(payload), "--decrypt", str(manifest))
-            root, files, sizes = _parse(prefix, payload.read_text())
+            return Checked(*_parse(prefix, payload.read_text()), frozenset(valid_signers(status)))
         except (SigningError, ValueError):
             return None
-    return root, files, sizes, frozenset(valid_signers(status))
 
 
-def _manifest(
-    storage: Remote, prefix: str, trusted: Signer | None, signer: str | None = None
-) -> tuple[str, dict[str, str]] | None:
-    """Return the directory and the SHA-256 of the files of the trusted tree `prefix`, or None."""
+def _manifest(storage: Remote, prefix: str, trusted: Signer | None, signer: str | None = None) -> Checked | None:
+    """Return the MANIFEST of the trusted tree `prefix`, or None."""
     fingerprints = frozenset(storage.trusted_keys + ([trusted.key.upper()] if trusted else []))
     if not fingerprints:
         return None
     if (storage.url, prefix, fingerprints) not in _checked:
         _checked[storage.url, prefix, fingerprints] = _checked_manifest(storage, prefix, trusted, fingerprints)
-    if not (checked := _checked[storage.url, prefix, fingerprints]) or signer not in (None, *checked[2]):
-        return None
-    return checked[0], dict(checked[1])
+    checked = _checked[storage.url, prefix, fingerprints]
+    return checked if checked and signer in (None, *checked.signers) else None
 
 
 def unverified_manifest(storage: Remote, prefix: str) -> tuple[str, dict[str, str]] | None:
@@ -250,7 +250,7 @@ def tree_complete(storage: Remote, prefix: str, *, trusted: Signer | None = None
     """
     if (found := _manifest(storage, prefix, trusted, signer)) is None:
         return False
-    paths = [f"{found[0]}/{name}" for name in found[1]]
+    paths = [f"{found.root}/{name}" for name in found.files]
     return len(remote.existing(storage, paths)) == len(paths)
 
 
@@ -276,11 +276,6 @@ def tree_available(project: Project, prefix: str, fingerprint: str | None = None
     return bool(_first(project, lambda s: tree_complete(s, prefix, trusted=trusted, signer=fingerprint)))
 
 
-def _total(storage: Remote, prefix: str, names: list[str]) -> int | None:
-    sizes = _sizes.get((storage.url, prefix), {})
-    return sum(sizes[n] for n in names) if all(n in sizes for n in names) else None
-
-
 def download_tree(
     storage: Remote,
     prefix: str,
@@ -302,9 +297,9 @@ def download_tree(
         tree = Path(tmp) / "tree"
         if (found := _manifest(storage, prefix, trusted, signer)) is None:
             return False
-        root, manifest = found
+        root, manifest = found.root, found.files
         tree.mkdir()
-        total = _total(storage, prefix, list(manifest))
+        total = found.total(manifest)
         progress = TreeProgress(on_line, len(manifest), total)
         shown = transfer(shown_as or prefix, total or 0) if transfer else contextlib.nullcontext(None)
         with shown as moved:
@@ -359,20 +354,16 @@ def fetch_tree(
     return bool(_first(project, fetch))
 
 
-def _located(project: Project, prefix: str, signer: str | None = None) -> tuple[Remote, str, dict[str, str]] | None:
-    def locate(storage: Remote) -> tuple[Remote, str, dict[str, str]] | None:
-        manifest = _manifest(storage, prefix, own_signer(project), signer)
-        return (storage, *manifest) if manifest is not None else None
+def _located(project: Project, prefix: str, signer: str | None = None) -> tuple[Remote, Checked] | None:
+    def locate(storage: Remote) -> tuple[Remote, Checked] | None:
+        return (storage, found) if (found := _manifest(storage, prefix, own_signer(project), signer)) else None
 
     return _first(project, locate)
 
 
 def tree_size(project: Project, prefix: str, fingerprint: str | None = None) -> int | None:
     """Return the trusted tree's size, zero for a manifest without sizes, or None for a missing tree."""
-    if not (found := _located(project, prefix, fingerprint)):
-        return None
-    storage, _, manifest = found
-    return _total(storage, prefix, list(manifest)) or 0
+    return (found[1].total(found[1].files) or 0) if (found := _located(project, prefix, fingerprint)) else None
 
 
 def update_tree(
@@ -387,23 +378,23 @@ def update_tree(
     """
     if not (found := _located(project, prefix)):
         return None
-    storage, root, manifest = found
+    storage, checked = found
     dest.mkdir(parents=True, exist_ok=True)
     # next to it, to rename them there
     with tempfile.TemporaryDirectory(dir=dest.parent, prefix=f".{dest.name}-") as tmp:
-        names = [name for name, digest in manifest.items() if wanted(name, digest)]
-        progress = TreeProgress(on_line, len(names), _total(storage, prefix, names))
+        names = [name for name, digest in checked.files.items() if wanted(name, digest)]
+        progress = TreeProgress(on_line, len(names), checked.total(names))
 
         def fetch(name: str) -> bool:
             part = Path(tmp) / name
             try:
-                found = remote.download(storage, f"{root}/{name}", part, report=progress.report(name))
+                found = remote.download(storage, f"{checked.root}/{name}", part, report=progress.report(name))
             except remote.RemoteError as e:  # one of many, which the others need not wait for
                 log.warning("cannot download %s/%s, skipped: %s", prefix, name, e)
                 return False
             finally:
                 progress.done(name)
-            if not found or sha256_of(part) != manifest[name]:
+            if not found or sha256_of(part) != checked.files[name]:
                 return False
             (dest / name).parent.mkdir(parents=True, exist_ok=True)
             part.rename(dest / name)
@@ -509,7 +500,8 @@ def read_tree(
     """Return the directory of the files of the tree `prefix` and their SHA-256, by path: none without its manifest,
     signed by `signer`, if given.
     """
-    return _manifest(storage, prefix, trusted, signer) or (prefix, {})
+    found = _manifest(storage, prefix, trusted, signer)
+    return (found.root, dict(found.files)) if found else (prefix, {})
 
 
 def read_manifest(storage: Remote, prefix: str, *, trusted: Signer | None = None) -> dict[str, str]:
