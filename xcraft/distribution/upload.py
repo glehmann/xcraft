@@ -96,7 +96,7 @@ def remove_trees(project: Project, storage: Remote, prefixes: list[str]) -> int:
     return len(files)
 
 
-_DATED = re.compile(r"(\d{4}-\d{2}-\d{2})(\.\d+)?")
+DATED = re.compile(r"(\d{4}-\d{2}-\d{2})(\.\d+)?")
 """The name of a dated snapshot: the day of its publication, with a suffix after the first one of the day."""
 
 
@@ -104,7 +104,7 @@ def expired_snapshots(names: set[str], complete: set[str], days: int, today: dat
     """Return the snapshots of `names` published more than `days` ago, but the latest of those `complete`: not an
     incomplete one, whose upload failed.
     """
-    dated = {name: m for name in names if (m := _DATED.fullmatch(name))}
+    dated = {name: m for name in names if (m := DATED.fullmatch(name))}
     newest = max(
         dated.keys() & complete, key=lambda n: (dated[n][1], int(dated[n][2][1:] if dated[n][2] else 1)), default=None
     )

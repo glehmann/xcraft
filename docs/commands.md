@@ -80,7 +80,7 @@ The commands are grouped as in `xcraft --help`, after the packages of their code
 | `xcraft branch embargo <name> [--release <release>] [--stage s] [--from storage] [--at <commit>]` | Make the embargo branch `embargo/<name>` of a release, at the commit of the latest snapshot of its stable stage, with a first commit declaring `embargo = "<name>"`, see [embargo-design.md](embargo-design.md) |
 | `xcraft branch preview <name> [--at <commit>]` | Make the branch of a preview, `preview/<name>`, from master, with a first commit setting `preview` in `xcraft.toml`, see [Previews](builds.md#previews) |
 | `xcraft mirror DIR --stage s [--check] [--from main\|dev]` | Copy the latest snapshots of a stage to DIR, for the mirrors to sync from by rsync, or check the copy against its manifests |
-| `xcraft unpublish --stage s [--to main\|dev]` | Remove a stage of the remote storage, all its snapshots, like that of a closed pull request |
+| `xcraft unpublish --stage s [--snapshot DATE]... [--to main\|dev]` | Remove a stage of the remote storage, all its snapshots, like that of a closed pull request, or only its dated snapshots given by `--snapshot`, even damaged |
 | `xcraft prune [--keep-days DAYS] [-n] [--to main\|dev]` | Remove the builds of the remote storage no publication has, and the ISOs pushed no snapshot of the ISOs has, pushed more than DAYS days ago, 15 by default, and cancel the uploads unfinished for more than a day, like a weekly job of CI |
 
 ## Machines

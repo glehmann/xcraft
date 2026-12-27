@@ -257,6 +257,9 @@ in `FILE`, as Markdown, where the snapshot and its ISOs are published, how a hos
 of the files of its development builds, like for the comment of a pull request.
 `xcraft unpublish --stage s` removes a stage, all its snapshots and ISOs, and what xcraft keeps of them, like the CI
 of a pull request once closed: its files are its own copies, which nothing else refers to.
+`xcraft unpublish --stage pr6 --snapshot 2026-12-26` removes only the repositories and ISOs of that date, and leaves
+the other snapshots, `latest` included. It works on a snapshot that is incomplete or damaged, like after a publication
+that filled the disk of the storage, whose unreadable manifest makes `xcraft prune` fail.
 `xcraft prune` removes the builds of the remote storage whose packages no snapshot of the repositories has, of any
 stage, dated or latest, pushed more than `--keep-days` days ago, 15 by default, like a weekly job of CI with the key
 of the bucket: what is published stays a starting point for a fix, its builds kept as long as its snapshots, see

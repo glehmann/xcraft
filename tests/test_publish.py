@@ -639,6 +639,7 @@ def should_publish_to_the_stable_stage_only_the_promotions_of_commits(root: Path
     code, output = xcraft("unpublish", "--to", "main", "--stage", stable)
     assert code == 2, output
     assert f"{stable} is the stable stage of main" in " ".join(output.replace("│", "").split())
+    assert xcraft("unpublish", "--to", "main", "--stage", stable, "--snapshot", "2026-12-26")[0] == 2
     assert remote.listing(storage, f"repos/9.0/{stable}/") == published
 
 
@@ -2133,6 +2134,33 @@ def should_not_reuse_snapshot_names_taken_by_another_signer(root: Path) -> None:
     trees.write_manifest(storage, prefix, {}, signer=signer)
     assert not trees.tree_exists(storage, prefix)
     assert upload.Uploader(project, storage, signer, build=False).snapshot_name() == f"{day}.2"
+
+
+def should_unpublish_a_single_snapshot_even_damaged(root: Path, tmp_path: Path) -> None:
+    storage, stage = Project.find().config.remote["dev"], f"damaged-{secrets.token_hex(4)}"
+    (content := tmp_path / "content").write_text("not a manifest")
+    # a publication interrupted: its manifest damaged, and its ISOs without one
+    damaged = [f"repos/9.0/{stage}/2026-12-26/{f}" for f in (trees.MANIFEST, f"base/{ARCH}/a.rpm")]
+    damaged.append(f"isos/9.0/{stage}/2026-12-26/a.iso")
+    others = [f"repos/9.0/{stage}/{s}/{trees.MANIFEST}" for s in ("2026-12-23", "2026-12-26.2", "latest")]
+    for path in [*damaged, *others]:
+        remote.upload(storage, path, content)
+
+    def stored() -> set[str]:
+        return {f"{k}/9.0/{stage}/{f}" for k in ("repos", "isos") for f in remote.listing(storage, f"{k}/9.0/{stage}/")}
+
+    # the latest one is the stage's
+    code, output = xcraft("unpublish", "--stage", stage, "--snapshot", "2026-12-26", "--snapshot", "latest")
+    assert code == 2, output
+    assert stored() == {*damaged, *others}
+    code, output = xcraft("unpublish", "--stage", stage, "--snapshot", "2026-12-26")
+    assert code == 0, output
+    assert f"removed 3 files of the snapshot 2026-12-26 of {stage}" in " ".join(output.split())
+    assert stored() == set(others)
+    output = " ".join(xcraft("unpublish", "--stage", stage, "--snapshot", "2026-12-26")[1].split())
+    assert f"no snapshot 2026-12-26 of {stage} to remove" in output
+    assert xcraft("unpublish", "--stage", stage)[0] == 0
+    assert not stored()
 
 
 @needs_gpg
