@@ -582,14 +582,12 @@ class _Reuses:
         names: list[str],
         sources: list[str],
         ours: list[str] | None,
-        *,
-        identical: bool,
         refused: dict[str, str] | None = None,
     ) -> None:
         if not (found := branches.fork_point(project)):
             msg = f"reusing builds needs the main branch, {project.config.main_branch}, in a git repository"
             raise BuildIdError(msg)
-        self.project, self.names, self.identical, self.refused = project, names, identical, refused
+        self.project, self.names, self.refused = project, names, refused
         self.fork = found.commit
         self.forked, self.forked_builds = _at(project, self.fork), _snapshot(project, self.fork)
         self.forked_lock = parse_lock(branches.git(project, "show", f"{self.fork}:./{lock_path(project).name}") or "")
@@ -639,7 +637,7 @@ class _Reuses:
         if directory_changed(self.project, name, self.fork):
             return None
         if name in self.names:
-            return "identical" if self.identical else "manual"
+            return "manual"
         if not (self.updated or self.dependencies):
             return None
         if (reason := self.refusal(name, ids)) and self.refused is not None:
@@ -660,14 +658,14 @@ def reuse(
 
     The packages built against them keep their builds too, unless they changed otherwise.
     """
-    return update(project, _Reuses(project, names, sources, ours, identical=False, refused=refused))
+    return update(project, _Reuses(project, names, sources, ours, refused))
 
 
 def reproduced(project: Project, name: str, hashes: dict[str, str]) -> dict[str, BuildId]:
     """Return the build IDs, not written, with the build of the fork of `name` reused, as made again the same, with the
-    `hashes` of the build compared.
+    `hashes` of the build compared, whose package directory didn't change since the fork.
     """
-    return compute(project, base(project), hashes, reuse=_Reuses(project, [name], [], None, identical=True))
+    return compute(project, base(project), hashes, reuse=lambda n, _: "identical" if n == name else None)
 
 
 def restore_problem(project: Project, name: str, i: BuildId, point: str) -> str | None:
@@ -741,26 +739,19 @@ class Restores:
         return None
 
 
-def _keepable(
-    snapshots: tuple[Builds, ...], name: str, evr: str, known: BuildId | None, *, restored: bool
-) -> tuple[str | None, bool, list[BuildId]]:
-    """Return the highest number of `name` at `evr` in `snapshots`, whether `known`, the build of the first one, is
-    kept, and the builds kept: that one, then those of the other snapshots at the highest number, or, with `restored`,
-    restored below it, see compute().
+def _kept(snapshots: tuple[Builds, ...], name: str, evr: str, top: str | None, *, restored: bool) -> list[BuildId]:
+    """Return the builds of `name` at `evr` a package may keep, `top` being the highest number of `snapshots`, see
+    compute(): that of the first snapshot, then those of the others at that number, like a release, or, with `restored`,
+    restored below it.
     """
-    top = _highest(snapshots, name, evr)
-    # the builds of the other snapshots at the highest number, like a release
-    others = [i for s in snapshots[1:] if (i := s.ids.get(name)) and _alike(i.evr or evr, evr)]
-    at_top = [i for i in others if str(i.build) == top or (restored and i.restored_from)]
+    first, *others = [i if (i := s.ids.get(name)) and _alike(i.evr or evr, evr) else None for s in snapshots]
     # the build of the line, at the highest number or below, unless another snapshot raised it, or has that number too,
     # for another build: that of a release is the one hosts may have
-    own = bool(
-        known
-        and _alike(known.evr or evr, evr)
-        and _highest(snapshots[:1], name, evr) == top
-        and (_highest(snapshots[1:], name, evr) != top or any(known.same(s.ids.get(name)) for s in snapshots[1:]))
+    own = _highest(snapshots[:1], name, evr) == top and (
+        _highest(snapshots[1:], name, evr) != top or any(first and first.same(i) for i in others)
     )
-    return top, own, [*filter(None, [known if own else None]), *at_top]
+    at_top = [i for i in others if i and (str(i.build) == top or (restored and i.restored_from))]
+    return [first, *at_top] if first and own else at_top
 
 
 def compute(
@@ -801,7 +792,8 @@ def compute(
                 other = {"key": key, "accepts": None, "reused": None, "evr": evr or None, "restored_from": None}
                 ids[name] = known if known.matches(key) else known.model_copy(update=other)
             else:
-                top, own, kept = _keepable(snapshots, name, evr, known, restored=bool(fork.preview))
+                top = _highest(snapshots, name, evr)
+                kept = _kept(snapshots, name, evr, top, restored=bool(fork.preview))
                 found = next((i for i in kept if i.matches(key)), None)
                 # or still a reuse of a build kept, which only takes the key it accepts, and how, while the package
                 # didn't change itself since the commit of that build
@@ -819,7 +811,7 @@ def compute(
                     raise BuildIdError(msg)
                 if found := found or restores(fork, name, current.get(name), key, evr, top):
                     ids[name] = found
-                elif known and own and reuse and (reused := reuse(name, ids)):
+                elif known in kept and reuse and (reused := reuse(name, ids)):
                     ids[name] = known.model_copy(update={"accepts": key, "reused": reused})
                 else:
                     ids[name] = _next(top, fork).model_copy(update={"key": key})

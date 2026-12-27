@@ -42,15 +42,13 @@ def _counters(project: Project) -> dict[str, tuple[int, str, str]]:
     return _COUNTERS.validate_json(path.read_bytes()) if path.exists() else {}
 
 
-def _current(
-    project: Project, hashes: dict[str, str] | None = None
-) -> tuple[Inputs, dict[str, BuildId], dict[str, str], set[str]]:
-    """Return the inputs of the keys, the build IDs, the cache keys of the final builds and the developed packages,
-    computed once, with the `hashes` of the package directories, by default those of now.
+def _current(project: Project, hashes: dict[str, str] | None = None) -> tuple[Inputs, dict[str, BuildId], set[str]]:
+    """Return the inputs of the keys, the build IDs and the developed packages, computed once, with the `hashes` of the
+    package directories, by default those of now.
     """
     fork, inputs = buildid.base(project), Inputs(project, hashes)
     ids = buildid.compute(project, fork, inputs=inputs)
-    return inputs, ids, cache_keys(project, ids=ids, inputs=inputs), proposed(fork, ids)
+    return inputs, ids, proposed(fork, ids)
 
 
 def developed(project: Project) -> set[str]:
@@ -61,7 +59,7 @@ def developed(project: Project) -> set[str]:
 
 def _suffixes(
     project: Project,
-    current: tuple[Inputs, dict[str, BuildId], dict[str, str], set[str]],
+    current: tuple[Inputs, dict[str, BuildId], set[str]],
     suffix: Callable[[dict[str, str], str], dict[str, str]],
 ) -> dict[str, str]:
     """Return the suffixes of the development builds by package, given `current`, see _current().
@@ -70,7 +68,7 @@ def _suffixes(
     counters of these packages, by package, and the fingerprint of the component: the hash of the final cache keys of
     its packages, and of the cache keys of those they are built against out of it. It returns their suffixes.
     """
-    inputs, ids, final, developed = current
+    inputs, ids, developed = current
     suffixes: dict[str, str] = {}
     for component in components(inputs.deps):  # the dependencies first
         members = {name: f"{name} {ids[name].evr} {ids[name].build}" for name in sorted(component & developed)}
@@ -78,7 +76,7 @@ def _suffixes(
             continue
         keys = cache_keys(project, suffixes, ids=ids, inputs=inputs)
         outside = {dep: keys[dep] for name in component for dep in inputs.deps[name] - component}
-        inside = [final[name] for name in sorted(component)]
+        inside = [f"{ids[name].key}+b{ids[name].build}" for name in sorted(component)]
         suffixes |= suffix(
             members, hashlib.sha256(json.dumps([inside, dict(sorted(outside.items()))]).encode()).hexdigest()
         )

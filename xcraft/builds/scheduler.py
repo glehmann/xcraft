@@ -214,7 +214,7 @@ def _hint_ended_reuses(project: Project, before: dict[str, BuildId], ids: dict[s
     """Hint at keeping the builds of the main branch reused by a choice of the maintainer, which `before` reused and
     `ids` no longer do, though the package directories did not change.
     """
-    if not (fork := buildid.base(project)) or not (point := branches.fork_point(project)):
+    if not (fork := buildid.base(project)):
         return
     if ended := sorted(
         name
@@ -223,7 +223,7 @@ def _hint_ended_reuses(project: Project, before: dict[str, BuildId], ids: dict[s
         and f.same(before.get(name))
         and not f.same(ids.get(name))
         and name in ids
-        and not buildid.directory_changed(project, name, point.commit)
+        and not buildid.directory_changed(project, name, fork.point)
     ):
         one = len(ended) == 1
         hint(
@@ -383,7 +383,7 @@ def _hint_unbuilt(project: Project, builds: dict[str, Path], dev: str | None) ->
     """Hint at the packages whose directories the branch changed, new ones too, without `builds` there: only their
     builds find their dependencies. Those whose build IDs changed for others only are left to CI, unnamed.
     """
-    if not (base := buildid.base(project)) or not (fork := branches.fork_point(project)):
+    if not (base := buildid.base(project)):
         return
     # those built on this architecture: the build IDs and the keys cover the others too
     unbuilt = sorted(
@@ -392,7 +392,7 @@ def _hint_unbuilt(project: Project, builds: dict[str, Path], dev: str | None) ->
         if n in project.packages and n not in builds and not i.same(base.ids.get(n))
     )
     # as the keys see it, for those only
-    if not (changed := [n for n in unbuilt if n not in base.ids or buildid.directory_changed(project, n, fork.commit)]):
+    if not (changed := [n for n in unbuilt if n not in base.ids or buildid.directory_changed(project, n, base.point)]):
         return
     hint(
         f"the dependencies of {', '.join(changed)} in xcraft.builds may be out of date: use ",
@@ -1206,7 +1206,7 @@ class _Run:
             return None
         if links.links(project).keys() & {name, *reachable(project.deps, project.deps[name])}:
             return None
-        if not (point := branches.fork_point(project)) or buildid.directory_changed(project, name, point.commit):
+        if buildid.directory_changed(project, name, fork.point):
             return None
         try:
             if usable_build(project, name, key) or (self.use_remote and fetch_build(project, name, key)):
