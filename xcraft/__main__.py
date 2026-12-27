@@ -342,9 +342,12 @@ def _own_args(args: list[str]) -> int:
 
 
 def main() -> None:
-    """Run the command line, showing errors without a stack trace unless --trace, and exiting at once on Ctrl-C."""
+    """Run the command line, showing errors without a stack trace unless --trace, and exiting at once when stopped."""
     socket.setdefaulttimeout(60)  # the downloads, from servers not answering anymore: boto3 has its own
     signal.signal(signal.SIGINT, _interrupt)
+    for signum in (signal.SIGTERM, signal.SIGHUP):  # like Ctrl-C, or the containers of the builds would go on
+        if signal.getsignal(signum) != signal.SIG_IGN:  # as nohup does
+            signal.signal(signum, _interrupt)
     args = sys.argv[1:]
     end = _own_args(args)
     process.log.addHandler(_Handler())  # the warnings, after warning: as display.warn() shows them

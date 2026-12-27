@@ -767,6 +767,27 @@ def should_stop_a_build_when_its_log_grows_too_large(root: Path, monkeypatch: py
     assert subprocess.run(["podman", "container", "exists", name], check=False).returncode != 0
 
 
+def should_stop_its_containers_when_terminated(root: Path) -> None:
+    spec = root / "base/trivial/trivial.spec"
+    spec.write_text(spec.read_text().replace('echo "hello" > hello.txt', "sleep 600"))
+    name = f"xcraft-{Project.find().id}-trivial"
+
+    def exists() -> bool:
+        return subprocess.run(["podman", "container", "exists", name], check=False).returncode == 0
+
+    with subprocess.Popen([sys.executable, "-m", "xcraft", "build", "trivial"], cwd=root) as build:
+        try:
+            while not exists():
+                assert build.poll() is None
+                time.sleep(0.1)
+            build.terminate()  # like kill, or a systemd unit stopping
+            assert build.wait(60) == 130
+            assert not exists()
+        finally:
+            build.kill()
+            subprocess.run(["podman", "rm", "--force", "--time", "0", "--ignore", name], check=True)
+
+
 def should_lock_upstream_sources_when_builds_need_them(root: Path) -> None:
     assert xcraft("build", "trivial")[0] == 0
     lock = load_lock(Project.find())
