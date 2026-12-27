@@ -44,7 +44,16 @@ _SIGNED = ("repo", "repodata", "sign")
 """Those whose results depend on the signatures of the RPMs."""
 _ID = re.compile(r"xcraft-[0-9a-f]{8}(?![0-9a-f])")
 """The id of a project, of its path, in what its containers get, and tell."""
-_UNUSED = ("iso.py", "pin.py", "same.py", *(f.name for f in resolution.RESOLVER))
+_UNUSED = (
+    "installable.py",
+    "iso.py",
+    "packages.py",
+    "pin.py",
+    "request.py",
+    "requires.py",
+    "same.py",
+    *(f.name for f in resolution.RESOLVER),
+)
 """The scripts of the build environment neither the builds nor these steps run."""
 _VOLUME_STATE = ("/ccache", "/dune-cache")
 """The caches of the builds, which are shared without any only: those using them are the tests of the caches."""

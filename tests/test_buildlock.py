@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import itertools
-import shlex
 from typing import TYPE_CHECKING
 
 import pytest
 
 from tests import xcraft
-from xcraft.buildenv.buildlock import Builds, differences, load_builds
+from xcraft.buildenv.buildlock import Builds, differences, load_builds, report_deferred, save_builds
 from xcraft.buildenv.lock import Recorded
 from xcraft.project import Project
 
@@ -17,7 +16,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def should_say_how_the_dependencies_differ(root: Path) -> None:
+def should_say_how_the_dependencies_differ(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
     project = Project.find()
     old = Builds(
         requires=Recorded(shared={"trivial": ["bash", "coreutils-single"]}),
@@ -42,12 +41,16 @@ def should_say_how_the_dependencies_differ(root: Path) -> None:
         "    libfoo-1.0.so.1()(64bit)",
         "    libz.so.1()(64bit)",
     ]
-    # the values each binary package has now, in one command, quoted for the shells
+    # the values each binary package has now, in one command
     assert found[0].commands == {"trivial": ["--requires", "bash", "--requires", "python3", "--no-provides"]}
     assert found[1].lines == ["The dynamic BuildRequires of with-deps:", "  now: zlib-ng-compat-devel"]
-    assert shlex.join(["--provides", "libfoo.so.1()(64bit)"]) == "--provides 'libfoo.so.1()(64bit)'"
     # nothing on the architectures not given
     assert differences(project, old, new, set()) == []
+    # the commands quoted for the shells
+    project.frozen = True
+    save_builds(project, Builds(provides=Recorded(shared={"trivial": ["libfoo.so.1()(64bit)"]})), found=True)
+    assert report_deferred()
+    assert "--set trivial --provides 'libfoo.so.1()(64bit)'\n" in capsys.readouterr().err
 
 
 def should_record_the_dependencies_of_each_architecture_in_any_order(root: Path) -> None:

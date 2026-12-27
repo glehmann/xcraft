@@ -134,16 +134,20 @@ def streams(*args: str) -> tuple[int, str, str]:
 
 
 def results(output: str) -> list[str]:
-    """Return the lines of the results of a build, without its errors and warnings."""
-    return [line for line in output.splitlines() if line.startswith(("✓", "✗", "-", "↓")) or line[:1].isdigit()]
+    """Return the lines of the results of a build, without its errors, warnings and durations."""
+    shown = [line for line in output.splitlines() if line.startswith(("✓", "✗", "-", "↓")) or line[:1].isdigit()]
+    return [re.sub(r",? in \d.*", "", line) for line in shown]
 
 
-def write_spec(root: Path, name: str, requires: str = "", files: str = "/usr/share/doc/%{name}") -> None:
-    """Write a minimal noarch package installing `files`, with the BuildRequires `requires`."""
+def write_spec(
+    root: Path, name: str, requires: str = "", files: str = "/usr/share/doc/%{name}", *, tags: str = ""
+) -> None:
+    """Write a minimal noarch package installing `files`, with the BuildRequires `requires` and the other `tags`."""
     (root / "base" / name).mkdir()
     (root / "base" / name / f"{name}.spec").write_text(
         f"Name: {name}\nVersion: 1.0\nRelease: 1%{{?dist}}\nSummary: test\nLicense: MIT\nBuildArch: noarch\n"
         + (f"BuildRequires: {requires}\n" if requires else "")
+        + (f"{tags}\n" if tags else "")
         + f"%description\ntest\n%install\nmkdir -p %{{buildroot}}{files.rsplit('/', 1)[0]}\n"
         + f"touch %{{buildroot}}{files}\n%files\n{files}\n"
     )
@@ -159,6 +163,12 @@ def jj_conflict(base: str, ours: str, theirs: str) -> str:
         f"{''.join(line for line in diff if not line.startswith('?'))}"
         f"+++++++ side #2\n{theirs}>>>>>>> conflict 1 of 1 ends\n"
     )
+
+
+def add_tag(root: Path, tag: str, name: str = "trivial") -> None:
+    """Add `tag`, like "BuildRequires: bc", to the noarch package `name`."""
+    spec = root / f"base/{name}/{name}.spec"
+    spec.write_text(spec.read_text().replace("BuildArch: noarch\n", f"BuildArch: noarch\n{tag}\n"))
 
 
 def needs_toyrun(root: Path) -> None:
@@ -182,9 +192,7 @@ def needs_xtool(root: Path) -> None:
     needs_toyrun(root)
     spec = root / "base/trivial/trivial.spec"
     spec.write_text(spec.read_text().replace("/usr/bin/toyrun", "/usr/bin/xtool"))
-    write_spec(root, "xtool", files="/usr/bin/xtool")
-    spec = root / "base/xtool/xtool.spec"
-    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nProvides: /usr/bin/xtool"))
+    write_spec(root, "xtool", files="/usr/bin/xtool", tags="Provides: /usr/bin/xtool")
 
 
 def toypayloads(tmp_path: Path, needs: dict[str, bool]) -> Path:

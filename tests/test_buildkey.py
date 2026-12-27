@@ -175,7 +175,6 @@ def should_give_cycles_the_same_keys_whatever_the_order(project: Project, monkey
     for name in ("a", "b", "0foo"):
         (project.root / "base" / name).mkdir(parents=True)
         (project.root / "base" / name / f"{name}.spec").write_text(name)
-    project.config.platforms = [project.platform]  # the one of the dependencies given
     ours(project, monkeypatch, {"a": {"b"}, "b": {"a"}, "0foo": set()})
     keys = cache_keys(project)
     # not the order the cycle is reached in: from a package depending on b, first in name order
@@ -282,7 +281,6 @@ def should_fail_when_the_lock_pins_nothing_for_the_shared_build_roots_of_an_arch
 
 
 def should_give_new_keys_to_builds_against_development_ones(project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
-    project.config.platforms = [project.platform]  # the one of the dependencies given
     ids = {name: BuildId(number=1, key=digit * 64) for name, digit in zip("abcde", "12345", strict=True)}
 
     def keys(deps: dict[str, set[str]], autorev: dict[str, str]) -> dict[str, str]:

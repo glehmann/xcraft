@@ -28,21 +28,19 @@ from tests import (
     TOML,
     TOYS,
     UPSTREAM,
+    add_tag,
     commit_base,
-    copy_project,
     edit,
     git,
     needs_toyrun,
     needs_xtool,
     results,
-    runner,
     streams,
     toypayloads,
     write_spec,
     xcraft,
 )
 from xcraft import process
-from xcraft.__main__ import app
 from xcraft.buildenv import container, localrepo, pinned, repodata, resolution
 from xcraft.buildenv.buildlock import builds_path, load_builds, save_builds
 from xcraft.buildenv.localrepo import LocalRepo
@@ -68,7 +66,7 @@ def should_build_against_local_builds_and_cache_them(root: Path) -> None:
     # with-deps BuildRequires trivial, which only exists once built locally
     code, output = xcraft("build", "with-deps")
     assert code == 0, output
-    assert [line.split(" in ")[0] for line in results(output)] == [
+    assert results(output) == [
         "✓ trivial built",
         "✓ with-deps built",
         "2 built",
@@ -93,7 +91,7 @@ def should_build_against_local_builds_and_cache_them(root: Path) -> None:
     assert (
         f"the packages of the cached build of trivial are not those of its manifest: RPMS/noarch/{lost.name}" in output
     )
-    assert [line.split(" in ")[0] for line in results(output)] == ["✓ trivial built", "1 built, 1 cached"]
+    assert results(output) == ["✓ trivial built", "1 built, 1 cached"]
     assert lost.is_file()
     # or with packages of other bytes, which the builds check by their SHA-256: removed, built again before a build
     # against it
@@ -105,7 +103,7 @@ def should_build_against_local_builds_and_cache_them(root: Path) -> None:
     assert code == 0, output
     assert "trivial are not those of its manifest" in output
     assert "so the build is removed, to be fetched or built again" in " ".join(output.split())
-    assert [line.split(" in ")[0] for line in results(output)] == ["✓ trivial built", "✓ with-deps built", "2 built"]
+    assert results(output) == ["✓ trivial built", "✓ with-deps built", "2 built"]
     deps.write_text(deps.read_text().replace('echo "with-deps again"', 'echo "with-deps"'))
 
     # a change in trivial changes the key of with-deps too
@@ -122,16 +120,16 @@ def should_build_against_local_builds_and_cache_them(root: Path) -> None:
     spec.write_text(spec.read_text().replace("License:", "BuildRequires: with-deps\nLicense:"))
     code, output = xcraft("build", "trivial")
     assert code == 0, output
-    assert [line.split(" in ")[0] for line in results(output)] == ["✓ with-deps built", "✓ trivial built", "2 built"]
+    assert results(output) == ["✓ with-deps built", "✓ trivial built", "2 built"]
 
 
-def _timed(root: Path, name: str, requires: str = "", build: str = "") -> None:
-    """Write a package whose build writes when it starts and ends in its log, after `build`: 10 s apart, for the next
-    build to start meanwhile, even on a loaded machine.
+def _timed(root: Path, name: str, requires: str = "", build: str = "", seconds: int = 10) -> None:
+    """Write a package whose build writes when it starts and ends in its log, after `build`: `seconds` apart, for the
+    next build to start meanwhile, even on a loaded machine.
     """
     write_spec(root, name, requires, files=f"/usr/share/xcraft-test/{name}")
     spec = root / f"base/{name}/{name}.spec"
-    timed = f"%build\n{build}\necho start=$(date +%s.%N)\nsleep 10\necho end=$(date +%s.%N)\n%install\n"
+    timed = f"%build\n{build}\necho start=$(date +%s.%N)\nsleep {seconds}\necho end=$(date +%s.%N)\n%install\n"
     spec.write_text(spec.read_text().replace("%install\n", timed))
 
 
@@ -189,18 +187,18 @@ def should_show_the_builds_of_a_package(root: Path, monkeypatch: pytest.MonkeyPa
 def should_build_the_packages_independent_of_each_other_at_once(root: Path) -> None:
     _timed(root, "first", build="echo 'warning: from first'")
     _timed(root, "second", build="echo 'warning: from second'")
-    _timed(root, "after-first", requires="first")
-    result = runner.invoke(app, ["build", "--jobs", "3", "first", "second", "after-first"])
-    assert result.exit_code == 0, result.output
-    assert results(result.stdout)[-1] == "3 built"
+    _timed(root, "after-first", requires="first", seconds=0)
+    code, output, errors = streams("build", "--jobs", "3", "first", "second", "after-first")
+    assert code == 0, errors
+    assert results(output)[-1] == "3 built"
     first, second, after = (_span(root, name) for name in ("first", "second", "after-first"))
     # at the same time
     assert first[0] < second[1]
     assert second[0] < first[1]
     assert after[0] > first[1]  # once what it is built against is built
     # their warnings after their names
-    assert "first       | warning: from first" in result.stderr
-    assert "second      | warning: from second" in result.stderr
+    assert "first       | warning: from first" in errors
+    assert "second      | warning: from second" in errors
 
 
 def should_build_all_the_packages_when_none_is_given(root: Path) -> None:
@@ -213,19 +211,19 @@ def should_show_the_lint_and_the_diagnostics_after_the_names_of_their_packages_i
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CI", "true")
-    result = runner.invoke(app, ["build", "trivial"])
-    assert result.exit_code == 0, result.output
-    assert "trivial | linting the spec\n" in result.stderr
-    assert "trivial | indexing the dependencies\n" in result.stderr  # of its build, rather than the local repository
+    code, output, errors = streams("build", "trivial")
+    assert code == 0, errors
+    assert "trivial | linting the spec\n" in errors
+    assert "trivial | indexing the dependencies\n" in errors  # of its build, rather than the local repository
     # with others, padded to the longest name, with-deps
     edit(root, "linted again")
-    result = runner.invoke(app, ["build", "--jobs", "1", "trivial", "with-deps"])
-    assert result.exit_code == 0, result.output
-    assert re.search(r"^trivial   \| \S*trivial\.spec:\S* [WE]: ", result.stdout, re.MULTILINE), result.stdout
-    assert "trivial   | warning: bogus date in %changelog" in result.stderr
-    assert "building 2 packages, 1 at once\n" in result.stderr
-    assert "with-deps | building (2/2)\n" in result.stderr
-    assert "building trivial" not in result.stderr  # nor a header of its step
+    code, output, errors = streams("build", "--jobs", "1", "trivial", "with-deps")
+    assert code == 0, errors
+    assert re.search(r"^trivial   \| \S*trivial\.spec:\S* [WE]: ", output, re.MULTILINE), output
+    assert "trivial   | warning: bogus date in %changelog" in errors
+    assert "building 2 packages, 1 at once\n" in errors
+    assert "with-deps | building (2/2)\n" in errors
+    assert "building trivial" not in errors  # nor a header of its step
 
 
 def should_not_cache_a_build_when_its_spec_changed_meanwhile(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -283,7 +281,6 @@ def should_not_cache_a_build_when_its_spec_changed_since_the_builds_started(
     assert not list(root.glob(".xcraft/cache/builds/*/*/trivial"))
 
 
-"""The prefix of the entries of the lock the builds on the host record, not shared but on the first architecture."""
 UP_TO_DATE = "locked versions are up to date\nhint: pin new contents of the same versions with xcraft lock --update"
 LOCK_HEADER = "source locked latest binaries"
 TO_UPDATE = ["1 to update", "hint: apply these updates with xcraft lock --update"]
@@ -347,7 +344,7 @@ def should_build_in_a_root_of_the_build_requirements_only(root: Path) -> None:
     code, output = xcraft("build", "needy")
     assert code == 1, output
     assert "python3: command not found" in (root / ".xcraft/logs/needy.log").read_text()
-    spec.write_text(spec.read_text().replace("BuildArch: noarch\n", "BuildArch: noarch\nBuildRequires: python3\n"))
+    add_tag(root, "BuildRequires: python3", "needy")
     code, output = xcraft("build", "needy")
     assert code == 0, output
 
@@ -424,12 +421,12 @@ def should_build_again_after_dynamic_buildrequires_on_ours(root: Path) -> None:
     assert "↻ with-deps: " in output
     assert "↻ trivial: " in output
     assert "- user skipped: required builds did not complete: with-deps" in output
-    assert [line.split(" built")[0] for line in results(output) if line[0] == "✓"] == [
-        "✓ macros",
-        "✓ leaf",
-        "✓ trivial",
-        "✓ with-deps",
-        "✓ user",
+    assert [line for line in results(output) if line[0] == "✓"] == [
+        "✓ macros built",
+        "✓ leaf built",
+        "✓ trivial built",
+        "✓ with-deps built",
+        "✓ user built",
     ]
     assert load_builds(Project.find()).buildrequires.of(ARCH) == {"trivial": ["leaf"], "with-deps": ["trivial"]}
 
@@ -445,7 +442,7 @@ def should_record_the_files_our_builds_provide(root: Path) -> None:
     code, output = xcraft("build", "tool", "tool-user", "--jobs", "2")
     assert code == 0, output
     assert "↻ tool-user: its inputs changed since it failed" in output
-    assert [line.split(" in ")[0] for line in results(output) if line[0] == "✓"] == [
+    assert [line for line in results(output) if line[0] == "✓"] == [
         "✓ tool built",
         "✓ tool-user built",
     ]
@@ -469,7 +466,7 @@ def should_put_ours_in_build_roots_instead_of_upstream_ones(root: Path) -> None:
     write_spec(root, "compiled", "gcc")
     code, output = xcraft("build", "compiled")
     assert code == 0, output
-    assert [line.split(" built")[0] for line in results(output)[:2]] == ["✓ kernel-headers", "✓ compiled"]
+    assert results(output)[:2] == ["✓ kernel-headers built", "✓ compiled built"]
     project = Project.find()
     assert "kernel-headers" in project.deps["compiled"]
     # the upstream one in the lock, like for the image, which the build does not get
@@ -502,7 +499,7 @@ def should_put_ours_in_build_roots_for_the_capabilities_rpm_generates(root: Path
     write_spec(root, "toypc-consumer", "toypc-user")
     code, output = xcraft("build", "toypc", "toypc-consumer")
     assert code == 0, output
-    assert [line.split(" in ")[0] for line in results(output) if line[0] == "✓"] == [
+    assert [line for line in results(output) if line[0] == "✓"] == [
         "✓ toypc built",
         "✓ toypc-consumer built",
     ]
@@ -536,12 +533,11 @@ def should_say_what_ours_does_not_provide_that_upstream_packages_require(root: P
 
 def should_replace_image_packages_by_ours_in_build_roots(root: Path) -> None:
     # openblas-srpm-macros is in the image, and harmless to replace, by one requiring a pinned package it does not have
-    write_spec(root, "openblas-srpm-macros", files="/usr/share/xcraft-test/openblas-srpm-macros")
-    spec = root / "base/openblas-srpm-macros/openblas-srpm-macros.spec"
-    spec.write_text(spec.read_text().replace("Summary: test", "Requires: toyrun\nSummary: test"))
+    files = "/usr/share/xcraft-test/openblas-srpm-macros"
+    write_spec(root, "openblas-srpm-macros", files=files, tags="Requires: toyrun")
     code, output = xcraft("build", "trivial")
     assert code == 0, output
-    assert [line.split(" built")[0] for line in results(output)[:2]] == ["✓ openblas-srpm-macros", "✓ trivial"]
+    assert results(output)[:2] == ["✓ openblas-srpm-macros built", "✓ trivial built"]
     log = root.joinpath(".xcraft/logs/trivial.log").read_text()
     assert re.search(r"^Downgrading:\n openblas-srpm-macros .* xcraft-[0-9a-f]{8}-trivial\s", log, re.MULTILINE)
     assert re.search(r"^ toyrun .* xcraft-pinned ", log, re.MULTILINE), log
@@ -744,9 +740,8 @@ def should_refuse_a_bump_to_a_version_not_greater(root: Path, version: str) -> N
     assert {path: path.read_bytes() for path in paths} == before
 
 
-def should_refuse_bumps_and_patchsets_of_no_known_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    copy_project(tmp_path / "project")
-    monkeypatch.setenv("XCRAFT_PROJECT", str(tmp_path / "project"))
+@pytest.mark.usefixtures("unprepared_root")
+def should_refuse_bumps_and_patchsets_of_no_known_package(tmp_path: Path) -> None:
     for args, error in [(["bump"], "Missing argument 'packages'"),
                         (["patchset", str(tmp_path), "--package", "nope"], "unknown package: nope")]:  # fmt: skip
         code, output = xcraft(*args)
@@ -796,8 +791,7 @@ def should_lock_upstream_sources_when_builds_need_them(root: Path) -> None:
     assert (builds.requires, builds.provides, builds.buildrequires) == (Recorded(), Recorded(), Recorded())
 
     # a BuildRequires of a source package not locked yet
-    spec = root / "base/trivial/trivial.spec"
-    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: lzo-devel"))
+    add_tag(root, "BuildRequires: lzo-devel")
     code, output = xcraft("build", "trivial", "--locked")
     assert code == 1
     assert re.search(r"upstream packages aren't locked, but --locked forbids locking them: .*\blzo\b", output), output
@@ -810,8 +804,7 @@ def should_lock_upstream_sources_when_builds_need_them(root: Path) -> None:
 
 def should_refuse_to_pin_upstream_packages_of_several_architectures(root: Path) -> None:
     # toymulti, for x86_64 and i686 in the repositories of x86_64: one architecture would be pinned by chance
-    spec = root / "base/trivial/trivial.spec"
-    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: toymulti"))
+    add_tag(root, "BuildRequires: toymulti")
     code, output = xcraft("build", "trivial", "--dry-run")
     assert code == 1
     assert "upstream packages of several architectures, which the lock cannot pin: toymulti" in output, output
@@ -819,8 +812,7 @@ def should_refuse_to_pin_upstream_packages_of_several_architectures(root: Path) 
 
 def should_pin_the_upstream_packages_chosen_among_those_of_a_name(root: Path) -> None:
     # toylib, of toylib-2 too, locked, in a later version than the one required
-    spec = root / "base/trivial/trivial.spec"
-    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: toylib = 1-1"))
+    add_tag(root, "BuildRequires: toylib = 1-1")
     lock = load_lock(Project.find())
     lock.sources |= {"toylib-1": "1-1", "toylib-2": "2-1"}
     save_lock(Project.find(), lock)
@@ -831,8 +823,7 @@ def should_pin_the_upstream_packages_chosen_among_those_of_a_name(root: Path) ->
         pins, ("1-1", "toylib-1")
     )
     # one by name
-    spec = root / "base/with-deps/with-deps.spec"
-    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: toylib = 2-1"))
+    add_tag(root, "BuildRequires: toylib = 2-1", "with-deps")
     code, output = xcraft("build", "with-deps")
     assert code == 1
     expected = "resolved in several versions, of which the lock can pin one only: toylib 1-1.noarch and 2-1.noarch"
@@ -927,10 +918,7 @@ def should_keep_the_build_roots_when_packages_of_the_root_are_published_again(ro
     assert expected in " ".join(output.split())
     assert load_lock(Project.find()) == before
     # but not another change of a build root
-    with_deps = root / "base/with-deps/with-deps.spec"
-    with_deps.write_text(
-        with_deps.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: toyarch")
-    )
+    add_tag(root, "BuildRequires: toyarch", "with-deps")
     assert xcraft("build", "--ids")[0] == 0
     lock = load_lock(Project.find())
     assert lock.roots.of(ARCH)["with-deps"] == ["toyarch"]
@@ -939,8 +927,7 @@ def should_keep_the_build_roots_when_packages_of_the_root_are_published_again(ro
 
 def should_lock_versions_that_all_the_architectures_have(root: Path) -> None:
     # toyarch 2 is only for x86_64: toyarch is locked in the version all the architectures have
-    spec = root / "base/trivial/trivial.spec"
-    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: toyarch"))
+    add_tag(root, "BuildRequires: toyarch")
     # toyrun, published, locked in an older version, has a newer one all the architectures have
     (root / "xcraft.toml").write_text(f'{TOML}\n[publish]\nextra = ["toyrun"]\n')
     lock = load_lock(Project.find())
@@ -1162,7 +1149,7 @@ def should_plan_again_the_packages_of_ours_a_build_comes_to_need(root: Path) -> 
     code, output = xcraft("build", "with-deps")
     assert code == 0, output
     assert "with-deps: it now needs toyrun-bin, not planned: replanning" in output
-    assert [line.split(" in ")[0] for line in results(output) if line.startswith("✓")] == [
+    assert [line for line in results(output) if line[0] == "✓"] == [
         "✓ trivial built",
         "✓ toyrun-bin built",
         "✓ with-deps built",
@@ -1175,7 +1162,7 @@ def should_plan_again_the_packages_of_ours_a_build_comes_to_need(root: Path) -> 
     code, output = xcraft("build", "with-deps")
     assert code == 0, output
     assert "toyrun-bin: now needed by the packages of the plan" in output
-    assert [line.split(" in ")[0] for line in results(output)] == [
+    assert results(output) == [
         "✓ trivial built",
         "✓ toyrun-bin built",
         "1 built, 2 cached",
@@ -1217,7 +1204,7 @@ def should_build_first_what_a_build_waits_for_of_ours(root: Path) -> None:
     code, output = xcraft("build", "with-deps")
     assert code == 0, output
     assert "with-deps: it now needs xtool, not planned: replanning" in output
-    assert [line.split(" in ")[0] for line in results(output) if line.startswith("✓")] == [
+    assert [line for line in results(output) if line[0] == "✓"] == [
         "✓ trivial built",
         "✓ xtool built",
         "✓ with-deps built",
@@ -1228,16 +1215,14 @@ def should_build_against_one_of_several_packages_of_ours_a_build_waits_for(root:
     # trivial misses /usr/bin/xtool, which ytool provides too: not planned, as it is not up to xcraft to choose, but
     # used once built, before with-deps, which installs trivial
     needs_xtool(root)
-    write_spec(root, "ytool", files="/usr/bin/ytool")
-    spec = root / "base/ytool/ytool.spec"
-    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nProvides: /usr/bin/xtool"))
+    write_spec(root, "ytool", files="/usr/bin/ytool", tags="Provides: /usr/bin/xtool")
     assert xcraft("build", "trivial")[0] == 0
     # xtool, longer to build by a former build, comes first
     (former := Project.find().state / f"cache/builds/former/{ARCH}/xtool/key/build.log").parent.mkdir(parents=True)
     former.write_text("real\t3m0.000s\n")
     code, output = xcraft("build", "xtool", "with-deps", "--jobs", "1")
     assert code == 0, output
-    assert [line.split(" in ")[0] for line in results(output)] == [
+    assert results(output) == [
         "✓ xtool built",
         "✓ with-deps built",
         "2 built, 1 cached",
@@ -1246,20 +1231,10 @@ def should_build_against_one_of_several_packages_of_ours_a_build_waits_for(root:
 
 def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: pytest.LogCaptureFixture) -> None:
     # trivial requires what xtool, of ours, provides: recorded once xtool is built, without the problem of dnf
-    (root / "base/xtool").mkdir()
-    (root / "base/xtool/xtool.spec").write_text(
-        "Name: xtool\nVersion: 1.0\nRelease: 1%{?dist}\nSummary: A tool\nLicense: MIT\nBuildArch: noarch\n"
-        "Provides: xtool-core\n%description\nA tool.\n%install\nmkdir -p %{buildroot}/usr/share/xtool\n"
-        "touch %{buildroot}/usr/share/xtool/core\n%files\n/usr/share/xtool\n"
-    )
+    write_spec(root, "xtool", files="/usr/share/xtool/core", tags="Provides: xtool-core")
     # and another package, unrelated
-    (root / "base/other").mkdir()
-    (other := root / "base/other/other.spec").write_text(
-        "Name: other\nVersion: 1.0\nRelease: 1%{?dist}\nSummary: Another\nLicense: MIT\nBuildArch: noarch\n"
-        "%description\nAnother.\n%install\nmkdir -p %{buildroot}/usr/share/other\n%files\n/usr/share/other\n"
-    )
-    spec = root / "base/trivial/trivial.spec"
-    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nRequires: xtool-core"))
+    write_spec(root, "other")
+    add_tag(root, "Requires: xtool-core")
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
         code, output = xcraft("build", "trivial", "other")
     assert code == 0, output
@@ -1290,7 +1265,7 @@ def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: p
     # not resolved again by the new builds of other packages, while xtool has no build
     (recorded,) = (root / ".xcraft/cache/builds").glob("*/*/trivial/*/rpm-deps.json")
     resolved = recorded.stat().st_mtime_ns
-    other.write_text(f"# changed\n{other.read_text()}")
+    edit(root, "changed", name="other")
     caplog.clear()
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
         code, output = xcraft("build", "other")
@@ -1323,8 +1298,7 @@ def should_defer_recording_until_what_is_required_is_built(root: Path, caplog: p
 
 def should_name_the_changed_packages_without_builds_before_a_push(root: Path) -> None:
     commit_base(root)
-    spec = root / "base/trivial/trivial.spec"
-    spec.write_text(f"# changed\n{spec.read_text()}")
+    edit(root, "changed")
     # and a package of another architecture only, named on it alone, with the architecture: x86_64 for x86_64_v2
     other = next(p.arch for p in Project.find().all_platforms() if p.arch != ARCH)
     write_spec(root, "elsewhere")
@@ -1409,12 +1383,8 @@ def should_say_once_what_the_commands_of_locked_fix(root: Path) -> None:
 
 def should_keep_the_build_mode_in_the_recovery_commands(root: Path) -> None:
     # trivial requires what xtool, of ours, provides, which has no build
-    write_spec(root, "xtool", files="/usr/share/xtool/core")
-    (xtool := root / "base/xtool/xtool.spec").write_text(
-        xtool.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nProvides: xtool-core")
-    )
-    spec = root / "base/trivial/trivial.spec"
-    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nRequires: xtool-core"))
+    write_spec(root, "xtool", files="/usr/share/xtool/core", tags="Provides: xtool-core")
+    add_tag(root, "Requires: xtool-core")
     for command in (["build", "trivial"], ["build", "--ids"]):
         code, output = xcraft(*command, "--dev", "feature")
         assert code == 0, output
@@ -1425,12 +1395,7 @@ def should_record_requirements_as_soon_as_they_resolve(root: Path, caplog: pytes
     # trivial, of dynamic BuildRequires, whose script requires tcl, recorded at once, while trivial-extra, of the same
     # build, requires what xtool, of ours, provides, recorded once xtool is built: the builds against trivial get tcl
     # before
-    (root / "base/xtool").mkdir()
-    (root / "base/xtool/xtool.spec").write_text(
-        "Name: xtool\nVersion: 1.0\nRelease: 1%{?dist}\nSummary: A tool\nLicense: MIT\nBuildArch: noarch\n"
-        "Provides: xtool-core\n%description\nA tool.\n%install\nmkdir -p %{buildroot}/usr/share/xtool\n"
-        "touch %{buildroot}/usr/share/xtool/core\n%files\n/usr/share/xtool\n"
-    )
+    write_spec(root, "xtool", files="/usr/share/xtool/core", tags="Provides: xtool-core")
     spec = root / "base/trivial/trivial.spec"
     spec.write_text(
         spec.read_text()
@@ -1526,11 +1491,10 @@ def should_keep_recordings_when_a_dependent_is_rebuilt(root: Path) -> None:
     assert xcraft("build")[0] == 0
     (recorded,) = (root / ".xcraft/cache/builds").glob("*/*/trivial/*/rpm-deps.json")
     resolved = recorded.stat().st_mtime_ns
-    edit_spec = root / "base/with-deps/with-deps.spec"
-    edit_spec.write_text(f"# changed\n{edit_spec.read_text()}")
+    edit(root, "changed", name="with-deps")
     code, output = xcraft("build")
     assert code == 0, output
-    assert [line.split(" in ")[0] for line in results(output)] == ["✓ with-deps built", "1 built, 1 cached"]
+    assert results(output) == ["✓ with-deps built", "1 built, 1 cached"]
     assert recorded.stat().st_mtime_ns == resolved
     assert len(list((root / ".xcraft/cache/builds").glob("*/*/with-deps/*/rpm-deps.json"))) == 2
 
@@ -1696,8 +1660,7 @@ def should_pin_the_host_image_when_the_project_is_of_other_architectures(root: P
     foreign = "linux/arm64" if ARCH == "x86_64_v2" else "linux/amd64/v2"
     (root / "xcraft.toml").write_text(TOML.replace('["linux/amd64/v2", "linux/arm64"]', f'["{foreign}"]'))
     # with a build root of packages the image does not have
-    spec = root / "base/trivial/trivial.spec"
-    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: toyrun"))
+    add_tag(root, "BuildRequires: toyrun")
     for _ in (1, 2):  # from its lock too
         resolution.prepare(project := Project.find())
     native = project.on_host()
@@ -1780,7 +1743,7 @@ def should_rebuild_dependents_when_a_lock_update_changes_implicit_deps(
     # trivial stays cached, but toyrun-bin has its interpreter now: with-deps is built against it
     code, output = xcraft("build", "with-deps")
     assert code == 0, output
-    assert [line.split(" in ")[0] for line in results(output)] == ["✓ with-deps built", "1 built, 1 cached"]
+    assert results(output) == ["✓ with-deps built", "1 built, 1 cached"]
     # of the host, which may not be the first architecture, whose entries are shared
     assert load_builds(Project.find()).requires.of(ARCH)["trivial"] == ["toyrun-bin"]
     assert "toyrun-bin" in resolution.resolve(Project.find()).buildroots["with-deps"]
@@ -1800,10 +1763,9 @@ def should_report_the_health_of_the_host(root: Path) -> None:
         assert f"debug: running {podman}\n" in output.stderr
 
 
-def should_apply_options_given_before_subcommands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.usefixtures("unprepared_root")
+def should_apply_options_given_before_subcommands(monkeypatch: pytest.MonkeyPatch) -> None:
     # those of fetch and push apply to their subcommands too, given before them
-    (tmp_path / "xcraft.toml").write_text(TOML)
-    monkeypatch.setenv("XCRAFT_PROJECT", str(tmp_path))
     for args in (["fetch", "--arch", "sparc", "sources"], ["push", "--arch", "sparc", "builds"]):
         code, output = xcraft(*args)
         assert code == 1, output
@@ -1972,8 +1934,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
 
 def should_parse_the_specs_with_the_image_pins_only(root: Path, store: Path) -> None:
     # a build root with a pin the image does not have
-    spec = root / "base/trivial/trivial.spec"
-    spec.write_text(spec.read_text().replace("BuildArch: noarch", "BuildArch: noarch\nBuildRequires: lzo-devel"))
+    add_tag(root, "BuildRequires: lzo-devel")
     assert xcraft("build", "--ids")[0] == 0
     lock = load_lock(Project.find())
     pins = lock.binaries[ARCH]

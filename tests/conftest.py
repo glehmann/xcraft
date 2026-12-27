@@ -49,12 +49,16 @@ if TYPE_CHECKING:
 
     from xdist.workermanage import WorkerController
 
+# nor what its shell, or the CI, sets for xcraft and its output
+for name in ("CI", "GITHUB_ACTIONS", *(n for n in os.environ if re.match(r"XCRAFT_(?!TEST_)", n))):
+    os.environ.pop(name, None)
 os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"  # never the developer's
 os.environ["XCRAFT_BUILDERS"] = "x86_64_v2=,aarch64="  # nor its builders, see xcraft.machines.builders.builders()
 # nor its images and pinned repositories, which xcraft clean would remove, see xcraft.commands.clean.SHARED
 os.environ["XCRAFT_CLEAN_SHARED"] = "0"
 # nor its git configuration: only a user, for the commits xcraft makes, like those of xcraft branch
 os.environ["GIT_CONFIG_GLOBAL"] = str(Path(__file__).parent / "gitconfig")
+os.environ["JJ_CONFIG"] = str(Path(__file__).parent / "jjconfig.toml")
 
 
 PODMAN = Path(__file__).parent / "podman"
@@ -245,7 +249,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if not ARCH:
             item.add_marker(pytest.mark.skip(reason=f"no platform of the tests for {os.uname().machine}"))
-        if "build_environment" in getattr(item, "fixturenames", ()):
+        if {"build_environment", "s3"} & set(getattr(item, "fixturenames", ())):
             item.add_marker(pytest.mark.podman)
         if item.get_closest_marker("podman") and not shutil.which("podman"):
             item.add_marker(pytest.mark.skip(reason="needs podman"))

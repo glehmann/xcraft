@@ -744,41 +744,36 @@ def should_identify_the_commit_of_the_checkout(root: Path) -> None:
     assert branches.commit(project) == f"{head}-dirty"
 
 
+def jj(repo: Path, *args: str) -> str:
+    """Run jj in `repo`, and return its output."""
+    return subprocess.run(["jj", *args], cwd=repo, capture_output=True, text=True, check=True).stdout
+
+
 @pytest.mark.skipif(not shutil.which("jj"), reason="needs jj")
-def should_identify_the_commit_of_the_working_copy_of_jj(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def should_identify_the_commit_of_the_working_copy_of_jj(root: Path) -> None:
     # the commit of its working copy, which git sees as changes, or its parent's while it is empty
     project = Project.find()
-    (settings := tmp_path / "jj.toml").write_text('user.name = "test"\nuser.email = "test@example.com"\n')
-    monkeypatch.setenv("JJ_CONFIG", str(settings))
     (root / ".gitignore").write_text(".xcraft/\n")
     commit_base(root)
     head = git(root, "rev-parse", "HEAD")
-    subprocess.run(["jj", "git", "init", "--colocate"], cwd=root, capture_output=True, check=True)
+    jj(root, "git", "init", "--colocate")
     assert branches.commit(project) == head
     edit(root, "changed with jj")
     working = branches.commit(project)
     assert working not in (head, f"{head}-dirty")
-    log = ["jj", "log", "-r", "@", "--no-graph", "-T", "commit_id"]
-    assert working == subprocess.run(log, cwd=root, capture_output=True, text=True, check=True).stdout
+    assert working == jj(root, "log", "-r", "@", "--no-graph", "-T", "commit_id")
 
 
 @pytest.mark.skipif(not shutil.which("jj"), reason="needs jj")
-def should_find_the_commits_of_revisions_of_git_and_jj(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def should_find_the_commits_of_revisions_of_git_and_jj(root: Path) -> None:
     project = Project.find()
-    (settings := tmp_path / "jj.toml").write_text('user.name = "test"\nuser.email = "test@example.com"\n')
-    monkeypatch.setenv("JJ_CONFIG", str(settings))
     (root / ".gitignore").write_text(".xcraft/\n")
     commit_base(root)
     head = git(root, "rev-parse", "HEAD")
     assert branches.revision_commit(project, "HEAD") == head
     assert branches.revision_commit(project, head[:12]) == head
-    subprocess.run(["jj", "git", "init", "--colocate"], cwd=root, capture_output=True, check=True)
-    log = ["jj", "log", "-r", "@-", "--no-graph", "-T", "change_id"]
-    change = subprocess.run(log, cwd=root, capture_output=True, text=True, check=True).stdout
+    jj(root, "git", "init", "--colocate")
+    change = jj(root, "log", "-r", "@-", "--no-graph", "-T", "change_id")
     assert branches.revision_commit(project, change) == head
     assert branches.revision_commit(project, "@-") == head
     # but none for revsets of several revisions, nor unknown ones
@@ -787,42 +782,26 @@ def should_find_the_commits_of_revisions_of_git_and_jj(
 
 
 @pytest.mark.skipif(not shutil.which("jj"), reason="needs jj")
-def should_number_a_maintenance_branch_by_its_declaration_with_jj(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (settings := tmp_path / "jj.toml").write_text('user.name = "test"\nuser.email = "test@example.com"\n')
-    monkeypatch.setenv("JJ_CONFIG", str(settings))
-
-    def jj(*args: str) -> None:
-        subprocess.run(["jj", *args], cwd=root, capture_output=True, check=True)
-
+def should_number_a_maintenance_branch_by_its_declaration_with_jj(root: Path) -> None:
     (root / ".gitignore").write_text(".xcraft/\n")
     commit_base(root)
     assert xcraft("branch", "maint", "xsa-123", "--at", "master")[0] == 0
-    jj("git", "init", "--colocate")
+    jj(root, "git", "init", "--colocate")
     # a revision on the maintenance branch, whose declaration it has
-    jj("new", "maint/xsa-123")
+    jj(root, "new", "maint/xsa-123")
     edit(root, "fix")
     assert update() == {"trivial": "1.1", "with-deps": "1.1"}
     assert version("trivial") == "1.0-1+b1.1~1.dev.xcpng8.99"
     # one of master, whatever the bookmarks
-    jj("bookmark", "create", "maint/other", "-r", "master")
-    jj("new", "maint/other")
+    jj(root, "bookmark", "create", "maint/other", "-r", "master")
+    jj(root, "new", "maint/other")
     edit(root, "fix")
     assert update() == {"trivial": 2, "with-deps": 2}
 
 
 @pytest.mark.skipif(not shutil.which("jj"), reason="needs jj")
 @pytest.mark.usefixtures("me")
-def should_number_a_merge_of_jj_as_the_revisions_above_it(
-    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (settings := tmp_path / "jj.toml").write_text('user.name = "test"\nuser.email = "test@example.com"\n')
-    monkeypatch.setenv("JJ_CONFIG", str(settings))
-
-    def jj(*args: str) -> None:
-        subprocess.run(["jj", *args], cwd=root, capture_output=True, check=True)
-
+def should_number_a_merge_of_jj_as_the_revisions_above_it(root: Path) -> None:
     (root / ".gitignore").write_text(".xcraft/\n")
     commit_base(root)
     assert xcraft("branch", "preview", "qcow2")[0] == 0
@@ -834,14 +813,14 @@ def should_number_a_merge_of_jj_as_the_revisions_above_it(
     edit(root, "feature", name="with-deps")
     update()
     git(root, "commit", "-qam", "feature")
-    jj("git", "init", "--colocate")
+    jj(root, "git", "init", "--colocate")
     # the preview merged into a branch of master, git seeing the first parent only, in both orders: numbered as the
     # empty revision above, where git sees the merge
     numbered = []
     for parents in (("feature", "preview/qcow2"), ("preview/qcow2", "feature")):
-        jj("new", *parents)
+        jj(root, "new", *parents)
         numbered.append(update())
-        jj("new")
+        jj(root, "new")
         assert update() == numbered[-1], parents
     assert numbered[0] == numbered[1] == {"trivial": "0.0.qcow2.1", "with-deps": "1.0.qcow2.2"}
 
@@ -1554,7 +1533,7 @@ def should_reuse_the_builds_built_against_a_changed_package_of_ours(root: Path) 
     assert update() == {"trivial": 3, "with-deps": 2}
     code, output = xcraft("reuse", "--built-against", "trivial")
     assert code == 0, output
-    assert "reuses" not in output
+    assert "reusing build" not in output
 
 
 def should_take_the_records_of_the_builds_of_the_main_branch_lost_with_a_merge_conflict(
@@ -1875,7 +1854,7 @@ def should_reuse_builds_across_upstream_updates(root: Path, monkeypatch: pytest.
         patch.setattr(buildkey, "RECIPE", "the recipe of another xcraft")
         code, output = xcraft("reuse", "--built-against", "toyrun")
         assert code == 0, output
-        assert "reuses" not in output
+        assert "reusing build" not in output
     update()
     code, output = xcraft("reuse", "--built-against", "toyrun")
     assert code == 0, output
@@ -1938,7 +1917,7 @@ def should_keep_the_dune_cache_of_development_builds_asking_for_it(root: Path) -
     assert not caches.exists() or not any(caches.iterdir())
     commit_base(root)
     git(root, "checkout", "-qb", "feature")
-    spec.write_text(f"# changed\n{spec.read_text()}")
+    edit(root, "changed")
     for marker in (root / ".xcraft/last-use").rglob("*"):  # used long ago, then by the next build
         os.utime(marker, (0, 0))
     code, output = xcraft("build", "--dune-cache")

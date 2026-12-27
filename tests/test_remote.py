@@ -1493,8 +1493,6 @@ def should_keep_from_the_public_storages_what_has_commits_under_embargo(
 def should_keep_from_the_public_storages_a_jj_merge_of_a_branch_under_embargo(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (settings := tmp_path / "jj.toml").write_text('user.name = "test"\nuser.email = "test@example.com"\n')
-    monkeypatch.setenv("JJ_CONFIG", str(settings))
     (root / "xcraft.toml").write_text(REMOTE)
     (root / ".gitignore").write_text(".xcraft/\n")
     commit_base(root)
@@ -1777,7 +1775,7 @@ def should_fetch_only_the_builds_others_are_built_against(root: Path, monkeypatc
     code, output = xcraft("build", "--fetch=needed")
     monkeypatch.delenv("CI")
     assert code == 0, output
-    assert [line.split(" in ")[0] for line in results(output)] == [
+    assert results(output) == [
         "↓ trivial fetched",
         "✓ with-deps built",
         "1 built, 1 fetched, 1 stored",
@@ -1828,7 +1826,7 @@ def should_wait_for_the_packages_a_fetched_build_comes_to_need(root: Path) -> No
     former.write_text("real\t2m0.000s\n")
     code, output = xcraft("build", "toyrun-bin", "with-deps", "--jobs", "1")
     assert code == 0, output
-    assert [line.split(" in ")[0] for line in results(output)] == [
+    assert results(output) == [
         "↓ trivial fetched",
         "✓ toyrun-bin built",
         "✓ with-deps built",
@@ -1849,7 +1847,7 @@ def should_fetch_what_the_builds_a_build_needs_wait_for(root: Path) -> None:
     # even when trivial is not built with it
     code, output = xcraft("build", "with-deps", "--fetch=needed", "--no-deps")
     assert code == 0, output
-    assert [line.split(" in ")[0] for line in results(output)] == [
+    assert results(output) == [
         "↓ xtool fetched",
         "✓ with-deps built",
         "1 built, 1 fetched",
@@ -1860,7 +1858,7 @@ def should_fetch_what_the_builds_a_build_needs_wait_for(root: Path) -> None:
         (root / name).write_text(text)
     code, output = xcraft("build", "xtool", "with-deps", "--fetch=needed", "--jobs", "1")
     assert code == 0, output
-    assert [line.split(" in ")[0] for line in results(output)] == [
+    assert results(output) == [
         "↓ trivial fetched",
         "↓ xtool fetched",
         "✓ with-deps built",
