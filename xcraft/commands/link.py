@@ -10,7 +10,7 @@ import typer
 from rich.markup import escape
 
 from xcraft.builds.rpmbuild import remove_tree
-from xcraft.commands import package_of_repo
+from xcraft.commands import Packages, package_of_repo
 from xcraft.display import console
 from xcraft.packaging import links
 from xcraft.process import git
@@ -65,9 +65,7 @@ def link(
         console.print("no package linked")
 
 
-def unlink(
-    packages: Annotated[list[str] | None, typer.Argument(help="Packages, all by default.", show_default=False)] = None,
-) -> None:
+def unlink(packages: Packages = None) -> None:
     """Make the next builds of packages take their archives and patches again, rather than their linked trees."""
     project = Project.find()
     with project.exclusive():

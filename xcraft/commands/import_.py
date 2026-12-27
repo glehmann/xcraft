@@ -11,7 +11,7 @@ import typer
 
 from xcraft import process
 from xcraft.buildenv import resolution
-from xcraft.commands import complete_package
+from xcraft.commands import package_argument
 from xcraft.display import COMMAND, activity, console, download_progress, warn
 from xcraft.packaging.importer import DEFAULT_URL, import_history, import_srpm
 from xcraft.process import git
@@ -60,12 +60,7 @@ def _download(source: str, work: Path, on_line: Callable[[str], None]) -> Path:
 
 
 def import_(
-    sources: Annotated[
-        list[str] | None,
-        typer.Argument(
-            help="Packages, or source RPMs: their path, or URL.", show_default=False, autocompletion=complete_package
-        ),
-    ] = None,
+    sources: Annotated[list[str] | None, package_argument("Packages, or source RPMs: their path, or URL.")] = None,
     url: Annotated[
         str | None,
         typer.Option(help="Packaging repository to import from; the package's one in xcp-ng-rpms by default."),

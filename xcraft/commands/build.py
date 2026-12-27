@@ -92,17 +92,14 @@ def _show_plan(project: Project, plan: scheduler.Plan) -> None:
     console.print(", ".join(summary + [f"{n} {what}" for what, n in counts.items() if n]))
 
 
-def _build_remotely(
-    project: Project, host: str, packages: list[str] | None, options: dict[str, bool | str], ident: str
-) -> None:
+def _build_remotely(project: Project, host: str, packages: list[str] | None, options: list[str], ident: str) -> None:
     """Build `packages` on the builder `host` with the `options` given, and check that their builds came back under the
     keys the builder gives: without preparing the project here, which a builder spares a slow machine.
     """
-    flags = [o if v is True else f"{o}={v}" for o, v in options.items() if v]
     # --local: on the builder, rather than on a builder of its own, if any
-    args = [*(packages or []), *flags, "--dev", ident, "--arch", project.arch, "--local"]
+    args = [*(packages or []), *options, "--dev", ident, "--arch", project.arch, "--local"]
     # all those built for the architecture by default
-    keys = [] if options.get("--dry-run") else [*(packages or []), "--dev", ident, "--arch", project.arch]
+    keys = [] if "--dry-run" in options else [*(packages or []), "--dev", ident, "--arch", project.arch]
     if keys:
         sign_builds(project, None, final=False)  # the developer's key, made here, for the builder to sign with it
     with project.exclusive():
@@ -222,20 +219,8 @@ def build(
         _update_ids(packages, dry_run=dry_run, locked=locked, arch=arch, dev=ident, against=check_against, ids=ids)
         return
     if not local and (host := builders.builders().get(Project.find(arch).arch)):
-        options: dict[str, bool | str] = {"--no-deps": no_deps, "--dependents": with_dependents, "--dry-run": dry_run}
-        options |= {
-            "--verbose": verbose,
-            "--lint": lint_fail,
-            "--no-lint": no_lint,
-            "--locked": locked,
-            "--no-reuse": no_reuse,
-            "--dune-cache": dune_cache,
-            "--nocheck": nocheck,
-            "--fetch": fetch,
-            "--jobs": str(jobs or ""),
-        }
         project = unprepared_project(packages, arch=arch)
-        _build_remotely(project, host, packages, options, cli.builder_ident(ident, key))
+        _build_remotely(project, host, packages, cli.forwarded(ctx), cli.builder_ident(ident, key))
         return
     project = prepared_project(packages, locked=locked, arch=arch, readonly=dry_run)
     names = list(packages or sorted(project.packages))

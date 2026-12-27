@@ -10,7 +10,7 @@ from rich.tree import Tree
 from xcraft.buildenv.graph import build_order, reachable, upstream_deps
 from xcraft.buildenv.resolution import resolve_image
 from xcraft.buildenv.upstream import upstream_requires
-from xcraft.commands import Arch, complete_package, prepared_project
+from xcraft.commands import Arch, package_argument, prepared_project
 from xcraft.display import console
 
 if TYPE_CHECKING:
@@ -39,10 +39,7 @@ def _tree(root: str, edges: dict[str, set[str]], ours: Iterable[str]) -> Tree:
 
 
 def graph(
-    package: Annotated[
-        str,
-        typer.Argument(help="Package, ours or upstream.", show_default=False, autocompletion=complete_package),
-    ],
+    package: Annotated[str, package_argument("Package, ours or upstream.")],
     with_dependents: Annotated[
         bool, typer.Option("--dependents", help="Show the packages built against it instead.")
     ] = False,

@@ -63,10 +63,8 @@ def reproduce(
     if not local and (host := builders.builders().get(Project.find(arch).arch)):
         project = unprepared_project(packages, arch=arch)
         ident = cli.builder_ident(ident, key)
-        flags = [*(["--verbose"] if verbose else []), *(["--locked"] if locked else [])]
-        flags += [*(["--nocheck"] if nocheck else []), "--dev", ident]
-        flags += [*(["--with-caches"] if with_caches else []), "--times", str(times)]
-        code = builders.reproduce(project, host, [*(packages or []), *flags, "--arch", project.arch, "--local"], ident)
+        args = [*(packages or []), *cli.forwarded(ctx), "--dev", ident, "--arch", project.arch, "--local"]
+        code = builders.reproduce(project, host, args, ident)
         raise typer.Exit(code)
     project = prepared_project(packages, locked=locked, arch=arch)
     sign_builds(project, key, final=ident is None)

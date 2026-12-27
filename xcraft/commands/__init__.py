@@ -11,7 +11,7 @@ from typing import Annotated
 
 import typer
 from pydantic import TypeAdapter, ValidationError
-from typer.core import TyperGroup
+from typer.core import TyperGroup, TyperOption
 from typer.models import ArgumentInfo
 
 from xcraft import branches
@@ -282,6 +282,18 @@ def dev_ident(ctx: typer.Context, dev: str | None, *, final: bool, nocheck: bool
         return None
     check_dev_ident(ident := dev or "dev")
     return ident
+
+
+def forwarded(ctx: typer.Context) -> list[str]:
+    """Return the options of the command line for the same command on a builder, but those of the identity of the builds
+    and the architecture, which its callers give, and of this machine.
+    """
+    args = []
+    for option in ctx.command.get_params(ctx):
+        value = ctx.params.get(option.name or "")
+        if isinstance(option, TyperOption) and value and option.name not in {"dev", "final", "key", "arch", "local"}:
+            args.append(option.opts[0] if value is True else f"{option.opts[0]}={value}")
+    return args
 
 
 def builder_ident(ident: str | None, key: str | None) -> str:

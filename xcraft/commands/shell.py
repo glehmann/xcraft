@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 
 from xcraft.builds import rpmbuild
-from xcraft.commands import Arch, Local, complete_package, prepared_project, unprepared_project
+from xcraft.commands import Arch, Local, package_argument, prepared_project, unprepared_project
 from xcraft.machines import builders
 from xcraft.project import Project
 
@@ -25,14 +25,7 @@ def package_of(project: Project, given: str) -> str:
 
 
 def shell(
-    package: Annotated[
-        str,
-        typer.Argument(
-            help="Package, or a path in its directory, like . in it.",
-            show_default=False,
-            autocompletion=complete_package,
-        ),
-    ],
+    package: Annotated[str, package_argument("Package, or a path in its directory, like . in it.")],
     arch: Arch = None,
     local: Local = False,
 ) -> None:
