@@ -65,8 +65,12 @@ def should_create_and_show_the_developer_key(root: Path) -> None:
 
 
 @needs_gpg
-def should_choose_the_key_to_sign_with(root: Path) -> None:
+def should_choose_the_key_to_sign_with(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = Project.find()
+    # the one given rather than $XCRAFT_KEY, even before the subcommand
+    for args in (["repos", "--key", "given"], ["--key", "given", "repos"]):
+        monkeypatch.setenv("XCRAFT_KEY", "environment")
+        assert "hexadecimal digits: given" in xcraft("publish", *args)[1]
     developer = create_dev_key(project, "Developer")
     assert key_signer(project) == developer
     assert snapshot_signer(project, local=False, dev_key=False) == developer

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from dataclasses import replace
@@ -58,9 +59,12 @@ def subcommand_defaults(ctx: typer.Context) -> None:
     known = {p.name for p in ctx.command.commands[name].params}
     for option in ctx.command.params:
         source = ctx.get_parameter_source(option.name or "")
-        if option.name not in known and source and source.name == "COMMANDLINE":  # not $XCRAFT_KEY
+        if not source or source.name != "COMMANDLINE":  # like $XCRAFT_KEY
+            continue
+        if option.name not in known:
             msg = f"not supported by {ctx.command_path} {name}"
             raise typer.BadParameter(msg, param_hint=option.opts[0])
+        os.environ.pop(str(option.envvar), None)  # which would win over the defaults
     ctx.default_map = {name: {k: v for k, v in ctx.params.items() if v is not None}}
 
 
