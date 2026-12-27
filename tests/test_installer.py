@@ -77,8 +77,9 @@ def booted(root: Path, *args: str) -> tuple[int, str, str]:
 
 def installer_line(log: str) -> str:
     """Return what the installer showed on the serial console `log`."""
-    # up to a message of the kernel printed right after it, on the same console
-    found = re.search(r"^toy installer of .*?(?=\[ *\d+\.\d+\]|\r?$)", log, re.MULTILINE)
+    # without the messages of the kernel, printed on the same console, which may cut it
+    shown = re.sub(r"\[ *\d+\.\d+\][^\r\n]*\r?\n", "", log)
+    found = re.search(r"^toy installer of .*?(?=\r?$)", shown, re.MULTILINE)
     assert found, log
     return found[0]
 
