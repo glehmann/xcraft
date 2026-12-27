@@ -184,6 +184,7 @@ def _rpmdb(project: Project, pins: dict[str, Pin]) -> Path:
     """
     rpmdb = project.state / "cache/rpmdb" / _rpmdb_key(pins, project)
     if rpmdb.exists():
+        os.utime(rpmdb)  # used, for xcraft clean
         return rpmdb
     started = time.monotonic()
     repo = pinned.repository(project, pinned=pins, unchecked=_image(project).unsigned)

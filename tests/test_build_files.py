@@ -290,6 +290,7 @@ def should_keep_sources_and_current_builds_when_cleaning(project: Project, monke
                     # of another architecture: see xcraft clean --arch
                     "cache/specs/aarch64/old.json", "cache/resolved/aarch64/old.json",
                     "cache/checks/installable/old", "cache/upstream/old.json", "cache/rpms/old.rpm",
+                    "cache/rpmdb/old/rpmdb.sqlite", "reproduce/foo/again/RPMS/foo.rpm",
                     "cache/srpms/old.src.rpm", "cache/builds/key/x86_64_v2/foo/old/RPMS/foo.rpm",
                     "cache/builds/key/x86_64_v2/foo/current/RPMS/foo.rpm",
                     "cache/builds/key/aarch64/foo/old/RPMS/foo.rpm",

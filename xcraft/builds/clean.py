@@ -157,9 +157,9 @@ def routine_removal(
     """Return the cleanup of the checkout, of what xcraft did not use since the retention: of `names`, or of all the
     packages with what they share. The build trees, compiler caches, or their old entries, and caches of dune, the
     outdated builds; then, for all the packages, the temporary files, the local repositories and snapshot, the metadata
-    of the specs and the resolutions but those this process read, the results of the checks, the requirements and the
-    downloads of the upstream packages, the ISOs but those of `isos`, and the logs of the packages removed. With
-    `current`, the current builds, metadata and ISOs too.
+    of the specs and the resolutions but those this process read, the rebuilds that differ, the rpmdbs, the results of
+    the checks, the requirements and the downloads of the upstream packages, the ISOs but those of `isos`, and the logs
+    of the packages removed. With `current`, the current builds, metadata and ISOs too.
     """
     state, since = project.state, retention.since
     removal = {**_caches(project, names, retention), **_builds(project, keys, names, current=current, since=since)}
@@ -187,6 +187,8 @@ def routine_removal(
             for p in (state / "cache" / d / project.arch).glob("*.json")
             if p not in read and p.stat().st_mtime < since
         ],
+        "rebuilds that differ": [p for p in (state / "reproduce").glob("*") if _newest(p) < since],
+        "outdated rpmdbs": [p for p in (state / "cache/rpmdb").glob("*") if p.stat().st_mtime < since],
         "checks and downloads": [
             state / "cache" / d for d in DOWNLOADS if retention.unused(state / LAST_USE / "cache" / d)
         ],
