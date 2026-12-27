@@ -49,9 +49,10 @@ def inputs_tree(latest: str) -> str:
 def published(inputs: SnapshotInputs, manifest: dict[str, str] | None) -> tuple[str | None, bool]:
     """Return the commit of what hosts may get from the latest snapshot whose signed inputs are `inputs`, and trusted
     manifest `manifest`, and whether its publication was interrupted: that of the inputs, or, once the publication
-    replacing it may have changed it, which the inputs aren't of, its commit, see SnapshotInputs.pending.
+    replacing it may have changed it, which the inputs aren't of, its commit, see SnapshotInputs.pending. An interrupted
+    first publication has neither files nor a manifest.
     """
-    if inputs.files == manifest:
+    if inputs.files == manifest and (manifest or not inputs.pending):
         return inputs.commit, False
     return inputs.pending or inputs.commit, True
 

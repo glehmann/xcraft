@@ -688,7 +688,23 @@ def should_keep_the_stable_stage_from_downgrades_and_complete_its_interrupted_pu
     assert xcraft("publish", "repos", "--to", "main")[0] == 0
     commit_base(root, fetched=True)
     two = git(root, "rev-parse", "HEAD")
-    assert xcraft(*promote)[0] == 0
+    storage, latest = Project.find().config.remote["main"], f"repos/9.0/{stable}/latest"
+    transfer = remote.transfer
+
+    def interrupted(
+        storage: Remote, files: Mapping[str, str | Path | remote.Located], *args: object, **kwargs: object
+    ) -> None:
+        transfer(storage, files, *args, **kwargs)  # ty: ignore[invalid-argument-type]
+        if any(f.startswith(f"{latest}/") for f in files):
+            msg = "interrupted"
+            raise remote.RemoteError(msg)
+
+    # the first publication too, completed once interrupted
+    with monkeypatch.context() as patch:
+        patch.setattr(remote, "transfer", interrupted)
+        assert xcraft(*promote)[0] == 1
+    code, output = xcraft(*promote)
+    assert code == 0, output
     assert xcraft(*testing)[0] == 0
     # reverted: a testing stage takes the lower version
     spec.write_text(one)
@@ -696,7 +712,6 @@ def should_keep_the_stable_stage_from_downgrades_and_complete_its_interrupted_pu
     git(root, "commit", "-qam", "back to 1.0")
     assert xcraft(*testing)[0] == 0
     # never the stable one, even when the storage lost the higher one, which hosts may have
-    storage, latest = Project.find().config.remote["main"], f"repos/9.0/{stable}/latest"
     (higher,) = [f for f in trees.read_manifest(storage, latest) if f.startswith(f"base/{ARCH}/trivial-2.0-")]
     for lost in (False, True):
         if lost:
@@ -713,15 +728,6 @@ def should_keep_the_stable_stage_from_downgrades_and_complete_its_interrupted_pu
     git(root, "commit", "-qam", "upgrade")
     upgrade = git(root, "rev-parse", "HEAD")
     assert xcraft("publish", "repos", "--to", "main")[0] == 0
-    transfer = remote.transfer
-
-    def interrupted(
-        storage: Remote, files: Mapping[str, str | Path | remote.Located], *args: object, **kwargs: object
-    ) -> None:
-        if any(f.startswith(f"{latest}/") for f in files):
-            msg = "interrupted"
-            raise remote.RemoteError(msg)
-        transfer(storage, files, *args, **kwargs)  # ty: ignore[invalid-argument-type]
 
     with monkeypatch.context() as patch:
         patch.setattr(remote, "transfer", interrupted)
