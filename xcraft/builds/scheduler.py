@@ -619,8 +619,6 @@ class _Run:
     """The packages fetched, whose builds are recorded together, see _record_fetched()."""
     step: int = field(default=0, init=False)
     """The packages started so far, numbering their steps."""
-    steps: int = field(default=0, init=False)
-    """The packages to build, as known so far."""
     counted: dict[str, str] = field(default_factory=dict, init=False)
     """The keys of the packages to build, as known at the start."""
     linted: dict[str, bool] = field(default_factory=dict, init=False)
@@ -643,6 +641,11 @@ class _Run:
     """The packages put back in the queue once, to wait for packages of the plan."""
     failed_with: dict[str, str] = field(default_factory=dict, init=False)
     """The keys the packages failed with: a failure holds only while their key stays the same, see _holds()."""
+
+    @property
+    def steps(self) -> int:
+        """The packages to build, as known so far: those started, and those still to start of the `counted` ones."""
+        return self.step + len(self.counted.keys() & self.pending)
 
     def _schedule(self, plan: list[str]) -> None:
         """Set expected durations, initial dependencies (`needs`) and all reachable packages (`known`). Order
@@ -675,7 +678,6 @@ class _Run:
         self._ask_storage(plan)
         self.recorded = _lock_state(project)
         self.counted = {name: self.keys[name] for name in plan if self._to_build(name)}
-        self.steps = len(self.counted)
         self.tag = max([self.width, *map(len, plan)])  # before the lines of the linting of the specs
         # lint now the specs of the packages surely built; the others at their turn, unless fetched
         self._lint_specs(
@@ -685,7 +687,7 @@ class _Run:
         pending, running = self.pending, self.running
         with (
             ThreadPoolExecutor(self.jobs) as pool,
-            board("Building", sum(self.expected.values()), self.jobs, left=self._left) as self.board,
+            board("Building", sum(self.expected.values()), self._left) as self.board,
         ):
             try:
                 while pending or running:
@@ -796,17 +798,14 @@ class _Run:
                 if result := self._done(name) or self._from_storage(name) or self._not_built(name):
                     result = self._lint_cached(result)
                     self._show_kept(result)
-                    self.steps -= name in self.counted
                     return result
                 if result := self._lint_failed(name):
-                    self.steps -= name in self.counted
                     return result
                 inputs = self._inputs(name)
                 if self.use_remote:
                     with for_package(name, self.tag):
                         self._fetch_for(name)
                 if result := self._unfetched(name):
-                    self.steps -= name in self.counted
                     return result
                 self._record_fetched()  # for its build root, with what the builds of its dependencies generated
                 if self._inputs(name) == inputs:
@@ -815,7 +814,6 @@ class _Run:
             # what it did not need at the start
             if unplanned := sorted(d for d in needed - self.known if self._to_build(d)):
                 console.print(f"[yellow]↻[/] {name}: it now needs {', '.join(unplanned)}, not planned: replanning")
-                self.steps -= name in self.counted
                 return Result(name, "again")
             # the packages of the plan not done yet, which what was fetched made it need
             waited = sorted(needed & self.needs.keys() - self.results.keys() - {name})
@@ -824,7 +822,6 @@ class _Run:
                 self.requeued.add(name)
                 return None
             self.step += 1
-            self.steps = max(self.steps, self.step)  # or more than counted, when the keys changed
             if isinstance(launched := self._launch(name), _Started):
                 launched.turn = turn.pop_all()
             return launched
@@ -1186,7 +1183,6 @@ class _Run:
             f"{release_suffix(self.keys[name])}"
         )
         self.step += 1
-        self.steps += 1
         if isinstance(launched := self._launch(name), _Started):
             launched.turn = started.turn.pop_all()
         return launched

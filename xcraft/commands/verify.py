@@ -94,7 +94,7 @@ def verify(
         storage = remotes.trusting(project, remote, remote_storage(project, remote, write=fix))
         with activity(f"reading the manifests of {remote}") as on_line:
             planned = verifier.plan(project, storage, published=published, under=paths, on_line=on_line)
-        with transfers(f"Checking {len(planned.expected)} files of {remote}", planned.size, verifier.READS) as shown:
+        with transfers(f"Checking {len(planned.expected)} files of {remote}", planned.size) as shown:
             problems = verifier.remote_problems(storage, planned, lambda path, size: shown(_short(path), size))
     for problem in problems:
         console.print(f"[red]✗[/] {escape(problem.path)}: {escape(problem.why)}")

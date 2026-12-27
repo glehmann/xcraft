@@ -82,7 +82,7 @@ def push_builds(
         console.print(f"[green]↑[/] {name}")
 
     with (
-        transfers(f"Pushing {len(pushed)} builds", sum(sizes.values()), UPLOADS) as transfer,
+        transfers(f"Pushing {len(pushed)} builds", sum(sizes.values())) as transfer,
         thread_pool(UPLOADS) as pool,
     ):
         list(pool.map(push, pushed))

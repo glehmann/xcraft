@@ -249,7 +249,7 @@ def should_show_colours_without_progress_frames_in_ci() -> None:
 def should_write_the_results_to_a_redirected_output_even_coloured() -> None:
     code = (
         "from xcraft.display import board, console\n"
-        "with board('building', 1, 1):\n"
+        "with board('building', 1, lambda: 0):\n"
         "    console.print('[green]built[/]')\n"
     )
     terminal, stderr = pty.openpty()

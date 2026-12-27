@@ -413,9 +413,8 @@ class Board:
 
     title: str
     total: float
-    jobs: int
-    left: Callable[[], float] | None = None
-    """The time left, if known better than by the `total` left divided by the `jobs`."""
+    left: Callable[[], float]
+    """The time left, which the thread of the display asks for."""
     done: float = 0
     summary: str = ""
     lines: list[_Line] = field(default_factory=list)
@@ -451,18 +450,13 @@ class Board:
             lines = list(self.lines)
         # the running ones count for their elapsed time, up to what they are expected to take
         done = self.done + sum(min(now - e.started, e.expected) for e in lines if e.expected)
-        if self.left:
-            left = self.left()
-        else:  # the work left by the builds at once, but no less than what the running ones are expected to take still
-            running = max((e.expected - (now - e.started) for e in lines if e.expected), default=0)
-            left = max(max(self.total - done, 0) / max(self.jobs, 1), running)
         main = Table.grid(padding=(0, 1))
         main.add_row(
             self.spinner.render(now),
             Text(self.title, style="bold"),
             Text(f"[{duration(now - self.started)}]", style="progress.elapsed"),
             ProgressBar(total=max(self.total, 1), completed=min(done, self.total), width=30, complete_style="blue"),
-            Text.from_markup(self.summary + (f", ~{duration(left)} left" if self.total else "")),
+            Text.from_markup(self.summary + (f", ~{duration(self.left())} left" if self.total else "")),
         )
         width = max((Text.from_markup(e.description).cell_len for e in lines), default=0)
         elapsed = [duration(now - e.started) + (f" ~{duration(e.expected)}" if e.expected else "") for e in lines]
@@ -528,13 +522,13 @@ class _AboveBoard(io.StringIO):
 
 
 @contextlib.contextmanager
-def board(title: str, total: float, jobs: int, left: Callable[[], float] | None = None) -> Generator[Board]:
-    """Show a Board of activities running at the same time on a terminal, expected to last `total` seconds, `jobs` at
-    once: the activities started meanwhile show their lines in it, and the messages above it. Elsewhere, like in CI, it
-    shows nothing.
+def board(title: str, total: float, left: Callable[[], float]) -> Generator[Board]:
+    """Show a Board of activities running at the same time on a terminal, of a `total` size or time, `left` giving
+    the time left. The activities started meanwhile show their lines in it, and the messages above it. Elsewhere,
+    like in CI, it shows nothing.
     """
     global _board  # noqa: PLW0603, the one live display rich allows
-    shown = Board(title, total, jobs, left)
+    shown = Board(title, total, left)
     if not messages.is_interactive or _board:
         yield shown
         return
@@ -557,8 +551,8 @@ come. See transfers()."""
 
 
 @contextlib.contextmanager
-def transfers(title: str, total: int, jobs: int) -> Generator[Transfer]:
-    """Show the transfer of files of `total` bytes, `jobs` at once, like board(), with their rate and the time left, and
+def transfers(title: str, total: int) -> Generator[Transfer]:
+    """Show the transfer of files of `total` bytes, like board(), with their rate and the time left, and
     a line for each file, and yield what shows each, see Transfer.
     """
     lock, started, done = threading.Lock(), time.monotonic(), 0
@@ -566,7 +560,7 @@ def transfers(title: str, total: int, jobs: int) -> Generator[Transfer]:
     def rate() -> float:
         return done / max(time.monotonic() - started, 1e-3)
 
-    with board(title, total, jobs, left=lambda: (total - done) / rate() if done else 0) as shown:
+    with board(title, total, lambda: (total - done) / rate() if done else 0) as shown:
 
         @contextlib.contextmanager
         def transfer(name: str, size: int) -> Generator[Callable[[int], None]]:

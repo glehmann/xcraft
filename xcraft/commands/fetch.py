@@ -120,7 +120,7 @@ def builds(
         }
     fetched, absent = [], [name for name in names if name not in cached and name not in sizes]
     with (
-        transfers(f"Fetching {len(sizes)} builds", sum(sizes.values()), scheduler.FETCHES) as transfer,
+        transfers(f"Fetching {len(sizes)} builds", sum(sizes.values())) as transfer,
         thread_pool(scheduler.FETCHES) as pool,
     ):
         for name, found in zip(
