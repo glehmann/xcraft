@@ -23,8 +23,9 @@ from xcraft.buildenv import image_copy, repodata, upstream_copy
 from xcraft.builds import ccache
 from xcraft.builds.cache import BUILDS, BuildError, build_packages
 from xcraft.display import chunk_progress, warn
-from xcraft.distribution import prune, upload, upstream_signed
+from xcraft.distribution import prune, upstream_signed
 from xcraft.distribution.iso import ISOS, Image
+from xcraft.distribution.released import read_inputs
 from xcraft.process import sha256_of, thread_pool
 from xcraft.project import INTERNAL
 from xcraft.signing import own_signer
@@ -293,7 +294,7 @@ def _cumulative(project: Project, storage: Remote, latest: str, files: dict[str,
     metadata.
     """
     try:
-        inputs = upload.read_inputs(project, storage, latest, trusted=own_signer(project))
+        inputs = read_inputs(project, storage, latest, trusted=own_signer(project))
     except (OSError, ValueError, remote.RemoteError):
         return True
     return not inputs or inputs.files != files or bool(inputs.snapshot)

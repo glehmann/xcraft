@@ -140,16 +140,12 @@ def _iso_platforms(project: Project, platforms: list[Project], only: str | None)
 
 
 def _write_summary(
-    path: Path,
-    project: Project,
-    built: list[tuple[Project, dict[str, str]]],
-    isos: list[str],
-    storage: Remote,
-    name: str,
+    path: Path, uploader: Uploader, built: list[tuple[Project, dict[str, str]]], name: str, *, isos: bool
 ) -> None:
-    """Write in `path`, as Markdown, where the snapshot `name` is published, how a host uses its repositories, and the
-    files of the development builds.
+    """Write in `path`, as Markdown, where the snapshot `name` is published, with its ISOs with `isos`, how a host uses
+    its repositories, if any, of the platforms `built`, and the files of the development builds.
     """
+    project, storage = uploader.project, uploader.storage
     url = storage.url.rstrip("/")
 
     def link(tree: str, file: str) -> str:
@@ -160,7 +156,8 @@ def _write_summary(
         lines += [f"- Repositories: {url}/{snapshot_tree(project, 'repos', name)}/"]
     if isos:
         tree = snapshot_tree(project, "isos", name)
-        lines += [f"- ISO: {link(tree, f)}" for f in sorted(isos)]
+        files = trees.read_manifest(storage, tree, trusted=uploader.signer)
+        lines += [f"- ISO: {link(tree, f)}" for f in sorted(files) if f.endswith(".iso")]
     for platform, keys in built:
         tree = snapshot_tree(platform, "repos", name)
         lines += [
@@ -178,21 +175,6 @@ def _write_summary(
             files += [(f"{REPO}/Source", f.name) for f in sorted(build.glob("SRPMS/*.rpm"))]
             lines += [f"- {package}", *(f"  - {link(f'{tree}/{repo}', f)}" for repo, f in files)]
     path.write_text("\n".join(lines) + "\n")
-
-
-def _republished(
-    uploader: Uploader, platforms: list[Project], only: str | None, isos: list[Project], summary: Path | None
-) -> bool:
-    """Publish the latest snapshot again, when it is made of the same, with a `summary`, and return whether it was."""
-    project, storage = platforms[0], uploader.storage
-    if not (name := uploader.republish(platforms, only=only, isos=isos)):
-        return False
-    if summary:
-        trusted = publisher.trusted_key(project, uploader.signer)
-        manifest = trees.read_manifest(storage, snapshot_tree(project, "isos", name), trusted=trusted) if isos else {}
-        built = [] if only == "isos" else [(p, cache_keys(p)) for p in platforms]
-        _write_summary(summary, project, built, [f for f in manifest if f.endswith(".iso")], storage, name)
-    return True
 
 
 def _check_promotion(project: Project, *, promotion: bool) -> None:
@@ -328,7 +310,15 @@ def publish(  # noqa: C901, PLR0912, PLR0915
             # any history in the storage of the developers
             uploader.check_history(kinds if to != "dev" else [], diverge_from or [], stable=stable)
         # the latest snapshot republished, but in dev mode: each run makes its development builds
-        if uploader and output is None and dev is None and _republished(uploader, platforms, only, with_isos, summary):
+        if (
+            uploader
+            and output is None
+            and dev is None
+            and (name := uploader.republish(platforms, only=only, isos=with_isos))
+        ):
+            if summary:
+                keys = [] if only == "isos" else [(p, cache_keys(p)) for p in platforms]
+                _write_summary(summary, uploader, keys, name, isos=bool(with_isos))
             uploader.expire()
             return
         console.print("assembling the snapshot")
@@ -365,14 +355,5 @@ def publish(  # noqa: C901, PLR0912, PLR0915
             for make in latest:
                 make()
             if summary:
-                _write_summary(
-                    summary,
-                    project,
-                    [] if only == "isos" else built,
-                    sorted({f.name for f in (dest / ISO_DIR).glob("*.iso")} | {f for f in isos if f.endswith(".iso")})
-                    if with_isos
-                    else [],
-                    uploader.storage,
-                    name,
-                )
+                _write_summary(summary, uploader, [] if only == "isos" else built, name, isos=bool(with_isos))
             uploader.expire()

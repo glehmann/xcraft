@@ -10,7 +10,8 @@ from xcraft.commands import remote_storage, staged, unprepared_project
 from xcraft.display import activity, console
 from xcraft.distribution import upload
 from xcraft.distribution.publish import snapshot_tree
-from xcraft.project import INTERNAL, StorageName
+from xcraft.distribution.released import inputs_tree
+from xcraft.project import StorageName
 
 
 def unpublish(
@@ -66,5 +67,5 @@ def unpublish(
         return
     trees = [f"{kind}/{release}/{stage}" for kind in ("repos", "isos")]
     with activity(f"removing the stage {stage}"):
-        removed = upload.remove_trees(project, storage, [*trees, *(f"{INTERNAL}/inputs/{tree}" for tree in trees)])
+        removed = upload.remove_trees(project, storage, [*trees, *map(inputs_tree, trees)])
     console.print(f"removed {removed} files of the stage {stage}" if removed else f"no stage {stage} to remove")

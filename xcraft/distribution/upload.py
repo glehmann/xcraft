@@ -18,7 +18,7 @@ from xcraft import branches
 from xcraft.buildenv import repodata
 from xcraft.buildenv.localrepo import OUTPUT_MARKER
 from xcraft.builds import buildid
-from xcraft.builds.cache import BUILDS, BuildError, build_path, cache_keys
+from xcraft.builds.cache import BUILDS, BuildError, cache_keys
 from xcraft.display import activity, console, warn
 from xcraft.distribution import contents, metalink
 from xcraft.distribution.iso import iso_inputs
@@ -623,18 +623,16 @@ class Uploader:
             if f.endswith(".rpm") and f not in manifest and f.rsplit("/", 1)[0] in repos
         }
         _check_read(olds, known, latest, "these older versions can't be kept")
+        if not complete:
+            olds = self._intact(latest, olds)
         older = _not_newer({f: known[d][0] for f, d in olds.items()}, entries, latest)
         left = {f: datetime.fromisoformat(inputs.left[f]) if f in inputs.left else now for f in older}
         current = {(f.rsplit("/", 1)[0], *_name_arch(e)) for f, e in entries.items() if not _source(f)}
 
-        def keep(excluded: set[str]) -> set[str]:
-            binaries = {f: _name_arch(e) for f, e in older.items() if not _source(f) and f not in excluded}
-            kept = kept_versions(binaries, left, current, retention, now)
-            srpms = {(f.split("/")[0], repodata.sourcerpm(older[f])) for f in kept}
-            sources = {f for f in older if _source(f) and (f.split("/")[0], f.rsplit("/", 1)[1]) in srpms}
-            return (kept | sources) - excluded
-
-        kept = keep(set()) if complete else self._intact(latest, keep, previous)
+        binaries = {f: _name_arch(e) for f, e in older.items() if not _source(f)}
+        kept = kept_versions(binaries, left, current, retention, now)
+        srpms = {(f.split("/")[0], repodata.sourcerpm(older[f])) for f in kept}
+        kept |= {f for f in older if _source(f) and (f.split("/")[0], f.rsplit("/", 1)[1]) in srpms}
         files = {f: d for f, d in manifest.items() if "/repodata/" not in f} | {f: previous[f] for f in kept}
         sources: dict[str, str | Path] = {f: f"{tree}/{f}" for f in manifest}
         with self.project.tmp_dir("cumulative") as work:
@@ -691,20 +689,9 @@ class Uploader:
         )
         self._upload_inputs(latest, made)
 
-    def _intact(self, tree: str, keep: Callable[[set[str]], set[str]], digests: dict[str, str]) -> set[str]:
-        """Return the older versions of the latest snapshot `tree` of a cumulative stage that `keep` keeps, but those an
-        interrupted publication replaced: `keep` is given them to exclude, and others take their places.
-        """
-        kept, checked, replaced = keep(set()), set(), set()
-        while found := self._replaced(tree, {f: digests[f] for f in kept - checked}):
-            checked |= kept
-            replaced |= found
-            kept = keep(replaced)
-        return kept
-
-    def _replaced(self, tree: str, files: dict[str, str]) -> set[str]:
-        """Return the `files` of `tree` that an interrupted publication replaced by other contents of the same names,
-        telling them: downloaded to check.
+    def _intact(self, tree: str, files: dict[str, str]) -> dict[str, str]:
+        """Return the `files` of `tree` but those an interrupted publication replaced by other contents of the same
+        names, telling them: downloaded to check.
         """
         with self.project.tmp_dir("replaced") as work, thread_pool(remote.REQUESTS) as pool:
 
@@ -716,7 +703,7 @@ class Uploader:
             warn(
                 f"an interrupted publication replaced {escape(', '.join(sorted(found)))} in {tree}, so they are dropped"
             )
-        return found
+        return {f: digest for f, digest in files.items() if f not in found}
 
     def _latest_repo_files(self, manifest: dict[str, str], older_keys: list[str] | None = None) -> dict[str, str]:
         """Return the .repo files of the latest snapshot of repositories: of its own repositories, which follow the
@@ -795,7 +782,7 @@ class Uploader:
     ) -> Callable[[], None]:
         """Upload the repositories of the snapshot in `src` of the `platforms` as `name`, with files of the ISOs of
         `iso_keys`, and return what makes them the latest ones, see _upload(). The packages the storage has already, in
-        the latest snapshot or the builds, are copied there, and so are those of `stored`, not in `src`.
+        the latest snapshot or in `stored`, like the builds, are copied there.
         """
         signed = [f"{BUILDS}/{self.signer.key}/{p.arch}/" for p, _ in platforms if not self.dev]
         return self._upload(
@@ -807,26 +794,9 @@ class Uploader:
                 for p, keys in platforms
             }
             | iso_keys,
-            stored=self._built(platforms) | stored,
+            stored=stored,
             dirs=signed,
         )
-
-    def _built(self, platforms: list[tuple[Project, dict[str, str]]]) -> dict[str, StoredFile]:
-        """Return the packages of the builds of the `platforms` in the storage, by path in the snapshot, with their
-        paths there and SHA-256: of the first architecture, for the source packages.
-        """
-        stored: dict[str, StoredFile] = {}
-        if self.dev:  # of other keys, in the snapshot's stored ones then
-            return stored
-        for platform, keys in platforms:
-            repos = {"RPMS": f"{REPO}/{platform.arch}", "SRPMS": f"{REPO}/Source"}
-            for package, key in keys.items():
-                tree = build_path(platform, package, key, self.signer.key)
-                root, found = trees.read_tree(self.storage, tree, trusted=self.signer, signer=self.signer.key)
-                for path, digest in found.items():
-                    if repo := repos.get(path.partition("/")[0]):
-                        stored.setdefault(f"{repo}/{Path(path).name}", StoredFile(f"{root}/{path}", digest))
-        return stored
 
     def upload_isos(
         self, src: Path, name: str, keys: dict[str, str], *, stored: dict[str, StoredFile] | None = None

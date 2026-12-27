@@ -436,6 +436,8 @@ class _Assembler:
     """The packages the storage has, by repository and file name."""
     copies: dict[str, StoredFile] = field(default_factory=dict)
     """Our packages of a storage, by path in the snapshot, put in its directory too for their metadata."""
+    pushed: dict[Path, str] = field(default_factory=dict)
+    """The directories in the storage of the local builds pushed there now, which the snapshot copies."""
     downloads: dict[Path, StoredFile] = field(default_factory=dict)
     """Our packages to put in the directory of the snapshot, from the storage, with their SHA-256, by destination:
     downloaded at once, see add_ours()."""
@@ -552,6 +554,8 @@ class _Assembler:
             if not self.copy_stored(repo, file, digest):
                 if isinstance(tree, Path):
                     localrepo.link(tree / path, self.dest / repo / file)
+                    if root := self.pushed.get(tree):
+                        self.copies[f"{repo}/{file}"] = StoredFile(f"{root}/{path}", digest)
                 else:
                     at = remote.Located(tree.storage, f"{tree.path}/{path}")
                     self.downloads[self.dest / repo / file] = self.copies[f"{repo}/{file}"] = StoredFile(at, digest)
@@ -596,7 +600,8 @@ class _Assembler:
         if self.storage and signer:
             check_signed_build(project, name, key, signer)
             path = build_path(project, name, key, signer.key)
-            trees.upload_tree(self.storage, path, build, BUILD_FILES, signer=signer)
+            files = trees.upload_tree(self.storage, path, build, BUILD_FILES, signer=signer)
+            self.pushed[build] = trees.generation(path, files)
         return build, build_packages(build), build.parents[2].name
 
     def _promoted_build(
