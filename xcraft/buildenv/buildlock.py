@@ -450,13 +450,10 @@ def _without_gone(project: Project) -> tuple[Builds | None, set[str]]:
 
 
 def drop_gone(project: Project) -> None:
-    """Drop from the lock of the builds the records of the packages gone, and its merge conflicts, whose packages are
-    added to `project.conflicted`. The project is held exclusively only when there is something to drop, so that the
-    commands only reading it, like xcraft status, work during a build.
+    """Drop the records of the packages gone from the lock of the builds, and its merge conflicts, whose packages go in
+    `project.conflicted`. Those left without records get the main branch's, not to change the build roots.
 
-    The packages of the conflicts left with nothing recorded get what the builds of the main branch recorded.
-    Otherwise, the build roots would miss what they require, and the keys of the packages built against them would
-    change.
+    The project is held only when there is something to drop: xcraft status must work during a build.
     """
     builds, conflicted = _without_gone(project)
     if builds:

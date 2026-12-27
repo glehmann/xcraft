@@ -80,11 +80,11 @@ def read_inputs(
 
 
 def released_commit(project: Project, source: StorageName, release: str, stage: str) -> str:
-    """Return the full commit ID the latest snapshot of `stage` of `release` in the remote storage `source` was
-    published from, as its inputs, signed by a key of the storage, record it, for the files of its signed manifest.
-    Raise a ReleaseError without inputs signed so, or readable, for a publication interrupted, whose manifest isn't that
-    of its inputs, for a commit of a checkout with changes, or anything but a full commit ID; an UnrecordedReleaseError
-    without a commit: never an older or unverified one instead.
+    """Return the full commit ID the latest snapshot of `stage` of `release` was published from, as its signed inputs
+    record it, never an older or unverified one.
+
+    Raise a ReleaseError without signed inputs, for an interrupted publication, or for a checkout with changes, and an
+    UnrecordedReleaseError without a commit.
     """
     try:
         storage = remote.named_storage(project, source, write=False)

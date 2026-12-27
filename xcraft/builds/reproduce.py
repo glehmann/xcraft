@@ -28,14 +28,11 @@ def reproduce(
     with_caches: bool = False,
     times: int = 1,
 ) -> dict[str, list[str]]:
-    """Build `names` again, each alone, `times` times or until a rebuild differs, against the same builds of their
-    dependencies, without their compiler caches, but `with_caches`, and return how the rebuild of each differs from its
-    build, see checks.compare(). With the caches, what they cache is the same by construction: only the rest is checked,
+    """Build `names` again, each alone, `times` times or until a rebuild differs, and return how each differs from its
+    build, see checks.compare(). The compiler caches are not used, unless `with_caches`, which checks only the rest,
     quickly.
 
-    Their builds, and those of what they need, must be cached or in the remote storage: building them first would only
-    make the build to compare with. The rebuilds are dropped, but those that differ, kept in
-    .xcraft/reproduce/<name>/again.
+    The builds must be cached or stored. The rebuilds that differ are kept in .xcraft/reproduce/<name>/again.
     """
     results, keys, _ = scheduler.build(project, names, dev=dev, nocheck=nocheck, verbose=verbose, build_missing=False)
     if failed := sorted(r.name for r in results if r.failed):

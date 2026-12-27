@@ -334,11 +334,11 @@ def _delete_lost(project: Project, storage: Remote, problem: Problem, *, unreada
 def repair(
     project: Project, storage: Remote, problems: list[Problem], *, unreadable: bool = False
 ) -> tuple[list[str], list[str]]:
-    """Repair the `problems` of `storage`, and return those sent again from the caches, and those removed, the storage
-    having lost them: the trees with a trusted manifest, the source archives and the blobs of the base images. The
-    others, untrusted or published, are left, and so are those which could not be read, but with `unreadable`. Of a
-    compiler cache, a copy of the upstream packages or a latest snapshot, only the files lost are removed, for the next
-    push or publication to upload them: not of a dated snapshot, which nothing writes again.
+    """Repair the `problems` of `storage`, and return the trees sent again from the caches, and those removed.
+
+    A tree the storage lost files of is removed, for the next push to upload it. Untrusted or published trees are left,
+    and so are those which could not be read, unless `unreadable`. In what a push or a publication completes, like the
+    latest snapshot, only the lost files are removed.
     """
     sent: list[str] = []
     removed: list[str] = []

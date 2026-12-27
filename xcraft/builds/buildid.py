@@ -272,13 +272,11 @@ def _trusted_main(project: Project, branch: str) -> str:
 
 
 def _check_released(project: Project, fork: branches.Fork, numbered: str) -> str | None:
-    """Check that a push to a maintenance or embargo branch, whose builds are final ones, has the release users have,
-    see _release(), and return it: a new branch starts from its commit, as xcraft branch does, with the settings of the
-    main branch, as last fetched, see _trusted_main(); an existing one, with the settings of `numbered`, the branch
-    before the push, merged it, before the final tests of its builds. The release of an older branch of the same name
-    declares the line already: `numbered` is then before it, on the same first-parent chain. The lift of an embargo
-    keeps the builds tested in private, see _check_lift(). Pull requests, and the projects without a stable stage, need
-    no remote storage.
+    """Check that a push to a maintenance or embargo branch has the release users have, see _release(), and return it. A
+    new branch must start from its commit. An existing one must have merged it before the push, in `numbered`.
+
+    An embargo being lifted keeps its private builds, see _check_lift(). Only these pushes, with a stable stage, need
+    the remote storage.
     """
     if not fork.maintenance or (new := branches.pushed_to_line(project, fork)) is None or _lifting(project):
         return None
@@ -442,13 +440,12 @@ def update(
     ids: dict[str, BuildId] | None = None,
     previous: str | None = None,
 ) -> list[str]:
-    """Write the build IDs `ids`, or computed, see compute(), with the history of the build numbers, see history(), and
-    return the packages whose build IDs or history changed: the history changes neither the keys nor the builds. Fail
-    when the project is frozen and they would change, or their history, which --locked computes again from the accepted
-    commits, never trusting the file's; or when it lifts an embargo with other changes, see _check_lift(), or goes to
-    another line, see _check_line(), or a maintenance or embargo branch without the release, see _check_released().
-    `previous` is the commit before a push, see base(): a rewrite of the official branch, see branches.displaced(), is
-    numbered from the tip it replaces too, see _check_rewritable(). A promotion only checks them, see check_recorded().
+    """Write the build IDs `ids`, or those of compute(), with the history of the build numbers, and return the packages
+    whose build IDs or history changed.
+
+    Raise when the project is frozen and they would change, or when the push breaks a rule: see _check_lift(),
+    _check_line() and _check_released(). `previous` is the commit before the push, see base(). A promotion only checks
+    the build IDs, see check_recorded().
     """
     if project.promoted:
         check_recorded(project)
@@ -652,11 +649,10 @@ def reuse(
     ours: list[str] | None = None,
     refused: dict[str, str] | None = None,
 ) -> list[str]:
-    """Reuse the builds of the fork, despite changes, of `names`, but those whose directories changed, and of the
-    packages whose only changes are updates of the upstream source packages `sources`, or of the packages of ours
-    `ours`, and return the build IDs changed. Why the others are not reused goes in `refused`.
+    """Reuse the builds of the fork for `names`, unless their directories changed, and for the packages only changed by
+    updates of the upstream `sources` or of our packages `ours`. The packages built against them keep their builds too.
 
-    The packages built against them keep their builds too, unless they changed otherwise.
+    Return the build IDs changed. Why the others are not reused goes in `refused`.
     """
     return update(project, _Reuses(project, names, sources, ours, refused))
 
@@ -763,16 +759,12 @@ def compute(
     inputs: buildkey.Inputs | None = None,
     restores: Restores | None = None,
 ) -> dict[str, BuildId]:
-    """Return the build ID of each package, numbered against `fork`, see base(), with the `hashes` of the package
-    directories, by default those of now. The inputs of the keys go in `shown`, if given.
+    """Return the build ID of each package, numbered against `fork`, see base(). The inputs of the keys go in `shown`.
 
-    For the epoch-version-release of its spec, a package keeps or takes a build ID of the snapshots of `fork` at the
-    highest number they have, see _highest(), while it has its key, or reuses its build; or the build ID of the first
-    snapshot, below, while no other snapshot raised that number, like one restored; or, on a preview, the one the main
-    branch restored, as dnf distro-sync is fine for its testers. Otherwise, on the main branch, it restores an older
-    build of its history, of its key, see Restores, by default those the build IDs record; a package `reuse` takes
-    reuses that build, and the others get the next number, see _next(). So the numbers never depend on the commits
-    between the snapshots, nor on how often they are computed.
+    A package keeps the build ID the snapshots of `fork` have for its version, at their highest number, while its key is
+    the same or its build is reused. A preview also keeps those the main branch restored, below. Otherwise, a package
+    restores an older build of its key, see Restores, reuses one with `reuse`, or takes the next number, see _next().
+    The numbers depend neither on the commits between the snapshots, nor on how often they are computed.
 
     Without the main branch, the numbers are those of the working tree, 1 for new packages.
     """

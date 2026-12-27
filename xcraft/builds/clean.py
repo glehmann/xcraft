@@ -154,12 +154,8 @@ def routine_removal(
     current: bool = False,
     retention: Retention = ANY_AGE,
 ) -> dict[str, list[Path]]:
-    """Return the cleanup of the checkout, of what xcraft did not use since the retention: of `names`, or of all the
-    packages with what they share. The build trees, compiler caches, or their old entries, and caches of dune, the
-    outdated builds; then, for all the packages, the temporary files, the local repositories and snapshot, the metadata
-    of the specs and the resolutions but those this process read, the rebuilds that differ, the rpmdbs, the results of
-    the checks, the requirements and the downloads of the upstream packages, the ISOs but those of `isos`, and the logs
-    of the packages removed. With `current`, the current builds, metadata and ISOs too.
+    """Return what to remove of the checkout: what xcraft didn't use since the retention, of `names`, or of all the
+    packages with what they share. The current builds, metadata and ISOs, `isos`, are kept, unless `current`.
     """
     state, since = project.state, retention.since
     removal = {**_caches(project, names, retention), **_builds(project, keys, names, current=current, since=since)}

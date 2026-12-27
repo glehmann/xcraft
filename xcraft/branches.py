@@ -333,11 +333,10 @@ def _official(main_branch: str) -> bool:
 
 
 def fork_point(project: Project) -> Fork | None:
-    """Return the fork point of the current branch with the official branch of its line, which xcraft.toml declares, or
-    None out of git: the latest commit of its first-parent chain the checkout has, with a merge in progress, or a
-    working copy of jj merging, too, see heads(). Raise a BranchError when the history fetched cannot tell it, rather
-    than number the builds as on another line: without the branch of the line, or for a preview, without the main
-    branch, whose builds those of a preview are numbered after.
+    """Return the fork point of the checkout with the branch of its line, which xcraft.toml declares, or None out of
+    git. It is the latest commit of the first-parent chain of that branch the checkout has, see heads().
+
+    Raise a BranchError when the history fetched can't tell it, rather than number the builds as on another line.
     """
     checkout, main_branch = heads(project), project.config.main_branch
     fork = (main := tip(project)) and _accepted(project, main, checkout)
@@ -441,12 +440,13 @@ def fetched(project: Project, rev: str, what: str) -> str:
 
 
 def numbered_from(project: Project, fork: Fork) -> str:
-    """Return the accepted commit whose xcraft.builds the builds of the checkout are numbered from, see
-    docs/build-numbering-design.md: for a pull request going to the branch of its line, its tip, which the checkout
-    descends from; for a push to it, the branch before the push, see _before(), even for a rewrite, see displaced(), or
-    the commit a new branch starts from, see _new_line(). Otherwise, like a scheduled build of the branch, or going
-    to another branch, the fork point: the tip of the branch the checkout is, as fetched, has its accepted build IDs.
-    Raise a BranchError when the commit is missing, or the checkout of a pull request doesn't descend from it.
+    """Return the accepted commit whose xcraft.builds the builds are numbered from.
+
+    It is, see docs/build-numbering-design.md:
+
+    - for a pull request to the branch of its line, the tip of that branch, which the checkout must descend from;
+    - for a push to it, the branch before the push, see _before(), or where a new branch starts, see _new_line();
+    - otherwise, the fork point.
     """
     if (pr := _targets()[0]) == fork.branch:
         if not (found := tip(project, pr)):
@@ -480,11 +480,11 @@ def has(project: Project, commit: str) -> bool:
 
 
 def merges_other_lines(project: Project, fork: Fork, numbered: str) -> bool:
-    """Return whether the checkout brings commits of another line, which `numbered` doesn't have: work a release may
-    have numbered. On the main branch, those whose xcraft.toml declares a maintenance or embargo line, even once its
-    branch is deleted; on a maintenance or embargo line, those that don't descend from the commit declaring it, see
-    _declaring(), like those of the main branch, or of an older line of the same name. A commit whose xcraft.toml can't
-    be read, or a line without its declaring commit, counts. Offline, and once for the same commits.
+    """Return whether the checkout brings commits of another line, which a release may have numbered, and `numbered`
+    doesn't have. It works offline.
+
+    On the main branch, they are those declaring a maintenance or embargo line. On such a line, they are those that
+    don't descend from the commit declaring it, see _declaring(). What can't be read counts as another line.
     """
     checkout = tuple(_output(project, "rev-parse", *heads(project)).split())
     name = next(iter(declarations(project).values()), None)

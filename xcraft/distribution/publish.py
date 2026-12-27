@@ -848,20 +848,14 @@ def snapshot(
     sources: bool = True,
     build_missing: bool = True,
 ) -> tuple[list[tuple[Project, dict[str, str]]], dict[str, StoredFile], CheckoutState]:
-    """Make the snapshot of the `platforms` in `dest`, and return them with the keys of their packages, the packages of
-    `storage` it copies, not in `dest`, see materialize(), and the checkout it is made of, which must stay the same
-    until what is keyed by it is made, see check_checkout().
+    """Make the snapshot of the `platforms` in `dest`. Return them with the keys of their packages, the packages to copy
+    from `storage` rather than `dest`, see materialize(), and the checkout it is made of, see check_checkout().
 
-    Our packages are built or fetched first, until their keys stop changing: only fetched for the platforms the host
-    emulates, and without `build_missing`; with `storage`, only those it misses and those they need. Each binary must be
-    installable alone, from those of its architecture. Our source packages are those of the first platform: the others
-    differ by their build times.
+    Our packages are built or fetched first, until their keys stop changing: only fetched when emulated, or without
+    `build_missing`. Each binary must be installable from its architecture alone.
 
-    With a `signer`, our packages and the metadata are signed, and its public key is in `dest`; with `keep` too, for dev
-    mode, our packages keep the signatures of their builds. With `dev`, the packages whose build ID is not the main
-    branch's get development builds, and with `nocheck`, those skip their tests. With `build`, the snapshot has the
-    build repository; with `only`, it is partial, see partial_keys(); without `sources`, it has no source packages, for
-    an ISO.
+    The `signer` signs the packages and the metadata: with `keep`, for dev mode, the packages keep the signatures of
+    their builds. `build` adds the build repository. `only` makes a partial snapshot, see partial_keys().
     """
     project = platforms[0]
     start = checkout_state(project)

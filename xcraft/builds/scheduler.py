@@ -1084,13 +1084,10 @@ class _Run:
             self._refresh()
 
     def _finish(self, started: _Started, future: Future[None]) -> Result | _Started:
-        """Return the result of the build of `started`, done in `future`, once checked and cached, and show it, or its
-        next build when this one, only made to be compared to the main branch's, is not the same.
+        """Return the result of the build of `started`, done in `future`, once checked and cached, or build it again
+        when it was only made to be compared to the main branch's, and differs.
 
-        Its dynamic BuildRequires are recorded in the lock, even when it fails. It is not cached when its package
-        directory changed during the build, when its build root is not the one resolved for it, or when it did not make
-        the packages of its spec, see xcraft.builds.checks. It is to build again when it found what changes its build
-        root or its build number.
+        What it found is recorded, even when it fails, and it is built again when that changes its build root or number.
         """
         project, name, tree = self.project, started.name, started.tree
         started.shown.close()
@@ -1398,16 +1395,13 @@ def build(
     width: int = 0,
     jobs: int | None = None,
 ) -> tuple[list[Result], dict[str, str], dict[str, str]]:
-    """Build targets against a prepared lock. Return results, all cache keys and development suffixes.
+    """Build `targets` against a prepared lock, and return the results, all the cache keys and the development suffixes.
 
-    Build IDs are updated or checked before and after the run. New dependencies trigger a replan, as long as each one
-    finds more of them, up to REPLANS; edits to a package or its dependencies during the run fail that build. See
-    Fetch for download policies. Without `build_missing`, a cache and storage miss fails instead of starting a build.
+    New dependencies found by the builds make a new plan, up to REPLANS times. Changing a package during the run fails
+    its build. Without `build_missing`, a missing build fails rather than being built.
 
-    Final builds can be published, so they always run %check and fail on lint errors. Development builds may skip
-    %check, and only report lint errors, or skip the lint, or fail on its errors, see Lint: a warning names their
-    packages with errors at the end. The Dune cache precludes identical rebuilds. `again` rebuilds even reused packages
-    for comparison by xcraft reproduce.
+    Final builds always run %check and fail on lint errors. Development builds may skip them, see Lint. `again` builds
+    even the reused packages, for xcraft reproduce.
     """
     if dev is None:
         links.check_none(project, "final builds")

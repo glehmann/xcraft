@@ -21,13 +21,11 @@ if TYPE_CHECKING:
 def generated(
     candidates: Candidates, pinning: Pinning, root: list[Package], name: str, data: Request
 ) -> tuple[list[str], list[str]]:
-    """Return the packages the generated requirements of the built package `name` resolve to, on the `root`, with its
-    packages too, which the published repositories need, and its generated capabilities and files the specs require,
-    the `wanted` ones of `data`, but those it declares. It also returns the generated capabilities that upstream
-    packages require, like the sonames of a library of ours of an upstream name: without them, the build roots would
-    take the upstream library, for the upstream packages that require it by its sonames. Not those the upstream packages
-    `replacing` names in `data` require, which ours replace: like iptables-legacy of EPEL, which requires the sonames of
-    iptables-legacy-libs, they would record capabilities on the architectures whose repositories have them only.
+    """Return what the generated requirements of the built package `name` resolve to, on the `root` with its packages,
+    and its generated capabilities the specs require, the `wanted` ones of `data`, but those it declares.
+
+    Also return those upstream packages require, like the sonames of a library of ours of an upstream name: the build
+    roots would take the upstream library otherwise. The upstream packages ours replace, `replacing`, don't count.
     """
     built, declared, wanted = candidates.built[name], data["record"][name], data["wanted"]
     installed = transactions.installed(candidates, [built], [], weak=False, on=root)

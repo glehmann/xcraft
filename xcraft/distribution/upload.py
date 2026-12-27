@@ -152,11 +152,9 @@ def check_versions(
     same: Callable[[str, Entry, Entry], bool],
     allowed: str,
 ) -> None:
-    """Raise unless the binary packages `current` keep those of `previous`, of the latest snapshot, by repository and
-    pkgid, which is their SHA-256: a package whose versions of the same architecture, or noarch, are all lower, as rpm
-    sorts them, which the hosts would not install, or the version rpm compares as equal of another build, one number
-    given to two builds. Two packages of different SHA-256 are the same build when `same`, of their repository, tells
-    it, like when they are signed by other keys. The error tells what `allowed` it.
+    """Raise when the packages `current` don't follow those of `previous`, by repository and SHA-256: with only lower
+    versions, which the hosts wouldn't install, or with another build of the same version, unless `same` tells they only
+    differ by their signatures. The error tells what `allowed` it.
     """
     versions: dict[tuple[str, str], list[tuple[str, str, str, Entry]]] = {}
     for repo, entries in current.items():

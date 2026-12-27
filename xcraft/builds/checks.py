@@ -360,17 +360,14 @@ def differing_records(project: Project, keys: dict[str, str]) -> list[str]:
 def record_rpm_deps(
     project: Project, names: list[str], keys: dict[str, str], *, quiet: bool = False, loose: bool = False
 ) -> bool:
-    """Record in the lock of the builds what rpm generated for the binary packages of the cached builds of `names` with
-    `keys`, without their release suffixes, nor the provides of their specs, and return whether it changed.
+    """Record in the lock of the builds what rpm generated for the cached builds of `names`, without their release
+    suffixes nor what their specs provide, and return whether it changed.
 
-    What a build generated is kept with it, with what its requirements are resolved with, see rpm_deps_context(), and
-    used while it holds, see _finder(): a new build of another package of ours resolves it again only when its
-    requirements resolved to that package. So a build of ours providing what they resolved upstream is not noticed. The
-    binary packages that cannot be resolved yet are shown, unless `quiet`, and resolved again each time, but those
-    waiting for packages of ours without builds.
+    It is kept with each build, and resolved again only when it no longer holds, see _finder(). A new build of ours
+    providing what was resolved upstream is not noticed. What can't be resolved is shown, unless `quiet`, and resolved
+    again each time, unless it waits for packages of ours without builds.
 
-    With `loose`, what the builds kept is recorded while the base context is the same: to restore it before the build
-    keys are computed, without resolving it again. The builds record it all again after them.
+    `loose` records what the builds kept as long as the base context is the same, before the build keys are computed.
     """
     supplied = _supplied(project, keys)
     if not (builds := {n: cached_build(project, n, keys[n]) for n in names if n in supplied}):

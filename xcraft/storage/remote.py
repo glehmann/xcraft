@@ -432,13 +432,10 @@ def transfer(
     requests: int | None = None,
     moved: Callable[[int], None] | None = None,
 ) -> None:
-    """Write the paths of `files`, `requests` at once: copies of files of the storage or of another bucket of the same
-    service, or uploads of local files with their SHA-256, which the storage checks, refusing the data altered on the
-    way. The bytes uploaded are given to `moved` as they go. By default, MANY at once for copies only, whose time is in
-    the storage, and REQUESTS with uploads, whose large files go in parts, UPLOAD_PARTS at once.
+    """Write the paths of `files`, `requests` at once: copies within the service, or uploads of local files with their
+    SHA-256, which the storage checks. The bytes uploaded are given to `moved`.
 
-    A copy from a storage of another endpoint is of the ETag read through that storage's service: another service would
-    read its own bucket of the same name.
+    A copy from another endpoint gives the ETag read there: this service could have another bucket of the same name.
     """
     from boto3.s3.transfer import TransferConfig  # noqa: PLC0415
     from botocore.exceptions import ClientError  # noqa: PLC0415

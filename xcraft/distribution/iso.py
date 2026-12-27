@@ -623,19 +623,15 @@ def pushed_snapshot_isos(
     dev: str | None,
     fetch_only: bool,
 ) -> tuple[dict[str, publish.StoredFile], dict[str, publish.StoredFile], dict[str, str]]:
-    """Return the ISOs of the `platforms` for a publication to copy them in `storage`.
+    """Return the ISOs of the `platforms` to copy in `storage`, made and pushed if it misses them.
 
-    In three parts:
+    They are in three parts:
 
-    - the ISOs in `storage`, by file name: pushed already, or made and pushed now. None in dev mode, where they are only
-      made, in `snapshot`;
-    - the files of the full ISOs that their network repositories need, in `storage` too, by path in the snapshot, see
-      _copy_repository_files(). The ISOs made here put them in `snapshot` already;
-    - the keys of all the ISOs, by architecture and variant: of those selected or made, as the checkout may have changed
-      since.
+    - the ISOs in `storage`, by file name. None in dev mode, which only makes them, in `snapshot`;
+    - the files their network repositories need, by path in the snapshot, see _copy_repository_files();
+    - the keys of all the ISOs, by architecture and variant.
 
-    The packages `stored` are downloaded to make the ISOs, unless they are cached. Raise with `fetch_only` when the
-    storage does not have them all.
+    The packages `stored` are downloaded to make the ISOs. With `fetch_only`, raise rather than make one.
     """
     # by key with their file names, as selected or made: the checkout may change meanwhile
     final = _final_isos(platforms[0], signer=signer) if storage and dev is None and platforms else {}
@@ -792,10 +788,8 @@ def _checkout_snapshot(
 def checkout_iso(project: Project, request: IsoRequest, output: Path | None = None) -> Path:
     """Return the ISO of the checkout: build or fetch its packages, assemble a local snapshot, and make its ISO.
 
-    With the development builds `dev`, or final builds only without, and without the tests of the specs with `nocheck`.
-    With `dev`, in dev mode, our packages keep the signatures of their builds. With `published`, the ISO CI published is
-    taken rather than made when the one of `signer` is neither cached nor stored. With `only`, a partial ISO: only these
-    packages are built, the others are their latest builds, with a key and a name of its own.
+    `published` takes the ISO CI published, if any, rather than make it. `only` makes a partial ISO: these packages,
+    with the latest builds of the others.
     """
     with project.exclusive():
         if found := existing_checkout_iso(project, request, output):
