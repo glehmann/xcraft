@@ -266,7 +266,8 @@ def _pinned(project: Project) -> dict[str, str]:
 
 
 _repinned: dict[Path, frozenset[str]] = {}
-"""The upstream source packages prepare() pins again, by project, resolved as the repositories are now."""
+"""The upstream source packages prepare() pins again, by project, resolved as the repositories are now, rather than
+from what was resolved before, here or by CI."""
 
 
 def _contents(project: Project) -> dict[str, list[str]]:
@@ -308,8 +309,7 @@ def remote_tree(cache: Path) -> str:
 
 
 _unreachable: set[Path] = set()
-"""The projects whose remote storage failed, or which resolve from the repositories as they are, not asked again by this
-command."""
+"""The projects whose remote storage failed, not asked again by this command."""
 
 
 def forget() -> None:
@@ -371,7 +371,7 @@ def _cached(project: Project, data: dict[str, object], *, show: str, quiet: bool
     if (resolved := _resolved.get(cache)) is not None:
         return resolved
     cache.parent.mkdir(parents=True, exist_ok=True)
-    if cache.exists() or _fetched(project, cache):
+    if project.root not in _repinned and (cache.exists() or _fetched(project, cache)):
         resolved = Resolved.model_validate_json(cache.read_text())
     if resolved is None or _stale(resolved):
         resolved = _run(project, data, show=show, quiet=quiet)
@@ -393,9 +393,11 @@ def _rekey(project: Project) -> None:
                 _resolved[new] = resolved
 
 
-def _here(cache: Path) -> bool:
+def _here(project: Project, cache: Path) -> bool:
     """Return whether the resolution `cache` is here, and did not fail."""
-    return cache in _resolved or (cache.exists() and not _stale(Resolved.model_validate_json(cache.read_text())))
+    return cache in _resolved or (
+        project.root not in _repinned and cache.exists() and not _stale(Resolved.model_validate_json(cache.read_text()))
+    )
 
 
 def _stale(resolved: Resolved) -> bool:
@@ -615,7 +617,7 @@ def _together(platforms: list[Project], request: Callable[[Project], dict[str, o
     activity: they take as long as one of them. A single one is left to its own activity.
     """
     data = {p.arch: request(p) for p in platforms}  # parsing the specs for the build roots, which shows its activity
-    pending = [p for p in platforms if not _here(_cache(p, data[p.arch]))]
+    pending = [p for p in platforms if not _here(p, _cache(p, data[p.arch]))]
     if len(pending) < 2:  # noqa: PLR2004, a single one
         return
     show = what.format(", ".join(p.arch for p in pending))
@@ -655,33 +657,17 @@ def expire_metadata(project: Project) -> None:
     _expired.add(project.root)
 
 
-def _forget(project: Project) -> None:
-    """Forget what was resolved, and the metadata, to resolve from the repositories as they are rather than from the
-    remote storage, until the end of the command.
-    """
-    _resolved.clear()
-    _keys.clear()
-    _unreachable.add(project.root)
-    shutil.rmtree(project.state / "cache/resolved", ignore_errors=True)
-    expire_metadata(project)
-
-
 def _saved(project: Project, record: Callable[[Lock, Lock], None]) -> None:
-    """Change the lock as `record` does, on a copy, saved only when no other command changed it meanwhile: changed again
-    from the new one otherwise.
+    """Change the lock as `record` does, on a copy. The project is held exclusively only to save it when it changes:
+    changed again then, from the lock as it is, as another command may have changed it meanwhile.
     """
-    for _ in range(3):
-        recorded = load_lock(project)
-        lock = recorded.model_copy(deep=True)
-        record(recorded, lock)
-        if lock == recorded:
-            return
-        with project.exclusive():
-            if load_lock(project) == recorded:
-                save_lock(project, lock)
-                return
-    msg = "other xcraft commands keep changing the lock. Run again once they are done."
-    raise ResolutionError(msg)
+    record(cached_lock(project), lock := load_lock(project))
+    if lock == cached_lock(project):
+        return
+    with project.exclusive():
+        record(cached_lock(project), lock := load_lock(project))
+        save_lock(project, lock)
+    _rekey(project)
 
 
 def _pins(
@@ -837,7 +823,9 @@ def prepare(project: Project, *, roots: bool = True, repin: set[str] | None = No
     """
     repinned = frozenset(repin or ())
     if repinned:
-        _forget(project)
+        _resolved.clear()
+        _keys.clear()
+        expire_metadata(project)
         _repinned[project.root] = repinned
     try:
         _prepare(project, repinned, roots=roots)
@@ -894,11 +882,9 @@ def rpm_deps_context(project: Project, builds: dict[str, str]) -> str:
     repositories, the request, the pinned packages, the base image by digest, the capabilities our specs require, the
     names of our binary packages, the extra upstream RPMs, and the `builds` of ours it gets.
     """
-    config = project.config
     inputs = [
-        *(f.read_text() for f in RESOLVER), repo_file(project), project.arch, config.release_suffixes,
-        cached_lock(project).sources, _pinned(project), config.base_image, sorted({*config.packages, *PACKAGES}),
-        _wanted(project), _replacing(project), _extra(project), builds,
+        *(f.read_text() for f in RESOLVER), repo_file(project), _image_data(project), _pinned(project),
+        project.config.base_image, _wanted(project), _replacing(project), _extra(project), builds,
     ]  # fmt: skip
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
