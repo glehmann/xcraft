@@ -21,7 +21,8 @@ The archives of the imported branches, those of the `sources` of their last comm
 cache, for `xcraft push sources`, when neither the source cache nor the remote storage has them: only those, not the
 archives of the whole history. Those found nowhere, like when git-lfs is missing, are listed.
 
-The project's history must start with an empty commit: the first imported commits get it as parent. The rewrite only
+The project must be a whole git repository, with `xcraft.toml` at its top, not a subdirectory of a larger one. Its
+history must start with an empty commit: the first imported commits get it as parent. The rewrite only
 depends on the commits imported and on it: importing again gives the same commits, with the new ones on top, and the
 branches sharing commits, like master merging XS-9.0, share them. A merge brings the package into the project, with
 its history, and the next ones bring the new commits, which `xcraft import --all` imports for all the packages with
