@@ -35,10 +35,10 @@ from tests import (
     cache_image,
     commit_base,
     edit,
-    garage,
     git,
     locked,
     needs_gpg,
+    new_bucket,
     page,
     pushed_iso,
     unsigned,
@@ -261,67 +261,62 @@ def should_publish_nothing_when_the_builds_find_dependencies_with_locked(root: P
 
 def should_publish_releases_with_the_builds_of_main_signed_again_by_the_release_key(root: Path) -> None:
     # any remote of xcraft.toml, by its name, like a bucket of the releases of a major version
-    garage("bucket", "create", bucket := f"xcraft-release-{secrets.token_hex(4)}")
-    garage("bucket", "allow", "--read", "--write", bucket, "--key", "test")
-    garage("bucket", "website", "--allow", bucket)
+    bucket = new_bucket("release")
     code, output = xcraft("publish", "repos", "--to", "main")
     assert code == 0, output
     project = Project.find()
     main = project.config.remote["main"]
     release = create_dev_key(project, "Release <release@example.com>")
-    try:
-        (root / "xcraft.toml").write_text(
-            f'{REMOTE}[remote.release-9]\nurl = "http://{bucket}.web.garage.localhost:{WEB_PORT}"\n'
-            f's3_endpoint = "http://localhost:{S3_PORT}"\nbucket = "{bucket}"\ntrusted_keys = ["{release.key}"]\n'
-        )
-        # from the builds of the main bucket alone, without building, as tested there: not from another local build of
-        # the same key, signed, here the packages of with-deps as those of trivial
-        signer = release_signer(project)
-        assert signer
-        keys = cache_keys(project, ids=buildid.read(project))
-        local = signed_build_dir(project, signer.key, "trivial", keys["trivial"])
-        (rpm,) = local.glob("RPMS/*/trivial-*.rpm")
-        (other,) = signed_build_dir(project, signer.key, "with-deps", keys["with-deps"]).glob("RPMS/*/*.rpm")
-        shutil.copyfile(other, rpm)
-        write_build_manifest(project, "trivial", keys["trivial"], local, signer)
-        tested_root, tested = trees.read_tree(main, build_path(project, "trivial", keys["trivial"], signer.key))
-        tested_rpm = next(f for f in tested if f.endswith(rpm.name))
-        assert remote.download(main, f"{tested_root}/{tested_rpm}", root / "tested.rpm")
-        stage = f"{STAGE}-release"
-        code, output = xcraft("publish", "repos", "--to", "nope", "--dev-key", "--stage", stage)
-        assert code == 2
-        assert "no nope remote storage: see [remote.nope] in xcraft.toml" in " ".join(output.replace("│", "").split())
-        code, output = xcraft(
-            "publish", "repos", "--to", "release-9", "--dev-key", "--stage", stage, "--fetch-only", "--locked"
-        )
-        assert code == 0, output
-        storage = Project.find().config.remote["release-9"]
-        assert trees.tree_exists(storage, f"repos/9.0/{stage}/latest", trusted=release)
-        promoted = next(f for f in trees.read_manifest(storage, f"repos/9.0/{stage}/latest") if f.endswith(rpm.name))
-        assert remote.download(storage, f"repos/9.0/{stage}/latest/{promoted}", root / "promoted.rpm")
+    (root / "xcraft.toml").write_text(
+        f'{REMOTE}[remote.release-9]\nurl = "http://{bucket}.web.garage.localhost:{WEB_PORT}"\n'
+        f's3_endpoint = "http://localhost:{S3_PORT}"\nbucket = "{bucket}"\ntrusted_keys = ["{release.key}"]\n'
+    )
+    # from the builds of the main bucket alone, without building, as tested there: not from another local build of
+    # the same key, signed, here the packages of with-deps as those of trivial
+    signer = release_signer(project)
+    assert signer
+    keys = cache_keys(project, ids=buildid.read(project))
+    local = signed_build_dir(project, signer.key, "trivial", keys["trivial"])
+    (rpm,) = local.glob("RPMS/*/trivial-*.rpm")
+    (other,) = signed_build_dir(project, signer.key, "with-deps", keys["with-deps"]).glob("RPMS/*/*.rpm")
+    shutil.copyfile(other, rpm)
+    write_build_manifest(project, "trivial", keys["trivial"], local, signer)
+    tested_root, tested = trees.read_tree(main, build_path(project, "trivial", keys["trivial"], signer.key))
+    tested_rpm = next(f for f in tested if f.endswith(rpm.name))
+    assert remote.download(main, f"{tested_root}/{tested_rpm}", root / "tested.rpm")
+    stage = f"{STAGE}-release"
+    code, output = xcraft("publish", "repos", "--to", "nope", "--dev-key", "--stage", stage)
+    assert code == 2
+    assert "no nope remote storage: see [remote.nope] in xcraft.toml" in " ".join(output.replace("│", "").split())
+    code, output = xcraft(
+        "publish", "repos", "--to", "release-9", "--dev-key", "--stage", stage, "--fetch-only", "--locked"
+    )
+    assert code == 0, output
+    storage = Project.find().config.remote["release-9"]
+    assert trees.tree_exists(storage, f"repos/9.0/{stage}/latest", trusted=release)
+    promoted = next(f for f in trees.read_manifest(storage, f"repos/9.0/{stage}/latest") if f.endswith(rpm.name))
+    assert remote.download(storage, f"repos/9.0/{stage}/latest/{promoted}", root / "promoted.rpm")
 
-        def header(path: Path) -> str:  # which signing again keeps
-            return subprocess.run(
-                ["rpm", "-qp", "--qf", "%{SHA256HEADER}", str(path)], check=True, capture_output=True, text=True
-            ).stdout
+    def header(path: Path) -> str:  # which signing again keeps
+        return subprocess.run(
+            ["rpm", "-qp", "--qf", "%{SHA256HEADER}", str(path)], check=True, capture_output=True, text=True
+        ).stdout
 
-        assert header(root / "promoted.rpm") == header(root / "tested.rpm") != header(rpm)
-        # the release bucket has the builds and the upstream packages signed by the release key only
-        assert {f.split("/")[0] for f in remote.listing(storage, ".xcraft/builds/")} == {release.key}
-        assert {f.split("/")[0] for f in remote.listing(storage, ".xcraft/upstream-signed/")} <= {release.key}
-        assert not remote.listing(storage, ".xcraft/upstream/")
-        # and the main bucket nothing of it
-        assert not remote.listing(main, f".xcraft/builds/{release.key}/")
-        # published again from the builds it signed, once the main bucket pruned them
-        builds = f"{build_path(project, 'trivial', keys['trivial'], signer.key)}/"
-        remote.delete(main, [builds + f for f in remote.listing(main, builds)])
-        trees.forget()
-        code, output = xcraft(
-            "publish", "repos", "--to", "release-9", "--dev-key", "--stage", f"{stage}-2", "--fetch-only", "--locked"
-        )
-        assert code == 0, output
-    finally:
-        subprocess.run(["gpgconf", "--homedir", str(release.gnupghome), "--kill", "gpg-agent"], check=False)
+    assert header(root / "promoted.rpm") == header(root / "tested.rpm") != header(rpm)
+    # the release bucket has the builds and the upstream packages signed by the release key only
+    assert {f.split("/")[0] for f in remote.listing(storage, ".xcraft/builds/")} == {release.key}
+    assert {f.split("/")[0] for f in remote.listing(storage, ".xcraft/upstream-signed/")} <= {release.key}
+    assert not remote.listing(storage, ".xcraft/upstream/")
+    # and the main bucket nothing of it
+    assert not remote.listing(main, f".xcraft/builds/{release.key}/")
+    # published again from the builds it signed, once the main bucket pruned them
+    builds = f"{build_path(project, 'trivial', keys['trivial'], signer.key)}/"
+    remote.delete(main, [builds + f for f in remote.listing(main, builds)])
+    trees.forget()
+    code, output = xcraft(
+        "publish", "repos", "--to", "release-9", "--dev-key", "--stage", f"{stage}-2", "--fetch-only", "--locked"
+    )
+    assert code == 0, output
 
 
 def should_lock_what_is_published_when_preparing(root: Path) -> None:
@@ -360,67 +355,64 @@ def should_sign_published_packages_and_metadata(root: Path) -> None:
     assert "no key to sign the packages" in " ".join(output.replace("│", "").split())
     # not the name of the key of another test, which checks that the main bucket has none of its builds
     signer = create_dev_key(Project.find(), "Signer <signer@example.com>")
-    try:
-        # the developer's key, without a release one
-        code, output = xcraft("publish", "--local")
-        assert code == 0, output
-        assert (root / ".xcraft/publish/RPM-GPG-KEY").read_text() == signer.public_key()
-        # Its remote builds and snapshots are trusted without adding the developer key to the config.
-        code, output = xcraft("push", "builds", "--to", "main")
-        assert code == 0, output
-        shutil.rmtree(root / ".xcraft/cache/builds")
-        code, output = xcraft("fetch", "builds")
-        assert code == 0, output
-        assert "fetched" in output
-        code, output = xcraft("publish", "--to", "main")
-        assert code == 0, output
-        storage = Project.find().config.remote.get("main")
-        assert storage
-        assert trees.tree_exists(storage, f"repos/9.0/{STAGE}/latest", trusted=signer)
-        assert not trees.tree_exists(storage, f"repos/9.0/{STAGE}/latest")
-        # again, on that latest snapshot, which the configuration does not trust
-        assert xcraft("publish", "--to", "main")[0] == 0
-        (root / "xcraft.toml").write_text(
-            re.sub(r"trusted_keys = \[.*?\]", f'trusted_keys = ["{signer.key}"]', toml)
-            + f'[sign]\nkey = "{signer.key}"\ngnupghome = "{signer.gnupghome}"\n'
-        )
-        code, output = xcraft("publish", "--to", "main")
-        assert code == 0, output
-        snapshot = root / ".xcraft/publish"
-        assert (snapshot / "RPM-GPG-KEY").read_text() == signer.public_key()
-        for repo in (ARCH, "Source"):
-            assert (snapshot / "base" / repo / "repodata/repomd.xml.asc").exists()
-        ours = [f"base/{ARCH}/trivial-1.0-1+b1.xcpng8.99.noarch.rpm", "base/Source/trivial-1.0-1+b1.xcpng8.99.src.rpm"]
-        storage = Project.find().config.remote.get("main")
-        assert storage
-        # copied from its signed build in the storage, listed with the metadata of the build
-        for rpm in ours:
-            assert not (snapshot / rpm).exists()
-            assert remote.download(storage, f"repos/9.0/{STAGE}/latest/{rpm}", snapshot / rpm)
-        check_signatures(Project.find(), snapshot, ours, what="packages of ours", public_key=signer.public_key())
-        assert remote.exists(storage, f"repos/9.0/{STAGE}/latest/base/{ARCH}/repodata/repomd.xml.asc")
-        signed = list((root / ".xcraft/cache/builds" / signer.key / ARCH / "trivial").iterdir())
-        assert trees.tree_exists(storage, f".xcraft/builds/{signer.key}/{ARCH}/trivial/{signed[0].name}")
-        # signed once: the next snapshots have the same files
-        rpm = signed[0] / "RPMS/noarch/trivial-1.0-1+b1.xcpng8.99.noarch.rpm"
-        before = rpm.read_bytes()
-        assert xcraft("publish", "--to", "main")[0] == 0
-        assert rpm.read_bytes() == before
-        config = root / "xcraft.toml"
-        config.write_text(config.read_text().replace(f'key = "{signer.key}"', f'key = "{"0" * 40}"'))
-        code, output = xcraft("publish", "--key", signer.key, "--to", "main", "repos", "--locked")
-        assert code == 0, output
-        # Developer publishing defaults to the independent dev bucket and ignores the configured release key.
-        code, output = xcraft("publish", "repos", "--locked")
-        assert code == 0, output
-        dev_storage = Project.find().config.remote["dev"]
-        assert trees.tree_exists(dev_storage, f"repos/9.0/{STAGE}/latest", trusted=signer)
-        assert not trees.tree_exists(dev_storage, f"repos/9.0/{STAGE}/latest")
-        assert trees.tree_exists(
-            dev_storage, f".xcraft/builds/{signer.key}/{ARCH}/trivial/{signed[0].name}", trusted=signer
-        )
-    finally:
-        subprocess.run(["gpgconf", "--homedir", str(signer.gnupghome), "--kill", "gpg-agent"], check=False)
+    # the developer's key, without a release one
+    code, output = xcraft("publish", "--local")
+    assert code == 0, output
+    assert (root / ".xcraft/publish/RPM-GPG-KEY").read_text() == signer.public_key()
+    # Its remote builds and snapshots are trusted without adding the developer key to the config.
+    code, output = xcraft("push", "builds", "--to", "main")
+    assert code == 0, output
+    shutil.rmtree(root / ".xcraft/cache/builds")
+    code, output = xcraft("fetch", "builds")
+    assert code == 0, output
+    assert "fetched" in output
+    code, output = xcraft("publish", "--to", "main")
+    assert code == 0, output
+    storage = Project.find().config.remote.get("main")
+    assert storage
+    assert trees.tree_exists(storage, f"repos/9.0/{STAGE}/latest", trusted=signer)
+    assert not trees.tree_exists(storage, f"repos/9.0/{STAGE}/latest")
+    # again, on that latest snapshot, which the configuration does not trust
+    assert xcraft("publish", "--to", "main")[0] == 0
+    (root / "xcraft.toml").write_text(
+        re.sub(r"trusted_keys = \[.*?\]", f'trusted_keys = ["{signer.key}"]', toml)
+        + f'[sign]\nkey = "{signer.key}"\ngnupghome = "{signer.gnupghome}"\n'
+    )
+    code, output = xcraft("publish", "--to", "main")
+    assert code == 0, output
+    snapshot = root / ".xcraft/publish"
+    assert (snapshot / "RPM-GPG-KEY").read_text() == signer.public_key()
+    for repo in (ARCH, "Source"):
+        assert (snapshot / "base" / repo / "repodata/repomd.xml.asc").exists()
+    ours = [f"base/{ARCH}/trivial-1.0-1+b1.xcpng8.99.noarch.rpm", "base/Source/trivial-1.0-1+b1.xcpng8.99.src.rpm"]
+    storage = Project.find().config.remote.get("main")
+    assert storage
+    # copied from its signed build in the storage, listed with the metadata of the build
+    for rpm in ours:
+        assert not (snapshot / rpm).exists()
+        assert remote.download(storage, f"repos/9.0/{STAGE}/latest/{rpm}", snapshot / rpm)
+    check_signatures(Project.find(), snapshot, ours, what="packages of ours", public_key=signer.public_key())
+    assert remote.exists(storage, f"repos/9.0/{STAGE}/latest/base/{ARCH}/repodata/repomd.xml.asc")
+    signed = list((root / ".xcraft/cache/builds" / signer.key / ARCH / "trivial").iterdir())
+    assert trees.tree_exists(storage, f".xcraft/builds/{signer.key}/{ARCH}/trivial/{signed[0].name}")
+    # signed once: the next snapshots have the same files
+    rpm = signed[0] / "RPMS/noarch/trivial-1.0-1+b1.xcpng8.99.noarch.rpm"
+    before = rpm.read_bytes()
+    assert xcraft("publish", "--to", "main")[0] == 0
+    assert rpm.read_bytes() == before
+    config = root / "xcraft.toml"
+    config.write_text(config.read_text().replace(f'key = "{signer.key}"', f'key = "{"0" * 40}"'))
+    code, output = xcraft("publish", "--key", signer.key, "--to", "main", "repos", "--locked")
+    assert code == 0, output
+    # Developer publishing defaults to the independent dev bucket and ignores the configured release key.
+    code, output = xcraft("publish", "repos", "--locked")
+    assert code == 0, output
+    dev_storage = Project.find().config.remote["dev"]
+    assert trees.tree_exists(dev_storage, f"repos/9.0/{STAGE}/latest", trusted=signer)
+    assert not trees.tree_exists(dev_storage, f"repos/9.0/{STAGE}/latest")
+    assert trees.tree_exists(
+        dev_storage, f".xcraft/builds/{signer.key}/{ARCH}/trivial/{signed[0].name}", trusted=signer
+    )
 
 
 def should_keep_the_published_history_of_a_stage_through_interrupted_publications(
@@ -1604,14 +1596,18 @@ def should_publish_metalinks_with_mirrors_and_previous_metadata(root: Path, tmp_
     )
 
 
+def _own_main_bucket(root: Path) -> tuple[str, str]:
+    """Configure a main bucket of its own: the others have the builds of the tests running meanwhile. Return its URL and
+    name.
+    """
+    web = f"http://{(bucket := new_bucket('prune'))}.web.garage.localhost:{WEB_PORT}"
+    (root / "xcraft.toml").write_text(REMOTE.replace(WEB, web).replace('bucket = "xcraft"\n', f'bucket = "{bucket}"\n'))
+    return web, bucket
+
+
 @needs_gpg
 def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> None:
-    # a bucket of its own: the others have the builds of the tests running meanwhile
-    garage("bucket", "create", bucket := f"xcraft-prune-{secrets.token_hex(4)}")
-    garage("bucket", "allow", "--read", "--write", bucket, "--key", "test")
-    garage("bucket", "website", "--allow", bucket)
-    web = f"http://{bucket}.web.garage.localhost:{WEB_PORT}"
-    (root / "xcraft.toml").write_text(REMOTE.replace(WEB, web).replace('bucket = "xcraft"\n', f'bucket = "{bucket}"\n'))
+    web, _ = _own_main_bucket(root)
     code, published_output = xcraft("publish", "repos", "--to", "main")
     assert code == 0, published_output
     project = Project.find()
@@ -1714,11 +1710,7 @@ def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> No
 
 
 def should_cancel_the_uploads_unfinished_for_a_day_when_pruning(root: Path) -> None:
-    garage("bucket", "create", bucket := f"xcraft-prune-{secrets.token_hex(4)}")
-    garage("bucket", "allow", "--read", "--write", bucket, "--key", "test")
-    garage("bucket", "website", "--allow", bucket)
-    web = f"http://{bucket}.web.garage.localhost:{WEB_PORT}"
-    (root / "xcraft.toml").write_text(REMOTE.replace(WEB, web).replace('bucket = "xcraft"\n', f'bucket = "{bucket}"\n'))
+    _, bucket = _own_main_bucket(root)
     project = Project.find()
     storage = project.config.remote["main"]
     path = f"{prune.ISOS}/{ARCH}/key/image.iso"
@@ -1738,11 +1730,7 @@ def should_cancel_the_uploads_unfinished_for_a_day_when_pruning(root: Path) -> N
 
 @needs_gpg
 def should_prune_the_pushed_isos_no_snapshot_has(root: Path, tmp_path: Path) -> None:
-    garage("bucket", "create", bucket := f"xcraft-prune-{secrets.token_hex(4)}")
-    garage("bucket", "allow", "--read", "--write", bucket, "--key", "test")
-    garage("bucket", "website", "--allow", bucket)
-    web = f"http://{bucket}.web.garage.localhost:{WEB_PORT}"
-    (root / "xcraft.toml").write_text(REMOTE.replace(WEB, web).replace('bucket = "xcraft"\n', f'bucket = "{bucket}"\n'))
+    _own_main_bucket(root)
     project = Project.find()
     storage, signer = project.config.remote["main"], release_signer(project)
     assert signer

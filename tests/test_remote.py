@@ -20,7 +20,6 @@ import secrets
 import shutil
 import subprocess
 import tarfile
-import threading
 import urllib.error
 import urllib.request
 from contextlib import closing
@@ -47,14 +46,15 @@ from tests import (
     copy_project,
     edit,
     free_port,
-    garage,
     git,
     needs_toyrun,
     needs_xtool,
+    new_bucket,
     page,
     pushed_iso,
     results,
     runner,
+    served,
     toypayloads,
     unsigned,
     write_spec,
@@ -406,9 +406,7 @@ def _check_storage(root: Path, build_signer: tuple[str, Path]) -> Remote:
     """Configure a storage of its own, check, empty, trusting the key of the builds: not the shared bucket of the tests,
     whose trees some of them break on purpose; and return it.
     """
-    garage("bucket", "create", bucket := f"xcraft-check-{secrets.token_hex(4)}")
-    garage("bucket", "allow", "--read", "--write", bucket, "--key", "test")
-    garage("bucket", "website", "--allow", bucket)
+    bucket = new_bucket("check")
     with (root / "xcraft.toml").open("a") as config:
         config.write(
             f'\n[remote.check]\nurl = "http://{bucket}.web.garage.localhost:{WEB_PORT}"\n'
@@ -759,7 +757,7 @@ def should_pull_the_base_image_from_the_storage_once_its_registry_dropped_it(roo
             body = b'{"token": "anonymous"}' if self.path.startswith("/token?") else b""
             if not body and self.headers.get("Authorization") != "Bearer anonymous":
                 self.send_response(http.HTTPStatus.UNAUTHORIZED)
-                realm = f"http://localhost:{server.server_port}/token"
+                realm = f"http://{self.headers['Host']}/token"
                 self.send_header("WWW-Authenticate", f'Bearer realm="{realm}",service="test",scope="pull"')
             else:
                 body = body or blobs.get(self.path.rsplit("/", 1)[-1], b"")
@@ -768,45 +766,38 @@ def should_pull_the_base_image_from_the_storage_once_its_registry_dropped_it(roo
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002, as http.server names it
-            pass
-
     config = root / "xcraft.toml"
     storage = Project.find().config.remote["dev"]
-    with http.server.ThreadingHTTPServer(("localhost", 0), Registry) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        try:
-            ref = f"localhost:{server.server_port}/test/base:1@{pinned}"
-            text = re.sub(r"^base_image = .*$", f'base_image = "{ref}"', config.read_text(), flags=re.MULTILINE)
-            config.write_text(text)
-            code, output = xcraft("push", "image", "--to", "dev")
-            assert code == 0, output
-            assert f"↑ the base image of {ARCH}" in output
-            # of the platform of the tests only
-            index = json.loads(blobs[pinned])
-            manifest = json.loads(blobs[index["manifests"][0]["digest"]])
-            copied = [
-                pinned,
-                index["manifests"][0]["digest"],
-                manifest["config"]["digest"],
-                manifest["layers"][0]["digest"],
-            ]
-            assert sorted(remote.listing(storage, f"{image_copy.PREFIX}/")) == sorted(d[7:] for d in copied)
-            assert xcraft("push", "image", "--to", "dev") == (
-                0,
-                f"the base image of {ARCH} is in the remote storage already\n",
-            )
-            # a blob the storage altered is found by xcraft verify, which deletes it, for the next push to copy it
-            layer = f"{image_copy.PREFIX}/{manifest['layers'][0]['digest'][7:]}"
-            (tmp_path / "other").write_bytes(gzip.compress(b"other"))
-            remote.upload(storage, layer, tmp_path / "other")
-            code, output = xcraft("verify", image_copy.PREFIX, "--remote", "dev", "--fix")
-            assert f"not of its SHA-256 {manifest['layers'][0]['digest'][7:19]}" in output, output
-            assert not remote.exists(storage, layer)
-            assert xcraft("push", "image", "--to", "dev") == (0, f"↑ the base image of {ARCH}\n")
-            assert xcraft("verify", image_copy.PREFIX, "--remote", "dev") == (0, "✓ no integrity problems found\n")
-        finally:
-            server.shutdown()
+    with served(Registry) as url:
+        ref = f"{url.removeprefix('http://')}/test/base:1@{pinned}"
+        text = re.sub(r"^base_image = .*$", f'base_image = "{ref}"', config.read_text(), flags=re.MULTILINE)
+        config.write_text(text)
+        code, output = xcraft("push", "image", "--to", "dev")
+        assert code == 0, output
+        assert f"↑ the base image of {ARCH}" in output
+        # of the platform of the tests only
+        index = json.loads(blobs[pinned])
+        manifest = json.loads(blobs[index["manifests"][0]["digest"]])
+        copied = [
+            pinned,
+            index["manifests"][0]["digest"],
+            manifest["config"]["digest"],
+            manifest["layers"][0]["digest"],
+        ]
+        assert sorted(remote.listing(storage, f"{image_copy.PREFIX}/")) == sorted(d[7:] for d in copied)
+        assert xcraft("push", "image", "--to", "dev") == (
+            0,
+            f"the base image of {ARCH} is in the remote storage already\n",
+        )
+        # a blob the storage altered is found by xcraft verify, which deletes it, for the next push to copy it
+        layer = f"{image_copy.PREFIX}/{manifest['layers'][0]['digest'][7:]}"
+        (tmp_path / "other").write_bytes(gzip.compress(b"other"))
+        remote.upload(storage, layer, tmp_path / "other")
+        code, output = xcraft("verify", image_copy.PREFIX, "--remote", "dev", "--fix")
+        assert f"not of its SHA-256 {manifest['layers'][0]['digest'][7:19]}" in output, output
+        assert not remote.exists(storage, layer)
+        assert xcraft("push", "image", "--to", "dev") == (0, f"↑ the base image of {ARCH}\n")
+        assert xcraft("verify", image_copy.PREFIX, "--remote", "dev") == (0, "✓ no integrity problems found\n")
     try:
         image = container.base_image(project := Project.find())
         assert image == manifest["config"]["digest"][7:]
@@ -852,25 +843,18 @@ def should_read_only_the_byte_ranges_asked(root: Path, tmp_path: Path, monkeypat
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002, as http.server names it
-            pass
-
-    with http.server.ThreadingHTTPServer(("localhost", 0), Answering) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        try:
-            answering = storage.model_copy(update={"url": f"http://localhost:{server.server_port}"})
-            for path in ("whole", "other", "short"):
-                assert remote.byte_range(answering, path, 2, 5) is None, path
-            with pytest.raises(remote.RemoteError, match="/cut: "):
-                remote.byte_range(answering, "cut", 2, 5)
-            monkeypatch.delenv("no_proxy", raising=False)
-            monkeypatch.delenv("NO_PROXY", raising=False)
-            monkeypatch.setenv("http_proxy", answering.url)
-            monkeypatch.setattr(urllib.request, "_opener", None)  # which has the proxies of its first use
-            proxied = storage.model_copy(update={"url": "http://storage.invalid"})
-            assert remote.byte_range(proxied, "range", 2, 5) == b"234"
-        finally:
-            server.shutdown()
+    with served(Answering) as url:
+        answering = storage.model_copy(update={"url": url})
+        for path in ("whole", "other", "short"):
+            assert remote.byte_range(answering, path, 2, 5) is None, path
+        with pytest.raises(remote.RemoteError, match="/cut: "):
+            remote.byte_range(answering, "cut", 2, 5)
+        monkeypatch.delenv("no_proxy", raising=False)
+        monkeypatch.delenv("NO_PROXY", raising=False)
+        monkeypatch.setenv("http_proxy", answering.url)
+        monkeypatch.setattr(urllib.request, "_opener", None)  # which has the proxies of its first use
+        proxied = storage.model_copy(update={"url": "http://storage.invalid"})
+        assert remote.byte_range(proxied, "range", 2, 5) == b"234"
 
 
 def should_take_what_a_storage_fails_to_give_for_lost_only_when_asked(root: Path) -> None:
@@ -886,19 +870,12 @@ def should_take_what_a_storage_fails_to_give_for_lost_only_when_asked(root: Path
             self.do_HEAD()
             self.wfile.write(b"the start")
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002, as http.server names it
-            pass
-
-    with http.server.ThreadingHTTPServer(("localhost", 0), Failing) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+    with served(Failing) as url:
         storage = Project.find().config.remote["main"]
-        storage = storage.model_copy(update={"s3_endpoint": f"http://localhost:{server.server_port}"})
-        try:
-            with pytest.raises(remote.RemoteError, match=r"fails to return it\. It is lost"):
-                remote.lost(storage, "file", "a" * 64)
-            assert remote.lost(storage, "file", "a" * 64, unreadable=True)
-        finally:
-            server.shutdown()
+        storage = storage.model_copy(update={"s3_endpoint": url})
+        with pytest.raises(remote.RemoteError, match=r"fails to return it\. It is lost"):
+            remote.lost(storage, "file", "a" * 64)
+        assert remote.lost(storage, "file", "a" * 64, unreadable=True)
     for args in (["--fix"], ["--remote", "main"]):  # without the storage, or the repair
         code, output = xcraft("verify", "--delete-unreadable", *args)
         assert code == 2, output
@@ -1264,8 +1241,7 @@ def should_read_the_files_whose_names_urls_encode(root: Path, tmp_path: Path) ->
 def should_keep_embargoed_builds_in_the_private_storage(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, build_signer: tuple[str, Path]
 ) -> None:
-    garage("bucket", "create", bucket := f"xcraft-private-{secrets.token_hex(4)}")
-    garage("bucket", "allow", "--read", "--write", bucket, "--key", "test")
+    bucket = new_bucket("private", public=False)
     private = f'[remote.private]\ns3_endpoint = "http://localhost:{S3_PORT}"\nbucket = "{bucket}"\n'
     config = unsigned(REMOTE)
     (root / "xcraft.toml").write_text(f'{config}{private}trusted_keys = ["{build_signer[0]}"]\n')
@@ -1540,8 +1516,7 @@ def should_keep_from_the_public_storages_a_jj_merge_of_a_branch_under_embargo(
 def should_copy_to_the_private_storage_what_the_main_one_has(
     root: Path, monkeypatch: pytest.MonkeyPatch, build_signer: tuple[str, Path]
 ) -> None:
-    garage("bucket", "create", bucket := f"xcraft-private-{secrets.token_hex(4)}")
-    garage("bucket", "allow", "--read", "--write", bucket, "--key", "test")
+    bucket = new_bucket("private", public=False)
     private = f'[remote.private]\ns3_endpoint = "http://localhost:{S3_PORT}"\nbucket = "{bucket}"\n'
     (root / "xcraft.toml").write_text(f'{unsigned(REMOTE)}{private}trusted_keys = ["{build_signer[0]}"]\n')
     (root / ".gitignore").write_text(".xcraft/\n")
@@ -2355,164 +2330,148 @@ def should_copy_the_pinned_upstream_packages_to_the_storage_once(
     """The pinned upstream packages are copied to the storage once, with their metadata, and publishing copies them
     from there rather than uploading them.
     """
-    (root / "xcraft.toml").write_text(f'{REMOTE}extra = ["bc"]\n')
+    # a dev bucket of its own, without the copies of the other tests
+    toml = REMOTE.replace("xcraft-dev", bucket := new_bucket("dev"))
+    (root / "xcraft.toml").write_text(f'{toml}extra = ["bc"]\n')
     storage = Project.find().config.remote["dev"]
     prefix = upstream_copy.PREFIX
-
-    def clean() -> None:  # the copy of the bucket, which the other tests share
-        if files := remote.listing(storage, f"{prefix}/"):
-            remote.delete(storage, [f"{prefix}/{f}" for f in files])
-
-    clean()
-    try:
-        # dnf only gets the copies the storages have: rather than ignoring them, with a message
-        assert "[xcraft-upstream-dev]" not in upstream_copy.repo_file(Project.find())
-        assert xcraft("build", "--ids")[0] == 0  # the lock, with bc
+    # dnf only gets the copies the storages have: rather than ignoring them, with a message
+    assert "[xcraft-upstream-dev]" not in upstream_copy.repo_file(Project.find())
+    assert xcraft("build", "--ids")[0] == 0  # the lock, with bc
+    code, output = xcraft("push", "upstream", "--to", "dev")
+    assert code == 0, output
+    assert "[xcraft-upstream-dev]" in upstream_copy.repo_file(Project.find())
+    # browsable, like the other trees of the storage
+    assert remote.exists(storage, f"{prefix}/{remote.INDEX}")
+    assert remote.exists(storage, f"{prefix}/{ARCH}/{remote.INDEX}")
+    pins = pinned.pins(Project.find())
+    assert _copied(storage, ARCH, tmp_path / "1") == {p.sha256: pinned.file_name(n, p) for n, p in pins.items()}
+    assert set(remote.listing(storage, f"{prefix}/{ARCH}/")) >= {pinned.file_name(n, p) for n, p in pins.items()}
+    _pins_from_the_copy(caplog)
+    # the source packages of what is published, not of the build environment, as [publish] build is false
+    bc = pins["bc"]
+    assert f"bc-{bc.evr.split(':')[-1]}.src.rpm" in _copied(storage, "Source", tmp_path / "2").values()
+    # nothing to copy again, even during a build
+    with caplog.at_level(logging.DEBUG, logger="xcraft"), (root / ".xcraft/lock").open("w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)  # as a build does
         code, output = xcraft("push", "upstream", "--to", "dev")
-        assert code == 0, output
-        assert "[xcraft-upstream-dev]" in upstream_copy.repo_file(Project.find())
-        # browsable, like the other trees of the storage
-        assert remote.exists(storage, f"{prefix}/{remote.INDEX}")
-        assert remote.exists(storage, f"{prefix}/{ARCH}/{remote.INDEX}")
-        pins = pinned.pins(Project.find())
-        assert _copied(storage, ARCH, tmp_path / "1") == {p.sha256: pinned.file_name(n, p) for n, p in pins.items()}
-        assert set(remote.listing(storage, f"{prefix}/{ARCH}/")) >= {pinned.file_name(n, p) for n, p in pins.items()}
-        _pins_from_the_copy(caplog)
-        # the source packages of what is published, not of the build environment, as [publish] build is false
-        bc = pins["bc"]
-        assert f"bc-{bc.evr.split(':')[-1]}.src.rpm" in _copied(storage, "Source", tmp_path / "2").values()
-        # nothing to copy again, even during a build
-        with caplog.at_level(logging.DEBUG, logger="xcraft"), (root / ".xcraft/lock").open("w") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)  # as a build does
-            code, output = xcraft("push", "upstream", "--to", "dev")
-        assert code == 0, output
-        assert not [m for m in caplog.messages if m.startswith(("uploading ", "copying "))]
-        # metadata updated meanwhile without bc, which the next push adds again, alone
-        work = tmp_path / "3"
-        _copied(storage, ARCH, work)
-        entries = {repodata.location(e): e for e in (repodata.read(work) or {}).values()}
-        repodata.write(work, {f: e for f, e in entries.items() if not f.startswith("bc-")})
-        for f in sorted((work / "repodata").iterdir(), key=lambda f: f.name == "repomd.xml"):
-            remote.upload(storage, f"{prefix}/{ARCH}/repodata/{f.name}", f)
-        caplog.clear()
-        with caplog.at_level(logging.DEBUG, logger="xcraft"):
-            code, output = xcraft("push", "upstream", "--to", "dev")
-        assert code == 0, output
-        uploads = [m.split(" to ")[-1] for m in caplog.messages if m.startswith(("uploading ", "copying "))]
-        assert [Path(u).name for u in uploads if u.endswith(".rpm")] == [pinned.file_name("bc", bc)]
-        assert bc.sha256 in _copied(storage, ARCH, tmp_path / "4")
-        # the metadata of before the previous update is gone, but not that of the previous one
-        assert len([f for f in remote.listing(storage, f"{prefix}/{ARCH}/repodata/") if "primary" in f]) == 2
-        # those the storage lost, or changed, which verify tells, and deletes, are copied again
-        lost, changed = (
-            f"{prefix}/Source/bc-{bc.evr.split(':')[-1]}.src.rpm",
-            f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}",
-        )
-        assert xcraft("verify", prefix, "--remote", "dev") == (0, "✓ no integrity problems found\n")
-        remote.delete(storage, [lost])
-        (tmp_path / "changed.rpm").write_bytes(b"changed")
-        remote.upload(storage, changed, tmp_path / "changed.rpm")
-        code, output = xcraft("verify", prefix, "--remote", "dev", "--fix")
-        assert f"✗ {lost.rsplit('/', 1)[0]}: {lost.rsplit('/', 1)[1]}: missing" in output
-        assert (
-            f"✗ {changed.rsplit('/', 1)[0]}: {changed.rsplit('/', 1)[1]}: not of its SHA-256 {bc.sha256[:12]}" in output
-        )
-        assert code == 0, output
-        assert not remote.exists(storage, changed)
+    assert code == 0, output
+    assert not [m for m in caplog.messages if m.startswith(("uploading ", "copying "))]
+    # metadata updated meanwhile without bc, which the next push adds again, alone
+    work = tmp_path / "3"
+    _copied(storage, ARCH, work)
+    entries = {repodata.location(e): e for e in (repodata.read(work) or {}).values()}
+    repodata.write(work, {f: e for f, e in entries.items() if not f.startswith("bc-")})
+    for f in sorted((work / "repodata").iterdir(), key=lambda f: f.name == "repomd.xml"):
+        remote.upload(storage, f"{prefix}/{ARCH}/repodata/{f.name}", f)
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG, logger="xcraft"):
         code, output = xcraft("push", "upstream", "--to", "dev")
-        assert code == 0, output
-        assert xcraft("verify", prefix, "--remote", "dev") == (0, "✓ no integrity problems found\n")
-        # publishing in dev mode copies them from the copy, as they are, while final mode signs them again
-        caplog.clear()
-        with caplog.at_level(logging.DEBUG, logger="xcraft"):
-            code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"copy-{STAGE}", "--dev", "copy")
-        assert code == 0, output
-        copied = [m.split()[1] for m in caplog.messages if m.startswith("copying ")]
-        assert f"s3://xcraft-dev/{prefix}/{ARCH}/{pinned.file_name('bc', bc)}" in copied
-        assert not [m for m in caplog.messages if m.startswith("uploading ") and "/bc-" in m]
-        # one the storage lost is got from its repository instead, by a stage without it
-        remote.delete(storage, [f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}"])
-        with _new_store():
-            code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"lost-{STAGE}", "--dev", "copy")
-        assert code == 0, output
-        # and so is one of other contents under its name, like of an older build, without the SHA-256 of its pin
-        work = tmp_path / "5"
-        _copied(storage, ARCH, work)
-        entries = {repodata.location(e): e for e in (repodata.read(work) or {}).values()}
-        repodata.write(work, {f: e for f, e in entries.items() if not f.startswith("bc-")})
-        for f in sorted((work / "repodata").iterdir(), key=lambda f: f.name == "repomd.xml"):
-            remote.upload(storage, f"{prefix}/{ARCH}/repodata/{f.name}", f)
-        (tmp_path / "stale.rpm").write_bytes(b"stale")
-        remote.upload(storage, f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}", tmp_path / "stale.rpm")
-        # the main bucket, which the packages are downloaded from, this one
-        dev = REMOTE.replace(WEB, WEB.replace("xcraft.web", "xcraft-dev.web"))
-        dev = dev.replace('bucket = "xcraft"\n', 'bucket = "xcraft-dev"\n')
-        (root / "xcraft.toml").write_text(f'{dev}extra = ["bc"]\n')
-        with _new_store():
-            code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"stale-{STAGE}", "--dev", "copy")
-        assert code == 0, output
-        # a source package forged in the copy, whose metadata isn't signed, isn't in a final snapshot
-        forged = next(root.glob(f".xcraft/cache/builds/*/{ARCH}/trivial/*/SRPMS/*.src.rpm"))
-        name = f"bc-{bc.evr.split(':')[-1]}.src.rpm"
-        _copied(storage, "Source", work := tmp_path / "6")
-        entries = {repodata.location(e): (d, e) for d, e in (repodata.read(work) or {}).items()}
-        digest, (primary, filelists, other) = entries[name]
-        entry = tuple(text.replace(digest, sha256_of(forged)) for text in (primary, filelists, other))
-        repodata.write(work, {name: (entry[0], entry[1], entry[2])})
-        for f in sorted((work / "repodata").iterdir(), key=lambda f: f.name == "repomd.xml"):
-            remote.upload(storage, f"{prefix}/Source/repodata/{f.name}", f)
-        remote.upload(storage, f"{prefix}/Source/{name}", forged)
-        code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"forged-{STAGE}")
-        assert code == 0, output
-        signer = dev_signer(Project.find())
-        manifest = trees.read_manifest(storage, f"repos/9.0/forged-{STAGE}/latest", trusted=signer)
-        assert manifest[f"base/Source/{name}"] == digest
-    finally:
-        clean()
+    assert code == 0, output
+    uploads = [m.split(" to ")[-1] for m in caplog.messages if m.startswith(("uploading ", "copying "))]
+    assert [Path(u).name for u in uploads if u.endswith(".rpm")] == [pinned.file_name("bc", bc)]
+    assert bc.sha256 in _copied(storage, ARCH, tmp_path / "4")
+    # the metadata of before the previous update is gone, but not that of the previous one
+    assert len([f for f in remote.listing(storage, f"{prefix}/{ARCH}/repodata/") if "primary" in f]) == 2
+    # those the storage lost, or changed, which verify tells, and deletes, are copied again
+    lost, changed = (
+        f"{prefix}/Source/bc-{bc.evr.split(':')[-1]}.src.rpm",
+        f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}",
+    )
+    assert xcraft("verify", prefix, "--remote", "dev") == (0, "✓ no integrity problems found\n")
+    remote.delete(storage, [lost])
+    (tmp_path / "changed.rpm").write_bytes(b"changed")
+    remote.upload(storage, changed, tmp_path / "changed.rpm")
+    code, output = xcraft("verify", prefix, "--remote", "dev", "--fix")
+    assert f"✗ {lost.rsplit('/', 1)[0]}: {lost.rsplit('/', 1)[1]}: missing" in output
+    assert f"✗ {changed.rsplit('/', 1)[0]}: {changed.rsplit('/', 1)[1]}: not of its SHA-256 {bc.sha256[:12]}" in output
+    assert code == 0, output
+    assert not remote.exists(storage, changed)
+    code, output = xcraft("push", "upstream", "--to", "dev")
+    assert code == 0, output
+    assert xcraft("verify", prefix, "--remote", "dev") == (0, "✓ no integrity problems found\n")
+    # publishing in dev mode copies them from the copy, as they are, while final mode signs them again
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG, logger="xcraft"):
+        code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"copy-{STAGE}", "--dev", "copy")
+    assert code == 0, output
+    copied = [m.split()[1] for m in caplog.messages if m.startswith("copying ")]
+    assert f"s3://{bucket}/{prefix}/{ARCH}/{pinned.file_name('bc', bc)}" in copied
+    assert not [m for m in caplog.messages if m.startswith("uploading ") and "/bc-" in m]
+    # one the storage lost is got from its repository instead, by a stage without it
+    remote.delete(storage, [f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}"])
+    with _new_store():
+        code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"lost-{STAGE}", "--dev", "copy")
+    assert code == 0, output
+    # and so is one of other contents under its name, like of an older build, without the SHA-256 of its pin
+    work = tmp_path / "5"
+    _copied(storage, ARCH, work)
+    entries = {repodata.location(e): e for e in (repodata.read(work) or {}).values()}
+    repodata.write(work, {f: e for f, e in entries.items() if not f.startswith("bc-")})
+    for f in sorted((work / "repodata").iterdir(), key=lambda f: f.name == "repomd.xml"):
+        remote.upload(storage, f"{prefix}/{ARCH}/repodata/{f.name}", f)
+    (tmp_path / "stale.rpm").write_bytes(b"stale")
+    remote.upload(storage, f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}", tmp_path / "stale.rpm")
+    # the main bucket, which the packages are downloaded from, this one
+    dev = toml.replace(WEB, WEB.replace("xcraft.web", f"{bucket}.web"))
+    dev = dev.replace('bucket = "xcraft"\n', f'bucket = "{bucket}"\n')
+    (root / "xcraft.toml").write_text(f'{dev}extra = ["bc"]\n')
+    with _new_store():
+        code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"stale-{STAGE}", "--dev", "copy")
+    assert code == 0, output
+    # a source package forged in the copy, whose metadata isn't signed, isn't in a final snapshot
+    forged = next(root.glob(f".xcraft/cache/builds/*/{ARCH}/trivial/*/SRPMS/*.src.rpm"))
+    name = f"bc-{bc.evr.split(':')[-1]}.src.rpm"
+    _copied(storage, "Source", work := tmp_path / "6")
+    entries = {repodata.location(e): (d, e) for d, e in (repodata.read(work) or {}).items()}
+    digest, (primary, filelists, other) = entries[name]
+    entry = tuple(text.replace(digest, sha256_of(forged)) for text in (primary, filelists, other))
+    repodata.write(work, {name: (entry[0], entry[1], entry[2])})
+    for f in sorted((work / "repodata").iterdir(), key=lambda f: f.name == "repomd.xml"):
+        remote.upload(storage, f"{prefix}/Source/repodata/{f.name}", f)
+    remote.upload(storage, f"{prefix}/Source/{name}", forged)
+    code, output = xcraft("publish", "repos", "--to", "dev", "--stage", f"forged-{STAGE}")
+    assert code == 0, output
+    signer = dev_signer(Project.find())
+    manifest = trees.read_manifest(storage, f"repos/9.0/forged-{STAGE}/latest", trusted=signer)
+    assert manifest[f"base/Source/{name}"] == digest
 
 
 def should_add_the_given_rpms_to_the_upstream_copy(root: Path, tmp_path: Path) -> None:
-    (root / "xcraft.toml").write_text(f'{REMOTE}extra = ["bc"]\n')
+    # a dev bucket of its own, without the copies of the other tests
+    toml = REMOTE.replace("xcraft-dev", new_bucket("dev"))
+    (root / "xcraft.toml").write_text(f'{toml}extra = ["bc"]\n')
     storage = Project.find().config.remote["dev"]
     prefix = upstream_copy.PREFIX
-
-    def clean() -> None:  # the copy of the bucket, which the other tests share
-        if files := remote.listing(storage, f"{prefix}/"):
-            remote.delete(storage, [f"{prefix}/{f}" for f in files])
-
-    clean()
-    try:
-        assert xcraft("build", "trivial")[0] == 0  # the lock, with bc, and a package of ours
-        bc = pinned.pins(project := Project.find())["bc"]
-        pinned.download(project, {"bc": bc})
-        rpm = pinned.pinned_rpm("bc", bc)
-        assert rpm
-        # signed with the keys of the repositories only
-        ours = next(root.glob(f".xcraft/cache/builds/*/{ARCH}/trivial/*/RPMS/**/*.rpm"))
-        code, output = xcraft("push", "upstream", str(ours))
-        assert code == 1
-        assert "SIGNATURES NOT OK" in output
-        assert not remote.listing(storage, f"{prefix}/")
-        code, output = xcraft("push", "upstream", str(rpm))
-        assert code == 0, output
-        assert "upstream copy: 1 added, 0 there already" in output
-        assert _copied(storage, ARCH, tmp_path / "1") == {bc.sha256: pinned.file_name("bc", bc)}
-        assert remote.exists(storage, f"{prefix}/{ARCH}/{remote.INDEX}")
-        code, output = xcraft("push", "upstream", str(rpm))
-        assert code == 0, output
-        assert "upstream copy: 0 added, 1 there already" in output
-        # one the storage lost is added again
-        remote.delete(storage, [lost := f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}"])
-        code, output = xcraft("push", "upstream", str(rpm))
-        assert code == 0, output
-        assert "upstream copy: 1 added, 0 there already" in output
-        assert remote.exists(storage, lost)
-        # of the architecture of the copy only
-        code, output = xcraft("push", "upstream", str(tmp_path / "bc-1.0-1.s390x.rpm"))
-        assert code == 1
-        assert f"not of {ARCH}: bc-1.0-1.s390x.rpm" in output
-    finally:
-        clean()
+    assert xcraft("build", "trivial")[0] == 0  # the lock, with bc, and a package of ours
+    bc = pinned.pins(project := Project.find())["bc"]
+    pinned.download(project, {"bc": bc})
+    rpm = pinned.pinned_rpm("bc", bc)
+    assert rpm
+    # signed with the keys of the repositories only
+    ours = next(root.glob(f".xcraft/cache/builds/*/{ARCH}/trivial/*/RPMS/**/*.rpm"))
+    code, output = xcraft("push", "upstream", str(ours))
+    assert code == 1
+    assert "SIGNATURES NOT OK" in output
+    assert not remote.listing(storage, f"{prefix}/")
+    code, output = xcraft("push", "upstream", str(rpm))
+    assert code == 0, output
+    assert "upstream copy: 1 added, 0 there already" in output
+    assert _copied(storage, ARCH, tmp_path / "1") == {bc.sha256: pinned.file_name("bc", bc)}
+    assert remote.exists(storage, f"{prefix}/{ARCH}/{remote.INDEX}")
+    code, output = xcraft("push", "upstream", str(rpm))
+    assert code == 0, output
+    assert "upstream copy: 0 added, 1 there already" in output
+    # one the storage lost is added again
+    remote.delete(storage, [lost := f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}"])
+    code, output = xcraft("push", "upstream", str(rpm))
+    assert code == 0, output
+    assert "upstream copy: 1 added, 0 there already" in output
+    assert remote.exists(storage, lost)
+    # of the architecture of the copy only
+    code, output = xcraft("push", "upstream", str(tmp_path / "bc-1.0-1.s390x.rpm"))
+    assert code == 1
+    assert f"not of {ARCH}: bc-1.0-1.s390x.rpm" in output
 
 
 def should_fetch_the_isos_of_a_publication_but_the_corrupted_ones(root: Path, tmp_path: Path) -> None:
@@ -2632,18 +2591,9 @@ def should_read_directory_totals_through_a_proxy(root: Path, tmp_path: Path) -> 
 
         do_HEAD = do_PUT = do_GET  # noqa: N815, as http.server names them
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002, as http.server names it
-            pass
-
-    with http.server.ThreadingHTTPServer(("localhost", 0), Proxy) as proxy:
-        thread = threading.Thread(target=proxy.serve_forever)
-        thread.start()
-        try:
-            proxied = storage.model_copy(update={"s3_endpoint": f"http://localhost:{proxy.server_port}"})
-            pages.update_pages(project, proxied, [f"{prefix}/listed/"])
-        finally:
-            proxy.shutdown()
-            thread.join()
+    with served(Proxy) as url:
+        proxied = storage.model_copy(update={"s3_endpoint": url})
+        pages.update_pages(project, proxied, [f"{prefix}/listed/"])
     assert 'href="paged/">paged/</a></td><td data-k="1000"' in page(f"{prefix}/")
 
 
@@ -2728,9 +2678,6 @@ def should_copy_server_side_only_from_the_storages_of_the_same_s3_service(
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002, as http.server names it
-            pass
-
     config = Project.find().config
     main, path = config.remote["main"], f"copied-{secrets.token_hex(4)}"
     (tmp_path / "file").write_text("file")
@@ -2747,11 +2694,7 @@ def should_copy_server_side_only_from_the_storages_of_the_same_s3_service(
         patch.setattr(keyring, "get_password", lambda _, name: secret if name == dev.credentials_name else None)
         remote.transfer(dev, {f"{path}-again": remote.Located(main, path)})
     assert remote.exists(dev, f"{path}-again")
-    with http.server.ThreadingHTTPServer(("localhost", 0), Other) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        other = dev.model_copy(update={"s3_endpoint": f"http://localhost:{server.server_port}"})
-        try:
-            with pytest.raises(remote.RemoteError, match="doesn't match at"):
-                remote.transfer(other, {f"{path}-{n}": remote.Located(main, path) for n in range(2)})
-        finally:
-            server.shutdown()
+    with served(Other) as url:
+        other = dev.model_copy(update={"s3_endpoint": url})
+        with pytest.raises(remote.RemoteError, match="doesn't match at"):
+            remote.transfer(other, {f"{path}-{n}": remote.Located(main, path) for n in range(2)})

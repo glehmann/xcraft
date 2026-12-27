@@ -41,19 +41,17 @@ def _is_style(text: str) -> bool:
 
 def should_show_the_whole_help_of_every_command(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("typer.rich_utils.MAX_WIDTH", 60)  # folding the long words, like the paths, rather than cutting
-    for path, _ in _commands(typer.main.get_command(app)):
-        assert "…" not in xcraft(*path, "--help")[1], " ".join(path)
-    monkeypatch.setattr("typer.rich_utils.MAX_WIDTH", 200)
     for path, command in _commands(typer.main.get_command(app)):
         code, output = xcraft(*path, "--help")
         assert code == 0, f"{' '.join(path)}: {output}"
+        assert "…" not in output, " ".join(path)
         # rich drops what it takes for markup, like a table of xcraft.toml, [iso], unless escaped: the styles and their
         # ends, like [dim] and [/], are markup on purpose
         texts = [command.help or "", *(getattr(p, "help", None) or "" for p in command.params)]
         for bracketed in {m for text in texts for m in re.findall(r"\[[^\]\s]+\]", text.replace("\\[", "["))}:
             if bracketed.startswith("[/") or _is_style(bracketed[1:-1]):
                 continue
-            assert bracketed in re.sub(r"\s+│?\s*", "", output), f"{' '.join(path)}: {bracketed} missing from {output}"
+            assert bracketed in re.sub(r"[\s│]+", "", output), f"{' '.join(path)}: {bracketed} missing from {output}"
 
 
 def should_show_stack_traces_when_asked_anywhere_but_in_the_command_of_the_guest(tmp_path: Path) -> None:

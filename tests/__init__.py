@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import http.server
 import os
 import re
 import secrets
 import shutil
 import socket
 import subprocess
+import threading
 import tomllib
 import urllib.request
+from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from typer.testing import CliRunner
@@ -27,6 +32,9 @@ from xcraft.packages import Binary, Package
 from xcraft.process import sha256_of
 from xcraft.project import Config, Project
 from xcraft.signing import KEY_FILE, Signer, release_signer
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 PROJECT = Path(__file__).parent / "project"
 UPSTREAM = Path(__file__).parent / "upstream"
@@ -245,6 +253,27 @@ def garage(*args: str) -> str:
     return subprocess.run(
         ["podman", "exec", GARAGE, "/garage", *args], check=True, capture_output=True, text=True
     ).stdout
+
+
+def new_bucket(name: str, *, public: bool = True) -> str:
+    """Create a bucket of the Garage server, its name starting with `name`, for a test alone; return its name."""
+    garage("bucket", "create", bucket := f"xcraft-{name}-{secrets.token_hex(4)}")
+    garage("bucket", "allow", "--read", "--write", bucket, "--key", "test")
+    if public:
+        garage("bucket", "website", "--allow", bucket)
+    return bucket
+
+
+@contextmanager
+def served(handler: type[http.server.BaseHTTPRequestHandler], **options: Path) -> Generator[str]:
+    """Serve HTTP requests with `handler` on a free port, without log, and return the URL of the server."""
+    quiet = type("Quiet", (handler,), {"log_message": lambda *_: None})
+    with http.server.ThreadingHTTPServer(("localhost", 0), partial(quiet, **options)) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            yield f"http://localhost:{server.server_port}"
+        finally:
+            server.shutdown()
 
 
 def page(directory: str) -> str:

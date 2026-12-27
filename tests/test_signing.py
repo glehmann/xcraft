@@ -2,18 +2,14 @@
 
 from __future__ import annotations
 
-import http.server
 import shutil
 import subprocess
-import threading
-from contextlib import contextmanager
-from functools import partial
+from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import pytest
 
-from tests import ARCH, PROJECT, TOML, TOYS, config, copy_project, git, needs_gpg, xcraft
+from tests import ARCH, PROJECT, TOML, TOYS, config, copy_project, git, needs_gpg, served, xcraft
 from xcraft.buildenv import pinned
 from xcraft.buildenv.container import ContainerError
 from xcraft.buildenv.lock import cached_lock, load_lock, save_lock
@@ -32,12 +28,9 @@ from xcraft.signing import (
     snapshot_signer,
 )
 
-if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator
-
 
 @pytest.fixture
-def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[Path]:
+def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Path:
     root = tmp_path / "project"
     # prepared for the tests in the build environment
     prepared = "build_environment" in request.fixturenames
@@ -46,9 +39,7 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.Fixtur
     for key, value in (("user.name", "Test User"), ("user.email", "test@example.com")):
         subprocess.run(["git", "-C", str(root), "config", key, value], check=True)
     monkeypatch.setenv("XCRAFT_PROJECT", str(root))
-    yield root
-    if shutil.which("gpgconf"):  # the gpg agent of the keyring
-        subprocess.run(["gpgconf", "--homedir", str(root / ".xcraft/key"), "--kill", "gpg-agent"], check=False)
+    return root
 
 
 @needs_gpg
@@ -90,24 +81,6 @@ def should_choose_the_key_to_sign_with(root: Path, monkeypatch: pytest.MonkeyPat
         snapshot_signer(project, local=True, dev_key=True, key="A" * 40)
 
 
-@contextmanager
-def _served(directory: Path) -> Generator[str]:
-    """Serve `directory` over HTTP, and return its URL."""
-
-    class Handler(http.server.SimpleHTTPRequestHandler):
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002, as http.server names it
-            pass
-
-    with http.server.ThreadingHTTPServer(("localhost", 0), partial(Handler, directory=directory)) as server:
-        thread = threading.Thread(target=server.serve_forever)
-        thread.start()
-        try:
-            yield f"http://localhost:{server.server_port}"
-        finally:
-            server.shutdown()
-            thread.join()
-
-
 def should_require_the_fingerprints_of_downloaded_repository_keys() -> None:
     # a repository without key, of packages not signed, only with gpgcheck = false
     with pytest.raises(ValueError, match="needs a gpgkey, or gpgcheck = false"):
@@ -140,36 +113,33 @@ def _check_with_keys_at_urls(root: Path, tmp_path: Path, signer: Signer, signed:
     """Check the packages `signed` by `signer` with the keys of the repositories, at URLs which may give other keys:
     downloaded again only when the cached one is not of the fingerprints of its repository.
     """
-    (served := tmp_path / "served").mkdir()
-    (served / "key.asc").write_text(signer.public_key())
-    with _served(served) as url:
-        try:
-            project = Project.find()
-            repo = next(iter(project.config.repos.values()))
-            keyed = repo.model_copy(update={"gpgkey": f"{url}/key.asc", "fingerprints": [signer.key]})
-            project.config.repos = {"keyed": keyed}
-            paths = [str(p.relative_to(root)) for p in signed]
+    (keys := tmp_path / "served").mkdir()
+    (keys / "key.asc").write_text(signer.public_key())
+    with served(SimpleHTTPRequestHandler, directory=keys) as url:
+        project = Project.find()
+        repo = next(iter(project.config.repos.values()))
+        keyed = repo.model_copy(update={"gpgkey": f"{url}/key.asc", "fingerprints": [signer.key]})
+        project.config.repos = {"keyed": keyed}
+        paths = [str(p.relative_to(root)) for p in signed]
+        check_signatures(project, root, paths, what="test")
+        log = project.log("_signatures")
+        checked = log.stat().st_mtime_ns
+        check_signatures(project, root, paths, what="test")
+        assert log.stat().st_mtime_ns == checked
+        (keyring := tmp_path / "other").mkdir(mode=0o700)
+        other = Signer("", keyring)
+        other.gpg("--passphrase", "", "--quick-generate-key", "Other", "ed25519", "sign", "never")
+        other.key = other.gpg("--with-colons", "--list-keys").split("\nfpr:")[1].split(":")[8]
+        (keys / "key.asc").write_text(other.gpg("--armor", "--export"))
+        # the key cached, of its fingerprint, without the network
+        check_signatures(project, root, paths, what="test")
+        assert log.stat().st_mtime_ns == checked
+        project.config.repos = {"keyed": keyed.model_copy(update={"fingerprints": ["B" * 40]})}
+        with pytest.raises(SigningError, match=f"key.asc gives the keys {other.key}, not those of fingerprints"):
             check_signatures(project, root, paths, what="test")
-            log = project.log("_signatures")
-            checked = log.stat().st_mtime_ns
+        project.config.repos = {"keyed": keyed.model_copy(update={"fingerprints": [other.key]})}
+        with pytest.raises(SigningError, match="some test are not signed with the keys of the repositories"):
             check_signatures(project, root, paths, what="test")
-            assert log.stat().st_mtime_ns == checked
-            (keyring := tmp_path / "other").mkdir(mode=0o700)
-            other = Signer("", keyring)
-            other.gpg("--passphrase", "", "--quick-generate-key", "Other", "ed25519", "sign", "never")
-            other.key = other.gpg("--with-colons", "--list-keys").split("\nfpr:")[1].split(":")[8]
-            (served / "key.asc").write_text(other.gpg("--armor", "--export"))
-            # the key cached, of its fingerprint, without the network
-            check_signatures(project, root, paths, what="test")
-            assert log.stat().st_mtime_ns == checked
-            project.config.repos = {"keyed": keyed.model_copy(update={"fingerprints": ["B" * 40]})}
-            with pytest.raises(SigningError, match=f"key.asc gives the keys {other.key}, not those of fingerprints"):
-                check_signatures(project, root, paths, what="test")
-            project.config.repos = {"keyed": keyed.model_copy(update={"fingerprints": [other.key]})}
-            with pytest.raises(SigningError, match="some test are not signed with the keys of the repositories"):
-                check_signatures(project, root, paths, what="test")
-        finally:
-            subprocess.run(["gpgconf", "--homedir", str(tmp_path / "other"), "--kill", "gpg-agent"], check=False)
 
 
 @needs_gpg
@@ -184,7 +154,7 @@ def should_check_the_pinned_packages_are_signed_by_their_repositories(
     pinned.check_signed(project, image)
     other = create_dev_key(project, "Other")
     (tmp_path / "key.asc").write_text(other.public_key())
-    with _served(tmp_path) as url:
+    with served(SimpleHTTPRequestHandler, directory=tmp_path) as url:
         keyed = baseos.model_copy(update={"gpgkey": f"{url}/key.asc", "fingerprints": [other.key]})
         project.config.repos = {"baseos": keyed}
         with pytest.raises(SigningError, match="some pinned packages are not signed with the keys of the repositories"):
@@ -327,19 +297,16 @@ def should_keep_the_build_signatures_in_dev_mode_snapshots(build_environment: Pa
     stage = Signer(key="", gnupghome=keyring)
     stage.gpg("--passphrase", "", "--quick-generate-key", "Stage", "ed25519", "sign", "never")
     stage.key = stage.gpg("--with-colons", "--list-secret-keys").split("fpr:::::::::")[1].split(":")[0]
-    try:
-        project = Project.find()
-        dest = tmp_path / "snapshot"
-        publish.snapshot([project], dest, signer=stage, storage=None, build=False, keep=True)
-        ours = [str(p.relative_to(dest)) for p in dest.glob("base/*/trivial-*.rpm")]
-        assert ours
-        check_signatures(project, dest, ours, what="ours", public_key=developer.public_key())  # not signed again
-        assert (dest / "RPM-GPG-KEY").read_text() == stage.public_key()
-        assert (dest / f"RPM-GPG-KEY-{developer.key}").read_text() == developer.public_key()
-        assert (dest / f"base/{ARCH}/repodata/repomd.xml.asc").exists()
-        # signed again in final mode
-        publish.snapshot([project], dest, signer=stage, storage=None, build=False)
-        check_signatures(project, dest, ours, what="ours", public_key=stage.public_key())
-        assert not list(dest.glob("RPM-GPG-KEY-*"))
-    finally:
-        subprocess.run(["gpgconf", "--homedir", str(stage.gnupghome), "--kill", "gpg-agent"], check=False)
+    project = Project.find()
+    dest = tmp_path / "snapshot"
+    publish.snapshot([project], dest, signer=stage, storage=None, build=False, keep=True)
+    ours = [str(p.relative_to(dest)) for p in dest.glob("base/*/trivial-*.rpm")]
+    assert ours
+    check_signatures(project, dest, ours, what="ours", public_key=developer.public_key())  # not signed again
+    assert (dest / "RPM-GPG-KEY").read_text() == stage.public_key()
+    assert (dest / f"RPM-GPG-KEY-{developer.key}").read_text() == developer.public_key()
+    assert (dest / f"base/{ARCH}/repodata/repomd.xml.asc").exists()
+    # signed again in final mode
+    publish.snapshot([project], dest, signer=stage, storage=None, build=False)
+    check_signatures(project, dest, ours, what="ours", public_key=stage.public_key())
+    assert not list(dest.glob("RPM-GPG-KEY-*"))
