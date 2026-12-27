@@ -382,6 +382,7 @@ def _podman_build(
         cache = pinned.volume(_dnf_cache(project))
         cmd = [
             "podman", "build", "--platform", _tools_project(project).platform, "--security-opt", "label=disable",
+            "--network", "none",  # only the pinned packages, checked, whatever URLs their metadata has
             "--label", IMAGE_LABEL, "--volume", f"{cache}:/var/cache/dnf:O", "--volume", f"{repository}:/pinned:ro",
             *(arg for name, value in args.items() for arg in ("--build-arg", f"{name}={value}")),
             "--tag", tag, str(context),
