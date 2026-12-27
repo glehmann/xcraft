@@ -30,7 +30,7 @@ from xcraft.commands import (
     unprepared_project,
 )
 from xcraft.commands.iso import made_iso, made_netinstall
-from xcraft.commands.vm import check_port, show
+from xcraft.commands.vm import Headless, check_port, show
 from xcraft.display import activity, console, download_progress, warn
 from xcraft.distribution.publish import REPO, snapshot_tree
 from xcraft.distribution.upload import SUMS
@@ -52,49 +52,6 @@ def _check_host(arch: str, accel: str, *, new_disk: bool, bios: bool, disk_bus: 
         msg = f"--disk-bus sata is for x86 only, not {arch}, whose virt machine has no SATA"
         raise typer.BadParameter(msg)
     vm.check_tools(accel, new_disk=new_disk, arch=arch)
-
-
-def _check_options(
-    *,
-    bios: bool,
-    kernel_args: str | None,
-    unattended: bool,
-    answer: list[str] | None,
-    fast: bool,
-    netinstall: bool,
-    iso: str | None,
-    stage: str | None,
-    background: bool,
-    start: bool,
-) -> None:
-    if iso and stage:
-        msg = "--iso and --stage both give the ISO to boot"
-        raise typer.BadParameter(msg)
-    if start and background:
-        msg = "--background returns before the installer asks to reboot, so --start can't start the installed disk then"
-        raise typer.BadParameter(msg)
-    if netinstall and iso:
-        msg = (
-            "--netinstall boots the netinstall ISO of the checkout, or of --stage, with its repository: not with --iso"
-        )
-        raise typer.BadParameter(msg)
-    if netinstall and background and not stage:
-        msg = (
-            "--netinstall serves the repository of the checkout while xcraft vm boot-iso runs, so not with --background"
-        )
-        raise typer.BadParameter(msg)
-    if iso and "://" not in iso and not Path(iso).is_file():
-        msg = f"no ISO file {iso}"
-        raise typer.BadParameter(msg, param_hint="--iso")
-    if bios and (kernel_args or unattended):
-        msg = "--kernel-args and --unattended edit the GRUB menu of the ISO, so they can't be used with --bios"
-        raise typer.BadParameter(msg)
-    if answer and not unattended:
-        msg = "--answer needs --unattended"
-        raise typer.BadParameter(msg)
-    if fast and not unattended:
-        msg = "--fast needs --unattended"
-        raise typer.BadParameter(msg)
 
 
 def _answer_file(project: Project, answers: list[str]) -> str:
@@ -291,12 +248,7 @@ def boot_iso(
             rich_help_panel=_VM,
         ),
     ] = None,
-    headless: Annotated[
-        bool,
-        typer.Option(
-            "--headless", help="Disable the display window. Use xcraft vm for console access.", rich_help_panel=_VM
-        ),
-    ] = False,
+    headless: Headless = False,
     background: Annotated[
         bool,
         typer.Option(
@@ -403,10 +355,31 @@ def boot_iso(
     serial console or by the pvpanic driver; with --unattended, unless the installer's log, in install.log of the
     session, says it succeeded, as it asks to reboot after a failure too.
     """
-    _check_options(
-        bios=bios, kernel_args=kernel_args, unattended=unattended, answer=answer, fast=fast, netinstall=netinstall,
-        iso=iso, stage=stage, background=background, start=start,
-    )  # fmt: skip
+    for refused, why in (
+        (iso and stage, "--iso and --stage both give the ISO to boot"),
+        (
+            start and background,
+            "--background returns before the installer asks to reboot, so --start can't start the installed disk then",
+        ),
+        (
+            netinstall and iso,
+            "--netinstall boots the netinstall ISO of the checkout, or of --stage, with its repository: not with --iso",
+        ),
+        (
+            netinstall and background and not stage,
+            "--netinstall serves the repository of the checkout while the command runs, so not with --background",
+        ),
+        (iso and "://" not in iso and not Path(iso).is_file(), f"no ISO file {iso}"),
+        (
+            bios and (kernel_args or unattended),
+            "--kernel-args and --unattended edit the GRUB menu of the ISO, so they can't be used with --bios",
+        ),
+        (bios and (firmware_code or firmware_vars), "--bios cannot be used with --firmware-code or --firmware-vars"),
+        (answer and not unattended, "--answer needs --unattended"),
+        (fast and not unattended, "--fast needs --unattended"),
+    ):
+        if refused:
+            raise typer.BadParameter(why)
     check_port(ssh_port)
     ident = dev_ident(ctx, dev, final=final, nocheck=nocheck)
     project = unprepared_project(packages, arch=arch)
@@ -433,9 +406,6 @@ def boot_iso(
         raise typer.BadParameter(msg, param_hint="--vm-dir")
     accel = accel or vm.default_accel(project.arch)
     _check_host(project.arch, accel, new_disk=not (disk.exists() and disk2.exists()), bios=bios, disk_bus=disk_bus)
-    if bios and (firmware_code or firmware_vars):
-        msg = "--bios cannot be used with --firmware-code or --firmware-vars"
-        raise typer.BadParameter(msg)
     ovmf = None if bios else vm.firmware(firmware_code, firmware_vars, project.arch)
     vm.check_stopped(vm_dir)
     image, repository = _booted_iso(

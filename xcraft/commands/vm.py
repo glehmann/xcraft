@@ -36,6 +36,10 @@ VmDir = Annotated[
     Path | None, typer.Option("--vm-dir", help="VM session directory, even outside a project.", show_default=False)
 ]
 
+Headless = Annotated[
+    bool, typer.Option("--headless", help="Disable the display window. Use xcraft vm for console access.")
+]
+
 
 @app.callback()
 def options(ctx: typer.Context, arch: Arch = None, vm_dir: VmDir = None) -> None:  # noqa: ARG001, for the subcommands
@@ -105,9 +109,7 @@ def start(
             show_default=False,
         ),
     ] = None,
-    headless: Annotated[
-        bool, typer.Option("--headless", help="Disable the display window. Use xcraft vm for console access.")
-    ] = False,
+    headless: Headless = False,
     foreground: Annotated[
         bool,
         typer.Option(
