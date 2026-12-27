@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests import ARCH, PROJECT, TOML, TOYS, config, copy_project, git, needs_gpg, served, xcraft
+from tests import ARCH, PROJECT, REMOTE, TOML, TOYS, config, copy_project, git, needs_gpg, served, xcraft
 from xcraft.buildenv import pinned
 from xcraft.buildenv.container import ContainerError
 from xcraft.buildenv.lock import cached_lock, load_lock, save_lock
@@ -59,9 +59,10 @@ def should_create_and_show_the_developer_key(root: Path) -> None:
 def should_choose_the_key_to_sign_with(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = Project.find()
     # the one given rather than $XCRAFT_KEY, even before the subcommand
-    for args in (["repos", "--key", "given"], ["--key", "given", "repos"]):
+    (root / "xcraft.toml").write_text(REMOTE)
+    for args in (["builds", "--key", "given"], ["--key", "given", "builds"]):
         monkeypatch.setenv("XCRAFT_KEY", "environment")
-        assert "hexadecimal digits: given" in xcraft("publish", *args)[1]
+        assert "hexadecimal digits: given" in xcraft("push", *args)[1]
     developer = create_dev_key(project, "Developer")
     assert key_signer(project) == developer
     assert snapshot_signer(project, local=False, dev_key=False) == developer

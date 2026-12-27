@@ -184,7 +184,7 @@ for panel, commands in {
     ],
     "Distribution": [
         contents.contents_,
-        publish.app,
+        publish.publish,
         branch.app,
         mirror.mirror,
         unpublish.unpublish,

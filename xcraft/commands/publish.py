@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 import typer
@@ -24,7 +24,6 @@ from xcraft.commands import (
     remote_storage,
     sign_builds,
     staged,
-    subcommand_defaults,
 )
 from xcraft.display import console, warn
 from xcraft.distribution import publish as publisher
@@ -32,12 +31,14 @@ from xcraft.distribution.iso import check_emulated_isos, check_iso_config, pushe
 from xcraft.distribution.publish import ISO_DIR, REPO, snapshot, snapshot_tree
 from xcraft.distribution.upload import Uploader, check_architectures, repo_file, write_snapshot_files
 from xcraft.packaging import links
-from xcraft.project import Project, Remote, StorageName
+from xcraft.project import Project, Remote
 from xcraft.signing import SigningError, run_signer, snapshot_signer
 from xcraft.storage import trees
 
-app = typer.Typer(name="publish", subcommand_metavar="[COMMAND] [ARGS]...")
-
+Only = Annotated[
+    Literal["repos", "isos"] | None,
+    typer.Argument(help="Publish only the repositories, or only the ISOs. Both by default.", show_default=False),
+]
 Local = Annotated[
     bool, typer.Option("--local", help="Only make the snapshot locally, in --output, without publishing it.")
 ]
@@ -190,7 +191,7 @@ def _republished(
         trusted = publisher.trusted_key(project, uploader.signer)
         manifest = trees.read_manifest(storage, snapshot_tree(project, "isos", name), trusted=trusted) if isos else {}
         built = [] if only == "isos" else [(p, cache_keys(p)) for p in platforms]
-        _write_summary(Path(summary), project, built, [f for f in manifest if f.endswith(".iso")], storage, name)
+        _write_summary(summary, project, built, [f for f in manifest if f.endswith(".iso")], storage, name)
     return True
 
 
@@ -237,28 +238,43 @@ def _check_promoted_builds(platforms: list[Project], *promoted: Remote) -> None:
         raise BuildError(msg)
 
 
-def _publish(  # noqa: C901, PLR0912, PLR0915
-    only: str | None,
-    *,
-    locked: bool,
-    local: bool,
-    output: Path | None,
-    dev_key: bool,
-    key: str | None,
-    to: StorageName,
-    stage: str | None,
-    arch: str | None,
-    dev: str | None,
-    summary: Path | None,
-    fetch_only: bool,
-    withdraw: bool = False,
-    diverge_from: list[str] | None = None,
-) -> None:
-    """Publish the repositories and the ISOs of a snapshot, or `only` one of them, with a `summary`; only of what the
-    storage has with `fetch_only`, a promotion with `locked` too, see _check_promotion(); even withdrawing packages of
-    the latest one with `withdraw`; even from a checkout that doesn't descend from the commit of the latest one, of
-    `diverge_from`, see Uploader.check_history().
+def _check_locked() -> None:
+    """Fail, with --locked, on the dependencies the builds found that the lock of the builds does not have, before
+    anything is published.
     """
+    if buildlock.report_deferred():
+        raise typer.Exit(1)
+
+
+def publish(  # noqa: C901, PLR0912, PLR0915
+    only: Only = None,
+    locked: Locked = False,
+    local: Local = False,
+    output: Output = None,
+    dev_key: DevKey = False,
+    key: Key = None,
+    to: To = "dev",
+    stage: Stage = None,
+    arch: Arch = None,
+    dev: PublishDev = None,
+    summary: Summary = None,
+    fetch_only: FetchOnly = False,
+    withdraw: Withdraw = False,
+    diverge_from: DivergeFrom = None,
+) -> None:
+    r"""Publish a snapshot of the distribution in the remote storage, as the latest one, for all the architectures.
+
+    Its repositories go to repos/<release>/<stage>/<date>/, with all our packages, built or fetched first, and the
+    upstream packages they need at runtime, and the extra ones of xcraft.toml, as locked: they must be self-contained.
+    Those of the architectures the host emulates are only fetched, built by native builders.
+
+    Its full and netinstall ISOs go to isos/<release>/<stage>/<date>/, when \[iso] in xcraft.toml has the installer's
+    packages. They are made for the architectures with ISOs, like xcraft iso, or taken when xcraft iso made them, cached
+    or pushed: those of the architectures the host emulates are only taken.
+    """
+    if withdraw and only == "isos":
+        msg = "--withdraw is for the packages of the repositories, not for the ISOs"
+        raise typer.BadParameter(msg)
     if dev is not None:
         check_dev_ident(dev, "--dev")
     links.check_none(project := prepared_project(locked=locked, arch=None if arch == "all" else arch), "publishing")
@@ -304,8 +320,7 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
             signed = storage.model_copy(update={"trusted_keys": [signer.key]})
             _check_promoted_builds(platforms, *([] if to == "main" else [signed]))
         check_emulated_isos(with_isos, storage, signer=signer, dev=dev)  # before the snapshot, long to make for nothing
-        # of ctx.params, which typer does not convert
-        dest = (Path(output) if output else project.used("publish")).absolute()
+        dest = (output or project.used("publish")).absolute()
         build = only != "isos" and project.config.publish.build
         uploader = Uploader(project, storage, signer, build, dev=dev is not None) if storage else None
         if uploader and dev is None:  # the latest snapshot republished too
@@ -351,7 +366,7 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
                 make()
             if summary:
                 _write_summary(
-                    Path(summary),
+                    summary,
                     project,
                     [] if only == "isos" else built,
                     sorted({f.name for f in (dest / ISO_DIR).glob("*.iso")} | {f for f in isos if f.endswith(".iso")})
@@ -361,68 +376,3 @@ def _publish(  # noqa: C901, PLR0912, PLR0915
                     name,
                 )
             uploader.expire()
-
-
-def _check_locked() -> None:
-    """Fail, with --locked, on the dependencies the builds found that the lock of the builds does not have, before
-    anything is published.
-    """
-    if buildlock.report_deferred():
-        raise typer.Exit(1)
-
-
-@app.callback(invoke_without_command=True)
-@app.command(
-    "repos", help="Publish repositories as repos/<release>/<stage>/<date>/, and as the stage's latest snapshot."
-)
-def everything(
-    ctx: typer.Context,
-    locked: Locked = False,
-    local: Local = False,
-    output: Output = None,
-    dev_key: DevKey = False,
-    key: Key = None,
-    to: To = "dev",
-    stage: Stage = None,
-    arch: Arch = None,
-    dev: PublishDev = None,
-    summary: Summary = None,
-    fetch_only: FetchOnly = False,
-    withdraw: Withdraw = False,
-    diverge_from: DivergeFrom = None,
-) -> None:
-    r"""Publish a snapshot of the distribution in the remote storage, as the latest one, for all the architectures.
-
-    Without a command: its repositories, and its ISOs, when \[iso] in xcraft.toml has the installer's packages. It has
-    all our packages, built or fetched first, and the upstream packages they need at runtime, and the extra ones of
-    xcraft.toml, as locked, and it must be self-contained. Those of the architectures the host emulates are only
-    fetched, built by native builders.
-    """
-    if ctx.invoked_subcommand:
-        subcommand_defaults(ctx)
-        return
-    _publish("repos" if ctx.command.name == "repos" else None, **ctx.params)
-
-
-@app.command()
-def isos(
-    ctx: typer.Context,
-    locked: Locked = False,
-    local: Local = False,
-    output: Output = None,
-    dev_key: DevKey = False,
-    key: Key = None,
-    to: To = "dev",
-    stage: Stage = None,
-    arch: Arch = None,
-    dev: PublishDev = None,
-    summary: Summary = None,
-    fetch_only: FetchOnly = False,
-    diverge_from: DivergeFrom = None,
-) -> None:
-    """Publish full and netinstall installer ISOs as isos/<release>/<stage>/<date>/, and as the stage's latest ones.
-
-    They are made for the architectures with ISOs, like xcraft iso, in the ISO directory of the snapshot, or taken when
-    xcraft iso made them, cached or pushed: those of the architectures the host emulates are only taken.
-    """
-    _publish("isos", **ctx.params)
