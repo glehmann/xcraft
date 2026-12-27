@@ -424,7 +424,7 @@ def boot_iso(
         msg = f"virtual disk is not a file: {disk}"
         raise typer.BadParameter(msg)
     # but its disk: xcraft vm destroy deletes the directory
-    ours = vm_dir.is_relative_to(project.state.resolve()) or (vm_dir / "session.json").exists()
+    ours = project.state.resolve() / "vm" in vm_dir.parents or (vm_dir / "session.json").exists()
     if not ours and vm_dir.is_dir() and any(path != disk for path in vm_dir.iterdir()):
         msg = (
             f"{vm_dir} has no saved VM session, and other files than the disk {disk}, so it can't be the directory of "

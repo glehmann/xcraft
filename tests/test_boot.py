@@ -201,6 +201,11 @@ def should_refuse_a_vm_directory_of_other_content(unprepared_root: Path, tmp_pat
     assert code == 2, output
     assert "has no saved VM session, and other files than the disk" in " ".join(output.replace("│", "").split())
     assert (tmp_path / "mine").read_text() == "kept"
+    # nor the state of the project, with its caches
+    (unprepared_root / ".xcraft/cache").mkdir(parents=True)
+    code, output = xcraft("vm", "boot-iso", "--vm-dir", str(unprepared_root / ".xcraft"))
+    assert code == 2, output
+    assert "has no saved VM session, and other files than the disk" in " ".join(output.replace("│", "").split())
 
 
 @pytest.mark.usefixtures("unprepared_root")
