@@ -154,7 +154,7 @@ def _platform_manifest(document: _Document, platform: str) -> _Descriptor:
             variant or [None, "v8"]  # arm64's only variant, which an image may not tell
         ):
             return descriptor
-    msg = f"the base image has no manifest for {platform}"
+    msg = f"No manifest for {platform} in the base image."
     raise ImageError(msg)
 
 
@@ -234,7 +234,7 @@ def _pulled(project: Project, storage: Remote, layout: Path) -> str | None:
     )
     pulled = process.run(["podman", "pull", "-q", "--platform", project.platform, f"oci:{layout}"], capture=True)
     if (image := pulled.stdout.split()[-1]) != layers[0][7:]:
-        msg = f"the copy of the base image is not {ref}"
+        msg = f"The stored base image does not match {ref}."
         raise ImageError(msg)
     return image
 

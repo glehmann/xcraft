@@ -35,21 +35,25 @@ _BUILDER_TOOLS = dict.fromkeys([t for t in builders.TOOLS if t != "podman"], ("b
 def _podman() -> tuple[list[tuple[str, str]], list[str], list[host.Fix]]:
     """Return the checks of podman, the tools it misses, and the other fixes it needs."""
     if os.geteuid() == 0:
-        return [("error", "podman: run by root, while xcraft runs it rootless: run xcraft as a regular user")], [], []
+        return [("error", "Podman: xcraft requires rootless Podman. Run xcraft as a regular user.")], [], []
     if not shutil.which("podman"):
-        return [("error", "podman: not found, and the builds run in its containers")], ["podman"], []
+        return [("error", "Podman is missing. xcraft needs it to run builds in containers.")], ["podman"], []
     info = ["podman", "info", "--format", "{{.Version.Version}} {{.Host.Security.Rootless}}"]
     podman = process.run(info, check=False, capture=True)
     if podman.returncode == 0:
         version, rootless = podman.stdout.split()
         if rootless != "true":  # like a podman remote of root
-            return [("error", f"podman {version}: not rootless, while xcraft runs it rootless")], [], []
+            return (
+                [("error", f"Podman {version} is running with root privileges. xcraft requires rootless Podman.")],
+                [],
+                [],
+            )
         return [("ok", f"podman {version}, rootless")], [], []
     error = (podman.stderr.strip().splitlines() or ["failed"])[-1]
-    checks = [("error", f"podman: not working rootless, and the builds run in its containers: {error}")]
+    checks = [("error", f"Rootless Podman failed to run: {error}")]
     if shutil.which("newuidmap"):
         return checks, [], host.subid_fixes(getpass.getuser())
-    checks.append(("error", "newuidmap: not found, needed by rootless podman"))
+    checks.append(("error", "Rootless Podman requires newuidmap, which is missing."))
     return checks, ["newuidmap"], host.subid_fixes(getpass.getuser())
 
 
@@ -63,13 +67,13 @@ def _storage(project: Project) -> list[tuple[str, str]]:
             remote.exists(storage, "index.html")
             checks.append(("ok", f"remote storage: {storage.url}"))
         except remote.RemoteError as e:
-            checks.append(("warning", f"remote storage unavailable: {e}"))
+            checks.append(("warning", f"Remote storage unavailable: {e}"))
     storages = project.config.remote.values()
     for name in sorted({s.credentials_name for s in storages if s.s3_endpoint}):
         if found := remote.credentials(name):
-            checks.append(("ok", f"S3 credentials '{name}', from the {found.source}"))
+            checks.append(("ok", f"S3 credentials '{name}' found in {found.source}."))
         elif any(s.credentials_name == name and not s.trusted_keys for s in storages):
-            checks.append(("warning", f"no S3 credentials '{name}', for xcraft push: see xcraft login"))
+            checks.append(("warning", f"Missing S3 credentials '{name}' for xcraft push. See xcraft login --help"))
     return checks
 
 
@@ -124,7 +128,7 @@ def _builders(project: Project | None) -> tuple[list[tuple[str, str]], list[str]
             checks.append(("error", f"builder of {arch}: {e}"))
             failing.append(name)
         except subprocess.CalledProcessError:
-            checks.append(("error", f"builder of {arch}: {name} unreachable by ssh"))
+            checks.append(("error", f"The {arch} builder {name} is unreachable over SSH."))
     return checks, failing
 
 
@@ -163,26 +167,40 @@ def _checks(project: Project | None, *, builder: bool = False) -> tuple[list[tup
     return checks, list({str(fix): fix for fix in [*install, *fixes]}.values())
 
 
+def _show_fixes(fixes: list[host.Fix], failing: list[str], *, builder: bool) -> None:
+    if failing:
+        console.print(
+            "On failing configured builders, xcraft doctor --fix installs uv over SSH, then runs "
+            "xcraft doctor --fix there, which asks for confirmation."
+        )
+    if fixes:
+        console.print(
+            f"Run xcraft doctor{' --builder' if builder else ''} --fix to review and apply these local commands:\n"
+            + "".join(f"  {f}\n" for f in fixes),
+            end="",
+            markup=False,
+        )
+
+
 def doctor(
     fix: Annotated[
         bool,
         typer.Option(
             "--fix",
-            help="Fix what it can: install what is missing, configure podman and emulation, provision the builders.",
+            help="Install missing tools, configure Podman and emulation, and provision builders. xcraft asks "
+            "before running local fixes.",
         ),
     ] = False,
     builder: Annotated[
         bool,
-        typer.Option(
-            "--builder", help="Check only what a builder needs, see $XCRAFT_BUILDERS: what --fix runs on the builders."
-        ),
+        typer.Option("--builder", help="Check this machine only for requirements that apply to a builder."),
     ] = False,
 ) -> None:
-    """Check that the host and its builders have what xcraft needs, and tell how to get what is missing; --fix installs
-    it.
+    """Check host and builder requirements and suggest fixes.
 
-    The builders are those of $XCRAFT_BUILDERS: --fix provisions them from an SSH account with sudo, installing uv
-    there, which runs xcraft.
+    xcraft checks the configured builders. $XCRAFT_BUILDERS overrides ~/.config/xcraft/config.toml. With --fix,
+    xcraft provisions failing builders using an account with sudo access. It installs uv over SSH, then runs xcraft
+    doctor --fix there, which asks for confirmation.
     """
     try:
         project = None if builder else Project.find()
@@ -194,7 +212,7 @@ def doctor(
     done: set[str] = set()
     # an install can make other fixes possible, like registering the emulator it installs
     while fix and fixes and not done >= {str(f) for f in fixes}:
-        console.print("to fix the host:\n" + "".join(f"  {f}\n" for f in fixes), end="", markup=False)
+        console.print("Proposed fixes for this host:\n" + "".join(f"  {f}\n" for f in fixes), end="", markup=False)
         typer.confirm("Run these commands?", abort=True)
         for f in fixes:
             f.run()
@@ -208,9 +226,7 @@ def doctor(
     checks += builder_checks
     for state, what in checks:
         console.print(f"{_MARKS[state]} {what}")
-    if fixes and not fix:
-        console.print(
-            "xcraft doctor --fix fixes it, with:\n" + "".join(f"  {f}\n" for f in fixes), end="", markup=False
-        )
+    if not fix:
+        _show_fixes(fixes, failing, builder=builder)
     if any(state == "error" for state, _ in checks):
         raise typer.Exit(1)

@@ -20,25 +20,27 @@ def package_of(project: Project, given: str) -> str:
     path = Path(given).resolve()
     if name := next((n for n, d in project.package_dirs.items() if path.is_relative_to(d.resolve())), None):
         return name
-    msg = f"{given} is neither a package nor in the directory of one"
+    msg = f"{given} does not identify a package. Specify its name or a path inside its directory."
     raise typer.BadParameter(msg)
 
 
 def shell(
-    package: Annotated[str, package_argument("Package, or a path in its directory, like . in it.")],
+    package: Annotated[
+        str, package_argument("Package name or path inside its directory. Use . for the current directory.")
+    ],
     arch: Arch = None,
     local: Local = False,
 ) -> None:
-    """Open a shell in the build environment of a package, its sources prepared, where rpmbuild -ba SPECS/<spec> builds
-    it, with network access.
+    """Open a shell in a package's build environment.
 
-    Its build dependencies are installed, and its sources prepared. The build tree is .xcraft/build/<package>/ on the
-    host, where its files can be edited, and its packages are. The builds run in the root of the image, whose shell is
-    root, and dnf install installs there the other pinned upstream packages, and ours, and dnf --enablerepo='*' install
-    those of the upstream repositories not pinned yet, to try them: a BuildRequires on them pins them.
+    xcraft prepares sources and installs build dependencies. Network access is enabled. Edit files under
+    .xcraft/build/<package>/ on the build host and run rpmbuild -ba SPECS/<spec> in the shell.
 
-    On the builder of the architecture, if any, see $XCRAFT_BUILDERS, unless --local: in a copy of the checkout there,
-    whose build tree it keeps, like xcraft build.
+    Run root to open a shell in the build root. Use dnf install for project or pinned packages. To try an unpinned
+    package, run dnf --enablerepo='*' install <package>. Add a BuildRequires entry to pin it.
+
+    If a builder is configured, the shell runs in a copy of the checkout on that builder unless you use --local. The
+    RPMs go into the build tree, which the builder keeps.
     """
     name = package_of(project := Project.find(arch), package)
     if not local and (host := builders.builders().get(project.arch)):

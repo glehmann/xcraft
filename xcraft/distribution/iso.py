@@ -256,7 +256,7 @@ def _cached(tree: Path) -> bool:
 def _verified_image(tree: Path) -> Image:
     image = Image.model_validate_json((tree / "image.json").read_text())
     if sha256_of(tree / "image.iso") != image.sha256:
-        msg = f"cached ISO does not match its SHA-256: {tree}"
+        msg = f"Cached ISO SHA-256 mismatch: {tree}"
         raise RuntimeError(msg)
     return image
 
@@ -265,7 +265,7 @@ def _check_signature(tree: Path, signer: Signer, public_key: str | None = None) 
     """Raise unless the cached ISO `tree` has a valid detached signature by `signer`."""
     public_key = public_key or signer.public_key()
     if not ((tree / SIGNATURE).exists() and signed_by(public_key, signer.key, tree / "image.iso", tree / SIGNATURE)):
-        msg = f"the cached ISO {tree} has no valid signature by {signer.key}, so it must be made again"
+        msg = f"Cached ISO {tree} has no valid signature from {signer.key}. Recreate the ISO."
         raise RuntimeError(msg)
 
 
@@ -472,13 +472,13 @@ def check_iso_config(project: Project) -> None:
     installer's packages and an executable iso/hook.
     """
     if not project.config.iso.installer:
-        msg = "the ISO needs the installer's packages: see [iso] in xcraft.toml"
+        msg = "No installer packages configured. Check [iso] in xcraft.toml."
         raise RuntimeError(msg)
     if project.arch not in resolution.ISO_ARCHES:
         msg = f"the ISOs are for {', '.join(resolution.ISO_ARCHES)}, for their boot loaders, not {project.arch}"
         raise RuntimeError(msg)
     if not os.access(project.root / "iso/hook", os.X_OK):
-        msg = "the ISO needs the hook of the project, an executable iso/hook: see xcraft/buildenv/scripts/iso.py"
+        msg = "Creating an ISO requires an executable iso/hook in the project. See xcraft/buildenv/scripts/iso.py"
         raise RuntimeError(msg)
 
 
@@ -491,7 +491,7 @@ def _assemble_iso(project: Project, snapshot: Path, request: IsoRequest, reposit
     # buildenv/scripts/iso.py; x86's by their own, which have the boot loaders of the BIOS
     maker = project if project.arch.startswith("x86_64") else project.on_host()
     if error := resolution.resolve(project).tools_error:
-        msg = f"the tools making the ISO cannot be installed: {error}"
+        msg = f"Installation of the tools needed to create the ISO failed: {error}"
         raise RuntimeError(msg)
     with project.tmp_dir("iso") as work:
         if signer:

@@ -512,7 +512,7 @@ def lock_sources(project: Project, sources: list[str]) -> None:
         msg = "no version of the source RPM of these upstream packages is published: "
         raise ResolutionError(msg + ", ".join(f"{s} {held[s]}" for s in unpublished))
     if missing := sorted(set(sources) - chosen.keys()):
-        msg = f"these upstream source packages aren't found on any architecture: {', '.join(missing)}"
+        msg = f"No architecture has these upstream source packages: {', '.join(missing)}"
         raise ResolutionError(msg)
     with project.exclusive():
         lock = load_lock(project)
@@ -524,7 +524,7 @@ def lock_sources(project: Project, sources: list[str]) -> None:
 
 def _locked(resolved: Resolved) -> Resolved:
     if resolved.unlocked:
-        msg = f"these upstream source packages aren't locked yet: {', '.join(resolved.unlocked)}"
+        msg = f"These upstream source packages are not locked yet: {', '.join(resolved.unlocked)}"
         raise ResolutionError(msg)
     return resolved
 
@@ -702,7 +702,7 @@ def _pins(
         elif new:
             pins[name] = new
         else:
-            msg = f"{name} is neither pinned nor resolved for {arch}"
+            msg = f"{name}: no pin or resolved version for {arch}."
             raise ResolutionError(msg)
     return pins
 
@@ -844,7 +844,7 @@ def published(project: Project) -> list[str]:
     if errors := resolve(project).runtime_errors:
         for name, error in sorted(errors.items()):
             console.print(f"[red]✗[/] {escape(f'{name}: {error}')}")
-        msg = f"cannot install, on {project.arch}: {', '.join(sorted(errors))}"
+        msg = f"Installation failed on {project.arch} for these packages: {', '.join(sorted(errors))}"
         raise ResolutionError(msg)
     return cached_lock(project).runtime.get(project.arch, [])
 
@@ -909,6 +909,6 @@ def upstream_sources(project: Project, names: list[str]) -> list[str]:
     found = {n: {p.source} for platform in platforms for n, p in resolve_image(platform).packages.items()}
     found |= _pin_sources(lock) | {source: {source} for source in lock.sources}
     if unknown := sorted(n for n in names if n not in found):
-        msg = f"these packages aren't locked: {', '.join(unknown)}"
+        msg = f"These packages are missing from the lock: {', '.join(unknown)}"
         raise ResolutionError(msg)
     return sorted({source for n in names for source in found[n]})

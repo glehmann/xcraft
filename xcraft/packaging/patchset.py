@@ -70,7 +70,7 @@ def guess_base(repo: Path, version: str) -> str:
         except subprocess.CalledProcessError:
             continue
         return tag
-    msg = f"no tag v{version} or {version} under HEAD, give the base of the patchset with --base"
+    msg = f"Neither tag v{version} nor {version} is reachable from HEAD. Specify the starting revision with --base."
     raise PatchsetError(msg)
 
 
@@ -190,8 +190,8 @@ def _place(
     }  # fmt: skip
     if not adopt and (unsure := sorted(name for name, identity in found.values() if identity not in commits)):
         msg = (
-            f"patches of the same subjects as commits, but not of their authors and dates: {', '.join(unsure)}; "
-            "--adopt replaces them, as exports of these commits"
+            f"Patch subjects match, but authors or dates differ: {', '.join(unsure)}. "
+            "Review these patches before using --adopt to replace them with the exported commits."
         )
         raise PatchsetError(msg)
     if found:
@@ -245,7 +245,7 @@ def update_patchset(
     with tempfile.TemporaryDirectory(prefix="xcraft-patchset-") as tmp:
         patches = _export(repo, base, Path(tmp))
         if not patches:
-            msg = f"no commit in {base}..HEAD"
+            msg = f"No commits in {base}..HEAD."
             raise PatchsetError(msg)
         lines, start, end, old, replaced = _place(
             spec, pkg_dir, {_identity(p.read_bytes().decode(errors="surrogateescape")) for p in patches}, adopt=adopt

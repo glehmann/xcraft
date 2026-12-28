@@ -85,7 +85,7 @@ def read(
     if signer:
         sums = repodata.checksums(repomd.read_bytes())
         if any(sha256_of(work / href) != sums.get(href) for href in hrefs):
-            msg = f"{prefix}: metadata not matching its repomd.xml"
+            msg = f"{prefix}: repository metadata does not match repomd.xml."
             raise UpstreamError(msg)
     if (entries := repodata.read(work)) is None:
         msg = f"cannot read the metadata of {prefix}"
@@ -178,7 +178,7 @@ def add(project: Project, storage: Remote, rpms: list[str]) -> list[str]:
     names = {rpm: rpm.rsplit("/", 1)[-1] for rpm in rpms}
     dirs = {name: SOURCE if name.endswith(".src.rpm") else project.arch for name in names.values()}
     if wrong := [n for n in names.values() if dirs[n] != SOURCE and not _of(project, n.removesuffix(".rpm"))]:
-        msg = f"not of {project.arch}: {', '.join(wrong)}"
+        msg = f"RPMs for the wrong architecture. Expected {project.arch}: {', '.join(wrong)}"
         raise UpstreamError(msg)
     known: list[str] = []
     changed = False

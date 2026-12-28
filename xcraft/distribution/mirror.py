@@ -42,7 +42,7 @@ def _local(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> tu
 
 
 def _missing(tree: str, f: str) -> NoReturn:
-    msg = f"{tree}/{f} is missing in the storage"
+    msg = f"Missing from remote storage: {tree}/{f}"
     raise BuildError(msg)
 
 
@@ -53,7 +53,7 @@ def _date(path: Path, date: dt.datetime) -> None:
 
 def _fetch(storage: Remote, path: str, dest: Path, digest: str, date: dt.datetime) -> None:
     if not remote.download(storage, path, dest) or sha256_of(dest) != digest:
-        msg = f"{path} is missing or corrupted in the storage"
+        msg = f"{path}: missing or corrupt in remote storage."
         raise BuildError(msg)
     _date(dest, date)
 
@@ -104,7 +104,7 @@ def _copy(storage: Remote, tree: str, link: Path, trusted: Signer | None) -> boo
         raise
     if remote.modified(storage, f"{tree}/{trees.MANIFEST}") != dated:
         shutil.rmtree(part)
-        msg = f"{tree} was published again while it was copied: run again"
+        msg = f"{tree} was republished during the copy. Run the mirror command again."
         raise BuildError(msg)
     _switch(link, part, version)
     return True
@@ -165,30 +165,29 @@ def mirrored(project: Project, storage: Remote, dest: Path, trusted: Signer | No
     return changed
 
 
-def checked(project: Project, storage: Remote, dest: Path, trusted: Signer | None) -> list[str]:
-    """Return the problems of the copy of the latest snapshots of the stage in `dest`: its untrusted manifests, its
-    files missing or damaged, downloaded again, and those the manifests do not have.
-    """
+def checked(project: Project, storage: Remote, dest: Path, trusted: Signer | None) -> tuple[list[str], int]:
+    """Return the findings for the latest snapshots in `dest` and the number of files successfully replaced."""
     if not any((dest / snapshot_tree(project, kind, "latest")).is_symlink() for kind in KINDS):
-        return [f"no copy of the latest snapshots of the stage in {dest}"]
+        return [f"No local copy of this stage's latest snapshots in {dest}"], 0
     with _locked(dest):
         return _checked(project, storage, dest, trusted)
 
 
-def _checked(project: Project, storage: Remote, dest: Path, trusted: Signer | None) -> list[str]:
+def _checked(project: Project, storage: Remote, dest: Path, trusted: Signer | None) -> tuple[list[str], int]:
     problems: list[str] = []
+    repaired = 0
     for kind in KINDS:
         tree = snapshot_tree(project, kind, "latest")
         if not (link := dest / tree).is_symlink():
             continue
         if not (local := _local(storage, tree, link, trusted)):
-            problems.append(f"{tree}/{trees.MANIFEST}: not signed by a trusted key")
+            problems.append(f"{tree}/{trees.MANIFEST}: no signature from a trusted key.")
             continue
         version, files = local
         for f, digest in sorted(files.items()):
             if (version / f).is_file() and sha256_of(version / f) == digest:
                 continue
-            problems.append(f"{tree}/{f}: {'damaged' if (version / f).exists() else 'missing'}")
+            problem = f"{tree}/{f}: {'damaged' if (version / f).exists() else 'missing'}"
             # a file of its own, not of the hard links of the other versions, downloaded out of the copy, like a new one
             part = version.with_name(f"{version.name}.part") / f
             try:
@@ -199,12 +198,15 @@ def _checked(project: Project, storage: Remote, dest: Path, trusted: Signer | No
                 (version / f).parent.mkdir(parents=True, exist_ok=True)
                 part.replace(version / f)
             except (BuildError, remote.RemoteError) as e:
-                problems.append(f"{tree}/{f}: not repaired, {e}: the copy is to make again")
+                problems.append(f"{problem}. Repair failed: {str(e).removesuffix('.')}. Copy the stage again.")
+            else:
+                problems.append(f"{problem}. Downloaded and verified a replacement.")
+                repaired += 1
             finally:
                 shutil.rmtree(version.with_name(f"{version.name}.part"), ignore_errors=True)
         extra = {p.relative_to(version).as_posix() for p in version.rglob("*") if p.is_file()} - {
             *files,
             trees.MANIFEST,
         }
-        problems += [f"{tree}/{f}: not in the manifest" for f in sorted(extra)]
-    return problems
+        problems += [f"{tree}/{f}: file is absent from the manifest." for f in sorted(extra)]
+    return problems, repaired

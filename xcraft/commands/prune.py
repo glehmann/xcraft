@@ -29,7 +29,7 @@ def _advice(project: Project, to: str, path: str) -> str:
     if staged(project, stage).config.publish.is_stable(to):
         return ""
     return (
-        ". If trying again doesn't help, the snapshot is damaged. Remove it: "
+        " As a last resort, only if you confirm the snapshot is damaged and no longer needed, remove it with "
         f"xcraft unpublish --to {to} --stage {stage} --snapshot {snapshot}"
     )
 
@@ -40,25 +40,28 @@ def prune(
         typer.Option(
             "--keep-days",
             min=0,
-            help="Keep the builds and ISOs pushed in the last DAYS days, published or not.",
+            help="Keep builds and ISOs pushed within this many days, even if unpublished.",
             metavar="DAYS",
         ),
     ] = pruner.GRACE,
-    dry_run: Annotated[bool, typer.Option("-n", "--dry-run", help="Show what would be removed.")] = False,
+    dry_run: Annotated[
+        bool, typer.Option("-n", "--dry-run", help="List planned deletions and cancellations without applying them.")
+    ] = False,
     to: Annotated[
-        StorageName, typer.Option("--to", help="Remote storage to remove from, by its name in xcraft.toml.")
+        StorageName, typer.Option("--to", help="Select the remote to clean by its name in xcraft.toml.")
     ] = "dev",
 ) -> None:
-    """Remove from the remote storage the builds and ISOs that no publication uses, pushed more than --keep-days ago.
+    """Delete old remote builds and ISOs unused by published snapshots.
 
-    What is published is the reference: the builds of the snapshots of the repositories of all the stages, dated or
-    latest, are kept, a starting point for a fix, as long as the snapshots are, see snapshot_days, and the ISOs of the
-    snapshots of the ISOs; and so are those pushed in the last --keep-days days, for a publication failing. The files of
-    the generations of the trees their manifests do not have anymore go too, and the uploads unfinished for more than a
-    day are cancelled. It must not run during a publication, which may copy a build it removes. It fails, removing
-    nothing, when a publication listed cannot be read.
+    Do not run during publication. A publication may still need files selected for deletion. Preview the changes
+    first with xcraft prune --dry-run.
 
-    Run it as a scheduled job of CI.
+    xcraft keeps builds and ISOs referenced by any dated or latest snapshot, plus recent uploads. If xcraft cannot
+    read a listed publication, it stops before deleting anything. For snapshots without a manifest, it keeps
+    possible matches.
+
+    Pruning also removes files from generations no longer in the manifest and cancels uploads left unfinished for
+    more than a day. Schedule it in CI outside publication windows. See snapshot_days for dated snapshot retention.
     """
     project = unprepared_project()
     storage = remote_storage(project, to, remove=True)

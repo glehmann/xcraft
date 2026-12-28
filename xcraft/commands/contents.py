@@ -43,18 +43,20 @@ def _show(current: Contents) -> None:
     print_wide(_table(current))
     for kind, packages in current.sets.items():
         ours = sum(e.ours for e in packages.values())
-        console.print(f"{kind}: {len(packages)} packages, {ours} ours, {len(packages) - ours} upstream")
+        console.print(
+            f"{kind}: {len(packages)} packages, {ours} from the project and {len(packages) - ours} from upstream."
+        )
 
 
 def _show_why(current: Contents, name: str) -> None:
     if not (paths := contents.why(current, name)):
-        msg = f"{name} is in no set of binary packages of the snapshot"
+        msg = f"No binary package set in this snapshot contains {name}."
         raise typer.BadParameter(msg)
     by_path: dict[tuple[str, ...], list[str]] = {}
     for kind, steps in paths.items():
         by_path.setdefault(tuple(steps), []).append(kind)
     for steps, kinds in by_path.items():
-        path = ", ".join([name, *steps]) if steps else f"{name}, with no recorded dependency path"
+        path = ", ".join([name, *steps]) if steps else f"{name}: no dependency path recorded"
         console.print(escape(f"{', '.join(kinds)}: {path}"))
 
 
@@ -83,7 +85,7 @@ def _show_diff(old: Contents, new: Contents, only: str | None, *, markdown: bool
         title = f"{kind}: " + ", ".join(f"{counts[w]} {w}" for w in ("added", "updated", "removed") if counts[w])
         lines += ["", f"**{title}**" if markdown else title]
         lines += [_change(new, kind, c, markdown=markdown) for c in changed]
-    text = "\n".join(lines[1:]) if lines else "no change of the packages"
+    text = "\n".join(lines[1:]) if lines else "No package changes."
     if markdown:
         sys.stdout.write(text + "\n")
     else:
@@ -106,52 +108,51 @@ def contents_(
         str | None,
         typer.Option(
             "--set",
-            help=f"Show only this set, as a list of NEVRAs: {', '.join(contents.SETS)}.",
+            help=f"Limit the list or comparison to {', '.join(contents.SETS)}. Lists show RPM names with epoch, "
+            "version, release and architecture.",
             show_default=False,
         ),
     ] = None,
-    as_json: Annotated[bool, typer.Option("--json", help="Show all the sets, as JSON.")] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Print all package sets as JSON.")] = False,
     why: Annotated[
         str | None,
-        typer.Option(help="Show why this binary package is in each set it is in.", show_default=False),
+        typer.Option(help="Explain why each set includes this binary package.", show_default=False),
     ] = None,
     diff: Annotated[
         str | None,
         typer.Option(
-            help="Show what changed since this revision of git, like master, or of jj, like a change id.",
+            help="Show what changed since a Git or jj revision, such as a jj change ID. The revision must identify "
+            "a single commit.",
             show_default=False,
         ),
     ] = None,
     diff_stage: Annotated[
         str | None,
         typer.Option(
-            help="Show what changed since a published snapshot, <remote>@<stage>\\[/<snapshot>], like main@incoming.",
+            help="Show what changed since <remote>@<stage>\\[/<snapshot>], for example main@incoming.",
             show_default=False,
         ),
     ] = None,
-    markdown: Annotated[bool, typer.Option(help="Show the changes as Markdown, for a comment.")] = False,
+    markdown: Annotated[bool, typer.Option(help="Format the comparison as Markdown.")] = False,
     arch: Arch = None,
 ) -> None:
-    """Show what a snapshot of the checkout would contain, without building: the packages of each repository and of the
-    ISO, with their versions.
+    """Preview the packages in a snapshot without building them.
 
-    By set: the repositories base and build, with their source packages, and the repository of the ISO and install.img.
-
-    Our packages have their final versions, as once on the main branch. The debuginfo and debugsource packages are not
-    shown.
+    The list covers the base and build repositories, their source packages, the ISO repository and install.img.
+    Project packages use final versions. The list excludes debuginfo and debugsource packages.
     """
     if only and only not in contents.SETS:
-        msg = f"unknown set: {only}, not one of {', '.join(contents.SETS)}"
+        msg = f"Unknown package set: {only}. Choose from: {', '.join(contents.SETS)}"
         raise typer.BadParameter(msg, param_hint="--set")
     if diff and diff_stage:
-        msg = "--diff and --diff-stage compare with one snapshot only"
+        msg = "Choose either --diff or --diff-stage to compare one snapshot at a time."
         raise typer.BadParameter(msg)
     project = prepared_project(arch=arch)
     current = contents.contents(project)
     if diff or diff_stage:
         if diff:
             if not (commit := branches.revision_commit(project, diff)):
-                msg = f"{diff} is no revision of git, nor one revision of jj"
+                msg = f"{diff} does not identify a single Git or jj revision."
                 raise typer.BadParameter(msg, param_hint="--diff")
             with contents.worktree(project, commit) as other:
                 resolution.prepare(other)

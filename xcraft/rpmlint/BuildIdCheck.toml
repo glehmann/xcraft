@@ -1,8 +1,7 @@
 literal-build-id="""
-A literal xcraft build ID, +b<n>, outside a Provides, a comment or the
-changelog. Development builds, like 1+b2~1.dev, sort before their final build,
-1+b2, so a test on the build ID behaves differently for them: a build can be
-reused for final builds it would differ against, and a development build does
-not satisfy the dependencies its final build does. Compare versions without the
-build ID, or require a capability both builds provide.
+Avoid literal xcraft build IDs such as +b<n> outside Provides, comments and
+the changelog. A development build such as 1+b2~1.dev sorts before 1+b2.
+A version check can therefore behave differently, cause incorrect reuse of
+final builds or leave a dependency unsatisfied in development. Compare versions
+without the build ID or require a capability both builds provide.
 """

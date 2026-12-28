@@ -38,7 +38,7 @@ def should_take_the_builders_of_the_config_overridden_by_the_environment(
     monkeypatch.setenv("XCRAFT_BUILDERS", "x86_64_v2=,aarch64=h")
     assert builders.builders() == {"aarch64": "h"}
     monkeypatch.setenv("XCRAFT_BUILDERS", "aarch64")
-    with pytest.raises(ValueError, match="not <arch>=<host>: aarch64"):
+    with pytest.raises(ValueError, match="Invalid XCRAFT_BUILDERS entry: aarch64"):
         builders.builders()
 
 
@@ -113,7 +113,7 @@ def should_clean_the_builders_too(
     code, output = xcraft("clean", "--dry-run", "--keep-days", "0")
     assert code == 0, output
     assert f"Builder h ({ARCH})" in output
-    assert "was not cleaned" not in output, output
+    assert "Could not clean builder" not in output, output
     assert left.exists()
     assert here.exists()
     # the copy not synced by a dry run, which changes nothing
@@ -155,12 +155,12 @@ def should_make_room_on_a_full_builder_to_clean_it(
     assert code == 0, output
     output = " ".join(output.split())
     assert "Removed first, to clean it: .xcraft/build/oldest, .xcraft/ccache/old" in output
-    assert "was not cleaned" not in output
+    assert "Could not clean builder" not in output
     assert [tree.exists() for tree in trees] == [False, False, True]
     # what a cleanup can't make room for is told by the error, not by the command failing
     (tools / "rsync").write_text("#!/bin/sh\necho 'No space left on device' >&2; exit 11\n")
     output = " ".join(xcraft("clean")[1].split())
-    assert "the builder h was not cleaned: No space left on device" in output
+    assert "Could not clean builder h: No space left on device" in output
 
 
 def should_clean_here_when_a_builder_is_out_of_reach(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -168,7 +168,7 @@ def should_clean_here_when_a_builder_is_out_of_reach(root: Path, monkeypatch: py
     (here := root / ".xcraft/tmp/here").mkdir(parents=True)
     code, output = xcraft("clean", "--keep-days", "0")
     assert code == 0, output
-    assert "the builder unreachable.invalid was not cleaned" in " ".join(output.split())
+    assert "Could not clean builder unreachable.invalid" in " ".join(output.split())
     assert not here.exists()
 
 
@@ -417,7 +417,7 @@ def should_show_the_status_here_when_the_builder_cannot_be_reached(monkeypatch: 
     monkeypatch.setenv("BUILDER_HOME", "/nonexistent")
     code, output = xcraft("status", "--full")
     assert code == 0, output
-    assert "warning: the builds of h are unknown" in output
+    assert "warning: Build availability on h is unknown" in output
     assert "2 missing" in output
 
 
@@ -462,7 +462,7 @@ def should_refuse_a_builder_running_another_xcraft(tmp_path: Path, monkeypatch: 
     monkeypatch.setenv("XCRAFT_BUILDER_XCRAFT", str(other))
     code, output = xcraft("build", "trivial")
     assert code == 1, output
-    assert "h has the recipe hash 0123456789ab, not " in output
+    assert "Builder h: 0123456789ab. Install the same xcraft there." in output
 
 
 def should_report_the_builders_and_what_they_lack_in_doctor(

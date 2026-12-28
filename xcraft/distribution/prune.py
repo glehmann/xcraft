@@ -36,7 +36,8 @@ class UnreadableError(BuildError):
     def __init__(self, path: str, cause: remote.RemoteError | None = None) -> None:
         """Tell that `path` can't be read, for `cause`, if known."""
         super().__init__(
-            f"{path} can't be read, so nothing is removed: it may need any build or ISO{f'. {cause}' if cause else ''}"
+            f"{path} could not be read{f': {str(cause).removesuffix(".")}' if cause else ''}. No files were removed. "
+            "The snapshot may still need these builds or ISOs. Check storage availability and permissions, then retry."
         )
         self.path = path
 

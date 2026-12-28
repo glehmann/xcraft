@@ -115,7 +115,7 @@ def should_check_the_host_tools_outside_projects(tmp_path: Path, monkeypatch: py
     monkeypatch.setenv("PATH", "")  # without the tools, whatever the host has
     code, output = xcraft("doctor")
     assert code == 1, output
-    assert "no xcraft.toml" not in output
+    assert "No xcraft.toml" not in output
     assert "qemu-system-x86_64: not found" in output
     assert "qemu-img: not found" in output
     assert "UEFI firmware of x86_64:" in output
@@ -127,7 +127,7 @@ def should_report_an_invalid_project_configuration(tmp_path: Path, monkeypatch: 
     monkeypatch.setenv("XCRAFT_PROJECT", str(tmp_path))
     code, output = xcraft("doctor")
     assert code == 1, output
-    assert "no xcraft.toml" in output
+    assert "No xcraft.toml" in output
     # see test_project.py for the validations of the configuration
     (tmp_path / "xcraft.toml").write_text("base_image = 123\n")
     code, output = xcraft("doctor")

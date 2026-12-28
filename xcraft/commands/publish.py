@@ -37,22 +37,22 @@ from xcraft.storage import trees
 
 Only = Annotated[
     Literal["repos", "isos"] | None,
-    typer.Argument(help="Publish only the repositories, or only the ISOs. Both by default.", show_default=False),
+    typer.Argument(help="Select repos or isos. Omit to publish both when ISOs are configured.", show_default=False),
 ]
-Local = Annotated[
-    bool, typer.Option("--local", help="Only make the snapshot locally, in --output, without publishing it.")
+Local = Annotated[bool, typer.Option("--local", help="Create a local snapshot without publishing it.")]
+Output = Annotated[
+    Path | None,
+    typer.Option(help="Save a local copy here. Defaults to .xcraft/publish/. Add --local to skip publication."),
 ]
-Output = Annotated[Path | None, typer.Option(help="Directory of the local snapshot. .xcraft/publish/ by default.")]
 PublishDev = Annotated[
     str | None,
     typer.Option(
         "--dev",
         metavar="NAME",
         rich_help_panel=VERSIONS,
-        help="Publish in dev mode, like the CI of a pull request: with the development builds of NAME, see xcraft "
-        "build --dev. They are files of the stage only, never pushed as builds; the final builds and upstream packages "
-        "are copied from the main remote storage, all keeping the signatures of their builds, whose keys the stage "
-        "has.",
+        help="Include development builds named NAME in this stage only. xcraft never pushes them as builds. It "
+        "copies final builds and upstream packages from main, keeps the original signatures and includes the "
+        "keys in the stage.",
         show_default=False,
     ),
 ]
@@ -62,24 +62,23 @@ Key = Annotated[
         "--key",
         metavar="FINGERPRINT",
         envvar="XCRAFT_KEY",
-        help="GPG key to sign with. By default, the developer's key for the dev remote storage, and \\[sign] of "
-        "xcraft.toml, or else the developer's key, for the others and --local.",
+        help="Sign with this GPG key. The dev remote defaults to the developer key. Other remotes and local "
+        "snapshots prefer \\[sign], then the developer key.",
     ),
 ]
-DevKey = Annotated[bool, typer.Option("--dev-key", help="Sign with the developer's key, for a test storage.")]
+DevKey = Annotated[bool, typer.Option("--dev-key", help="Sign with the developer key for testing.")]
 Stage = Annotated[
     str | None,
     typer.Option(
         "--stage",
-        help="Stage to publish, like testing or a pull request's. \\[publish] stage of xcraft.toml by default, or "
-        "else the user name.",
+        help="Select the destination stage. Defaults to stage in \\[publish], then your username.",
     ),
 ]
 Summary = Annotated[
     Path | None,
     typer.Option(
-        help="Write in this file, as Markdown, where the snapshot is published, how a host uses its repositories, and "
-        "its development builds, like for the comment of a pull request. Not with --local, which publishes nothing.",
+        help="After remote publication, write snapshot links, how a host uses the repositories and development "
+        "builds to a Markdown file. --local writes no summary.",
         show_default=False,
     ),
 ]
@@ -87,9 +86,8 @@ FetchOnly = Annotated[
     bool,
     typer.Option(
         "--fetch-only",
-        help="Fail rather than build a package, or make an ISO, the remote storage misses: for a promotion, which "
-        "publishes the builds of another stage. With --locked, the build IDs are those recorded, checked, never "
-        "numbered again, like those of a maintenance branch deleted since.",
+        help="Fail if a package or ISO needs building. Combine with --locked and omit --dev to promote builds "
+        "using the recorded build IDs without renumbering.",
     ),
 ]
 DivergeFrom = Annotated[
@@ -97,8 +95,8 @@ DivergeFrom = Annotated[
     typer.Option(
         "--diverge-from",
         metavar="COMMIT",
-        help="Publish though the checkout doesn't descend from COMMIT, that of the latest snapshot of the stage, as "
-        "its signed inputs record it, once the fixes it omits are reviewed. Only the ancestry is waived.",
+        help="Waive the ancestry check for this published commit after reviewing omitted fixes. COMMIT must match "
+        "the recorded value exactly, including any suffix. All other checks still apply. Repeatable.",
         show_default=False,
     ),
 ]
@@ -106,16 +104,15 @@ Withdraw = Annotated[
     bool,
     typer.Option(
         "--withdraw",
-        help="Publish even when the snapshot withdraws packages of the latest one, on a stage without withdrawals, see "
-        "\\[publish.stages] of xcraft.toml: by lower versions, or by other builds of theirs. Never on "
-        "the stable stage, \\[publish.stable].",
+        help="Override the stage's checks for downgrades or different builds of the same version and release. See "
+        "\\[publish.stages]. Unavailable for ISOs alone or the stable stage.",
     ),
 ]
 Arch = Annotated[
     str | None,
     typer.Option(
-        help="RPM architecture to publish, like aarch64, or all. By default, all of them, but for a --local "
-        "snapshot, the one of $XCRAFT_ARCH, or the host's.",
+        help="Select one RPM architecture or all. Defaults to all for publication. Local snapshots use "
+        "$XCRAFT_ARCH, then a native platform, then the first configured platform.",
         show_default=False,
         autocompletion=lambda incomplete: [a for a in [*complete_arch(incomplete), "all"] if a.startswith(incomplete)],
     ),
@@ -127,7 +124,7 @@ def _iso_platforms(project: Project, platforms: list[Project], only: str | None)
     when [iso] has the installer's packages.
     """
     if only == "isos" and not project.config.iso.installer:
-        msg = "no ISO to publish: see [iso] in xcraft.toml"
+        msg = "No installer packages configured for ISO publication. Check [iso] in xcraft.toml."
         raise typer.BadParameter(msg)
     if only == "repos" or not project.config.iso.installer:
         return []
@@ -183,25 +180,29 @@ def _check_promotion(project: Project, *, promotion: bool) -> None:
     release and stage.
     """
     if promotion and (commit := branches.commit(project)) and commit.endswith("-dirty"):
-        msg = "a promotion publishes a commit as it is, but the checkout has changes"
+        msg = "A promotion must publish an unchanged commit. The checkout has local changes."
         raise typer.BadParameter(msg)
     if not (target := branches.promoted_stage()):
         return
     branch = f"stage/{target[0]}/{target[1]}"
     if not promotion:
-        msg = f"{branch} promotes its commit, which is published with --locked --fetch-only, without --dev"
+        msg = f"{branch} requires a promotion. Use --locked --fetch-only and omit --dev."
         raise typer.BadParameter(msg)
     head = branches.git(project, "rev-parse", "-q", "--verify", "HEAD")
     if not head or branches.git(project, "status", "--porcelain") != "":
-        msg = f"{branch} promotes its commit, but the checkout isn't a git checkout of it without changes"
+        msg = f"Promoting {branch} requires a clean Git checkout of its commit."
         raise typer.BadParameter(msg)
     if (pushed := branches.pushed_commit()) and pushed != head:
-        msg = f"{branch} promotes {pushed[:12]}, the commit pushed, but the checkout is {head[:12]}"
+        msg = (
+            f"The pushed commit for {branch} is {pushed[:12]}, but the checkout is at {head[:12]}. Promotion "
+            "requires the same commit."
+        )
         raise typer.BadParameter(msg)
     if target != (project.config.publish.release, project.config.publish.stage):
         msg = (
-            f"{branch} promotes to the stage {target[1]} of the release {target[0]}, but this publishes to "
-            f"{project.config.publish.stage} of {project.config.publish.release}: see --stage, and [publish] release"
+            f"{branch} targets release {target[0]}, stage {target[1]}. This publication targets release "
+            f"{project.config.publish.release}, stage {project.config.publish.stage}. Check --stage and the "
+            "release in [publish]."
         )
         raise typer.BadParameter(msg)
 
@@ -244,18 +245,23 @@ def publish(  # noqa: C901, PLR0912, PLR0915
     withdraw: Withdraw = False,
     diverge_from: DivergeFrom = None,
 ) -> None:
-    r"""Publish a snapshot of the distribution in the remote storage, as the latest one, for all the architectures.
+    r"""Publish a dated snapshot and update the stage's latest snapshot.
 
-    Its repositories go to repos/<release>/<stage>/<date>/, with all our packages, built or fetched first, and the
-    upstream packages they need at runtime, and the extra ones of xcraft.toml, as locked: they must be self-contained.
-    Those of the architectures the host emulates are only fetched, built by native builders.
+    By default, publish all architectures to the dev remote. Use --local to prepare a snapshot without uploading it.
+    Specifying --output alone still publishes the snapshot.
 
-    Its full and netinstall ISOs go to isos/<release>/<stage>/<date>/, when \[iso] in xcraft.toml has the installer's
-    packages. They are made for the architectures with ISOs, like xcraft iso, or taken when xcraft iso made them, cached
-    or pushed: those of the architectures the host emulates are only taken.
+    Repositories go to repos/<release>/<stage>/<date>/. They must be self-contained. xcraft builds or fetches
+    project packages and includes their locked runtime dependencies and configured extras.
+
+    If \[iso] defines installer packages, xcraft also publishes full and netinstall ISOs under
+    isos/<release>/<stage>/<date>/ on supported architectures. It can reuse cached or uploaded ISOs. Builds and ISOs
+    for emulated architectures must already be available.
+
+    The stable stage requires a clean checkout and --locked --fetch-only without --dev. Review package withdrawals
+    and missing commits before overriding any checks.
     """
     if withdraw and only == "isos":
-        msg = "--withdraw is for the packages of the repositories, not for the ISOs"
+        msg = "--withdraw applies only to repositories. Omit it when publishing ISOs alone."
         raise typer.BadParameter(msg)
     if dev is not None:
         check_dev_ident(dev, "--dev")
@@ -275,26 +281,27 @@ def publish(  # noqa: C901, PLR0912, PLR0915
     platforms = project.all_platforms() if arch == "all" or (arch is None and not local) else [project]
     if arch is None and len(platforms) < len(others := project.all_platforms()):
         warn(
-            f"only {project.arch} is published, not "
-            f"{', '.join(p.arch for p in others if p.arch != project.arch)}: --arch all publishes them all"
+            f"This local snapshot includes only {project.arch}. Excluded: "
+            f"{', '.join(p.arch for p in others if p.arch != project.arch)}. Nothing will be published. "
+            "Add --arch all to include all architectures."
         )
     if not local and only != "isos":
         check_architectures(project, platforms)
     storage = None if local else remote_storage(project, to)
     if not project.config.publish.release:
-        msg = "no release to publish: see [publish] in xcraft.toml"
+        msg = "No release configured for publication. Check [publish] in xcraft.toml."
         raise typer.BadParameter(msg)
     with_isos = _iso_platforms(project, platforms, only)
     # the release users have: only a promotion of a commit, see _check_promotion(), never withdrawing packages
     stable = bool(storage) and project.config.publish.is_stable(to)
     if stable and not (project.promoted and branches.git(project, "rev-parse", "-q", "--verify", "HEAD")):
         msg = (
-            f"{project.config.publish.stage} is the stable stage, which only the promotion of a commit publishes: "
-            "xcraft publish --locked --fetch-only, without --dev, from a git checkout without changes"
+            f"The stable stage {project.config.publish.stage} accepts only promotions from a clean Git checkout. "
+            "Keep the same destination. Add --locked --fetch-only and omit --dev."
         )
         raise typer.BadParameter(msg)
     if stable and withdraw:
-        msg = f"--withdraw can't publish to {project.config.publish.stage}, the stable stage, which withdraws nothing"
+        msg = f"The stable stage {project.config.publish.stage} never allows package withdrawals. Omit --withdraw."
         raise typer.BadParameter(msg)
     with project.exclusive():
         update_build_ids(project)  # the final builds are numbered by them, or checked as recorded for a promotion
@@ -321,7 +328,7 @@ def publish(  # noqa: C901, PLR0912, PLR0915
                 _write_summary(summary, uploader, keys, name, isos=bool(with_isos))
             uploader.expire()
             return
-        console.print("assembling the snapshot")
+        console.print("Assembling the snapshot")
         built, stored, checkout = snapshot(
             platforms,
             dest,

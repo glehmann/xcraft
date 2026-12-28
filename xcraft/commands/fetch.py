@@ -10,8 +10,8 @@ from xcraft.builds import ccache, scheduler
 from xcraft.builds.cache import cache_keys, cached_build
 from xcraft.builds.devbuilds import developed
 from xcraft.commands import (
+    VERSIONS,
     Arch,
-    Final,
     package_argument,
     prepared_project,
     subcommand_defaults,
@@ -22,16 +22,25 @@ from xcraft.packaging.sources import SourceError, fetch_sources
 from xcraft.process import thread_pool
 from xcraft.project import Project
 
+Final = Annotated[
+    bool,
+    typer.Option(
+        "--final", rich_help_panel=VERSIONS, help="Fetch final builds even for packages with development versions."
+    ),
+]
+
 app = typer.Typer(name="fetch", subcommand_metavar="[COMMAND] [ARGS]...")
 
 
 @app.callback(invoke_without_command=True)
 def everything(ctx: typer.Context, final: Final = False, arch: Arch = None) -> None:
-    """Download what the caches do not have yet, from the main remote storage, or else the dev one, or else, on an
-    embargo branch, the private one.
+    """Download missing builds and source archives into local caches.
 
-    Without a command: the current builds of all the packages, when there is a remote storage, then their sources. The
-    packages with development builds are skipped, unless --final, which downloads their final builds, if any.
+    Without a subcommand, fetch current builds when a remote is configured, then fetch sources. xcraft skips builds
+    of packages with development versions unless you specify --final. Use xcraft fetch ccache separately for
+    compiler caches.
+
+    xcraft checks main, then dev. On embargo branches it also checks private if needed.
     """
     if ctx.invoked_subcommand:
         subcommand_defaults(ctx)
@@ -43,13 +52,12 @@ def everything(ctx: typer.Context, final: Final = False, arch: Arch = None) -> N
 
 @app.command()
 def sources(
-    packages: Annotated[
-        list[str] | None, package_argument("Packages whose source archives to download, all by default.")
-    ] = None,
+    packages: Annotated[list[str] | None, package_argument("Package names. Omit to select all packages.")] = None,
     arch: Arch = None,
 ) -> None:
-    """Download the source archives of the packages, all by default, missing from the source cache: from the remote
-    storage, or else from the URL in the spec.
+    """Download missing source archives into the local cache.
+
+    xcraft tries remote storage first, then the URLs in the spec.
     """
     project = unprepared_project(packages, arch=arch)
     missing = {}
@@ -57,7 +65,7 @@ def sources(
         try:  # the others too, when a download fails
             if archives := fetch_sources(project, name):
                 missing[name] = (
-                    f"{', '.join(archives)} found nowhere: not in the remote storage, nor at a URL of the spec"
+                    f"Could not find these archives in remote storage or at the URLs in the spec: {', '.join(archives)}"
                 )
         except SourceError as e:
             missing[name] = str(e)
@@ -65,51 +73,46 @@ def sources(
         console.print(f"[red]✗[/] {name}: {why}")
     if missing:
         raise typer.Exit(1)
-    console.print("all the source archives are in the source cache")
+    console.print("All requested source archives are in the local cache.")
 
 
 @app.command("ccache")
 def caches(
-    packages: Annotated[
-        list[str] | None, package_argument("Packages whose compiler caches to download, all by default.")
-    ] = None,
+    packages: Annotated[list[str] | None, package_argument("Package names. Omit to select all packages.")] = None,
     arch: Arch = None,
 ) -> None:
-    """Add to the local compiler caches of the given packages, all by default, the entries of the remote storage.
+    """Merge remote compiler cache entries into local caches.
 
-    They are not downloaded by xcraft fetch without a command, but a build gets the one of its package when it has
-    none.
+    Run this separately from xcraft fetch. A build also tries to fetch its compiler cache when none exists locally.
     """
     project = unprepared_project(packages, arch=arch)
     if not project.config.remote:
-        msg = "no remote storage: see [remote.main] and [remote.dev] in xcraft.toml"
+        msg = "No remote storage configured. Check [remote.main] and [remote.dev] in xcraft.toml."
         raise typer.BadParameter(msg)
     fetched = [name for name in packages or sorted(project.package_dirs) if ccache.fetch(project, name)]
     for name in fetched:
         console.print(f"[green]↓[/] {name}")
-    console.print(f"{len(fetched)} fetched")
+    console.print(f"Compiler caches fetched: {len(fetched)}")
 
 
 @app.command()
 def builds(
-    packages: Annotated[
-        list[str] | None, package_argument("Packages whose builds to download, all by default.")
-    ] = None,
+    packages: Annotated[list[str] | None, package_argument("Package names. Omit to select all packages.")] = None,
     final: Final = False,
     arch: Arch = None,
 ) -> None:
-    """Download from the remote storage the current builds of the packages, all by default, missing from the cache.
+    """Download current builds missing from the local cache.
 
-    The packages with development builds are skipped, unless --final, which downloads their final builds, if any.
-    Those the remote storage does not have are counted, without failing.
+    xcraft skips packages with development builds by default. It counts builds missing from remote storage without
+    failing the command.
     """
     project = prepared_project(packages, arch=arch)
     if not project.config.remote:
-        msg = "no remote storage: see [remote.main] and [remote.dev] in xcraft.toml"
+        msg = "No remote storage configured. Check [remote.main] and [remote.dev] in xcraft.toml."
         raise typer.BadParameter(msg)
     keys, skipped = cache_keys(project), set() if final else developed(project)
     if shown := sorted(skipped & {*(packages or project.packages)}):
-        console.print(f"development builds, not fetched: {', '.join(shown)}")
+        console.print(f"Skipped packages with development builds: {', '.join(shown)}")
     names = [name for name in packages or sorted(project.packages) if name not in skipped]
     cached = [name for name in names if cached_build(project, name, keys[name]).exists()]
     with activity("reading the manifests of the builds"):
@@ -131,4 +134,4 @@ def builds(
                 console.print(f"[green]↓[/] {name}")
             else:
                 absent.append(name)
-    console.print(f"{len(fetched)} fetched, {len(cached)} already cached, {len(absent)} not in the remote storage")
+    console.print(f"Builds: {len(fetched)} fetched, {len(cached)} already cached, {len(absent)} unavailable remotely.")

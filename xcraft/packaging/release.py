@@ -33,7 +33,7 @@ _ENTRY_RE = re.compile(r"^%changelog[ \t]*\n(\*.*)$", re.MULTILINE)
 
 def _release(spec: str) -> re.Match[str]:
     if not (m := _RELEASE_RE.search(spec)):
-        msg = "no Release in the spec"
+        msg = "The spec has no Release field."
         raise ValueError(msg)
     return m
 
@@ -46,7 +46,7 @@ def bump_release(spec: str) -> str:
     release = m.group(1)
     outside_macros = _MACRO_RE.sub(lambda macro: "%" * len(macro.group()), release)
     if not (numbers := list(re.finditer(r"(?<![^.%])\d+(?![^.%])", outside_macros))):
-        msg = f"no number to bump in Release: {release}"
+        msg = f"No number to increment in Release: {release}"
         raise ValueError(msg)
     n = numbers[-1]
     return f"{spec[: m.start(1) + n.start()]}{int(n.group()) + 1}{spec[m.start(1) + n.end() :]}"
@@ -83,7 +83,7 @@ def reset_release(spec: str) -> str:
 def _version_span(spec: str) -> tuple[int, int]:
     """Return the span of the Version of `spec`, or of the definition of the macro its Version is, like %{usver}."""
     if not (m := _VERSION_RE.search(spec)):
-        msg = "no Version in the spec"
+        msg = "The spec has no Version field."
         raise ValueError(msg)
     if not (macro := re.fullmatch(r"%\{?(\w+)\}?", m.group(1))):
         if "%" in m.group(1):
@@ -158,7 +158,7 @@ def author(project: Project) -> str:
 def add_changelog_entry(spec: str, *, evr: str, author: str, message: str, day: date) -> str:
     """Return `spec` with a changelog entry for `evr` before the others, with an empty item without `message`."""
     if "%autochangelog" in spec:
-        msg = "the spec uses %autochangelog, so a changelog entry can't be added"
+        msg = "The spec uses %autochangelog, so a changelog entry can't be added."
         raise ValueError(msg)
     spec = spec if spec.endswith("\n") else f"{spec}\n"  # for a %changelog at its end
     entry = f"* {day:%a %b %d %Y} {author} - {evr}\n-{f' {message}' if message else ''}\n"
@@ -385,7 +385,7 @@ def merged_spec(
 def check_parsed(packages: dict[str, Package], names: list[str]) -> None:
     """Check that the specs of the packages `names` could be parsed, raising with the errors of rpm."""
     if errors := [f"{name}: {packages[name].error}" for name in names if packages[name].error]:
-        msg = f"the specs cannot be parsed: {'; '.join(errors)}"
+        msg = f"These specs could not be parsed: {'; '.join(errors)}"
         raise RuntimeError(msg)
 
 
@@ -412,7 +412,7 @@ def _check_increased(before: list[dict[str, Package]], after: list[dict[str, Pac
         if stale := [
             f"{b}, {old} then {new}" for b, old, new in _continuing(before, after, name) if evr_compare(new, old) <= 0
         ]:
-            msg = f"{name}: the version and release of its binaries did not increase: {'; '.join(stale)}"
+            msg = f"{name}: the epoch-version-release did not increase for these binaries: {'; '.join(stale)}"
             raise ValueError(msg)
 
 
@@ -422,7 +422,7 @@ def _advanced(before: list[dict[str, Package]], after: list[dict[str, Package]],
     """
     pairs = [(b, old.rsplit("-", 1)[0], new.rsplit("-", 1)[0]) for b, old, new in _continuing(before, after, name)]
     if lower := [f"{b}, {old} then {new}" for b, old, new in pairs if evr_compare(new, old) < 0]:
-        msg = f"{name}: the new version lowers the epoch and version of its binaries: {'; '.join(lower)}"
+        msg = f"{name}: the epoch-version decreased for these binaries: {'; '.join(lower)}"
         raise ValueError(msg)
     return all(evr_compare(new, old) > 0 for _, old, new in pairs)
 
@@ -442,7 +442,7 @@ def check_version(packages: dict[str, Package], names: list[str], version: str) 
     check_parsed(packages, names)
     for name in names:
         if evr_compare(version, packages[name].version) <= 0:
-            msg = f"{name}: --version {version} must be greater than current version {packages[name].version}"
+            msg = f"{name}: --version {version} must be newer than {packages[name].version}."
             raise ValueError(msg)
 
 
@@ -461,7 +461,7 @@ def _manifests(
 
     for name in names:
         if "://" not in (url := after[name].source0):
-            msg = f"the Source0 of {name} is not a URL, but {url or 'nothing'}: give the URL of its archive in its spec"
+            msg = f"{name}: Source0 must be an archive URL. Found: {url or 'no Source0'}. Set the URL in the spec."
             raise ValueError(msg)
         if url not in digests:
             with project.tmp_dir("archive") as work, activity(f"downloading {url}") as on_line:

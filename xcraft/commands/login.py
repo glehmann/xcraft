@@ -11,21 +11,20 @@ from xcraft.display import console
 from xcraft.project import Project
 from xcraft.storage import remote
 
-Storage = Annotated[StorageName, typer.Argument(help="Remote storage of the S3 server.")]
+Storage = Annotated[StorageName, typer.Argument(help="Remote name from xcraft.toml.")]
 
 
 def login(storage: Storage = "dev") -> None:
-    """Store the S3 credentials of a remote storage in the desktop keyring, once checked, and show which buckets they
-    can read.
+    """Check S3 credentials and save them in the desktop keyring.
 
-    They are stored under their name, credentials in xcraft.toml, for all the remotes sharing it. Those of the
-    environment, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, take precedence.
+    xcraft shows which configured buckets sharing these credentials are readable. Remotes with the same credentials
+    setting in xcraft.toml share a keyring entry. AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY take precedence.
     """
     project = Project.find()
     selected = remote_storage(project, storage, write=False)
     given = remote.Credentials(typer.prompt("Access key ID").strip(), typer.prompt("Secret key", hide_input=True))
     remote.login(selected, given)
-    console.print(f"[bold green]✓[/] credentials '{selected.credentials_name}' in the keyring")
+    console.print(f"[bold green]✓[/] Saved credentials '{selected.credentials_name}' in the keyring.")
     for name, other in sorted(project.config.remote.items()):
         if other.credentials_name == selected.credentials_name and other.s3_endpoint:
             readable = other is selected or remote.readable(other, given)
@@ -33,8 +32,14 @@ def login(storage: Storage = "dev") -> None:
 
 
 def logout(storage: Storage = "dev") -> None:
-    """Remove the S3 credentials of a remote storage from the desktop keyring, those of all the remotes sharing their
-    name.
+    """Remove saved S3 credentials from the desktop keyring.
+
+    This removes the entry for every remote that shares the same credentials name. Environment variables remain in
+    effect.
     """
     name = remote_storage(Project.find(), storage, write=False).credentials_name
-    console.print(f"credentials '{name}' removed" if remote.logout(name) else f"no credentials '{name}' to remove")
+    console.print(
+        f"Removed credentials '{name}' from the keyring."
+        if remote.logout(name)
+        else f"No credentials named '{name}' in the keyring."
+    )

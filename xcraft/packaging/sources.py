@@ -56,7 +56,10 @@ def parse_manifest(text: str) -> dict[str, str]:
     lines = [[*line.split(maxsplit=1), ""][:2] for line in text.splitlines() if line.strip()]
     if len(files := {name.rstrip(): digest for digest, name in lines}) != len(lines):
         names = [name.rstrip() for _, name in lines]
-        msg = f"listed twice in the sources manifest: {', '.join(sorted({n for n in names if names.count(n) > 1}))}"
+        msg = (
+            "Duplicate filenames in the sources manifest: "
+            f"{', '.join(sorted({n for n in names if names.count(n) > 1}))}"
+        )
         raise SourceError(msg)
     try:
         return SourceManifest(files=files).files

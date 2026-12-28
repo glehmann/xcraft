@@ -50,7 +50,7 @@ def push_builds(
     signer = trees.required_signer(signer)
     keys, skipped = cache_keys(project), set() if final else developed(project)
     if shown := sorted(skipped & {*(packages or project.packages)}):
-        console.print(f"development builds, not pushed: {', '.join(shown)}")
+        console.print(f"Skipped packages with development builds: {', '.join(shown)}")
     names = [name for name in packages or sorted(project.packages) if name not in skipped]
     paths = {name: build_path(project, name, keys[name], signer.key) for name in names}
 
@@ -61,7 +61,7 @@ def push_builds(
         )
         present = [name for name, exists in zip(paths, found, strict=True) if exists]
     if without_tests := [n for n in paths if n not in present and unchecked(project, n, keys[n])]:
-        console.print(f"built without their tests, with --nocheck, not pushed: {', '.join(without_tests)}")
+        console.print(f"Skipped builds made with --nocheck: {', '.join(without_tests)}. Their tests did not run.")
     not_built = [
         n for n in paths if n not in present and (n in without_tests or not cached_build(project, n, keys[n]).exists())
     ]
@@ -134,7 +134,7 @@ def copy_packages(
             pages.update_pages(
                 project, storage, [*(f"{p.rsplit('/', 1)[0]}/" for p in archives), *(f"{p}/" for p in copied)]
             )
-    console.print(f"{len(archives)} source archives and {len(copied)} builds copied")
+    console.print(f"Source archives copied: {len(archives)}. Builds copied: {len(copied)}.")
     stored = {name for (name, _), path in paths.items() if path in present or path in copied}
     return missing + sorted({name for name in names if name in keys} - stored)
 
@@ -195,7 +195,9 @@ def push_upstream(project: Project, storage: Remote) -> list[str]:
             copies |= {
                 f: (rpm, None) for f, (n, p) in wanted.items() if f not in copies and (rpm := pinned.pinned_rpm(n, p))
             }
-        problems += [f"{f}: in no repository, nor in the store of the pinned RPMs" for f in wanted if f not in copies]
+        problems += [
+            f"{f}: missing from the repositories and the local store of pinned RPMs." for f in wanted if f not in copies
+        ]
         pinned.check_signed(project, {n: p for f, (n, p) in wanted.items() if f in copies and not copies[f][1]})
         new = upstream_copy.update(project, storage, project.arch, work, entries, hrefs, copies)
         changed = bool(new)
@@ -204,7 +206,7 @@ def push_upstream(project: Project, storage: Remote) -> list[str]:
         binaries = {pins[n].sha256: f"{n}-{pins[n].evr}.{pins[n].arch}" for n in _published(project)}
         srpms = {repodata.sourcerpm(e): binaries[s] for s, e in entries.items() if s in binaries}
         if nevra := srpms.pop("", None):
-            problems.append(f"{nevra}: no valid source package name in its metadata")
+            problems.append(f"{nevra}: no valid source package name in the metadata.")
         entries, hrefs = upstream_copy.read_stored(storage, upstream_copy.SOURCE, work / "source-metadata")
         have = {repodata.location(e) for e in entries.values()}
         if missing := {f: nevra for f, nevra in srpms.items() if f not in have}:
@@ -217,7 +219,9 @@ def push_upstream(project: Project, storage: Remote) -> list[str]:
                     problems.append(f"source packages: {e}")
                 else:
                     copies |= {f: (cache / f, None) for f in left if (cache / f).exists()}
-            problems += [f"{f}: in no repository, nor in the latest snapshot" for f in missing if f not in copies]
+            problems += [
+                f"{f}: missing from the repositories and the latest snapshot." for f in missing if f not in copies
+            ]
             changed |= bool(upstream_copy.update(project, storage, upstream_copy.SOURCE, work, entries, hrefs, copies))
     if changed:
         with activity("making the pages of the directories"):

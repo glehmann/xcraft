@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import shlex
 from typing import TYPE_CHECKING, Annotated
 
 import typer
@@ -13,7 +14,7 @@ from xcraft.buildenv.buildlock import builds_path, load_builds, set_records
 from xcraft.buildenv.lock import Lock, load_lock, lock_path, save_lock
 from xcraft.buildenv.resolution import latest_versions, upstream_sources
 from xcraft.builds.scheduler import update_build_ids
-from xcraft.commands import Arch, complete_upstream
+from xcraft.commands import complete_arch, complete_upstream
 from xcraft.display import changed_version, console, hint, print_wide
 from xcraft.project import Project, write_atomically
 
@@ -61,20 +62,21 @@ def _update(project: Project, packages: list[str], *, write: bool) -> int:
         kept = current.sources[source]
         binaries = f" ({names})" if (names := _binaries(current, source)) not in ("", source) else ""
         kept = f", kept at {kept}" if source not in changed and kept != version else ""
-        console.print(f"[yellow]{source}[/]{binaries} {version}: upstream has not published the source RPM{kept}")
+        console.print(f"[yellow]{source}[/]{binaries}: upstream has not published a source RPM for {version}{kept}.")
     if changed:
         table = Table("source", "locked", "latest", "binaries", box=None, pad_edge=False, header_style="bold")
         for source, version in changed.items():
             table.add_row(source, *changed_version(current.sources[source], version), _binaries(current, source))
         print_wide(table)
     if not write:
+        command = shlex.join(["xcraft", "lock", "--update", *packages])
         if changed:
-            console.print(f"{len(changed)} to update")
-            hint("apply these updates with ", "xcraft lock --update")
+            console.print(f"Source packages with version changes: {len(changed)}")
+            hint("To apply updates and refresh checksums, run ", command)
         else:
             # not what other contents of the same versions the repositories may have, which only --update pins
-            console.print("locked versions are up to date")
-            hint("pin new contents of the same versions with ", "xcraft lock --update")
+            console.print("No version changes found.")
+            hint("To refresh checksums and apply any new updates, run ", command)
         return len(changed)
     current = load_lock(project)  # again: looking for the versions may have locked other packages
     current.sources |= changed
@@ -88,15 +90,15 @@ def _update(project: Project, packages: list[str], *, write: bool) -> int:
         if pin.source not in changed and current.binaries.get(arch, {}).get(name, pin) != pin
     )
     if repinned:
-        console.print(f"updated checksums without changing versions: {', '.join(repinned)}")
-    console.print(f"{len(changed)} updated")
+        console.print(f"Updated checksums without changing versions: {', '.join(repinned)}")
+    console.print(f"Source packages with updated versions: {len(changed)}")
     return len(changed) + len(repinned)
 
 
 def _values(option: str, values: list[str] | None, *, none: bool) -> list[str] | None:
     """Return the `values` of --<option>, or none with --no-<option>, or None without either."""
     if values and none:
-        msg = f"--{option} and --no-{option} cannot be used together"
+        msg = f"Choose either --{option} or --no-{option}."
         raise typer.BadParameter(msg)
     return [] if none else values
 
@@ -104,7 +106,10 @@ def _values(option: str, values: list[str] | None, *, none: bool) -> list[str] |
 def _set(name: str, arch: str | None, values: dict[str, list[str] | None]) -> None:
     """Set the dependencies of `name` on `arch`, for xcraft lock --set."""
     if not (given := {kind: v for kind, v in values.items() if v is not None}):
-        msg = "--set needs --requires, --provides or --buildrequires, or their --no- options"
+        msg = (
+            "With --set, specify --requires, --provides or --buildrequires, or use the corresponding --no- option "
+            "to record an empty list."
+        )
         raise typer.BadParameter(msg)
     try:
         set_records(Project.find(arch), name, given)
@@ -118,29 +123,34 @@ _RECORD_PANEL = "Recording dependencies"
 
 def _recorded(kind: str, metavar: str, what: str) -> object:
     return typer.Option(
-        f"--{kind}", metavar=metavar, help=f"With --set, {what}. Repeat it for several.", rich_help_panel=_RECORD_PANEL
+        f"--{kind}",
+        metavar=metavar,
+        help=f"With --set, replace the list of {what}. Repeat for each entry.",
+        rich_help_panel=_RECORD_PANEL,
     )
 
 
-def _no(kind: str) -> object:
-    return typer.Option(f"--no-{kind}", help=f"With --set, none of --{kind}.", rich_help_panel=_RECORD_PANEL)
+def _no(kind: str, what: str) -> object:
+    return typer.Option(f"--no-{kind}", help=f"With --set, clear the list of {what}.", rich_help_panel=_RECORD_PANEL)
 
 
 def lock(
     packages: Annotated[
         list[str] | None,
         typer.Argument(
-            help="Upstream packages to update, binary or source names. All by default.",
+            help="Upstream source or binary package names. Use with --outdated or --update. Omit to select all "
+            "locked packages.",
             show_default=False,
             autocompletion=complete_upstream,
         ),
     ] = None,
-    update: Annotated[bool, typer.Option("--update", help="Update locked packages to their latest versions.")] = False,
+    update: Annotated[bool, typer.Option("--update", help="Update eligible versions and refresh checksums.")] = False,
     outdated: Annotated[
         bool,
         typer.Option(
             "--outdated",
-            help="Show the versions --update would change, without changing them, and fail then. Not with --update.",
+            help="Show version changes without saving. Exit 1 for version changes and 0 for no changes or checksum "
+            "changes alone. Incompatible with --update.",
         ),
     ] = False,
     set_: Annotated[
@@ -148,42 +158,47 @@ def lock(
         typer.Option(
             "--set",
             metavar="NAME",
-            help="Record what the binary package NAME of ours requires and provides, or the dynamic BuildRequires of "
-            "the package NAME, on --arch, as the failures of --locked show.",
+            help="Record dependencies for one project package. Use a binary name for Requires and Provides or a "
+            "source name for dynamic BuildRequires. Omitted fields stay unchanged.",
             rich_help_panel=_RECORD_PANEL,
         ),
     ] = None,
-    arch: Arch = None,
-    requires: Annotated[
-        list[str] | None, _recorded("requires", "PACKAGE", "a package the requirements resolve to")
+    arch: Annotated[
+        str | None,
+        typer.Option(
+            help="With --set, select the RPM architecture to update. Defaults to $XCRAFT_ARCH, then a native platform, "
+            "then the first configured platform.",
+            show_default=False,
+            autocompletion=complete_arch,
+        ),
     ] = None,
-    no_requires: Annotated[bool, _no("requires")] = False,
-    provides: Annotated[
-        list[str] | None, _recorded("provides", "CAPABILITY", "a capability that other packages require")
-    ] = None,
-    no_provides: Annotated[bool, _no("provides")] = False,
+    requires: Annotated[list[str] | None, _recorded("requires", "PACKAGE", "required packages")] = None,
+    no_requires: Annotated[bool, _no("requires", "required packages")] = False,
+    provides: Annotated[list[str] | None, _recorded("provides", "CAPABILITY", "provided capabilities")] = None,
+    no_provides: Annotated[bool, _no("provides", "provided capabilities")] = False,
     buildrequires: Annotated[
-        list[str] | None, _recorded("buildrequires", "CAPABILITY", "a dynamic BuildRequires")
+        list[str] | None, _recorded("buildrequires", "CAPABILITY", "dynamic BuildRequires")
     ] = None,
-    no_buildrequires: Annotated[bool, _no("buildrequires")] = False,
+    no_buildrequires: Annotated[bool, _no("buildrequires", "dynamic BuildRequires")] = False,
 ) -> None:
-    """Summarize the locks, update their upstream packages with --update, or check for newer ones with --outdated.
+    """Inspect the locks or update upstream packages.
 
-    --update takes the latest version all the architectures have, ignoring the release_suffixes of xcraft.toml, whose
-    source package is published, looking for them natively, on any machine, and pins its binary packages again by their
-    SHA-256, even in the same version, like a package published again. Without it, the pins stay whatever the
-    repositories have now: a build fails rather than use other packages. --outdated, for CI, fails when --update would
-    change versions, not when it would only pin new contents of the same versions.
+    Without options, summarize xcraft.lock and xcraft.builds. Use --outdated to preview version changes. Use
+    --update to apply them and refresh SHA-256 checksums, even for unchanged versions.
 
-    --set records in xcraft.builds the dependencies that the builds found on an architecture, which CI shows with the
-    commands to run when the lock of the builds does not have them. The other architectures keep theirs, even those
-    they take from the first one, so the commands of all the architectures give the same lock in any order.
+    xcraft checks all architectures natively. It selects the newest version that all architectures have and that has
+    a published source RPM, ignoring release_suffixes from xcraft.toml. Builds reject upstream files that no longer
+    match their pins.
+
+    If a build with --locked reports new dependencies, use the suggested --set commands to record them in
+    xcraft.builds. Each command updates one architecture and preserves the others, including inherited values. You
+    can apply the commands in any order.
     """
     if set_:
         if packages or update or outdated:
-            msg = (
-                "--set records the dependencies of one package. Remove the package arguments, --update and --outdated."
-            )
+            conflicts = {"package names": packages, "--update": update, "--outdated": outdated}
+            omit = ", ".join(arg for arg, given in conflicts.items() if given)
+            msg = f"--set records dependencies for one package. Omit {omit}."
             raise typer.BadParameter(msg)
         values = {
             "requires": _values("requires", requires, none=no_requires),
@@ -192,14 +207,25 @@ def lock(
         }
         _set(set_, arch, values)
         return
-    if arch or requires or provides or buildrequires or no_requires or no_provides or no_buildrequires:
-        msg = "--arch, --requires, --provides and --buildrequires need --set, like their --no- options"
+    options = {
+        "--arch": arch,
+        "--requires": requires,
+        "--provides": provides,
+        "--buildrequires": buildrequires,
+        "--no-requires": no_requires,
+        "--no-provides": no_provides,
+        "--no-buildrequires": no_buildrequires,
+    }
+    if supplied := [option for option, given in options.items() if given]:
+        msg = f"Only valid with --set: {', '.join(supplied)}."
+        if outdated or update:
+            msg += f" Remove {', '.join(supplied)} to {'check' if outdated else 'update'} all architectures."
         raise typer.BadParameter(msg)
     if packages and not (update or outdated):
-        msg = "specify --update or --outdated when passing package names"
+        msg = "With package names, specify either --update or --outdated."
         raise typer.BadParameter(msg)
     if update and outdated:
-        msg = "--update and --outdated cannot be used together"
+        msg = "Choose --outdated to preview version changes or --update to apply updates."
         raise typer.BadParameter(msg)
     project = Project.find()
     if update or outdated:
@@ -214,7 +240,7 @@ def lock(
         f"{lock_path(project).relative_to(project.root)}: {len(load_lock(project).sources)} upstream source packages"
     )
     console.print(
-        f"{builds_path(project).relative_to(project.root)}: the build IDs of {len(builds.ids)} packages, what rpm "
-        f"generated for {len(builds.requires.shared)} binary packages of ours, the dynamic BuildRequires of "
-        f"{len(builds.buildrequires.shared)} packages"
+        f"{builds_path(project).relative_to(project.root)}: build IDs for {len(builds.ids)} packages, what rpm "
+        f"generated for {len(builds.requires.shared)} binary packages and dynamic BuildRequires for "
+        f"{len(builds.buildrequires.shared)} packages."
     )

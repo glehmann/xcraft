@@ -21,7 +21,7 @@ _SHOWN = 20
 
 def reproduce(
     ctx: typer.Context,
-    packages: Annotated[list[str] | None, package_argument("Packages to build again, all by default.")] = None,
+    packages: Annotated[list[str] | None, package_argument("Package names. Omit to select all packages.")] = None,
     verbose: cli.Verbose = False,
     locked: cli.Locked = False,
     dev: cli.Dev = None,
@@ -31,33 +31,36 @@ def reproduce(
         bool,
         typer.Option(
             "--with-caches",
-            help="Keep the compiler caches, the remote storage's fetched without one here, for a quick check of what "
-            "they do not cache, like the links and the packaging: what they cache is the same by construction.",
+            help="Use compiler caches, fetching missing caches when available. Use for a quick check of linking "
+            "and packaging. What the caches provide isn't checked.",
         ),
     ] = False,
     times: Annotated[
         int,
         typer.Option(
             min=1,
-            help="How many times to build each package again, until it differs: a difference may come only sometimes.",
+            help="Rebuild each package up to this many times. Stop at the first mismatch for that package. Some "
+            "differences appear only occasionally.",
         ),
     ] = 1,
     arch: cli.Arch = None,
     key: cli.Key = None,
     local: cli.Local = False,
 ) -> None:
-    """Build the given packages again, all by default, and check that they are the same as their builds: reproducible.
+    """Rebuild packages and compare them with the originals.
 
-    Their builds must be ready, built or in the remote storage, like those of what they need, which are fetched: it
-    fails otherwise, without building them, see xcraft build. Each one is built again alone, against the same builds of
-    the packages it is built against, without its compiler caches, unless --with-caches, which fetches that of the
-    remote storage when there is none, nor anything else fetched, with the same key and release, then compared with its
-    build: the same packages, files, by their paths, digests, modes, owners, groups, flags and link targets, not their
-    times, dependencies and scriptlets. Its build stays; the rebuild
-    is dropped, or kept in .xcraft/reproduce/<package>/again when it differs, which fails. With --times, it is built
-    again that many times, until a rebuild differs: some differences come only sometimes.
+    The original builds and their dependencies must be cached or available from a remote. Run xcraft build first if
+    any are missing. Rebuilds skip compiler caches by default.
 
-    On the builder of the architecture, if any, unless --local, like xcraft build, which --final and --key need then.
+    xcraft rebuilds each package separately with the same dependencies, build key and release. It compares the RPMs,
+    file paths, digests, modes, owners, groups, flags, links, dependencies and scriptlets. It ignores file
+    timestamps.
+
+    xcraft keeps the original build and discards matching rebuilds. On a mismatch, it exits with an error and saves
+    the rebuild in .xcraft/reproduce/<package>/again.
+
+    By default, xcraft uses the configured builder for the architecture, if any. In that case, add --local to use
+    --final or --key.
     """
     ident = cli.dev_ident(ctx, dev, final=final, nocheck=nocheck)
     if not local and (host := builders.builders().get(Project.find(arch).arch)):
@@ -84,14 +87,14 @@ def reproduce(
             console.print(f"[bold green]✓[/] {name}: {matched} the original")
             continue
         if (project.state / DIR / name / "again").exists():
-            console.print(f"[bold red]✗[/] {name}: rebuild differs from the original. See .xcraft/{DIR}/{name}/again.")
+            console.print(f"[bold red]✗[/] {name}: rebuild differs from the original. See .xcraft/{DIR}/{name}/again")
         else:  # its rebuild failed, or changed its key: nothing to compare
-            console.print(f"[bold red]✗[/] {name}: could not compare the rebuild")
+            console.print(f"[bold red]✗[/] {name}: could not compare the rebuild with the original")
         for difference in differences[:_SHOWN]:
             console.print(f"  {escape(difference)}")
         if len(differences) > _SHOWN:
             console.print(f"  and {len(differences) - _SHOWN} more")
     same = sum(not d for d in found.values())
-    console.print(f"{same} reproducible, {len(found) - same} failed to reproduce")
+    console.print(f"Packages: {same} reproducible, {len(found) - same} failed to reproduce.")
     if same < len(found):
         raise typer.Exit(1)

@@ -88,7 +88,7 @@ def dev_counter() -> int | None:
     if not (counter := os.environ.get("XCRAFT_DEV_COUNTER")):
         return None
     if not counter.isdigit() or not 0 < int(counter) < 2**31:
-        msg = f"$XCRAFT_DEV_COUNTER must be a positive number: {counter}"
+        msg = f"Invalid XCRAFT_DEV_COUNTER: {counter}. Use a positive number."
         raise BuildError(msg)
     return int(counter)
 
@@ -167,7 +167,7 @@ def make_repo(project: Project, names: list[str], dest: Path, keys: dict[str, st
     checked with our other builds.
     """
     if missing := [name for name in names if not cached_build(project, name, keys[name]).exists()]:
-        msg = f"not built: {', '.join(missing)}"
+        msg = f"Packages without builds: {', '.join(missing)}"
         raise BuildError(msg)
     repo = LocalRepo(project, dest)
     repo.reset(extra_upstream=not alone)

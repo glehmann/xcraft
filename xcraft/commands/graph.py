@@ -39,31 +39,35 @@ def _tree(root: str, edges: dict[str, set[str]], ours: Iterable[str]) -> Tree:
 
 
 def graph(
-    package: Annotated[str, package_argument("Package, ours or upstream.")],
+    package: Annotated[str, package_argument("Project or upstream package name.")],
     with_dependents: Annotated[
-        bool, typer.Option("--dependents", help="Show the packages built against it instead.")
+        bool, typer.Option("--dependents", help="Reverse the tree to show which packages are built against this one.")
     ] = False,
     upstream: Annotated[
         bool,
         typer.Option(
             "--upstream",
             "-u",
-            help="Also show the upstream packages our builds need, in cyan, after ours. Implied by an upstream one.",
+            help="Show upstream dependencies in cyan after project packages. Automatic for an upstream package.",
         ),
     ] = False,
     flat: Annotated[
-        bool, typer.Option("--flat", help="Only list the packages: ours in build order, then the upstream ones.")
+        bool,
+        typer.Option(
+            "--flat",
+            help="Replace the tree with a flat list of project packages in build order, then upstream packages.",
+        ),
     ] = False,
     arch: Arch = None,
 ) -> None:
-    """Show the packages a package is built against, as a tree."""
+    """Show a package's build dependency tree."""
     project = prepared_project(arch=arch)
     packages, deps = project.packages, project.deps
     upstream = upstream or package not in packages
     edges = {name: set(names) for name, names in deps.items()}
     if upstream:
         if package not in packages and package not in resolve_image(project).packages:
-            msg = f"unknown package: {package}"
+            msg = f"Unknown package: {package}"
             raise typer.BadParameter(msg)
         for name, names in upstream_deps(packages, upstream_requires(project)).items():
             edges.setdefault(name, set()).update(names)

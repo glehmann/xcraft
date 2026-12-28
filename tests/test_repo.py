@@ -36,7 +36,7 @@ def should_accept_test_hosts_with_their_ports() -> None:
     assert ssh_host("ssh://root@127.0.0.1:2222") == Host("ssh://root@127.0.0.1:2222", "root@127.0.0.1", ["-p", "2222"])
     assert ssh_host("ssh://h") == Host("ssh://h", "h")
     for bad in ("-oProxyCommand=x", "ssh://-oProxyCommand=x", "ssh://-u@h", "ssh://h:port", "ssh://h/path", "ssh://"):
-        with pytest.raises(ValueError, match="isn't a host"):
+        with pytest.raises(ValueError, match="Invalid SSH host"):
             ssh_host(bad)
 
 
@@ -84,12 +84,12 @@ def should_reject_inconsistent_host_options() -> None:
     for args, error in [
         (
             ["--host", "h", "--final"],
-            "--host, --vm, --upgrade and --install are for the development builds of the given packages",
+            "To deploy a test repository with --host, specify packages and omit --final",
         ),
-        (["--upgrade"], "--upgrade needs --host or --vm"),
-        (["--install", "trivial"], "--install needs --host or --vm"),
-        (["--host", "h", "--baseurl", "http://x/"], "with --host or --vm, the hosts find the repository in"),
-        (["--host", "ssh://root@h:port"], "ssh://root@h:port isn't a host: give it as ssh://[user@]host[:port]"),
+        (["--upgrade"], "--upgrade requires --host or --vm"),
+        (["--install", "trivial"], "--install requires --host or --vm"),
+        (["--host", "h", "--baseurl", "http://x/"], "Omit --baseurl when using --host or --vm"),
+        (["--host", "ssh://root@h:port"], "Invalid SSH host: ssh://root@h:port"),
     ]:
         code, output = xcraft("repo", "trivial", *args)
         assert code == 2, (args, output)
@@ -113,7 +113,7 @@ def should_refuse_to_copy_to_a_vm_not_running() -> None:
 def should_make_a_repository_with_its_dependencies_satisfied(root: Path) -> None:
     code, output = xcraft("repo", "with-deps")
     assert code == 0, output
-    assert f"repository in {root / 'repo'}, with all dependencies satisfied" in output
+    assert f"All dependencies are satisfied. Repository ready at {root / 'repo'}" in output
     assert sorted(p.name.split("-1.0")[0] for p in (root / "repo").glob("*.rpm")) == ["trivial", "with-deps"]
     assert (root / "repo/repodata/repomd.xml").exists()
     # the caches of the checks of the signatures and of the keys used again, unlike the repositories of the builds

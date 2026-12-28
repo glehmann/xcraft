@@ -239,7 +239,7 @@ def _warn_unbumped(project: Project, names: list[str], ids: dict[str, BuildId]) 
     """
     for name in names:
         if (package := project.parsed.get(name)) and package.error:
-            warn(f"{name}: its spec cannot be parsed, so its release is unknown: {escape(package.error)}")
+            warn(f"{name}: the spec failed to parse, so the release is unknown: {escape(package.error)}")
     if not (fork := buildid.base(project)):
         return
     for name in names:
@@ -252,8 +252,8 @@ def _warn_unbumped(project: Project, names: list[str], ids: dict[str, BuildId]) 
             and release.changelog_changed(project, main_spec(project.package_dirs[name]))
         ):
             warn(
-                f"{name}: its changelog changed since {branches.fork_branch(project)}, but not its release, {evr}, so "
-                f"its builds would have the release of those of {branches.fork_branch(project)}, for other changes"
+                f"{name}: the changelog changed since {branches.fork_branch(project)}, but the release is "
+                f"still {evr}. Different changes would share the same release."
             )
             hint("bump it, once in the branch: ", f"xcraft bump {name}")
 
@@ -268,9 +268,9 @@ def update_build_ids(project: Project) -> list[str]:
         renumbered = [n for n in changed if ids.get(n) != before.get(n)]
         shown = [f"{n} +b{ids[n].build}" if n in ids else f"{n} removed" for n in renumbered]
         shown += [f"{n} history" for n in changed if n not in renumbered]
-        console.print(f"updated the build IDs: {', '.join(shown)}")
+        console.print(f"Updated build IDs: {', '.join(shown)}")
         if conflicted:
-            console.print(f"resolved the merge conflicts of xcraft.builds: {', '.join(conflicted)} numbered again")
+            console.print(f"Resolved merge conflicts in xcraft.builds. Renumbered: {', '.join(conflicted)}")
             project.conflicted.clear()
         _hint_ended_reuses(project, before, ids)
         _warn_unbumped(project, renumbered, ids)
@@ -365,7 +365,7 @@ def warn_unchecked(project: Project, dev: str | None) -> None:
         }
     )
     if ready and record_rpm_deps(project, ready, keys, quiet=True) and not project.frozen:
-        console.print(f"updated the dependencies of {', '.join(ready)} in xcraft.builds")
+        console.print(f"Updated the recorded dependencies for {', '.join(ready)} in xcraft.builds.")
     if differing := differing_records(project, keys):
         many = len(differing) > 1
         warn(
@@ -524,7 +524,7 @@ def _hint_undefined_macros(lines: list[str]) -> None:
         )
 
 
-def _show_failure(project: Project, name: str, error: Exception, *, verbose: bool, tag: int) -> None:
+def _show_failure(project: Project, name: str, error: Exception, *, verbose: bool, tag: int, dev: str | None) -> None:
     """Show why the build of `name` failed, with the end of its log, and the whole log in CI, folded on GitHub Actions,
     and the macros it runs undefined. Both go among the messages: the CI runner reads stdout and stderr apart, and would
     put the next messages in the middle of a log on stdout.
@@ -538,7 +538,11 @@ def _show_failure(project: Project, name: str, error: Exception, *, verbose: boo
             fold = os.environ.get("GITHUB_ACTIONS") == "true"
             messages.file.write(f"::group::full {name} build log\n" if fold else f"full {name} build log:\n")
             messages.file.write("".join(f"{line}\n" for line in lines) + ("::endgroup::\n" if fold else ""))
-        print_log_lines([*log_step(lines)[-40:], Text(f"full log: xcraft log {name}", style="dim")], name, tag)
+        print_log_lines(
+            [*log_step(lines)[-40:], Text(f"Full build log: xcraft log {name}{_options(project, dev)}", style="dim")],
+            name,
+            tag,
+        )
     _hint_undefined_macros(lines)
 
 
@@ -811,7 +815,10 @@ class _Run:
             needed = inputs[1]
             # what it did not need at the start
             if unplanned := sorted(d for d in needed - self.known if self._to_build(d)):
-                console.print(f"[yellow]↻[/] {name}: it now needs {', '.join(unplanned)}, not planned: replanning")
+                console.print(
+                    f"[yellow]↻[/] {name}: it now needs {', '.join(unplanned)}. "
+                    f"Adding {'it' if len(unplanned) == 1 else 'them'} to the build plan."
+                )
                 return Result(name, "again")
             # the packages of the plan not done yet, which what was fetched made it need
             waited = sorted(needed & self.needs.keys() - self.results.keys() - {name})
@@ -842,7 +849,7 @@ class _Run:
 
     def _failed(self, name: str, error: Exception, key: str | None = None) -> Result:
         """Show why `name` failed, and return its failure, with its current key, or `key` it was built with."""
-        _show_failure(self.project, name, error, verbose=self.verbose, tag=self.tag)
+        _show_failure(self.project, name, error, verbose=self.verbose, tag=self.tag, dev=self.dev)
         self.failed_with[name] = key or self.keys[name]
         return Result(name, "failed")
 
@@ -914,7 +921,7 @@ class _Run:
         if name in self.autorev and self.lint == "warn":
             self.lint_errors.add(name)
             return None
-        return self._failed(name, BuildError("rpmlint found errors in its spec"))
+        return self._failed(name, BuildError("rpmlint found errors in the spec."))
 
     def _lint_cached(self, result: Result) -> Result:
         """Return `result`, or the failure of its cached development build on the errors of rpmlint, in its spec or its
@@ -926,7 +933,7 @@ class _Run:
         build = cached_build(self.project, name, self.keys[name])
         files = {name: [lint.spec(self.project, name), *lint.binaries(build / "RPMS")]}
         if lint.findings(self.project, files, show=f"linting the cached build of {name}", width=self.tag)[name]:
-            return self._failed(name, BuildError("rpmlint found errors in its spec or its packages"))
+            return self._failed(name, BuildError("rpmlint found errors in the spec or binary RPMs."))
         return result
 
     def _lint_binaries(self, name: str, tree: Path) -> None:
@@ -941,7 +948,7 @@ class _Run:
         if name in self.autorev and self.lint == "warn":
             self.lint_errors.add(name)
             return
-        msg = "rpmlint found errors in its packages"
+        msg = "rpmlint found errors in the binary RPMs."
         raise BuildError(msg)
 
     def _nocheck(self, name: str) -> bool:
@@ -990,7 +997,7 @@ class _Run:
                 self.stored[build] = _stored_build(self.project, name, self.keys[name])
             return Result(name, "stored") if self.stored[build] else None
         except remote.RemoteError as e:
-            warn(f"the remote storage is unavailable, so no more builds are fetched from it: {escape(str(e))}")
+            warn(f"Remote storage unavailable: {escape(str(e))}\nContinuing without fetching more builds.")
             self.use_remote = False
             return None
 
@@ -1053,7 +1060,7 @@ class _Run:
             and not cached_build(project, dep, self.keys[dep]).exists()
         ]:
             return self._failed(
-                name, BuildError(f"required builds not fetched from the remote storage: {', '.join(missing)}")
+                name, BuildError(f"Could not fetch these required builds from remote storage: {', '.join(missing)}")
             )
         return None
 
@@ -1097,7 +1104,7 @@ class _Run:
             except ContainerError as e:
                 # those it asked for before failing, maybe for one of ours not among its dependencies
                 if (tree / "buildrequires.txt").exists() and record_dynamic(project, name, tree):
-                    msg = f"{e}. Its dynamic BuildRequires changed, so it is built again once they are built."
+                    msg = f"{e}. Dynamic BuildRequires changed. xcraft will retry after building the new dependencies."
                     raise BuildRootChangedError(msg) from None
                 raise
             with for_package(name, self.tag):
@@ -1160,7 +1167,13 @@ class _Run:
         with project.tmp_dir("compared") as built:
             for output in ("RPMS", "SRPMS"):
                 (tree / output).rename(built / output)
-            found = checks.compare(project, name, (built, suffix), (cached_build(project, name, forked), suffix))
+            found = checks.compare(
+                project,
+                name,
+                (built, suffix),
+                (cached_build(project, name, forked), suffix),
+                labels=("the new build", "the main branch build"),
+            )
         if found:
             log.debug("%s: not the same as its build %s: %s", name, suffix, found[0])
             (noted := self._differing(name)).parent.mkdir(parents=True, exist_ok=True)
@@ -1262,7 +1275,7 @@ class _Run:
         if not (forked := self._forked(name, key)):
             return None
         try:
-            found = checks.differences(project, name, key, forked)
+            found = checks.differences(project, name, key, forked, labels=("the new build", "the main branch build"))
         except (OSError, RuntimeError, ValueError) as e:  # built all the same, only not reused
             warn(
                 f"{name}: its build {release_suffix(forked)} can't be compared to the new one, so it isn't reused: "
@@ -1364,7 +1377,7 @@ class _Run:
             case "failed":
                 if self.failed_with.get(name, key) == key:
                     return True
-                console.print(f"[yellow]↻[/] {name}: its inputs changed since it failed")
+                console.print(f"[yellow]↻[/] {name}: inputs changed after the build failed. Retrying.")
                 return False
             case "skipped":
                 deps = self.project.planned_deps.get(name, set())
@@ -1439,12 +1452,16 @@ def build(
         if not redo or (state := (_lock_state(project), redo)) in seen:
             break
         seen.add(state)
-        console.print("build inputs changed during this run; replanning the remaining builds")
+        console.print("Build inputs changed during this run. Updating the plan for the remaining builds.")
     update_build_ids(project)  # with what the builds found
     _warn_waiting(project, [r.name for r in results], run.keys, dev)
     if lint_errors:
         names = sorted(lint_errors)
-        warn(f"rpmlint found errors in {', '.join(names)}, which fail their final builds, like those of CI")
-        hint("see them with ", f"xcraft lint {' '.join(names)}", ", or fail on them with --lint")
+        warn(f"rpmlint found errors in {', '.join(names)}. These errors fail final builds, like those of CI.")
+        hint(
+            "Run ",
+            f"xcraft lint {' '.join(names)}{_options(project, dev)}",
+            " to see the errors. Add --lint to the development build to fail on them.",
+        )
     # those to build again still, after the last plan
     return [Result(r.name, "failed") if r.status == "again" else r for r in results], run.keys, run.autorev

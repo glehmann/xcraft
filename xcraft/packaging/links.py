@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -80,8 +81,8 @@ def check_none(project: Project, what: str) -> None:
     """Raise unless no package is linked to its source tree: `what` takes the packages as they are in git only."""
     if linked := links(project):
         msg = (
-            f"packages are linked to their source trees, {', '.join(linked)}, so they can't be used for {what}: run "
-            "xcraft unlink first"
+            f"These packages use linked source trees, so they can't be used for {what}: {', '.join(linked)}. "
+            f"To switch back to the packaged sources, run xcraft unlink {shlex.join(list(linked))}"
         )
         raise LinkError(msg)
 
@@ -144,7 +145,7 @@ def pushed_again(project: Project, name: str, stop: Event) -> SourceTree:
     pushed it there, unless `stop` is set meanwhile. Raise a LinkError when it cannot be.
     """
     if not (found := source_tree(project, name)):
-        msg = f"{name} is not linked to a source tree anymore"
+        msg = f"{name} no longer has a linked source tree."
         raise LinkError(msg)
     if _git(found.path, "rev-parse", "--is-bare-repository") != "true":
         return found
@@ -156,7 +157,7 @@ def pushed_again(project: Project, name: str, stop: Event) -> SourceTree:
     while request.exists() or taken.exists():  # in this order: one becomes the other
         if stop.wait(0.1) or time.monotonic() > deadline:
             request.unlink(missing_ok=True)
-            msg = f"the source tree of {name} was not copied to the builder as it is now"
+            msg = f"The builder did not receive the current source tree for {name}."
             raise LinkError(msg)
     if error.exists():
         raise LinkError(error.read_text().strip())

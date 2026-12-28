@@ -5,6 +5,7 @@ whether two builds are the same.
 from __future__ import annotations
 
 import re
+import shlex
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, TypeAdapter
@@ -51,7 +52,10 @@ def _unresolved(project: Project, error: str) -> str:
         dep = dep_name(match[1])
         for package in (p for p in project.parsed.values() if p.excluded):
             if any(dep in {b.name, *map(dep_name, b.provides)} for b in package.binaries):
-                return f"nothing provides {match[1]}: {package.name} does, whose spec excludes {project.arch}"
+                return (
+                    f"No provider for {match[1]} on {project.arch}. "
+                    f"{package.name} provides it, but its spec excludes {project.arch}."
+                )
     return error
 
 
@@ -410,14 +414,21 @@ def record_build(project: Project, name: str, tree: Path, *, suffix: str) -> boo
         _check_build_root(project, name, installed)
     except BuildError as e:
         if changed:
-            msg = f"{e}. Its dynamic BuildRequires changed, so it is built again once they are built."
+            msg = f"{e}. Dynamic BuildRequires changed. xcraft will retry after building the new dependencies."
             raise BuildRootChangedError(msg) from None
         raise
     check_made(project, name, tree, suffix=suffix)
     return changed
 
 
-def compare(project: Project, name: str, build: tuple[Path, str], other: tuple[Path, str]) -> list[str]:
+def compare(
+    project: Project,
+    name: str,
+    build: tuple[Path, str],
+    other: tuple[Path, str],
+    *,
+    labels: tuple[str, str],
+) -> list[str]:
     """Return how the builds of `name` in `build` and `other`, each with its release suffix, differ, see
     buildenv/scripts/same.py: compared in the image of the host, as they do not depend on the architecture.
     """
@@ -425,14 +436,21 @@ def compare(project: Project, name: str, build: tuple[Path, str], other: tuple[P
         container.run(
             project.on_host(),
             "same",
-            f"python3 /xcraft/same.py /work/same.json /a {build[1]} /b {other[1]}",
+            shlex.join(["python3", "/xcraft/same.py", "/work/same.json", "/a", build[1], "/b", other[1], *labels]),
             volumes=[f"{build[0]}:/a:ro", f"{other[0]}:/b:ro", f"{work}:/work"],
             show=f"comparing {name} to its build {other[1]}",
         )
         return TypeAdapter(list[str]).validate_json((work / "same.json").read_bytes())
 
 
-def differences(project: Project, name: str, key: str, other: str) -> list[str]:
+def differences(
+    project: Project,
+    name: str,
+    key: str,
+    other: str,
+    *,
+    labels: tuple[str, str],
+) -> list[str]:
     """Return how the cached builds of `name` with the keys `key` and `other` differ, see compare()."""
     builds = cached_build(project, name, key), cached_build(project, name, other)
-    return compare(project, name, (builds[0], release_suffix(key)), (builds[1], release_suffix(other)))
+    return compare(project, name, (builds[0], release_suffix(key)), (builds[1], release_suffix(other)), labels=labels)

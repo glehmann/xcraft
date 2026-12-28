@@ -121,14 +121,14 @@ def should_filter_build_logs_by_step_pattern_and_count() -> None:
 def should_tell_the_steps_a_build_log_has() -> None:
     assert xcraft("log", "foo", "--step", "install") == (
         1,
-        "no install step in the build log of foo. It has: prep, build",
+        "foo: no install step in the build log. Available steps: prep, build.",
     )
 
 
 @pytest.mark.usefixtures("log")
 def should_refuse_the_log_of_a_package_never_built() -> None:
-    assert xcraft("log", "bar") == (1, "bar has no build log")
-    assert xcraft("log", "bar", "--follow") == (1, "bar has no build log")  # as nothing builds it
+    assert xcraft("log", "bar") == (1, "No build log for bar.")
+    assert xcraft("log", "bar", "--follow") == (1, "No build log for bar.")  # as nothing builds it
 
 
 @pytest.mark.parametrize(

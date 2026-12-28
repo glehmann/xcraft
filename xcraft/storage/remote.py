@@ -189,7 +189,10 @@ def lost(storage: Remote, path: str, digest: str, *, unreadable: bool = False) -
                 pass
         s3.head_object(Bucket=storage.bucket, Key=path)
     if not unreadable:
-        msg = f"the storage lists {path} but fails to return it. It is lost, or the failure is temporary: try again."
+        msg = (
+            f"Remote storage lists {path} but cannot return it. The file may be lost or the failure may be "
+            "temporary. Retry later."
+        )
         raise RemoteError(msg)
     return True
 
@@ -352,12 +355,13 @@ def credentials(name: str) -> Credentials | None:
 
 def _client(storage: Remote, action: str, given: Credentials | None = None) -> S3Client:
     if not (storage.s3_endpoint and storage.bucket):
-        msg = f"the storage has no s3_endpoint or bucket in xcraft.toml, so it's impossible to {action}"
+        msg = f"Either s3_endpoint or bucket is missing from xcraft.toml, so it's impossible to {action}."
         raise RemoteError(msg)
     if not (found := given or credentials(storage.credentials_name)):
         msg = (
-            f"the S3 credentials '{storage.credentials_name}' are missing, so it's impossible to {action} in "
-            f"{storage.bucket}: run xcraft login, or set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY"
+            f"The S3 credentials '{storage.credentials_name}' are missing, so it's impossible to {action} in "
+            f"{storage.bucket}. "
+            "Run xcraft login with the name of this remote or set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY."
         )
         raise RemoteError(msg)
     return _s3(storage.s3_endpoint, storage.region, found.key, found.secret, found.token)
@@ -618,7 +622,7 @@ def named_storage(project: Project, name: StorageName, *, write: bool = True, re
             )
             raise RemoteError(msg)
     if not (found := project.config.remote.get(name)):
-        msg = f"no {name} remote storage: see [remote.{name}] in xcraft.toml"
+        msg = f"No remote named {name}. Check [remote.{name}] in xcraft.toml."
         raise RemoteError(msg)
     return found
 

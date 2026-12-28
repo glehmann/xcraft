@@ -206,7 +206,7 @@ def should_find_the_main_spec_of_a_package(tmp_path: Path) -> None:
     (tmp_path / "grub/grub2.spec").write_text("")
     assert main_spec(tmp_path / "grub").name == "grub2.spec"
     (tmp_path / "grub/other.spec").write_text("")
-    with pytest.raises(RuntimeError, match=re.escape("grub has no grub.spec, and several other specs")):
+    with pytest.raises(RuntimeError, match=re.escape("Missing spec file: grub/grub.spec. Multiple other specs found.")):
         main_spec(tmp_path / "grub")
 
 

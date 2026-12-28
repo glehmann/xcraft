@@ -211,7 +211,7 @@ def should_leave_the_conflict_of_branches_merged_into_each_other_marked(root: Pa
     assert "<<<<<<<<<" in spec.read_text()
     code, output = xcraft("resolve")
     assert code == 1, output
-    assert "conflicts left in base/trivial/trivial.spec" in output
+    assert "unresolved conflicts in base/trivial/trivial.spec" in output
     # one conflict, of the two sides, and nothing of it out of its markers
     left = re.findall(r"^<{7} .*?^>{7} .*?\n", spec.read_text(), re.MULTILINE | re.DOTALL)
     assert len(left) == 1

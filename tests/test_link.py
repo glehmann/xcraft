@@ -369,25 +369,25 @@ def should_refuse_final_builds_until_unlinked(root: Path, tree: Path) -> None:
     code, output = xcraft("build", "--final", "trivial")
     assert code == 1, output
     assert (
-        "packages are linked to their source trees, trivial, so they can't be used for final builds: run xcraft unlink "
-        "first" in " ".join(output.split())
+        "These packages use linked source trees, so they can't be used for final builds: trivial. "
+        "To switch back to the packaged sources, run xcraft unlink trivial" in " ".join(output.split())
     )
     code, output = xcraft("unlink")
     assert code == 0, output
-    assert "unlinked trivial" in output
-    assert xcraft("link")[1].endswith("no package linked\n")
+    assert "Unlinked packages: trivial" in output
+    assert xcraft("link")[1].endswith("No packages are linked.\n")
 
 
 def should_reject_trees_and_packages_it_cannot_link(root: Path, tmp_path: Path) -> None:
     code, output = xcraft("link", str(tmp_path))
     assert code == 2
-    assert "is not a git tree" in re.sub(r"[│\s]+", " ", output)
+    assert "is not a Git working tree" in re.sub(r"[│\s]+", " ", output)
     other = tmp_path / "other"
     other.mkdir()
     git(other, "init", "-q")
     code, output = xcraft("link", str(other))
     assert code == 2
-    assert "no package matches the repository other, give it with --package" in re.sub(r"[│\s]+", " ", output)
+    assert "No package matches repository other. Specify the package with --package" in re.sub(r"[│\s]+", " ", output)
     code, output = xcraft("unlink", "trivial")
     assert code == 2
-    assert "not linked to a source tree: trivial" in re.sub(r"[│\s]+", " ", output)
+    assert "These packages have no linked source tree: trivial" in re.sub(r"[│\s]+", " ", output)

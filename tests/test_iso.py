@@ -143,7 +143,7 @@ def should_refuse_a_corrupted_cached_iso(project: Project, tmp_path: Path) -> No
     image.write_bytes(b"cached ISO contents")
     tree = cache_image(project, image, keep=True)
     (tree / "image.iso").write_bytes(b"corrupted cache")
-    with pytest.raises(RuntimeError, match="does not match its SHA-256"):
+    with pytest.raises(RuntimeError, match="Cached ISO SHA-256 mismatch"):
         checkout_iso(project, IsoRequest(dev="dev"))
 
 
@@ -151,13 +151,13 @@ def should_refuse_a_corrupted_cached_iso(project: Project, tmp_path: Path) -> No
 def should_check_the_configuration_before_the_snapshot(project: Project) -> None:
     code, output = xcraft("iso")
     assert code == 1, output
-    assert "the ISO needs the installer's packages" in output
+    assert "No installer packages configured" in output
     (project.root / "xcraft.toml").write_text(f'{TOML}installer = ["bash"]\n')
     (project.root / "iso/hook").chmod(0o644)
     for arch in ("x86_64_v2", "aarch64"):  # both architectures of their boot loaders
         code, output = xcraft("iso", "--arch", arch)
         assert code == 1, output
-        assert "the ISO needs the hook of the project" in output
+        assert "Creating an ISO requires an executable iso/hook" in output
     # neither prepared nor snapshot
     assert not (project.root / "xcraft.lock").exists()
     assert not (project.state / "publish").exists()

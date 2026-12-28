@@ -116,7 +116,7 @@ def signed_build(project: Project, name: str, key: str, signer: Signer) -> Path:
     signed = signed_build_dir(project, signer.key, name, key)
     if not signed.exists():
         if not (build := cached_build(project, name, key)).exists():
-            msg = f"not built: {name}"
+            msg = f"Package has no build: {name}"
             raise BuildError(msg)
         work = signed.with_name(f".{key}")
         shutil.rmtree(work, ignore_errors=True)
@@ -208,7 +208,7 @@ def remove_unusable_builds(project: Project, name: str, key: str) -> None:
         try:
             build_packages(build)
         except BuildError as e:
-            warn(f"{escape(str(e))}, so the build is removed, to be fetched or built again")
+            warn(f"{escape(str(e))}. Removing the cached build so xcraft can fetch or rebuild it.")
             shutil.rmtree(build)
 
 

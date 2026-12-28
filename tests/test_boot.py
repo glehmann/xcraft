@@ -54,7 +54,7 @@ def boot_vm(socket_path: Path, *args: str) -> list[Image]:
         "vm", "boot-iso", "--accel", "tcg", "--headless", "--memory", "512", "--cpus", "1", "--ssh-port", "0",
         "--arch", "x86_64_v2", "--qemu-arg=-S", "--qemu-arg=-qmp", f"--qemu-arg=unix:{socket_path},server=on,wait=off",
         *args,
-    ], failure="QEMU was told to quit, like by xcraft vm stop --force, rather than the installer asking to reboot",
+    ], failure="QEMU was told to quit, like by xcraft vm stop --force. The installer did not request a reboot",
     )  # fmt: skip
 
 
@@ -134,7 +134,8 @@ def should_start_again_from_the_disk_it_created(unprepared_root: Path, tmp_path:
             "vm", "boot-iso", "--stage", "testing", "--from", "local", "--netinstall", "--qemu-arg=-version"
         )  # which QEMU would only show
         assert status == 1, output
-        assert "toy-1.0-a1-x86_64_v2-netinstall.iso does not have the SHA-256 of its SHA256SUMS" in output
+        assert "toy-1.0-a1-x86_64_v2-netinstall.iso can't be booted" in output
+        assert "SHA-256 checksum differs from the value in SHA256SUMS" in output
         images = boot_vm(tmp_path / "qmp", "--stage", "testing", "--from", "local", "--disk-size", "16M")
     finally:
         server.shutdown()
@@ -165,12 +166,12 @@ def should_start_again_from_the_disk_it_created(unprepared_root: Path, tmp_path:
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        (["--arch", "aarch64", "--bios"], "--bios is for x86 only, not aarch64, which boots with UEFI"),
-        (["--arch", "aarch64", "--disk-bus", "sata"], "--disk-bus sata is for x86 only, not aarch64"),
+        (["--arch", "aarch64", "--bios"], "--bios requires x86. Use UEFI for aarch64."),
+        (["--arch", "aarch64", "--disk-bus", "sata"], "--disk-bus sata requires x86. The aarch64"),
         (["--disk-bus", "ide"], "'ide' is not one of 'sata',"),
         (["--memory", "0"], "'--memory': Input should be greater than or equal to 512"),
         (["--cpus", "0"], "'--cpus': Input should be greater than or equal to 1"),
-        (["--start", "--background"], "--background returns before the installer asks to reboot"),
+        (["--start", "--background"], "--start waits for the installer to request a reboot"),
     ],
 )
 def should_reject_invalid_options_before_making_anything(unprepared_root: Path, args: list[str], message: str) -> None:
@@ -183,8 +184,8 @@ def should_reject_invalid_options_before_making_anything(unprepared_root: Path, 
 def should_boot_the_iso_by_the_former_name_of_the_command_too(unprepared_root: Path) -> None:
     code, output = xcraft("boot", "--iso", "x.iso", "--stage", "s")
     assert code == 2, output
-    assert "xcraft boot is xcraft vm boot-iso now" in output
-    assert "--iso and --stage both give the ISO to boot" in " ".join(output.split())
+    assert "xcraft boot is deprecated and will be removed. Use xcraft vm boot-iso" in output
+    assert "Choose either --iso or --stage" in " ".join(output.split())
 
 
 def should_take_the_short_names_of_the_vm_commands(unprepared_root: Path) -> None:
@@ -192,20 +193,20 @@ def should_take_the_short_names_of_the_vm_commands(unprepared_root: Path) -> Non
     code, output = xcraft("vm", "boot", "--iso", "x.iso", "--stage", "s")
     assert code == 2, output
     assert "warning" not in output
-    assert "--iso and --stage both give the ISO to boot" in " ".join(output.split())
+    assert "Choose either --iso or --stage" in " ".join(output.split())
 
 
 def should_refuse_a_vm_directory_of_other_content(unprepared_root: Path, tmp_path: Path) -> None:
     (tmp_path / "mine").write_text("kept")
     code, output = xcraft("vm", "boot-iso", "--vm-dir", str(tmp_path))
     assert code == 2, output
-    assert "has no saved VM session, and other files than the disk" in " ".join(output.replace("│", "").split())
+    assert "has no saved VM session. Choose an empty" in " ".join(output.replace("│", "").split())
     assert (tmp_path / "mine").read_text() == "kept"
     # nor the state of the project, with its caches
     (unprepared_root / ".xcraft/cache").mkdir(parents=True)
     code, output = xcraft("vm", "boot-iso", "--vm-dir", str(unprepared_root / ".xcraft"))
     assert code == 2, output
-    assert "has no saved VM session, and other files than the disk" in " ".join(output.replace("│", "").split())
+    assert "has no saved VM session. Choose an empty" in " ".join(output.replace("│", "").split())
 
 
 @pytest.mark.usefixtures("unprepared_root")
@@ -213,7 +214,7 @@ def should_refuse_vm_commands_without_a_session() -> None:
     for command in ("start", "ssh", "ssh-copy-id"):
         code, output = xcraft("vm", "--arch", "x86_64_v2", command)
         assert code == 1, output
-        assert "no VM session" in output
+        assert "No saved VM session" in output
 
 
 def old_session(root: Path) -> None:
@@ -229,7 +230,7 @@ def should_refuse_to_start_vms_of_older_xcraft_versions(unprepared_root: Path) -
     old_session(unprepared_root)
     code, output = xcraft("vm", "--arch", "x86_64_v2", "start")
     assert code == 1, output
-    assert "launched by an older xcraft" in " ".join(output.split())
+    assert "created by an older xcraft" in " ".join(output.split())
 
 
 def should_refuse_ssh_to_a_vm_not_running(unprepared_root: Path) -> None:
@@ -259,7 +260,16 @@ def should_log_in_by_keys_only_without_a_terminal(unprepared_root: Path, monkeyp
         assert code == 255, output
         assert ("BatchMode=yes" in commands[-1]) == batch
         assert "Permission denied" in output
-        assert ("sshpass -p PASSWORD xcraft vm ssh" in output) == batch
+        assert ("sshpass -e xcraft vm ssh-copy-id --ask-password" in output) == batch
+        assert ("$SSHPASS" in output) == batch
+    directory = unprepared_root / "another vm"
+    shutil.copytree(unprepared_root / ".xcraft/vm/x86_64_v2", directory)
+    monkeypatch.setenv("SSHPASS", "test-password")
+    code, output = xcraft("vm", "--vm-dir", str(directory), "ssh-copy-id", "-i", "test key.pub", "--ask-password")
+    assert code == 1, output
+    assert "$SSHPASS" in output
+    assert f"sshpass -e xcraft vm --vm-dir '{directory}' ssh-copy-id --ask-password --identity 'test key.pub'" in output
+    assert "test-password" not in output
     # like a reboot closing the connection, which ssh does not write with -E: logged in, no password to give
     message = ""
     code, output = xcraft("vm", "--arch", "x86_64_v2", "ssh", "reboot")
@@ -323,7 +333,7 @@ def should_wait_for_the_end_of_a_new_boot(
     boots += [Boot(id="second", state="running")]
     code, output = xcraft("vm", "--arch", "x86_64_v2", "wait")
     assert code == 1, output
-    assert "the VM panicked" in output
+    assert "The serial console reported a VM panic" in output
     assert list(session.glob("panic-*/serial.log"))
     code, output = xcraft("vm", "--arch", "x86_64_v2", "wait")
     assert (code, output.split()[:4]) == (0, ["boot", "second", "state", "running"]), output
@@ -333,7 +343,7 @@ def should_wait_for_the_end_of_a_new_boot(
     boots += [Boot(id="second", state="running")]
     code, output = xcraft("vm", "--arch", "x86_64_v2", "wait", "--reboot")
     assert code == 1, output
-    assert "the VM did not reboot: it still runs the boot second, running" in " ".join(output.split())
+    assert "The VM is still on boot second. State: running" in " ".join(output.split())
     boots += [Boot(id="second", state="stopping"), Boot(id="third", state="running")]
     code, output = xcraft("vm", "--arch", "x86_64_v2", "wait", "--reboot")
     assert (code, output.split()[:4]) == (0, ["boot", "third", "state", "running"]), output
@@ -341,7 +351,7 @@ def should_wait_for_the_end_of_a_new_boot(
     boots += [None] * 100
     code, output = xcraft("vm", "--arch", "x86_64_v2", "wait", "--timeout", "1")
     assert code == 1, output
-    assert "the VM did not finish booting in 1s" in output
+    assert "The VM did not finish booting within 1s" in output
     assert list((unprepared_root / ".xcraft/vm/x86_64_v2").glob("timeout-*/session.json"))
 
 
@@ -349,7 +359,7 @@ def should_wait_for_the_end_of_a_new_boot(
 def should_refuse_grub_menu_edits_when_booting_with_bios() -> None:
     code, output = xcraft("vm", "boot-iso", "--kernel-args", "quiet", "--bios")
     assert code == 2, output
-    assert "--kernel-args and --unattended edit the GRUB menu of the ISO" in " ".join(output.split())
+    assert "--kernel-args and --unattended need UEFI" in " ".join(output.split())
 
 
 def should_refuse_unattended_boot_without_answer_file(unprepared_root: Path, tmp_path: Path) -> None:
@@ -357,7 +367,7 @@ def should_refuse_unattended_boot_without_answer_file(unprepared_root: Path, tmp
     iso.touch()
     code, output = xcraft("vm", "boot-iso", "--unattended", "--iso", str(iso))
     assert code == 2, output
-    assert "no unattended answer file" in output
+    assert "No unattended answer file" in output
     assert not (unprepared_root / ".xcraft").exists()
 
 
@@ -394,9 +404,13 @@ def should_set_the_answers_in_the_answer_file() -> None:
     assert '<system-snapshot name="installed" />' in edited
     assert '<installation srtype="ext" mode="upgrade">' in edited
     assert vm.answered(text, []).count("<keymap>us</keymap>") == 1
-    with pytest.raises(ValueError, match=r"not NAME=VALUE nor NAME\.ATTR=VALUE"):
-        vm.answered(text, ["keymap"])
-    with pytest.raises(ValueError, match=r"not NAME=VALUE nor NAME\.ATTR=VALUE"):
+    with pytest.raises(ValueError, match=r"Use NAME=VALUE, NAME\.ATTR=VALUE or \.ATTR=VALUE") as error:
+        vm.answered(text, ["root-password:secret"])
+    assert "secret" not in str(error.value)
+    with pytest.raises(ValueError, match=r"Invalid --answer field 'bad\.field\.name'") as error:
+        vm.answered(text, ["keymap=fr", "bad.field.name=secret"])
+    assert "secret" not in str(error.value)
+    with pytest.raises(ValueError, match="Invalid --answer field ''"):
         vm.answered(text, ["=x"])
 
 
@@ -460,7 +474,7 @@ EDITOR = """
 
 def should_find_the_kernel_line_in_the_grub_editor() -> None:
     assert vm.kernel_line(EDITOR) == 3
-    with pytest.raises(RuntimeError, match="no kernel"):
+    with pytest.raises(RuntimeError, match="No kernel"):
         vm.kernel_line([line.replace("vmlinuz", "linux") for line in EDITOR])
 
 
@@ -472,11 +486,11 @@ def should_fail_when_qemu_is_not_installed(
     monkeypatch.setenv("PATH", "")
     code, output = xcraft("vm", "boot-iso", "--iso", str(iso), "--accel", "tcg", "--arch", "x86_64_v2")
     assert code == 1, output
-    assert "qemu-system-x86_64 is not installed" in output
+    assert "Missing qemu-system-x86_64" in output
     assert not (unprepared_root / ".xcraft").exists()
     code, output = xcraft("vm", "boot-iso", "--iso", str(iso), "--arch", "aarch64")
     assert code == 1, output
-    assert "qemu-system-aarch64 is not installed" in output
+    assert "Missing qemu-system-aarch64" in output
 
 
 def should_boot_aarch64_vms_on_the_virt_machine_with_uefi(tmp_path: Path) -> None:
@@ -611,7 +625,7 @@ def should_require_a_project_for_vm_commands(tmp_path: Path, monkeypatch: pytest
     monkeypatch.setenv("XCRAFT_PROJECT", str(tmp_path))
     code, output = xcraft("vm", "status")
     assert code == 1, output
-    assert "no xcraft.toml" in output
+    assert "No xcraft.toml" in output
 
 
 def should_select_the_vm_before_or_after_the_subcommand(unprepared_root: Path, tmp_path: Path) -> None:
@@ -625,7 +639,10 @@ def should_select_the_vm_before_or_after_the_subcommand(unprepared_root: Path, t
         # but after the command of the guest, whose options are its own
         ("ssh", "--vm-dir", str(after), "ls", "--vm-dir", "guest", "--help"): after,
     }.items():
-        assert xcraft("vm", *args) == (1, f"no VM session in {selected}: run xcraft vm boot-iso first")
+        code, output = xcraft("vm", *args)
+        assert code == 1
+        assert f"No saved VM session in {selected}" in output
+        assert "Installation can overwrite the disk" in output
 
 
 def stop_vm(directory: Path) -> None:
@@ -708,7 +725,7 @@ def should_control_a_background_vm_and_collect_its_logs(unprepared_root: Path, t
         # a guest without ACPI ignores the power button: stopped at once after the timeout, with a warning
         result, output = control("stop", "--timeout", "1")
         assert result == 0, output
-        assert "the guest did not shut down in 1s" in " ".join(output.split())
+        assert "The guest did not shut down within 1s" in " ".join(output.split())
         assert not vm.running(directory)
     finally:
         stop_vm(directory)
@@ -752,7 +769,7 @@ def should_stop_a_vm_exiting_meanwhile(tmp_path: Path) -> None:
 
 
 def should_destroy_the_vm_but_keep_a_given_disk(unprepared_root: Path, tmp_path: Path, echo_disk: Path) -> None:
-    directory = unprepared_root / "vm"
+    directory = unprepared_root / "test vm"
     iso = tmp_path / "installer.iso"
     iso.write_bytes(bytes(2048))
     boot = [
@@ -771,8 +788,10 @@ def should_destroy_the_vm_but_keep_a_given_disk(unprepared_root: Path, tmp_path:
         # and failing clearly with nothing to answer, rather than aborting
         unanswered = subprocess.run(destroy, input="", capture_output=True, text=True, check=False, timeout=20)
         assert unanswered.returncode == 1, unanswered.stdout + unanswered.stderr
-        assert "nothing answered whether to delete the VM" in unanswered.stdout + unanswered.stderr
-        assert "xcraft vm destroy --yes" in unanswered.stdout + unanswered.stderr
+        assert "No confirmation received. Kept the VM" in unanswered.stdout + unanswered.stderr
+        assert f"xcraft vm --vm-dir '{directory}' destroy --yes" in unanswered.stderr
+        assert "xcraft vm destroy --yes" not in unanswered.stderr
+        assert f"The disk at {echo_disk} will be kept." in unanswered.stdout
         assert vm.running(directory)
         # nor while another command launches it
         with (directory / "launch.lock").open("w") as lock:
@@ -783,7 +802,7 @@ def should_destroy_the_vm_but_keep_a_given_disk(unprepared_root: Path, tmp_path:
         assert vm.running(directory)
         destroyed = subprocess.run([*destroy, "--yes"], capture_output=True, text=True, check=False, timeout=20)
         assert destroyed.returncode == 0, destroyed.stdout + destroyed.stderr
-        assert destroyed.stdout == f"destroyed, keeping the disk {echo_disk}\n"
+        assert destroyed.stdout == f"Deleted the VM session. Kept the disk at {echo_disk}\n"
     finally:
         if directory.exists() and vm.running(directory):
             stop_vm(directory)
@@ -791,7 +810,7 @@ def should_destroy_the_vm_but_keep_a_given_disk(unprepared_root: Path, tmp_path:
     assert echo_disk.exists()  # given with --disk, out of the directory
     code, output = xcraft("vm", "--vm-dir", str(directory), "destroy", "--yes")
     assert code == 1, output
-    assert "no VM session" in output
+    assert "No saved VM session" in output
 
 
 def should_skip_ssh_ports_in_use() -> None:
@@ -825,7 +844,7 @@ def should_refuse_an_ssh_port_in_use(unprepared_root: Path, tmp_path: Path) -> N
         iso.write_bytes(bytes(2048))
         code, output = xcraft("vm", "boot-iso", "--iso", str(iso), "--bios", "--accel", "tcg", "--ssh-port", str(port))
         assert code == 2, output
-        assert f"port {port} is in use on localhost" in " ".join(output.split())
+        assert f"Local port {port} is in use" in " ".join(output.split())
         assert not (unprepared_root / ".xcraft").exists()
 
 
@@ -884,7 +903,7 @@ def should_tell_the_outcome_of_an_unattended_installation_from_its_log() -> None
     assert (vm.installation_failure(log) or "").endswith("\nException: The disk appears to be in use")
     # an installer stopped before either, like by a crash
     assert vm.installation_failure("INFO     Starting actual installation\n") == (
-        "the installer told neither its success nor its failure"
+        "The installer log reports neither success nor failure."
     )
 
 

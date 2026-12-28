@@ -54,6 +54,28 @@ def should_show_the_whole_help_of_every_command(monkeypatch: pytest.MonkeyPatch)
             assert bracketed in re.sub(r"[\s│]+", "", output), f"{' '.join(path)}: {bracketed} missing from {output}"
 
 
+def should_name_the_conflicting_options_in_the_error() -> None:
+    for args, advice in [
+        (["build", "--ids", "--dry-run"], "Omit --dry-run. To check IDs without saving, use --ids --locked"),
+        (["build", "--no-lint", "--lint"], "Choose either --lint or --no-lint."),
+        (["reuse", "--check", "trivial"], "--check verifies all build IDs. Omit package names."),
+        (["reuse", "--check", "--from", "master"], "Choose either --check to verify build IDs or --from"),
+        (["reuse", "--from", "master", "--built-against", "trivial"], "Omit --built-against when using --from."),
+        (["patchset", "--message", "fix", "--no-bump"], "Remove --no-bump."),
+    ]:
+        code, output = xcraft(*args)
+        assert code == 2, output
+        assert advice in " ".join(output.replace("│", "").split()), (args, output)
+
+
+def should_identify_the_source_of_an_invalid_development_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XCRAFT_DEV", "bad_name")
+    for args, source in [([], "XCRAFT_DEV"), (["--dev", "bad_name"], "--dev")]:
+        code, output = xcraft("build", *args)
+        assert code == 2, output
+        assert f"Invalid value for {source}: 'bad_name'" in output
+
+
 def should_show_stack_traces_when_asked_anywhere_but_in_the_command_of_the_guest(tmp_path: Path) -> None:
     for args, shown in {
         ("--trace", "vm", "status"): True,
@@ -67,7 +89,7 @@ def should_show_stack_traces_when_asked_anywhere_but_in_the_command_of_the_guest
             cmd, capture_output=True, text=True, check=False, cwd=tmp_path, env={**os.environ, "XCRAFT_PROJECT": "."}
         )
         assert result.returncode == 1, f"{args}: {result.stderr}"
-        assert "no xcraft.toml" in result.stderr, args
+        assert "No xcraft.toml" in result.stderr, args
         assert ("Traceback" in result.stderr) == shown, args
 
 
@@ -92,11 +114,11 @@ def should_warn_when_running_another_xcraft_than_the_project_pins(
         monkeypatch.setattr(importlib.metadata, "distributions", lambda dist=dist, **_: iter((stale, dist)))
         code, output = xcraft("log", "--help")
         assert code == 0, output
-        assert ("xcraft bbbbbbbbbbbb runs, but the project pins aaaaaaaaaaaa" in " ".join(output.split())) == warned
+        assert ("Running xcraft bbbbbbbbbbbb. This project pins aaaaaaaaaaaa" in " ".join(output.split())) == warned
 
 
 def should_show_what_the_commands_spent_their_time_on(root: Path) -> None:
-    assert xcraft("timings")[1].strip() == "no timings in the last 7 days"
+    assert xcraft("timings")[1].strip() == "No timings recorded in the last 7 days."
     for comment in ("# one", "# two"):
         edit(root, comment)  # for status to parse the spec again
         subprocess.run([sys.executable, "-m", "xcraft", "status"], capture_output=True, check=True, cwd=root)
@@ -105,4 +127,6 @@ def should_show_what_the_commands_spent_their_time_on(root: Path) -> None:
     runs = {line.rsplit(maxsplit=5)[0]: line.split()[-5] for line in output.splitlines() if line.strip()}
     assert runs["status"] == "2", output
     assert runs["parsing the specs"] == "2", output  # its steps, as it shows them
-    assert xcraft("timings", "--command", "build")[1].strip() == "no timings in the last 7 days of xcraft build"
+    assert (
+        xcraft("timings", "--command", "build")[1].strip() == "No timings recorded in the last 7 days for xcraft build."
+    )

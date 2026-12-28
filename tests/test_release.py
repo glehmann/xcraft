@@ -42,7 +42,7 @@ def should_bump_the_last_number_of_the_release(release: str, bumped: str) -> Non
 
 
 def should_refuse_to_bump_a_release_without_number() -> None:
-    with pytest.raises(ValueError, match=re.escape("no number to bump in Release: %{_release}%{dist}")):
+    with pytest.raises(ValueError, match=re.escape("No number to increment in Release: %{_release}%{dist}")):
         bump_release("Release: %{_release}%{dist}\n")
 
 
@@ -147,7 +147,7 @@ def should_refuse_a_bump_which_does_not_increase_the_release(tmp_path: Path, bui
         spec = _spec("a", lines, untaken)
         project = _on_two_platforms(_project(tmp_path / str(case), build_environment, {"a": spec}))
         with pytest.raises(
-            ValueError, match="a: the version and release of its binaries did not increase: a, 1-7 then 1-7"
+            ValueError, match="a: the epoch-version-release did not increase for these binaries: a, 1-7 then 1-7"
         ):
             _bump(project, ["a"])
         assert (project.root / "base/a/a.spec").read_text() == spec
@@ -185,9 +185,7 @@ def should_reset_the_release_on_a_new_version_only_when_all_the_binaries_advance
         )
         project = _project(tmp_path / str(case), build_environment, {"a": spec})
         if bumped is None:
-            with pytest.raises(
-                ValueError, match=r"a: the new version lowers the epoch and version of its binaries: a-sub, 9 then 8"
-            ):
+            with pytest.raises(ValueError, match=r"a: the epoch-version decreased for these binaries: a-sub, 9 then 8"):
                 _bump(project, ["a"], "2")
             assert (project.root / "base/a/a.spec").read_text() == spec
         else:
@@ -220,7 +218,7 @@ def should_bump_the_file_of_a_linked_spec(tmp_path: Path, build_environment: Pat
     link = project.root / "base/a/a.spec"
     link.rename(file := project.root / "shared.spec")
     link.symlink_to("../../shared.spec")  # as the container of the specs resolves it
-    with pytest.raises(ValueError, match="the Source0 of a is not a URL"):
+    with pytest.raises(ValueError, match="a: Source0 must be an archive URL"):
         _bump(project, ["a"], "2")
     assert link.is_symlink()
     assert file.read_text() == _spec("a", "")
@@ -273,10 +271,10 @@ def should_change_nothing_when_a_bump_fails(tmp_path: Path, build_environment: P
     project = _project(tmp_path, build_environment, specs)
     root = project.root
     # the archive of a downloaded, but b has none
-    with pytest.raises(ValueError, match="the Source0 of b is not a URL"):
+    with pytest.raises(ValueError, match="b: Source0 must be an archive URL"):
         _bump(project, ["a", "b"], "2")
     assert not (root / "base/a/sources").exists()
     assert {name: (root / "base" / name / f"{name}.spec").read_text() for name in specs} == specs
-    with pytest.raises(RuntimeError, match=r"the specs cannot be parsed: b: .*bad spec"):
+    with pytest.raises(RuntimeError, match=r"These specs could not be parsed: b: .*bad spec"):
         _bump(project, ["a", "b"])
     assert {name: (root / "base" / name / f"{name}.spec").read_text() for name in specs} == specs

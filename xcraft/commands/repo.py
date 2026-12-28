@@ -51,38 +51,34 @@ def _check_built(project: Project, names: list[str], binaries: list[str]) -> Non
 def _copy_to_host(host: Host, output: Path, ident: str, binaries: list[str], *, upgraded: list[str]) -> None:
     with activity(f"copying the repository to {host.name}"):
         remote = copy_repo(host, output, ident)
-    console.print(f"[bold green]✓[/] repository on {host.name}, in {remote}")
+    console.print(f"[bold green]✓[/] Copied the repository to {host.name}: {remote}")
     if not (binaries or upgraded):
         return
     for kept, built in install_packages(host, output, ident, binaries, upgraded=upgraded):
-        warn(f"{host.name} still has {kept} installed instead of {built}")
+        warn(f"{host.name}: {kept} is still installed instead of {built}.")
 
 
 def repo(
     ctx: typer.Context,
-    packages: Annotated[
-        list[str] | None, package_argument("Packages to build into the repository, all by default.")
-    ] = None,
+    packages: Annotated[list[str] | None, package_argument("Package names. Omit to select all packages.")] = None,
     with_dependents: cli.Dependents = False,
     output: Annotated[
         Path | None,
-        typer.Option(
-            help="Directory of the repository. repo/ in the project by default, repo-<NAME>/ for development builds."
-        ),
+        typer.Option(help="Write the repository here. Defaults to repo/ or repo-<NAME>/ for a test repository."),
     ] = None,
     baseurl: Annotated[
         str | None,
         typer.Option(
-            help="Where hosts find the repository of development builds, for its .repo file. Its directory by default. "
-            "Not with --host or --vm."
+            help="Set the URL in the test .repo file. Defaults to the local repository directory. Incompatible "
+            "with --host and --vm."
         ),
     ] = None,
     hosts: Annotated[
         list[str] | None,
         typer.Option(
             "--host",
-            help=f"Test host, as for ssh, or as ssh://\\[user@]host\\[:port], to copy the repository of development "
-            f"builds to, in {REMOTE}/<NAME>, with its .repo file. Can be repeated. Needs packages, and not --final.",
+            help=f"Copy the test repository to {REMOTE}/<NAME> on this SSH host. Use an SSH alias or "
+            "ssh://\\[user@]host\\[:port]. Repeatable.",
             show_default=False,
             callback=_hosts,
         ),
@@ -91,16 +87,15 @@ def repo(
         bool,
         typer.Option(
             "--vm",
-            help="Use the running VM of xcraft vm boot-iso as a test host, as root on its SSH port. Needs packages, "
-            "and not --final.",
+            help="Copy the test repository to the running xcraft VM as root over SSH.",
         ),
     ] = False,
     upgrade: Annotated[
         bool,
         typer.Option(
             "--upgrade",
-            help="Also upgrade, on the hosts, the packages they have installed, or replace those obsoleted. "
-            "Needs --host or --vm.",
+            help="Upgrade the installed packages that the repository has, and replace those its packages obsolete. "
+            "Requires --host or --vm.",
         ),
     ] = False,
     install: Annotated[
@@ -108,8 +103,8 @@ def repo(
         typer.Option(
             "--install",
             metavar="BINARY",
-            help="Also install, on the hosts, this binary package of the given packages, or upgrade it. Can be "
-            "repeated. Needs --host or --vm.",
+            help="Install or upgrade this binary package from the selected builds on the target. Requires --host "
+            "or --vm. Repeatable.",
             show_default=False,
         ),
     ] = None,
@@ -120,22 +115,26 @@ def repo(
     key: cli.Key = None,
     jobs: cli.Jobs = None,
 ) -> None:
-    """Build packages, all by default, with what they need, into a repository, and check that what they require is
-    available.
+    """Build an RPM repository with the packages and their dependencies, then check it.
 
-    When the given packages have development builds, see --dev, the repository only has them, to install on test hosts
-    over their packages, with a .repo file. The packages built against them are not built, unless --dependents: a hint
-    names those to build before committing.
+    By default, build all packages. When named packages have development builds, the local test repository contains
+    only those development builds and a .repo file. Use --dependents to include packages that build against them.
+    Otherwise xcraft can list dependents to build before committing.
+
+    To copy a test repository to a host or VM, name the packages and omit --final. Only with --host or --vm does
+    xcraft use main branch builds for selected packages without development builds.
     """
     ident = cli.dev_ident(ctx, dev, final=final, nocheck=nocheck)
     if (hosts or to_vm or upgrade or install) and not (packages and ident):
-        msg = "--host, --vm, --upgrade and --install are for the development builds of the given packages"
+        options = {"--host": hosts, "--vm": to_vm, "--upgrade": upgrade, "--install": install}
+        selected = ", ".join(option for option, given in options.items() if given)
+        msg = f"To deploy a test repository with {selected}, specify packages and omit --final."
         raise typer.BadParameter(msg)
     if (upgrade or install) and not (hosts or to_vm):
-        msg = f"{'--upgrade' if upgrade else '--install'} needs --host or --vm"
+        msg = f"{'--upgrade' if upgrade else '--install'} requires --host or --vm."
         raise typer.BadParameter(msg)
     if (hosts or to_vm) and baseurl:
-        msg = f"with --host or --vm, the hosts find the repository in {REMOTE}/<NAME>, so --baseurl can't be used"
+        msg = f"Test hosts use {REMOTE}/<NAME>. Omit --baseurl when using --host or --vm."
         raise typer.BadParameter(msg)
     project = prepared_project(packages, arch=arch)
     targets = [*map(ssh_host, hosts or []), *([_vm_host(project)] if to_vm else [])]  # before building
@@ -153,11 +152,11 @@ def repo(
         # the main branch's builds of the others, which it may have in other builds
         developed = sorted(set(names) & autorev.keys()) if packages else []
         if targets and (main := [n for n in names if n not in autorev]):
-            warn(f"no development builds of {', '.join(main)}; using the main branch's instead")
+            warn(f"No development builds for {', '.join(main)}. Using the main branch builds for those packages.")
             developed = sorted(names)
         output = (output or project.root / (f"repo-{ident}" if developed else "repo")).absolute()
         devbuilds.make_repo(project, developed or [r.name for r in results], output, keys, alone=bool(developed))
-    console.print(f"[bold green]✓[/] repository in {output}, with all dependencies satisfied")
+    console.print(Text.assemble(("✓ ", "bold green"), f"All dependencies are satisfied. Repository ready at {output}"))
     if developed and ident:
         url = baseurl or (f"file://{REMOTE}/{ident}" if targets else f"file://{output}")
         repo_file = output / f"xcraft-{ident}.repo"

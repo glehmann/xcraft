@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -26,7 +27,7 @@ def _log_patches(project: Project, package: str, spec: Path, repo: Path, *, bump
     if not bump:
         hint(
             "the patches are not listed in the changelog, whose latest entry is released: list them in a new one with ",
-            f"xcraft patchset {repo} --package {package}",
+            shlex.join(["xcraft", "patchset", str(repo), "--package", package]),
             ", without --no-bump",
         )
         return
@@ -46,60 +47,63 @@ def _log_patches(project: Project, package: str, spec: Path, repo: Path, *, bump
 
 
 def patchset(
-    repo: Annotated[Path, typer.Argument(help="Git repository of the patchset, on its branch.")] = Path(),
+    repo: Annotated[Path, typer.Argument(help="Git repository with the patch branch checked out.")] = Path(),
     package: Annotated[
-        str | None, typer.Option(help="Package of the patchset. Guessed from the name of the repository by default.")
+        str | None, typer.Option(help="Set the package name. Defaults to the name inferred from the repository.")
     ] = None,
     base: Annotated[
-        str | None, typer.Option(help="Commit the patches start from; the tag of the package's version by default.")
+        str | None, typer.Option(help="Export commits after this revision. Defaults to the package version tag.")
     ] = None,
-    first: Annotated[int, typer.Option(help="Number of the first patch, as in Patch1000.")] = 1000,
+    first: Annotated[int, typer.Option(help="Set the first patch number, for example 1000 for Patch1000.")] = 1000,
     adopt: Annotated[
         bool,
         typer.Option(
             "--adopt",
-            help="Replace the patches of the spec with the subjects of the commits, of other authors or dates too.",
+            help="Replace patches with matching subjects even if the authors or dates differ.",
         ),
     ] = False,
     changelog: Annotated[
         bool,
         typer.Option(
             "--changelog/--no-changelog",
-            help="List the patches added, removed and updated since the branch the checkout forks from in the latest "
-            "changelog entry, unless it is the one of that branch: xcraft bump makes a new one.",
+            help="Record added, removed and updated patches in the changelog.",
         ),
     ] = True,
     bump: Annotated[
         bool,
         typer.Option(
             "--bump/--no-bump",
-            help="When the latest changelog entry is the one of the branch the checkout forks from, released, bump the "
-            "release, like xcraft bump, for a new entry listing the patches changed; --no-bump lists nothing then.",
+            help="Bump the release when the latest entry comes from the branch this checkout forks from. In that "
+            "case, --no-bump leaves the changelog unchanged.",
         ),
     ] = True,
     message: Annotated[
         str,
         typer.Option(
-            "--message", "-m", help="Summary of the changelog entry of a bump; empty, to fill in, by default."
+            "--message",
+            "-m",
+            help="Set the summary for a new changelog entry. Defaults to an empty line. Not with --no-bump or "
+            "--no-changelog.",
         ),
     ] = "",
 ) -> None:
-    """Replace the patches of a package with the commits of a git branch since its --base.
+    """Update a package's patches from the current Git branch.
 
-    The first time, the patches of the spec exported from these commits before are replaced: those of the same subjects,
-    authors and dates. The patches added, removed and updated since the branch the checkout forks from are listed in
-    the latest changelog entry, or in a new one, of a bumped release, when it is the one of that branch, released.
+    Run this in the patch repository or specify its path. xcraft exports commits from the base revision to HEAD. On
+    the first run, it replaces existing patches that match a commit's subject, author and date.
 
-    Run it in the repository of the patchset, on its branch.
+    By default, xcraft lists patch changes since the branch point in the latest changelog entry. If that entry is
+    the one from the branch this checkout forks from, xcraft bumps the release and creates a new entry.
     """
     if message and not (bump and changelog):
-        msg = "--message is the summary of the changelog entry of a bump: not with --no-bump nor --no-changelog"
+        omit = " and ".join(opt for opt, enabled in [("--no-bump", bump), ("--no-changelog", changelog)] if not enabled)
+        msg = f"--message needs a new changelog entry. Remove {omit}."
         raise typer.BadParameter(msg)
     project = Project.find()
     pkg_dir = project.package_dirs[package := package_of_repo(project, repo, package)]
     if not base:
         if not (binaries := specs.parse(project, [pkg_dir])[package].binaries):
-            msg = f"the spec of {package} cannot be parsed: give the base of the patchset with --base"
+            msg = f"The spec for {package} could not be parsed. Specify the starting revision with --base."
             raise typer.BadParameter(msg)
         base = guess_base(repo, binaries[0].evr.split(":")[-1].rsplit("-", 1)[0])
     # like any edit of the package: the builds hash what they stage; checked as rpm expands it, see _check_applied()
@@ -110,7 +114,7 @@ def patchset(
         f"{len(result.updated)} updated"
     )
     if result.replaced:
-        console.print(f"replaced {len(result.replaced)} previous exports of the same commits:")
+        console.print(f"Replaced {len(result.replaced)} earlier exports of the same commits:")
         for patch in result.replaced:
             console.print(f"  {patch}", markup=False)
     if changelog:

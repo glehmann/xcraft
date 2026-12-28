@@ -224,7 +224,7 @@ def _started(proc: subprocess.Popen[bytes], directory: Path, *, events: bool) ->
                 break
             time.sleep(0.05)
         else:
-            msg = f"QEMU did not open its monitor: see {directory / 'qemu.log'}"
+            msg = f"QEMU did not open its monitor. See {directory / 'qemu.log'}"
             raise RuntimeError(msg)
         opened.pop_all()
     return monitor
@@ -270,7 +270,7 @@ def ssh_port(directory: Path) -> int:
         msg = f"no VM running in {directory}: run xcraft vm boot-iso, or xcraft vm start"
         raise RuntimeError(msg)
     if not (port := Session.model_validate_json((directory / "session.json").read_text()).ssh_port):
-        msg = f"the VM of {directory} has no SSH port"
+        msg = f"No SSH port configured for the VM in {directory}"
         raise RuntimeError(msg)
     return port
 
@@ -341,7 +341,7 @@ def firmware(code: Path | None, template: Path | None, arch: str = "x86_64_v2") 
         raise RuntimeError(msg)
     if code and template:
         if not (code.is_file() and template.is_file()):
-            msg = "OVMF firmware code and variables template must both be files"
+            msg = "Both UEFI firmware paths must point to files: the CODE image and the VARS template."
             raise RuntimeError(msg)
         return code.absolute(), template.absolute()
     for directory, code_name, vars_name in _FIRMWARES.get(qemu_arch(arch), []):
@@ -371,7 +371,7 @@ def check_tools(accel: str, *, new_disk: bool, arch: str = "x86_64_v2") -> None:
         raise RuntimeError(msg)
     for tool in [f"qemu-system-{qemu_arch(arch)}", *(["qemu-img"] if new_disk else [])]:
         if not shutil.which(tool):
-            msg = f"{tool} is not installed: install QEMU to run the VM"
+            msg = f"Missing {tool}. Install QEMU to run the VM."
             raise RuntimeError(msg)
 
 
@@ -412,7 +412,8 @@ def answered(text: str, answers: list[str]) -> str:
     root = ET.fromstring(text, ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))  # noqa: S314, the project's
     for answer in answers:
         if not (match := re.fullmatch(r"(?!=)([A-Za-z][\w-]*)?(?:\.([A-Za-z][\w-]*))?=(.*)", answer, re.DOTALL)):
-            msg = f"{answer}: not NAME=VALUE nor NAME.ATTR=VALUE"
+            field = f" {answer.partition('=')[0]!r}" if "=" in answer else ""
+            msg = f"Invalid --answer field{field}. Use NAME=VALUE, NAME.ATTR=VALUE or .ATTR=VALUE."
             raise ValueError(msg)
         name, attribute, value = match.groups()
         element = root.find(name) if name else root
@@ -433,10 +434,10 @@ def answer_file(project: Project, answers: list[str]) -> str:
     that parses, and ValueError on a wrong answer.
     """
     if not project.config.iso.unattended:
-        msg = "no unattended answer file in [iso] of xcraft.toml"
+        msg = "No unattended answer file configured in [iso] in xcraft.toml."
         raise RuntimeError(msg)
     if not (path := project.root / project.config.iso.unattended).is_file():
-        msg = f"no answer file {path}, the unattended one of [iso] of xcraft.toml"
+        msg = f"Unattended answer file not found: {path}\nCheck [iso] in xcraft.toml."
         raise RuntimeError(msg)
     try:
         return answered(path.read_text(), answers)
@@ -711,7 +712,7 @@ def stop(directory: Path) -> None:
         if not running(directory):
             return
         time.sleep(0.1)
-    msg = f"QEMU did not stop: see {directory / 'qemu.log'}"
+    msg = f"QEMU did not stop. See {directory / 'qemu.log'}"
     raise RuntimeError(msg)
 
 
@@ -744,7 +745,7 @@ def installation_failure(log: str) -> str | None:
         end = next((i for i, line in enumerate(lines) if re.match(r"(\w+\.)*\w*(Error|Exception)\b", line)), 12)
         return "the installation failed:\n" + "\n".join(lines[: end + 1])
     if INSTALLED not in log:
-        return "the installer told neither its success nor its failure"
+        return "The installer log reports neither success nor failure."
     return None
 
 
@@ -780,7 +781,7 @@ def type_text(monitor: Monitor, text: str) -> None:
     for character in text:
         base = shifted.get(character, character.lower())
         if base not in punctuation and not (base.isascii() and base.isalnum()):
-            msg = f"cannot type {character!r} with the US keyboard mapping"
+            msg = f"The US keyboard layout cannot type {character!r}."
             raise ValueError(msg)
         chords.append(
             [*(["shift"] if character in shifted or character.isupper() else []), punctuation.get(base, base)]
@@ -794,7 +795,7 @@ def kernel_line(screen: Sequence[str]) -> int:
     first = next((i for i, line in enumerate(screen) if "setparams" in line), None)
     kernel = next((i for i, line in enumerate(screen) if "/vmlinuz" in line), None)
     if first is None or kernel is None:
-        msg = "no kernel in the default boot entry, in GRUB's editor"
+        msg = "No kernel found in the default boot entry in the GRUB editor."
         raise RuntimeError(msg)
     return kernel - first
 
@@ -813,7 +814,7 @@ def _wait_serial(directory: Path, found: Callable[[bytes], bool], what: str, sta
     deadline = time.monotonic() + 120
     while not found(data := (directory / "serial.log").read_bytes()[start:]):
         if time.monotonic() > deadline:
-            msg = f"timed out waiting for {what} on the serial console"
+            msg = f"Timed out waiting for {what} on the serial console."
             raise TimeoutError(msg)
         if not running(directory):
             msg = "QEMU stopped"

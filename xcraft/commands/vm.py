@@ -29,21 +29,27 @@ if TYPE_CHECKING:
 
     from pydantic import JsonValue
 
-app = typer.Typer(name="vm", help="Boot the installer in a local VM, then control it.", no_args_is_help=True)
+app = typer.Typer(name="vm", no_args_is_help=True)
 
 
 VmDir = Annotated[
-    Path | None, typer.Option("--vm-dir", help="VM session directory, even outside a project.", show_default=False)
+    Path | None,
+    typer.Option("--vm-dir", help="Select a VM session directory. Works outside a project.", show_default=False),
 ]
 
 Headless = Annotated[
-    bool, typer.Option("--headless", help="Disable the display window. Use xcraft vm for console access.")
+    bool,
+    typer.Option("--headless", help="Run without a display window. Use xcraft vm console to see the serial console."),
 ]
 
 
 @app.callback()
 def options(ctx: typer.Context, arch: Arch = None, vm_dir: VmDir = None) -> None:  # noqa: ARG001, for the subcommands
-    """Boot the installer in a local VM, then control it."""
+    """Install, run and inspect XCP-ng in a local QEMU VM.
+
+    Start with xcraft vm boot-iso. After installation, run xcraft vm start to boot from disk, then xcraft vm wait to
+    check the guest.
+    """
     subcommand_defaults(ctx)
 
 
@@ -53,7 +59,10 @@ def _session(arch: str | None, vm_dir: Path | None) -> tuple[Path, vm.Session]:
         vm_dir = project.state / "vm" / project.arch
     vm_dir = vm_dir.resolve()
     if not (path := vm_dir / "session.json").is_file():
-        msg = f"no VM session in {vm_dir}: run xcraft vm boot-iso first"
+        msg = (
+            f"No saved VM session in {vm_dir}\nCheck the session path. To create a session, use xcraft vm boot-iso "
+            "with the same session options. Installation can overwrite the disk."
+        )
         raise RuntimeError(msg)
     return vm_dir, vm.Session.model_validate_json(path.read_text())
 
@@ -61,27 +70,31 @@ def _session(arch: str | None, vm_dir: Path | None) -> tuple[Path, vm.Session]:
 def check_port(port: int | None) -> None:
     """Raise when the SSH `port` given is in use on localhost."""
     if port and not vm.port_free(port):
-        msg = f"port {port} is in use on localhost: give another one, or none for the first free one from 2222"
+        msg = f"Local port {port} is in use. Choose another port or omit --ssh-port to use the default."
         raise typer.BadParameter(msg, param_hint="--ssh-port")
 
 
-def _session_options(root: Path, arch: str) -> str:
+def session_options(root: Path, arch: str) -> str:
     """Return the options of xcraft vm selecting the session `root` of `arch`: none for the default one of the
     project.
     """
     try:
         project = Project.find(use=False)
     except ProjectNotFoundError:
-        return f" --vm-dir {root}"
+        return f" --vm-dir {shlex.quote(str(root))}"
     if root == (project.state / "vm" / project.arch).resolve():
         return ""
-    return f" --arch {arch}" if root == (project.state / "vm" / arch).resolve() else f" --vm-dir {root}"
+    return (
+        f" --arch {shlex.quote(arch)}"
+        if root == (project.state / "vm" / arch).resolve()
+        else f" --vm-dir {shlex.quote(str(root))}"
+    )
 
 
 def show(root: Path, session: vm.Session) -> None:
     """Show how to control the VM launched in `root`, and to log in."""
     process.log.debug("virtual disk: %s, VM session: %s", session.disk, root)
-    options = _session_options(root, session.arch)
+    options = session_options(root, session.arch)
     display.console.print(Text.assemble("control: ", (f"xcraft vm{options} status", display.COMMAND)))
     if session.ssh_port:
         ssh = f"ssh -p {session.ssh_port} root@127.0.0.1"
@@ -97,15 +110,15 @@ def show(root: Path, session: vm.Session) -> None:
 
 @app.command()
 def start(
-    memory: Annotated[int | None, typer.Option(min=512, help="VM memory in MiB, the session's by default.")] = None,
-    cpus: Annotated[int | None, typer.Option(min=1, help="Number of virtual CPUs, the session's by default.")] = None,
+    memory: Annotated[int | None, typer.Option(min=512, help="Override the saved memory size in MiB.")] = None,
+    cpus: Annotated[int | None, typer.Option(min=1, help="Override the saved virtual CPU count.")] = None,
     ssh_port: Annotated[
         int | None,
         typer.Option(
             min=0,
             max=65535,
-            help="Localhost port forwarded to SSH in the VM: the session's by default, if free, or else the first free "
-            "one from 2222. 0 disables it.",
+            help="Forward this localhost port to SSH. Reuse the saved port if free, otherwise choose a free port "
+            "from 2222. Use 0 to disable forwarding. Disabled forwarding stays disabled by default.",
             show_default=False,
         ),
     ] = None,
@@ -114,25 +127,30 @@ def start(
         bool,
         typer.Option(
             "--foreground",
-            help="Wait for QEMU to exit, stopping it on Ctrl-C or a panic on the serial console, rather than return "
-            "once it runs.",
+            help="Wait for QEMU to exit. Stop it on Ctrl-C or a panic on the serial console.",
         ),
     ] = False,
     arch: Arch = None,
     vm_dir: VmDir = None,
 ) -> None:
-    """Start the VM again from its disk, without the ISO, like an installed host, with its firmware variables and the
-    options of xcraft vm boot-iso, but those given. Return once QEMU runs: xcraft vm wait waits for the boot of the
-    guest.
+    """Boot the VM from its installed disk.
+
+    xcraft removes the ISO from the boot configuration and reuses the saved firmware variables, memory, CPU count
+    and SSH port. Specify --headless again to hide the window. By default, the command returns when QEMU starts. Run
+    xcraft vm wait to check whether the guest finished booting.
     """
     check_port(ssh_port)
     root, session = _session(arch, vm_dir)
     if not session.launch:
-        msg = f"the VM of {root} was launched by an older xcraft, without its options: run xcraft vm boot-iso again"
+        msg = (
+            f"The VM in {root} was created by an older xcraft that did not save its launch settings. "
+            "Installation can overwrite the disk. To reinstall, run "
+            f"xcraft vm{session_options(root, session.arch)} boot-iso"
+        )
         raise RuntimeError(msg)
     for disk in filter(None, (session.disk, session.disk2)):
         if not disk.is_file():
-            msg = f"no virtual disk at {disk}"
+            msg = f"Virtual disk not found: {disk}"
             raise RuntimeError(msg)
     vm.check_stopped(root)
     vm.check_tools(session.launch.accel, new_disk=False, arch=session.launch.arch)
@@ -160,17 +178,20 @@ def ssh(
     command: Annotated[
         list[str] | None,
         typer.Argument(
-            help="Command to run in the VM, with its arguments and options: a login shell by default.",
+            help="Guest command and arguments. Options after the guest command go to the guest. Omit the command "
+            "to start a login shell.",
             show_default=False,
         ),
     ] = None,
     arch: Arch = None,
     vm_dir: VmDir = None,
 ) -> None:
-    """Log in as root in the running VM, or run a command in it, with ssh, exiting with its code: without checking its
-    host key, as each installation changes it. See xcraft vm ssh-copy-id, not to type its password each time.
+    """Open a root shell in the VM or run a command over SSH.
+
+    xcraft returns the SSH exit status. It skips host key verification because reinstalling the guest changes its
+    key. To install your public key, run xcraft vm ssh-copy-id.
     """
-    root, _ = _session(arch, vm_dir)
+    root, session = _session(arch, vm_dir)
     port = vm.ssh_port(root)
     # Without a terminal, ssh cannot ask for the password: it then tries only the keys, rather than failing to ask
     # until sshd closes the connection, for too many authentication failures.
@@ -179,9 +200,8 @@ def ssh(
     sys.stderr.write(errors)
     if batch and _REFUSED in errors:
         display.hint(
-            "with no terminal, ssh cannot ask for the root password of the VM: give it with ",
-            "sshpass -p PASSWORD xcraft vm ssh",
-            ", or install your key with xcraft vm ssh-copy-id",
+            "Without a terminal, SSH cannot prompt for the root password. To install your key, set $SSHPASS and run ",
+            f"sshpass -e xcraft vm{session_options(root, session.arch)} ssh-copy-id --ask-password",
         )
     raise typer.Exit(result.returncode)
 
@@ -217,45 +237,54 @@ def _terminal() -> bool:
 def ssh_copy_id(
     identity: Annotated[
         Path | None,
-        typer.Option("--identity", "-i", help="Public key to install, rather than the one ssh-copy-id chooses."),
+        typer.Option("--identity", "-i", help="Install this public key instead of the default chosen by ssh-copy-id."),
     ] = None,
     ask_password: Annotated[
         bool,
         typer.Option(
             "--ask-password",
-            help="Let ssh ask for the root password, on the terminal or to sshpass, rather than give the one of the "
-            "answer file, like after it changed.",
+            help="Prompt for the root password even if the answer file contains one. Without a terminal, use "
+            "sshpass -e with $SSHPASS.",
         ),
     ] = False,
     arch: Arch = None,
     vm_dir: VmDir = None,
 ) -> None:
-    """Install your SSH public key for root in the running VM: ssh, and xcraft repo --vm, then need no password, until
-    the next installation, or the restoration of a snapshot taken before. Its host key is not checked, as each
-    installation changes it.
+    """Install your SSH public key for root in the VM.
 
-    It logs in with the root password of the answer file of xcraft vm boot-iso --unattended, with the changes of
-    --answer, when it gives it in clear, and lets ssh ask for it otherwise, or with --ask-password: on a terminal, which
-    sshpass provides too. The keys are installed without logging in with each of them first, to skip those the VM has,
-    like ssh-copy-id does by default: sshd penalizes the address of failed logins, 127.0.0.1, and would then close the
-    connection asking for the password. Installing them again adds them again.
+    Use this to enable passwordless access for xcraft vm ssh and xcraft repo --vm. Reinstalling the guest or
+    restoring an earlier snapshot can remove the key.
+
+    xcraft skips host key verification. It uses a plaintext root password from the answer file used by xcraft vm
+    boot-iso --unattended, including --answer edits, if available. Otherwise, SSH prompts for the password on a
+    terminal. xcraft skips trial logins with each key to avoid SSH lockouts. Repeating this command can add
+    duplicate keys. Without a terminal, set $SSHPASS to the root password and prefix the command with sshpass -e.
+    Keep the same session options and --identity if specified.
     """
-    root, _ = _session(arch, vm_dir)
+    root, session = _session(arch, vm_dir)
     keys = ["-i", str(identity)] if identity else []
+
+    def password_hint() -> None:
+        retry = f"xcraft vm{session_options(root, session.arch)} ssh-copy-id --ask-password"
+        if identity:
+            retry += f" --identity {shlex.quote(str(identity))}"
+        display.hint("Set $SSHPASS to the VM's root password and run ", f"sshpass -e {retry}")
+
     command = ["ssh-copy-id", "-f", *keys, *vm.ssh_options(vm.ssh_port(root)), vm.SSH_DESTINATION]
     if (password := None if ask_password else vm.root_password(root)) is None:
         if not _terminal():
-            msg = "there is no terminal to ask for the root password of the VM"
-            display.hint("give it with ", "sshpass -p PASSWORD xcraft vm ssh-copy-id --ask-password")
+            msg = "SSH needs a terminal to ask for the VM's root password."
+            password_hint()
             raise RuntimeError(msg)
         process.run(command)
         return
     with _askpass(password) as env:
         if process.run(command, check=False, env=env).returncode:
-            msg = "the VM refused the root password of its answer file, or could not be reached"
-            display.hint(
-                "if its password changed, give it with ", "sshpass -p PASSWORD xcraft vm ssh-copy-id --ask-password"
+            msg = (
+                "Could not log in with the answer file password. The VM may be unreachable or the password may "
+                "have changed."
             )
+            password_hint()
             raise RuntimeError(msg)
 
 
@@ -306,7 +335,7 @@ def _check_panic(root: Path, session: vm.Session, waited: _Waited | None) -> Non
     (root / "wait.json").write_text(seen.model_dump_json() + "\n")
     output = root / f"panic-{time.time_ns()}"
     vm.collect(root, output)
-    msg = f"the VM panicked, as its serial console shows; diagnostics: {output}"
+    msg = f"The serial console reported a VM panic. Diagnostics: {output}"
     raise RuntimeError(msg)
 
 
@@ -341,23 +370,22 @@ def wait(
         bool,
         typer.Option(
             "--reboot",
-            help="Wait for another boot than the one the last xcraft vm wait saw: after systemctl reboot, or the "
-            "restoration of a snapshot, when ssh may still reach the system going down.",
+            help="Wait for a different boot ID from the last one recorded by xcraft vm wait. Fail if the previous "
+            "boot stays up for a minute.",
         ),
     ] = False,
-    timeout: Annotated[float, typer.Option(min=1, help="Maximum wait in seconds.")] = 900,
+    timeout: Annotated[float, typer.Option(min=1, help="Limit the wait in seconds.")] = 900,
     arch: Arch = None,
     vm_dir: VmDir = None,
 ) -> None:
-    """Wait for the boot of the running VM to finish: for ssh to reach it, then for systemd to finish starting the
-    units of the boot, which on XCP-ng wait for xapi's initialization. Show the state of systemd, the time of the boot
-    and the failed units, and exit with 0 when the state is running, 1 otherwise, like degraded when a unit failed.
+    """Wait for SSH and systemd to finish starting in the VM.
 
-    It logs in as root like xcraft vm ssh-copy-id: with the password of the answer file, or else the keys of ssh. Each
-    wait records the ID of the boot in the session, for the next one with --reboot, which fails when that boot keeps
-    running without going down for a minute. It fails once the serial console shows a panic of Linux or Xen, which the
-    next wait no longer reports. On a panic, or a timeout, it collects the diagnostics, like the serial console, as
-    xcraft vm console does.
+    xcraft connects as root using the answer file password or SSH keys. On XCP-ng, the boot units wait for xapi to
+    initialize. xcraft shows the systemd state, boot time and failed units. Exit status is 0 for running and 1 for
+    other states, including degraded.
+
+    xcraft records the boot ID for the next --reboot check. A timeout or a Linux or Xen panic on the serial console
+    fails the check and triggers diagnostic collection. The next check skips previously reported panics.
     """
     root, session = _session(arch, vm_dir)
     deadline = time.monotonic() + timeout
@@ -377,16 +405,19 @@ def wait(
             args = [*vm.ssh_options(vm.ssh_port(root)), *options, vm.SSH_DESTINATION, _boot_script(previous, remaining)]
             result, errors = _ssh(args, capture=True, env=env)
             if _REFUSED in errors:
-                display.hint("install your key with ", "xcraft vm ssh-copy-id")
-                msg = "the VM refused the login as root: the password of the answer file, or the keys of ssh"
+                display.hint("Install your key with ", f"xcraft vm{session_options(root, session.arch)} ssh-copy-id")
+                msg = "The VM refused root login with the answer file password or SSH keys."
                 raise RuntimeError(msg)
             lines = [line.partition("=") for line in result.stdout.splitlines()]
             values = {key: [value for k, _, value in lines if k == key] for key in ("boot", "state", "time", "failed")}
             if result.returncode == _SAME_BOOT and values["state"] != ["stopping"]:
                 unchanged = unchanged or time.monotonic()
                 if time.monotonic() - unchanged >= REBOOT_GRACE:
-                    msg = f"the VM did not reboot: it still runs the boot {previous}, {' '.join(values['state'])}"
-                    display.hint("without a reboot to wait for, run ", "xcraft vm wait", " without --reboot")
+                    msg = f"The VM is still on boot {previous}. State: {' '.join(values['state'])}."
+                    display.hint(
+                        "If you don't expect a reboot, omit --reboot and run ",
+                        f"xcraft vm{session_options(root, session.arch)} wait",
+                    )
                     raise RuntimeError(msg)
             elif result.returncode == _SAME_BOOT:
                 unchanged = None
@@ -400,7 +431,7 @@ def wait(
             raise typer.Exit(0 if values["state"] == ["running"] else 1)
     output = root / f"timeout-{time.time_ns()}"
     vm.collect(root, output)
-    msg = f"the VM did not finish booting in {timeout:g}s; diagnostics: {output}"
+    msg = f"The VM did not finish booting within {timeout:g}s. Diagnostics: {output}"
     raise RuntimeError(msg)
 
 
@@ -429,15 +460,11 @@ def _show_status(root: Path, session: vm.Session, qemu: JsonValue) -> None:
 
 @app.command()
 def status(
-    json_output: Annotated[
-        bool, typer.Option("--json", help="Print the launch details and the status of QEMU as JSON.")
-    ] = False,
+    json_output: Annotated[bool, typer.Option("--json", help="Print launch details and QEMU status as JSON.")] = False,
     arch: Arch = None,
     vm_dir: VmDir = None,
 ) -> None:
-    """Show whether the VM runs, what it boots, its machine and how to log in, or its launch details and QEMU status
-    as JSON.
-    """
+    """Show the VM state, boot device, hardware and SSH command."""
     root, session = _session(arch, vm_dir)
     qemu: JsonValue = None
     if vm.running(root):
@@ -458,20 +485,19 @@ def status(
 def stop(
     force: Annotated[
         bool,
-        typer.Option(
-            "--force", help="Stop QEMU at once, like pulling the power cord, rather than shut the guest down."
-        ),
+        typer.Option("--force", help="Stop QEMU immediately. Unsaved guest data may be lost."),
     ] = False,
     timeout: Annotated[
         float,
-        typer.Option(min=1, help="Seconds the guest has to shut down after the ACPI power button, before QEMU stops."),
+        typer.Option(min=1, help="Allow this many seconds for a clean shutdown before forcing QEMU to stop."),
     ] = 60,
     arch: Arch = None,
     vm_dir: VmDir = None,
 ) -> None:
-    """Shut the guest down cleanly, with the ACPI power button, and wait for QEMU to exit then, retaining its disk,
-    firmware variables, and logs. A guest which ignores the button, like the installer, GRUB or a hung system, has
-    --timeout seconds: QEMU stops at once then, with a warning. --force stops QEMU at once.
+    """Shut down the VM and keep its disks, settings and logs.
+
+    xcraft sends the ACPI power button event. If the guest ignores it, xcraft warns and stops QEMU when the timeout
+    expires.
     """
     root, _ = _session(arch, vm_dir)
     if not force and vm.running(root):
@@ -481,51 +507,61 @@ def stop(
         while vm.running(root) and time.monotonic() < deadline:
             time.sleep(1)
         if vm.running(root):
-            display.warn(f"the guest did not shut down in {timeout:g}s after the ACPI power button: QEMU stops at once")
+            display.warn(
+                f"The guest did not shut down within {timeout:g}s of the ACPI power button event. Stopping QEMU now."
+            )
     vm.stop(root)
     typer.echo("stopped")
 
 
 @app.command()
 def destroy(
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Without asking for confirmation.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Skip the deletion prompt.")] = False,
     arch: Arch = None,
     vm_dir: VmDir = None,
 ) -> None:
-    """Stop the VM, and delete its session directory, with its disk, firmware variables, and logs: the next xcraft vm
-    boot-iso installs on a new disk. A disk given with --disk, out of the directory, is kept.
+    """Stop the VM and delete its entire session directory.
+
+    This deletes disks, firmware variables and logs inside the directory. A disk specified with --disk outside the
+    directory is preserved.
     """
     root, session = _session(arch, vm_dir)
     disk = session.disk
     if not yes:
         try:
-            confirmed = typer.confirm(
-                f"Delete the VM of {root}{', with its disk' if disk.is_relative_to(root) else ''}?"
+            prompt = (
+                f"Stop the VM and delete the entire session directory {root}, including all disks and logs inside it?"
             )
+            if not disk.is_relative_to(root):
+                prompt += f" The disk at {disk} will be kept."
+            confirmed = typer.confirm(prompt)
         except typer.Abort:
             if sys.stdin.isatty():  # interrupted
                 raise
             # at the end of stdin, with no terminal to answer
-            display.hint("delete it without confirmation with ", "xcraft vm destroy --yes")
-            msg = f"nothing answered whether to delete the VM of {root}: it is kept"
+            display.hint(
+                "To delete this session without confirmation, run ",
+                f"xcraft vm{session_options(root, session.arch)} destroy --yes",
+            )
+            msg = f"No confirmation received. Kept the VM in {root}"
             raise RuntimeError(msg) from None
         if not confirmed:
             raise typer.Abort
     with vm.held(root):  # no launch between the VM stopping and its directory going
         vm.stop(root)
         shutil.rmtree(root)
-    typer.echo(f"destroyed{'' if disk.is_relative_to(root) else f', keeping the disk {disk}'}")
+    typer.echo("Deleted the VM session." + ("" if disk.is_relative_to(root) else f" Kept the disk at {disk}"))
 
 
 @app.command()
 def screenshot(
     output: Annotated[
-        Path | None, typer.Argument(help="PNG destination. Defaults to screen.png in the VM directory.")
+        Path | None, typer.Argument(help="Destination path. Defaults to screen.png in the VM directory.")
     ] = None,
     arch: Arch = None,
     vm_dir: VmDir = None,
 ) -> None:
-    """Save the VM's graphical display as a PNG."""
+    """Save the VM display as a PNG image."""
     root, _ = _session(arch, vm_dir)
     output = (output or root / "screen.png").absolute()
     with vm.Monitor(root) as monitor:
@@ -537,14 +573,14 @@ def screenshot(
 def text(
     value: Annotated[str, typer.Argument(help="Text to send.")],
     enter: Annotated[bool, typer.Option("--enter", help="Press Enter after the text.")] = False,
-    escape: Annotated[
-        bool, typer.Option("--escape", help=r"Decode backslash escapes such as \t, \r, and \x1b.")
+    escape: Annotated[bool, typer.Option("--escape", help="Interpret escapes such as \\t, \\r and \\x1b.")] = False,
+    physical: Annotated[
+        bool, typer.Option("--physical", help="Type using the virtual keyboard with a US layout.")
     ] = False,
-    physical: Annotated[bool, typer.Option("--physical", help="Type through the US-layout physical keyboard.")] = False,
     arch: Arch = None,
     vm_dir: VmDir = None,
 ) -> None:
-    """Send serial input, or type into a graphical diagnostic terminal with --physical."""
+    """Send text to the VM's serial console or virtual keyboard."""
     root, _ = _session(arch, vm_dir)
     if escape:
         value = codecs.escape_decode(value.encode())[0].decode()
@@ -557,11 +593,11 @@ def text(
 
 @app.command()
 def key(
-    keys: Annotated[list[str], typer.Argument(help="QEMU key codes, e.g. ctrl alt f2.")],
+    keys: Annotated[list[str], typer.Argument(help="QEMU key codes, for example ctrl alt f2.")],
     arch: Arch = None,
     vm_dir: VmDir = None,
 ) -> None:
-    """Send a physical keyboard chord through QMP."""
+    """Send a physical key combination to the VM through QMP."""
     root, _ = _session(arch, vm_dir)
     with vm.Monitor(root) as monitor:
         vm.press(monitor, keys)
@@ -569,13 +605,15 @@ def key(
 
 @app.command()
 def console(
-    wait: Annotated[str | None, typer.Option(help="Wait for this text on the rendered screen.")] = None,
-    timeout: Annotated[float, typer.Option(min=0.1, help="Maximum wait in seconds.")] = 30,
-    stable: Annotated[float, typer.Option(min=0, help="Required seconds without serial output.")] = 0.2,
+    wait: Annotated[str | None, typer.Option(help="Wait for this text to appear on screen.")] = None,
+    timeout: Annotated[float, typer.Option(min=0.1, help="Limit the wait in seconds.")] = 30,
+    stable: Annotated[
+        float, typer.Option(min=0, help="Wait for this many seconds without serial output before printing the screen.")
+    ] = 0.2,
     arch: Arch = None,
     vm_dir: VmDir = None,
 ) -> None:
-    """Render the current 80x24 serial screen; optionally wait for text and output stability."""
+    """Show the VM's 80x24 serial console, optionally waiting for text or a pause in output."""
     import pyte  # noqa: PLC0415, imported once needed, not at each start, like the completions'
 
     screen = pyte.Screen(80, 24)
@@ -596,18 +634,27 @@ def console(
                 typer.echo(content)
                 output = root / f"timeout-{time.time_ns()}"
                 vm.collect(root, output)
-                msg = f"console did not stabilize with {wait!r}; diagnostics: {output}"
+                msg = (
+                    f"The serial console did not become idle within {timeout:g}s."
+                    if wait is None
+                    else f"Timed out after {timeout:g}s waiting for {wait!r} and {stable:g}s without serial output."
+                )
+                msg += f"\nDiagnostics: {output}"
                 raise RuntimeError(msg)
             time.sleep(0.05)
 
 
 @app.command()
 def logs(
-    output: Annotated[Path, typer.Argument(help="New directory for the diagnostics bundle.")],
+    output: Annotated[Path, typer.Argument(help="New directory for the diagnostics.")],
     arch: Arch = None,
     vm_dir: VmDir = None,
 ) -> None:
-    """Collect serial/QEMU logs, launch details, and a screenshot. Guest files require guest access."""
+    """Collect VM logs and launch details.
+
+    xcraft copies available session, serial, QEMU and installer logs. If QEMU is running, it also saves the VM
+    status and a screenshot. Guest files require guest access.
+    """
     root, _ = _session(arch, vm_dir)
     output = output.absolute()
     vm.collect(root, output)

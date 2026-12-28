@@ -80,28 +80,30 @@ def should_list_the_packages_of_the_hosts_and_the_iso(root: Path) -> None:
     assert "install.img: bash, in [iso] installer\n" in output
     code, output = xcraft("contents", "--why", "no-such-package")
     assert code == 2
-    assert "no-such-package is in no set" in output
+    assert "No binary package set in this snapshot contains no-such-package" in " ".join(
+        output.replace("│", "").split()
+    )
 
 
 @pytest.mark.usefixtures("unprepared_root")
 def should_refuse_unknown_sets() -> None:
     code, output = xcraft("contents", "--set", "nothing")
     assert code == 2, output
-    assert "unknown set: nothing" in output
+    assert "Unknown package set: nothing" in output
 
 
 @pytest.mark.usefixtures("unprepared_root")
 def should_compare_with_one_snapshot_only() -> None:
     code, output = xcraft("contents", "--diff", "master", "--diff-stage", "main@incoming")
     assert code == 2, output
-    assert "--diff and --diff-stage compare with one snapshot only" in " ".join(output.replace("│", "").split())
+    assert "Choose either --diff or --diff-stage" in " ".join(output.replace("│", "").split())
 
 
 def should_show_the_package_changes_since_a_revision(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     commit_base(root)
     code, output = xcraft("contents", "--diff", "master")
     assert code == 0, output
-    assert output == "no change of the packages\n"
+    assert output == "No package changes.\n"
     # with-deps requiring an upstream package, which the hosts get with it
     _requires(root, "with-deps", "bc")
     # as Markdown, alone on stdout, for a comment: the progress of the resolution of the change on stderr, like CI's

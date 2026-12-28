@@ -32,10 +32,10 @@ def should_say_how_the_dependencies_differ(root: Path, capsys: pytest.CaptureFix
     assert [(d.package, d.arch) for d in found] == [("trivial", project.arch), ("with-deps", project.arch)]
     # the changes of the records, rather than of the package: its spec may declare what is no longer recorded
     assert found[0].lines == [
-        "The generated requirements of trivial resolve to:",
+        "Packages satisfying generated requirements for trivial:",
         "  now: python3",
         "  no longer: coreutils-single",
-        "The generated provides of trivial to record:",
+        "Generated Provides to record for trivial:",
         "  no longer:",  # long: a line each
         "    libbar-1.0.so.2()(64bit)",
         "    libfoo-1.0.so.1()(64bit)",
@@ -43,7 +43,7 @@ def should_say_how_the_dependencies_differ(root: Path, capsys: pytest.CaptureFix
     ]
     # the values each binary package has now, in one command
     assert found[0].commands == {"trivial": ["--requires", "bash", "--requires", "python3", "--no-provides"]}
-    assert found[1].lines == ["The dynamic BuildRequires of with-deps:", "  now: zlib-ng-compat-devel"]
+    assert found[1].lines == ["Dynamic BuildRequires for with-deps:", "  now: zlib-ng-compat-devel"]
     # nothing on the architectures not given
     assert differences(project, old, new, set()) == []
     # the commands quoted for the shells
@@ -83,11 +83,15 @@ def should_record_the_dependencies_of_each_architecture_in_any_order(root: Path)
 def should_refuse_what_lock_set_cannot_record(root: Path) -> None:
     for args, error in [
         (["--set", "nothing", "--requires", "bash"], "nothing is not a binary package of the project"),
-        (["--set", "trivial", "--requires", "bash", "--no-requires"], "--requires and --no-requires cannot be used"),
-        (["--set", "trivial"], "--set needs --requires, --provides or --buildrequires"),
-        (["--requires", "bash"], "--arch, --requires, --provides and --buildrequires need --set"),
-        (["--update", "--arch", "aarch64"], "--arch, --requires, --provides and --buildrequires need --set"),
-        (["--set", "trivial", "--update", "--no-requires"], "--set records the dependencies of one package"),
+        (["--set", "trivial", "--requires", "bash", "--no-requires"], "Choose either --requires or --no-requires"),
+        (["--set", "trivial"], "With --set, specify --requires, --provides or --buildrequires"),
+        (["--requires", "bash"], "Only valid with --set: --requires."),
+        (["--update", "--arch", "aarch64"], "Remove --arch to update all architectures."),
+        (["--outdated", "--arch", "aarch64"], "Remove --arch to check all architectures."),
+        (
+            ["--set", "trivial", "--update", "--no-requires"],
+            "--set records dependencies for one package. Omit --update.",
+        ),
     ]:
         code, output = xcraft("lock", *args)
         assert code == 2, output

@@ -201,7 +201,7 @@ def load_builds(project: Project) -> Builds:
     try:
         return parse_builds(text)
     except tomllib.TOMLDecodeError as e:
-        msg = f"{path.name} isn't valid TOML, so it can't be read: {e}"
+        msg = f"{path.name} contains invalid TOML: {e}"
         raise ValueError(msg) from e
 
 
@@ -310,9 +310,9 @@ def _defer(project: Project, path: Path, text: str) -> None:
 
 
 _HEADINGS = {
-    "buildrequires": "The dynamic BuildRequires of {}:",
-    "requires": "The generated requirements of {} resolve to:",
-    "provides": "The generated provides of {} to record:",
+    "buildrequires": "Dynamic BuildRequires for {}:",
+    "requires": "Packages satisfying generated requirements for {}:",
+    "provides": "Generated Provides to record for {}:",
 }
 """The heading of the changes of the records of each field, of a package or a binary package: what changes in
 xcraft.builds, rather than in the package, like a requirement now declared by its spec, and so no longer recorded."""
@@ -377,7 +377,7 @@ def report_deferred() -> bool:
         for differ in differences(project, old, parse_builds(text), arches):
             shown.add(differ.package)
             messages.print(
-                Text.assemble(("✗ ", "red"), f"{differ.package}: xcraft.builds is out of date on {differ.arch}")
+                Text.assemble(("✗ ", "red"), f"{differ.package}: xcraft.builds needs an update for {differ.arch}.")
             )
             for line in differ.lines:
                 messages.print(Text(f"  {line}"))
@@ -388,10 +388,10 @@ def report_deferred() -> bool:
     if not shown:
         return False
     them = f"{len(shown)} packages" if len(shown) > 1 else "1 package"
-    error = f"xcraft.builds is out of date for {them}, which --locked forbids: "
-    messages.print(Text.assemble(("error:", "red"), f" {error}{', '.join(sorted(shown))}"))
+    error = f"xcraft.builds needs an update for {them}: {', '.join(sorted(shown))}. --locked prevents changes."
+    messages.print(Text.assemble(("error:", "red"), f" {error}"))
     # then the build IDs and the lock, which they change, like the upstream packages of new dynamic BuildRequires
-    hint("record them, then update the build IDs and the lock, with:")
+    hint("Record the dependency changes, then refresh the build IDs and locks:")
     for command in [*commands, "xcraft build --ids"]:
         messages.print(Text.assemble("  ", (command, COMMAND)))
     return True

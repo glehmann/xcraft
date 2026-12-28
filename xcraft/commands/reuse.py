@@ -30,7 +30,7 @@ def _ours(project: Project, names: list[str]) -> dict[str, str]:
 def _show_refused(refused: dict[str, str], branch: str | None) -> None:
     """Warn of the packages not reused, with why, `refused`, and hint how to reuse their builds of `branch` anyway."""
     for name, reason in sorted(refused.items()):
-        warn(f"{name}: not reusing its build of {branch}: {reason}")
+        warn(f"{name}: skipping reuse of the build from {branch}: {reason}")
     if refused:
         hint(
             "when these changes don't need a rebuild either, ",
@@ -43,9 +43,9 @@ def _check_restored(platforms: list[Project], ids: dict[str, BuildId]) -> None:
     """Check that the main remote storage has the builds the build IDs `ids` restore, see unsigned_builds()."""
     if missing := publisher.unsigned_builds(platforms, ids):
         msg = (
-            f"the main remote storage has no build signed by a key it trusts of {', '.join(missing)}, which the build "
-            "IDs restore, and a restored build is never rebuilt: put it back in the storage, or change the package, "
-            "like its release, for a new build"
+            f"The main remote lacks trusted, signed copies of these restored builds: {', '.join(missing)}. "
+            "xcraft never rebuilds a restored build. Put the original back or change the package, for example "
+            "by bumping its release."
         )
         raise BuildIdError(msg)
 
@@ -61,8 +61,8 @@ def _show_restored(project: Project, fork: buildid.Base, before: dict[str, Build
             lower.append(name)
     if lower:
         warn(
-            f"{', '.join(lower)} go back to lower builds than those of {project.config.main_branch}: say so in the "
-            "pull request, as the hosts testing it upgrade them with dnf distro-sync only"
+            f"These builds are lower than those on {project.config.main_branch}: {', '.join(lower)}. Mention "
+            "this in the pull request. Test hosts need dnf distro-sync to switch to them."
         )
 
 
@@ -76,15 +76,16 @@ def _restore(names: list[str], revision: str) -> None:
     with project.exclusive():
         fork = buildid.base(project)
         if not fork or fork.maintenance or fork.preview:
-            msg = f"restoring builds is for the branches of {project.config.main_branch}, in a git repository"
+            msg = f"Restoring builds requires a Git branch based on {project.config.main_branch}."
             raise typer.BadParameter(msg)
         if not (commit := branches.revision_commit(project, revision)):
-            msg = f"{revision} isn't a revision of the checkout: fetch it"
+            msg = f"Revision {revision} is missing from this checkout. Retrieve it with git fetch"
             raise typer.BadParameter(msg)
         if not branches.on_first_parent(project, commit, fork.point):
             msg = (
-                f"{commit[:12]} isn't a commit of the first-parent line of {project.config.main_branch} as fetched: "
-                "fetch it, with git fetch --unshallow in a shallow clone"
+                f"Commit {commit[:12]} is outside the available first-parent history of "
+                f"{project.config.main_branch}. Retrieve missing history with git fetch. For a shallow clone, "
+                "use git fetch --unshallow"
             )
             raise typer.BadParameter(msg)
         before, platforms = buildid.read(project), project.all_platforms()
@@ -92,10 +93,7 @@ def _restore(names: list[str], revision: str) -> None:
 
         def available(name: str, i: BuildId) -> bool:
             if missing := publisher.unsigned_builds(platforms, {name: i}):
-                warn(
-                    f"{name}: the main remote storage has no build of {commit[:12]} signed by a trusted key: "
-                    f"{', '.join(missing)}"
-                )
+                warn(f"{name}: the main remote lacks trusted, signed builds for {commit[:12]}: {', '.join(missing)}")
                 return False
             checked[name] = i
             return True
@@ -107,11 +105,11 @@ def _restore(names: list[str], revision: str) -> None:
         _check_restored(platforms, {n: i for n, i in ids.items() if i.restored_from and i != checked.get(n)})
         restored = sorted(n for n, i in ids.items() if i.restored_from == commit)
         for name, why in sorted(restores.refused.items()):
-            warn(f"{name}: not restoring a build: {why}")
+            warn(f"{name}: skipping restoration: {why}")
         buildid.update(project, ids=ids)
         _show_restored(project, fork, before, ids)
         if not restored:
-            console.print(f"no build of {commit[:12]} restored")
+            console.print(f"No builds restored from {commit[:12]}.")
 
 
 def _check() -> None:
@@ -121,7 +119,7 @@ def _check() -> None:
         buildid.update(project)
         restored = {n: i for n, i in sorted(buildid.read(project).items()) if i.restored_from}
         _check_restored(project.all_platforms(), restored)
-    console.print(f"the main remote storage has the restored builds: {', '.join(restored) or 'none'}")
+    console.print(f"Restored builds available on the main remote: {', '.join(restored) or 'none'}")
 
 
 def _keep(packages: list[str], built_against: list[str]) -> None:
@@ -152,7 +150,7 @@ def _keep(packages: list[str], built_against: list[str]) -> None:
             elif i.same(forked.get(name)):
                 console.print(f"{name}: already uses build +b{i.build} from {branch}")
             elif name in packages and name not in forked:
-                warn(f"{name}: new package, no build to reuse from {branch}")
+                warn(f"{name}: new package. No build to reuse from {branch}.")
             elif name in packages:
                 warn(
                     f"{name}: the package files changed, so the build of {branch} can't be reused. The build number "
@@ -166,14 +164,14 @@ def _keep(packages: list[str], built_against: list[str]) -> None:
 def reuse(
     packages: Annotated[
         list[str] | None,
-        package_argument("Packages to keep the builds of the main branch of, or to restore the builds of --from."),
+        package_argument("Packages to reuse or restore. With --from, omit to consider all packages."),
     ] = None,
     built_against: Annotated[
         list[str] | None,
         typer.Option(
             "--built-against",
-            help="Also keep the builds of the packages whose only changes are updates of this package, ours or "
-            "upstream, by binary or source name.",
+            help="Reuse builds affected only by updates to this dependency. Accepts project or upstream source and "
+            "binary names. Repeatable.",
             show_default=False,
         ),
     ] = None,
@@ -181,8 +179,8 @@ def reuse(
         str | None,
         typer.Option(
             "--from",
-            help="Restore builds from this first-parent commit of the main branch only when their original build "
-            "keys match the current inputs. Package names limit the selection.",
+            help="Restore builds from a first-parent commit on the main branch. The original build keys must match "
+            "the current inputs.",
             show_default=False,
         ),
     ] = None,
@@ -190,28 +188,34 @@ def reuse(
         bool,
         typer.Option(
             "--check",
-            help="Check the build IDs as --locked does, and that the main remote storage has the builds they restore, "
-            "signed, on all their architectures: for CI, before merging.",
+            help="Check build IDs as --locked does. Verify that the main remote has trusted, signed copies of all "
+            "restored builds for all their architectures.",
         ),
     ] = False,
 ) -> None:
-    """Keep the builds of the main branch for packages whose changes don't need a rebuild, like an ABI-compatible update
-    of what they are built against.
+    """Keep the main branch builds of packages whose changes don't need a rebuild.
 
-    The given packages keep their builds unless their own directories changed. With --built-against, so do the packages
-    whose only changes are updates of those packages: upstream ones, like an ABI-compatible security fix, or ours, like
-    a fix of xen leaving its interfaces as they are. Their build IDs accept the changes, until they change again. The
-    packages built against them keep their builds too, unless they changed otherwise. Say why in the commit.
+    Use this when an update preserves compatibility, for example an ABI-compatible security fix. Explain why the
+    build is still valid in your commit.
 
-    --from restores the builds of an earlier commit instead, after a revert. --check only checks the build IDs, for CI.
+    Named packages keep their builds unless their own directories changed. With --built-against, packages whose only
+    changes are updates to the specified dependencies also keep their builds. Their dependents can also keep their
+    builds if nothing else changed. The build IDs record the accepted inputs until they change again.
+
+    After a revert, use --from to restore matching builds from an earlier commit. Use --check before merging.
     """
     if check or revision:
         if built_against or (check and (packages or revision)):
-            msg = "--check and --from go without --built-against, and --check without packages"
+            if check and revision:
+                msg = "Choose either --check to verify build IDs or --from to restore builds."
+            elif check and packages:
+                msg = "--check verifies all build IDs. Omit package names."
+            else:
+                msg = f"Omit --built-against when using {'--check' if check else '--from'}."
             raise typer.BadParameter(msg)
         _check() if check else _restore(packages or [], revision or "")
         return
     if not (packages or built_against):
-        msg = "specify a package or use --built-against, or --from"
+        msg = "Specify packages or use --built-against, --from or --check."
         raise typer.BadParameter(msg)
     _keep(packages or [], built_against or [])

@@ -61,7 +61,7 @@ class Signer:
     def public_key(self) -> str:
         """Return the public key, armored."""
         if not (key := self.gpg("--armor", "--export", self.key)):
-            msg = f"no key {self.key} in the keyring"
+            msg = f"Key {self.key} is missing from the keyring."
             raise SigningError(msg)
         return key
 
@@ -172,8 +172,9 @@ def new_dev_key(project: Project) -> Signer:
     """Make the developer's key, tell the user, and return its signer. Its callers check that there is none."""
     signer = create_dev_key(project, f"xcraft developer of {getpass.getuser()}@{socket.gethostname()}")
     warn(
-        f"created the developer key {signer.key} in {dev_keyring(project)} to sign the builds. Nobody trusts it: it "
-        "only shows they were built on this machine; use --key or \\[sign] of xcraft.toml for another key."
+        f"Created developer key {signer.key} in {dev_keyring(project)} to sign these builds.\n"
+        "No remote trusts it yet: it only shows the builds were made on this machine.\n"
+        "To use a different key, set --key or configure \\[sign] in xcraft.toml."
     )
     return signer
 
@@ -198,7 +199,7 @@ def snapshot_signer(
         return dev_signer(project) or new_dev_key(project)
     signer = dev_signer(project) if dev_key else key_signer(project, key)
     if dev_key and not signer:
-        msg = "no developer's key: run xcraft key create"
+        msg = "No developer key found. Run xcraft key create"
         raise SigningError(msg)
     if not (signer or local):
         msg = "no key to sign the packages: run xcraft key create, configure [sign], or use --key"
@@ -210,7 +211,7 @@ def create_dev_key(project: Project, name: str) -> Signer:
     """Make the developer's key, of user id `name`, and return its signer."""
     keyring = dev_keyring(project)
     if (keyring / "fingerprint").exists():
-        msg = f"there is already a key in {keyring}"
+        msg = f"A key already exists in {keyring}"
         raise SigningError(msg)
     keyring.mkdir(parents=True, exist_ok=True, mode=0o700)
     _dev_keyrings.add(keyring)

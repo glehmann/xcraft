@@ -34,17 +34,17 @@ def _table(title: str, durations: dict[str, list[float]], top: int) -> Table:
 
 
 def timings(
-    days: Annotated[float, typer.Option(help="Read the commands of the last days.")] = 7,
+    days: Annotated[float, typer.Option(help="Limit results to the last N days.")] = 7,
     command: Annotated[
-        str | None, typer.Option(help="Show the steps of this command only, like status.", show_default=False)
+        str | None, typer.Option(help="Show only this command and its steps.", show_default=False)
     ] = None,
-    top: Annotated[int, typer.Option(help="Show this many steps, the longest in total first.")] = 30,
+    top: Annotated[int, typer.Option(help="Show the N steps with the highest total time.")] = 30,
 ) -> None:
-    """Show what the commands of the project spent their time on: by command, then by step, the longest in total
-    first, with their numbers of runs and their median, 90th percentile and longest durations.
+    """Show how much time commands and individual steps took.
 
-    Each command records the durations of the steps it shows, of the phases of the resolutions, and its own, in
-    .xcraft/logs/timings.jsonl. The steps of the same kind are grouped, their architectures, hashes and numbers aside.
+    xcraft reads .xcraft/logs/timings.jsonl. It shows commands first, then steps, each sorted by total time. Similar
+    steps are grouped across architectures, hashes and numbers. Each row shows the run count, median, 90th
+    percentile, maximum and total duration.
     """
     path = Project.find(use=False).state / "logs" / FILE
     since = time.time() - days * 86400
@@ -64,7 +64,7 @@ def timings(
         for step in run["steps"]:
             steps.setdefault(generic(step["step"]), []).append(step["seconds"])
     if not commands:
-        console.print(f"no timings in the last {days:g} days" + (f" of xcraft {command}" if command else ""))
+        console.print(f"No timings recorded in the last {days:g} days{f' for xcraft {command}' if command else ''}.")
         return
     print_wide(_table("command", commands, len(commands)))
     console.print()

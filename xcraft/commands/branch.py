@@ -16,7 +16,7 @@ from xcraft.project import Project, StorageName
 
 app = typer.Typer(
     name="branch",
-    help="Make the official branches: the maintenance and embargo branches of the releases, and previews.",
+    help="Create maintenance, embargo or preview branches.",
 )
 
 
@@ -29,29 +29,26 @@ def _released(project: Project, release: str, stage: str | None, source: Storage
     try:
         return released_commit(project, source, release, stage)
     except UnrecordedReleaseError as e:
-        msg = f"{e}: give its commit with --at"
+        msg = f"{e}. Specify the release commit with --at."
         raise RuntimeError(msg) from None
 
 
 _Release = Annotated[
     str | None,
-    typer.Option(help="The release whose latest snapshot it starts from, the one of \\[publish] by default."),
+    typer.Option(help="Use this release. Defaults to the release in \\[publish]."),
 ]
 _Stage = Annotated[
     str | None,
-    typer.Option(
-        help="Stage whose latest snapshot is the release users have: that of \\[publish.stable] by default, or stable."
-    ),
+    typer.Option(help="Select the release stage. Defaults to the stage in \\[publish.stable], then stable."),
 ]
 _From = Annotated[
     StorageName | None,
     typer.Option(
         "--from",
-        help="Remote storage of the stage, by its name in xcraft.toml, \\[remote.<name>]: that of \\[publish.stable] "
-        "by default, or main.",
+        help="Select the source remote. Defaults to the remote in \\[publish.stable], then main.",
     ),
 ]
-_At = Annotated[str | None, typer.Option(help="The commit of the release, rather than that of its latest snapshot.")]
+_At = Annotated[str | None, typer.Option(help="Start at this commit instead of the latest release snapshot.")]
 
 _DECLARATION = re.compile(rf"^({'|'.join(branches.DECLARATIONS)})\s*=.*\n?", re.MULTILINE)
 """A line declaring the line of a branch in xcraft.toml, at its top, before its first table."""
@@ -72,10 +69,10 @@ def _start(project: Project, kind: str, name: str, start: str, message: str) -> 
     """
     branch, repo = branches.PREFIXES[kind] + name, str(project.root)
     if not (commit := branches.revision_commit(project, start)):
-        msg = f"{start}, the commit to start {branch} from, isn't in the repository: fetch it"
+        msg = f"Commit {start} is missing, so {branch} can't start there. Retrieve the commit with git fetch"
         raise RuntimeError(msg)
     if git("-C", repo, "for-each-ref", f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"):
-        msg = f"{branch} exists already"
+        msg = f"Branch {branch} already exists."
         raise RuntimeError(msg)
     path = git("-C", repo, "rev-parse", "--show-prefix") + "xcraft.toml"
     config = _declared(git("-C", repo, "show", f"{commit}:{path}") + "\n", kind, name)
@@ -97,7 +94,10 @@ def _start_fixes(
     release = release or project.config.publish.release
     name = name or release
     if not re.fullmatch(branches.LINE_NAME, name):
-        msg = f"the name of the {kind} branch, {name}, isn't letters, digits, ., _ and -, from a letter or a digit"
+        msg = (
+            f"Invalid {kind} branch name: {name}. Start with a letter or digit. Use only letters, digits, periods, "
+            "underscores and hyphens."
+        )
         raise RuntimeError(msg)
     private = kind == "embargo"
     message = (
@@ -107,39 +107,42 @@ def _start_fixes(
     )
     branch, commit = _start(project, kind, name, at or _released(project, release, stage, source), message)
     console.print(
-        f"[bold green]✓[/] created {branch} from {commit[:12]}, with its line in xcraft.toml. Make fixes on branches "
-        f"off it{', in the private repository' if private else ''}, then merge them into it."
+        f"[bold green]✓[/] Created {branch} from {commit[:12]} and recorded it in the xcraft.toml of that "
+        f"branch. Create branches from {branch} for fixes{', in the private repository' if private else ''}, "
+        f"then merge them back into {branch}."
     )
 
 
 @app.command()
 def maint(
-    name: Annotated[
-        str | None, typer.Argument(help="The name of the branch, like 9.0 or xsa-123: the release by default.")
-    ] = None,
+    name: Annotated[str | None, typer.Argument(help="Branch suffix, for example 9.0. Defaults to the release.")] = None,
     release: _Release = None,
     stage: _Stage = None,
     from_: _From = None,
     at: _At = None,
 ) -> None:
-    """Make the maintenance branch maint/<name> of a release, at the commit its latest snapshot was made from, with a
-    first commit declaring maintenance = "<name>" in xcraft.toml: its builds, and those of its branches, are numbered
-    +b<n>.<m> after the release's, see docs/build-numbering-design.md. The checkout is left as it is.
+    """Create a maintenance branch from a release.
+
+    xcraft starts maint/<name> at the commit of the latest release snapshot by default and commits maintenance =
+    "<name>" in xcraft.toml. This branch and its descendants use +b<n>.<m> after the release's build number. Your
+    checkout stays unchanged. See docs/build-numbering-design.md.
     """
     _start_fixes("maintenance", name, release, stage, from_, at)
 
 
 @app.command()
 def embargo(
-    name: Annotated[str, typer.Argument(help="The name of the embargo, like xsa-123.")],
+    name: Annotated[str, typer.Argument(help="Embargo name, for example xsa-123.")],
     release: _Release = None,
     stage: _Stage = None,
     from_: _From = None,
     at: _At = None,
 ) -> None:
-    """Make the embargo branch embargo/<name> of a release, at the commit its latest snapshot was made from, with a
-    first commit declaring embargo = "<name>" in xcraft.toml: a maintenance branch whose builds go to the private
-    remote storage only, until the release of the embargo, see docs/embargo-design.md. The checkout is left as it is.
+    """Create a maintenance branch for an embargoed fix.
+
+    xcraft starts embargo/<name> at the commit of the latest release snapshot by default and commits embargo =
+    "<name>" in xcraft.toml. Until the embargo ends, builds may go only to the private remote. Your checkout stays
+    unchanged. See docs/embargo-design.md.
     """
     _start_fixes("embargo", name, release, stage, from_, at)
 
@@ -149,31 +152,35 @@ def preview(
     name: Annotated[
         str,
         typer.Argument(
-            help="The name of the preview, like qcow2: lowercase letters and numbers without leading zeros, from a "
-            "letter."
+            help="Start with a lowercase letter. Use lowercase letters and numbers without leading zeros, for "
+            "example qcow2."
         ),
     ],
     at: Annotated[
-        str | None, typer.Option(help="The commit to start from, rather than the tip of the main branch.")
+        str | None, typer.Option(help="Start at this commit. Defaults to the tip of the main branch.")
     ] = None,
 ) -> None:
-    """Make the branch of a preview, preview/<name>, from the main branch, with a first commit declaring
-    preview = "<name>" in xcraft.toml: its builds, and those of its branches, are numbered +b<n>.0.<name>.<c>, see
-    docs/build-numbering-design.md. The checkout is left as it is.
+    """Create a preview branch from the main branch.
+
+    xcraft creates preview/<name> and commits preview = "<name>" in xcraft.toml. This branch and its descendants use
+    +b<n>.0.<name>.<c>. Your checkout stays unchanged. See docs/build-numbering-design.md.
     """
     project = Project.find()
     if not re.fullmatch(branches.PREVIEW_NAME, name):
         msg = (
-            f"the name of the preview, {name}, isn't lowercase letters and numbers without leading zeros, "
-            "from a letter, so rpm can't order its builds by it"
+            f"Invalid preview name: {name}. RPM needs a name it can sort. Start with a lowercase letter and "
+            "use only lowercase letters and numbers without leading zeros."
         )
         raise RuntimeError(msg)
     main = project.config.main_branch
     if not (start := branches.revision_commit(project, at) if at else branches.tip(project, main)):
-        msg = f"{at or main} isn't in the repository: fetch it"
+        msg = f"Revision {at or main} is missing from this repository. Retrieve it with git fetch"
         raise RuntimeError(msg)
     if branches.config_at(project, start).keys() & {*branches.DECLARATIONS}:
-        msg = f"the xcraft.toml of {start[:12]} declares a line already: start from {main}"
+        msg = (
+            f"xcraft.toml at {start[:12]} already declares a maintenance, embargo or preview branch. Start the "
+            f"preview from {main}."
+        )
         raise RuntimeError(msg)
     message = (
         f"Start the preview {name}\n\nIts xcraft.toml declares the preview, so that its builds and those of its "
@@ -181,6 +188,6 @@ def preview(
     )
     branch, _ = _start(project, "preview", name, start, message)
     console.print(
-        f"[bold green]✓[/] created {branch} from {start[:12]}, with its preview in xcraft.toml. Make changes on "
-        "branches off it, then merge them into it, and merge the main branch into it."
+        f"[bold green]✓[/] Created {branch} from {start[:12]} and recorded the preview in the xcraft.toml of "
+        f"that branch. Create branches from {branch} for changes. Merge them and the main branch into {branch}."
     )

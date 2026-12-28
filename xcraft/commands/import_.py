@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
 import typer
+from rich.markup import escape
 
 from xcraft import process
 from xcraft.buildenv import resolution
@@ -28,13 +29,13 @@ def _names(project: Project, sources: list[str], repo: str, url: str | None) -> 
         for s in sources
     ]
     if bad := [name for name in [*names, repo] if not re.fullmatch(r"[A-Za-z0-9][\w.+-]*", name)]:
-        msg = f"not package names: {', '.join(map(repr, bad))}"
+        msg = f"Invalid package names: {', '.join(map(repr, bad))}"
         raise typer.BadParameter(msg)
     if repo not in project.config.repositories:
-        msg = f"{repo} is not a repository of the project: {', '.join(project.config.repositories)}"
+        msg = f"Unknown project repository: {repo}. Choose from: {', '.join(project.config.repositories)}"
         raise typer.BadParameter(msg)
     if url and len(sources) > 1:
-        msg = "--url applies to a single package"
+        msg = "Specify exactly one package with --url."
         raise typer.BadParameter(msg)
     return names
 
@@ -60,47 +61,56 @@ def _download(source: str, work: Path, on_line: Callable[[str], None]) -> Path:
 
 
 def import_(
-    sources: Annotated[list[str] | None, package_argument("Packages, or source RPMs: their path, or URL.")] = None,
+    sources: Annotated[
+        list[str] | None, package_argument("Package names, local source RPM paths or source RPM URLs.")
+    ] = None,
     url: Annotated[
         str | None,
-        typer.Option(help="Packaging repository to import from; the package's one in xcp-ng-rpms by default."),
+        typer.Option(help="Import one package from this repository. Defaults to its repository in xcp-ng-rpms."),
     ] = None,
     branch: Annotated[
         str | None,
         typer.Option(
-            help="Branch to import, or to import the source RPMs into. Defaults to the branches, or the srpm_branch, "
-            "of \\[import] in xcraft.toml."
+            help="Select the branch to import, or the destination branch for source RPMs. Defaults to branches or "
+            "srpm_branch in \\[import] in xcraft.toml."
         ),
     ] = None,
     repo: Annotated[
         str,
-        typer.Option(
-            help="Project directory of the new packages, like base; the packages already imported stay where they are."
-        ),
+        typer.Option(help="Put new packages in this project directory. Existing packages stay in place."),
     ] = "base",
     all_: Annotated[
-        bool, typer.Option("--all", help="Import again all the packages imported from a history, on their branches.")
+        bool,
+        typer.Option(
+            "--all",
+            help="Refresh previously imported repository histories on their import branches. Omit source arguments.",
+        ),
     ] = False,
 ) -> None:
-    r"""Import the history of packages, or source RPMs, into the branches import/<pkg>/<branch>, for the project to
-    merge with git merge.
+    r"""Import package history or source RPMs into separate branches.
 
-    A package is imported with the history of its packaging repository, on the branches of \[import] in xcraft.toml,
-    rewritten the same way each time, so importing again adds the new commits on top. A source RPM, like XenServer's, is
-    imported as a new commit of the srpm_branch of \[import], or of --branch.
+    Imports go to import/<pkg>/<branch>. Merge the branch into the project with git merge when you are ready.
+    Reimporting a packaging repository adds new commits to its rewritten history.
+
+    For package names, xcraft reads the branches in \[import] in xcraft.toml. Each source RPM with new content adds
+    a commit to srpm_branch, or to the branch given with --branch.
     """
     project = Project.find()
     imports = project.config.import_
     srpm_branch = branch or imports.srpm_branch
     imported: dict[str, list[str]] = {}
     if all_ and sources:
-        msg = "--all imports all the packages: give it or packages"
+        msg = "Choose either --all or explicit package names or source RPMs."
         raise typer.BadParameter(msg)
     if all_:
         imported = _imported_histories(project)
         sources = list(imported)
     if not sources:
-        msg = "no package has an import branch of a history" if all_ else "no package given"
+        msg = (
+            "No previously imported repository histories found."
+            if all_
+            else "Specify a package name or source RPM, or use --all."
+        )
         raise typer.BadParameter(msg)
     names = _names(project, sources, repo, url)
     with project.exclusive():
@@ -119,14 +129,18 @@ def import_(
                     heads = {srpm_branch: commit}
                 else:
                     heads = {}
-                    console.print(f"[bold]{name}[/]: import/{name}/{srpm_branch} has the content of {source} already")
+                    console.print(
+                        f"[bold]{name}[/]: import/{name}/{srpm_branch} already contains the files from {escape(source)}"
+                    )
             for head, commit in heads.items():
                 console.print(f"[bold]{name}[/]: import/{name}/{head} at {commit[:12]}")
             for filename in missing:
                 lfs = shutil.which("git-lfs")
-                warn(
-                    f"{name}: {filename} is neither in the source cache, nor in the remote storage"
-                    f"{', nor in git LFS' if lfs else ''}, so the builds of the import can't get it"
-                    f"{'' if lfs else ': install git-lfs, to fetch it from git LFS'}"
+                missing_from = (
+                    "the source cache, remote storage and Git LFS" if lfs else "the source cache and remote storage"
                 )
-    console.print(f"merge them into the project with [{COMMAND}]git merge import/<pkg>/<branch>[/]")
+                warn(
+                    f"{name}: builds cannot retrieve {filename}. The file is missing from {missing_from}."
+                    + ("" if lfs else " Install git-lfs to fetch it from Git LFS.")
+                )
+    console.print(f"To merge an import into the project, run [{COMMAND}]git merge import/<pkg>/<branch>[/]")

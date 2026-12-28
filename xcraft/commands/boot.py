@@ -30,7 +30,7 @@ from xcraft.commands import (
     unprepared_project,
 )
 from xcraft.commands.iso import made_iso, made_netinstall
-from xcraft.commands.vm import Headless, check_port, show
+from xcraft.commands.vm import Headless, check_port, session_options, show
 from xcraft.display import activity, console, download_progress, warn
 from xcraft.distribution.publish import REPO, snapshot_tree
 from xcraft.distribution.upload import SUMS
@@ -43,13 +43,13 @@ _VM, _FIRMWARE, _INSTALLATION = "Virtual machine", "Firmware", "Installation"
 
 def _check_host(arch: str, accel: str, *, new_disk: bool, bios: bool, disk_bus: vm.DiskBus | None) -> None:
     if arch not in {"x86_64", "x86_64_v2", "aarch64"}:
-        msg = "boot currently supports x86_64, x86_64_v2 and aarch64 only"
+        msg = "Supported VM architectures: x86_64, x86_64_v2 and aarch64."
         raise typer.BadParameter(msg)
     if bios and vm.qemu_arch(arch) != "x86_64":
-        msg = f"--bios is for x86 only, not {arch}, which boots with UEFI"
+        msg = f"--bios requires x86. Use UEFI for {arch}."
         raise typer.BadParameter(msg)
     if disk_bus == "sata" and vm.qemu_arch(arch) != "x86_64":
-        msg = f"--disk-bus sata is for x86 only, not {arch}, whose virt machine has no SATA"
+        msg = f"--disk-bus sata requires x86. The {arch} virt machine has no SATA controller."
         raise typer.BadParameter(msg)
     vm.check_tools(accel, new_disk=new_disk, arch=arch)
 
@@ -73,7 +73,7 @@ def _downloaded_iso(project: Project, url: str, sha256: str | None = None) -> Pa
     with activity(f"downloading {url}") as on_line:
         process.download(url, iso, download_progress(on_line))
     if sha256 and process.sha256_of(iso) != sha256:
-        msg = f"{url} does not have the SHA-256 of its {SUMS}, so it can't be booted"
+        msg = f"{url} can't be booted. Its SHA-256 checksum differs from the value in {SUMS}"
         raise RuntimeError(msg)
     return iso
 
@@ -84,7 +84,7 @@ def _published(project: Project, stage: str, source: StorageName, *, netinstall:
     ISO is the one of its SHA256SUMS.
     """
     if not (storage := project.config.remote.get(source)) or not storage.url:
-        msg = f"the remote storage {source} has no public URL in xcraft.toml"
+        msg = f"No public URL configured for remote {source} in xcraft.toml."
         raise typer.BadParameter(msg, param_hint="--from")
     published, base = staged(project, stage), storage.url.rstrip("/")
     isos = f"{base}/{snapshot_tree(published, 'isos', 'latest')}"
@@ -92,14 +92,17 @@ def _published(project: Project, stage: str, source: StorageName, *, netinstall:
         try:
             process.download(f"{isos}/{SUMS}", work / SUMS)
         except OSError as e:
-            msg = f"{isos}/{SUMS} can't be downloaded, so the stage has no ISO to boot: {e}"
+            msg = f"Download of {isos}/{SUMS} failed: {e}. The ISO to boot is unknown. The stage may have none."
             raise typer.BadParameter(msg, param_hint="--stage") from e
         sums = {
             (words := line.split())[-1]: words[0] for line in (work / SUMS).read_text().splitlines() if line.strip()
         }
     suffix = f"-{project.arch}{'-netinstall' if netinstall else ''}.iso"
     if len(found := [name for name in sums if name.endswith(suffix)]) != 1:
-        msg = f"{isos}/{SUMS} lists no ISO ending with {suffix}, but {', '.join(sums) or 'nothing'}"
+        msg = (
+            f"Expected exactly one ISO ending in {suffix} in {isos}/{SUMS}. Listed files: "
+            f"{', '.join(sums) or 'nothing'}"
+        )
         raise typer.BadParameter(msg, param_hint="--stage")
     return (
         f"{isos}/{found[0]}",
@@ -141,7 +144,7 @@ def _booted_iso(
         found = made_iso(project, ident, key, local=local, nocheck=nocheck, only=only)
     console.print(f"[bold green]✓[/] {found}")
     if netinstall:
-        console.print(f"the repository of the installer, for the VM: {repository}")
+        console.print(f"Installer repository URL for the VM: {repository}")
     return found, repository if netinstall else None
 
 
@@ -160,14 +163,16 @@ def _failure(reason: str | None, vm_dir: Path, *, unattended: bool) -> str | Non
     """
     if reason != "guest-reset":
         why = _STOPS.get(reason or "", f"QEMU stopped: {reason}" if reason else "QEMU stopped without telling why")
-        return f"{why}, rather than the installer asking to reboot: see {vm_dir / 'serial.log'}"
+        return f"{why}. The installer did not request a reboot. See {vm_dir / 'serial.log'}"
     log = vm_dir / vm.INSTALL_LOG
     if unattended and (failed := vm.installation_failure(log.read_text(errors="replace") if log.exists() else "")):
         return f"{failed}\nsee {log}"
     return None
 
 
-def _ended(proc: subprocess.Popen[bytes], vm_dir: Path, events: vm.Monitor, *, unattended: bool, start: bool) -> None:
+def _ended(
+    proc: subprocess.Popen[bytes], vm_dir: Path, arch: str, events: vm.Monitor, *, unattended: bool, start: bool
+) -> None:
     """Wait for the end of the installer of the VM, and fail unless it installed the system. With `start`, boot the
     installed disk then, in the same QEMU, paused meanwhile.
     """
@@ -176,74 +181,85 @@ def _ended(proc: subprocess.Popen[bytes], vm_dir: Path, events: vm.Monitor, *, u
             vm.stop(vm_dir)
         console.print(f"[bold red]✗[/] {escape(failed)}")
         raise typer.Exit(1)
-    then = "starting the installed system" if start else "xcraft vm start boots the installed system"
-    console.print(f"[bold green]✓[/] the installer finished and asked to reboot: {then}")
+    then = (
+        "Starting the installed system."
+        if start
+        else f"To boot from disk, run xcraft vm{session_options(vm_dir, arch)} start"
+    )
+    console.print(f"[bold green]✓[/] The installer requested a reboot. {escape(then)}")
     if start:
         vm.boot_disk(vm_dir)
 
 
 def boot_iso(
     ctx: typer.Context,
-    packages: Annotated[list[str] | None, package_argument("Packages to build, for a partial ISO of them.")] = None,
+    packages: Annotated[
+        list[str] | None, package_argument("Build only these packages when creating a partial ISO.")
+    ] = None,
     iso: Annotated[
         str | None,
         typer.Option(
-            help="Boot an existing ISO instead of making one: a file, or an http(s) URL, downloaded to a temporary "
-            "directory removed when xcraft vm boot-iso exits.",
+            help="Boot a local ISO or an HTTP(S) URL. xcraft removes the temporary download when the command exits.",
             show_default=False,
         ),
     ] = None,
     stage: Annotated[
         str | None,
         typer.Option(
-            help="Boot the ISO published in this stage, in isos/<release>/<stage>/latest/ of --from, downloaded like "
-            "a URL of --iso: with --netinstall, the netinstall one, whose installer installs from the repository of "
-            "the stage.",
+            help="Download the ISO from isos/<release>/<stage>/latest/ on the selected remote. With --netinstall, "
+            "use the stage's netinstall ISO and repository.",
             show_default=False,
         ),
     ] = None,
     source: Annotated[
         StorageName,
-        typer.Option("--from", help="Remote storage of --stage, by its name in xcraft.toml, \\[remote.<name>]."),
+        typer.Option("--from", help="Select the remote for --stage."),
     ] = "main",
     netinstall: Annotated[
         bool,
         typer.Option(
             "--netinstall",
-            help="Boot the netinstall ISO, made here, and serve its repository to the VM over HTTP, at the URL "
-            "shown, for as long as xcraft vm boot-iso runs: the local snapshot it is made of. With --stage, boot the "
-            "published one, with the repository of the stage. Not with --iso, nor with --background without --stage.",
+            help="Boot the netinstall ISO to download packages during installation. Without --stage, xcraft serves "
+            "the local snapshot over HTTP at the URL shown and must stay in the foreground. Incompatible with "
+            "--iso.",
             rich_help_panel=_INSTALLATION,
         ),
     ] = False,
     disk: Annotated[
-        Path | None, typer.Option(help="Virtual disk. .xcraft/vm/<arch>/disk.qcow2 by default.", rich_help_panel=_VM)
+        Path | None,
+        typer.Option(
+            help="Use this virtual disk, creating it if missing. Defaults to disk.qcow2 in the session directory.",
+            rich_help_panel=_VM,
+        ),
     ] = None,
     disk_size: Annotated[
         str,
         typer.Option(
-            help="Size of a new disk, and of the second one, disk2.qcow2 in the directory of the VM, blank for the "
-            "tests needing one. Existing disks are not resized.",
+            help="Set the size of new disks, including the blank test disk disk2.qcow2 in the session directory. "
+            "Existing disks keep their size.",
             rich_help_panel=_VM,
         ),
     ] = "80G",
     disk_bus: Annotated[
         vm.DiskBus | None,
         typer.Option(
-            help="Controller of the disks: sata, scsi (virtio-scsi) or nvme, a controller by disk, whose first disk "
-            "--unattended answers. sata on x86 and scsi on aarch64 by default.",
+            help="Select sata, scsi (virtio-scsi) or nvme (one controller per disk). Defaults to sata on x86 and "
+            "scsi on aarch64. Unattended installs target the first disk by default.",
             show_default=False,
             rich_help_panel=_VM,
         ),
     ] = None,
-    memory: Annotated[int, typer.Option(min=512, help="VM memory in MiB.", rich_help_panel=_VM)] = 8192,
-    cpus: Annotated[int, typer.Option(min=1, help="Number of virtual CPUs.", rich_help_panel=_VM)] = 4,
+    memory: Annotated[
+        int, typer.Option(min=512, help="Allocate this many MiB of RAM to the VM.", rich_help_panel=_VM)
+    ] = 8192,
+    cpus: Annotated[int, typer.Option(min=1, help="Set the virtual CPU count.", rich_help_panel=_VM)] = 4,
     ssh_port: Annotated[
         int | None,
         typer.Option(
             min=0,
             max=65535,
-            help="Localhost port forwarded to SSH in the VM, the first free one from 2222 by default. 0 disables it.",
+            help="Forward this localhost port to SSH in the VM. Defaults to the first free port starting at 2222. "
+            "Use 0 to disable forwarding.",
             show_default=False,
             rich_help_panel=_VM,
         ),
@@ -253,7 +269,7 @@ def boot_iso(
         bool,
         typer.Option(
             "--background",
-            help="Return once QEMU runs, rather than when it exits. --headless drops the window.",
+            help="Return when QEMU starts. Use --headless to hide the window.",
             rich_help_panel=_VM,
         ),
     ] = False,
@@ -261,32 +277,44 @@ def boot_iso(
         bool,
         typer.Option(
             "--start",
-            help="Boot the installed disk once the installer asks to reboot, in the same VM, without the ISO. Not "
-            "with --background.",
+            help="Boot from disk in the same VM without the ISO after the installer requests a reboot. "
+            "Incompatible with --background.",
             rich_help_panel=_VM,
         ),
     ] = False,
     vm_dir: Annotated[
-        Path | None, typer.Option(help="Session directory. .xcraft/vm/<arch> by default.", rich_help_panel=_VM)
+        Path | None,
+        typer.Option(
+            help="Store the session in this directory. Defaults to .xcraft/vm/<arch>. Destroying the VM deletes the "
+            "entire directory.",
+            rich_help_panel=_VM,
+        ),
     ] = None,
     bios: Annotated[
-        bool, typer.Option("--bios", help="Use legacy BIOS instead of UEFI, on x86 only.", rich_help_panel=_FIRMWARE)
+        bool,
+        typer.Option(
+            "--bios",
+            help="Use legacy BIOS on x86. Incompatible with UEFI firmware options, --kernel-args and --unattended.",
+            rich_help_panel=_FIRMWARE,
+        ),
     ] = False,
     firmware_code: Annotated[
         Path | None,
         typer.Option(
-            help="UEFI firmware CODE image, OVMF or AAVMF; pair with --firmware-vars.", rich_help_panel=_FIRMWARE
+            help="Use this UEFI CODE image (OVMF or AAVMF). Requires --firmware-vars.", rich_help_panel=_FIRMWARE
         ),
     ] = None,
     firmware_vars: Annotated[
         Path | None,
-        typer.Option(help="UEFI firmware VARS template, copied only for a new session.", rich_help_panel=_FIRMWARE),
+        typer.Option(
+            help="Use this UEFI VARS template for new sessions. Requires --firmware-code.", rich_help_panel=_FIRMWARE
+        ),
     ] = None,
     accel: Annotated[
         Literal["kvm", "tcg"] | None,
         typer.Option(
-            help="QEMU accelerator: kvm, or tcg for software emulation; kvm for the architecture of the host, when "
-            "it gives aarch64 VMs EL2, for Xen, tcg otherwise, by default.",
+            help="Use KVM or TCG software emulation. Defaults to KVM for the host architecture, except on aarch64 "
+            "without EL2 for Xen. Otherwise defaults to TCG.",
             show_default=False,
             rich_help_panel=_VM,
         ),
@@ -294,14 +322,13 @@ def boot_iso(
     qemu_arg: Annotated[
         list[str] | None,
         typer.Option(
-            "--qemu-arg", help="Extra QEMU argument, repeatable. Use --qemu-arg=-option.", rich_help_panel=_VM
+            "--qemu-arg", help="Pass an argument to QEMU. Use --qemu-arg=-option. Repeatable.", rich_help_panel=_VM
         ),
     ] = None,
     kernel_args: Annotated[
         str | None,
         typer.Option(
-            help="Arguments added to the kernel command line of the ISO's default boot entry, in GRUB's editor, like "
-            "rt_answerfile=<url> for an installation with another answer file. Not with --bios.",
+            help="Append arguments to the default GRUB entry, for example rt_answerfile=<url>. Requires UEFI.",
             rich_help_panel=_INSTALLATION,
         ),
     ] = None,
@@ -309,8 +336,7 @@ def boot_iso(
         bool,
         typer.Option(
             "--unattended",
-            help="Install unattended, with the answer file of unattended in \\[iso] of xcraft.toml, which the VM gets "
-            "from QEMU. Not with --bios.",
+            help="Have QEMU supply the answer file configured as unattended in \\[iso]. Requires UEFI.",
             rich_help_panel=_INSTALLATION,
         ),
     ] = False,
@@ -318,10 +344,8 @@ def boot_iso(
         list[str] | None,
         typer.Option(
             "--answer",
-            help="NAME=VALUE sets the text of the element NAME of the unattended answer file, NAME.ATTR=VALUE an "
-            "attribute of it, each added when missing, like primary-disk.fs-type=ext4, and .ATTR=VALUE an attribute of "
-            "the installation, like .mode=upgrade. Repeatable. "
-            "Needs --unattended.",
+            help="Set element text with NAME=VALUE, an element attribute with NAME.ATTR=VALUE or an installation "
+            "attribute with .ATTR=VALUE. Missing entries are created. Requires --unattended. Repeatable.",
             show_default=False,
             rich_help_panel=_INSTALLATION,
         ),
@@ -330,8 +354,8 @@ def boot_iso(
         bool,
         typer.Option(
             "--fast",
-            help="Change the unattended answer file with fast in \\[iso] of xcraft.toml, before --answer, for a faster "
-            "installation, without what tests do not need, like the checks of the signatures. Needs --unattended.",
+            help="Apply the fast settings from \\[iso] before --answer for faster test installations. These may "
+            "skip signature checks. Requires --unattended.",
             rich_help_panel=_INSTALLATION,
         ),
     ] = False,
@@ -343,36 +367,40 @@ def boot_iso(
     nocheck: NoCheck = False,
     local: Local = False,
 ) -> None:
-    """Build the installation ISO and boot its installer in a local QEMU VM, on a virtual disk created when missing.
+    """Boot the XCP-ng installer in a local QEMU VM.
 
-    Like xcraft build, the ISO has the development builds of the packages whose build ID is not the main branch's,
-    unless --final; with packages, it is a partial one, of those built only, see xcraft iso. It is made on the builder
-    of the architecture, if any, unless --local, which --final and --key need then.
+    By default, build or reuse the ISO for this checkout. Packages whose build IDs differ from the main branch get
+    development builds unless you use --final. Naming packages creates a partial image. See xcraft iso. To boot an
+    existing image, specify --iso or --stage.
 
-    The disk persists between runs. The installer VM exits when it requests a reboot, which tells it finished: xcraft vm
-    start then boots the installed disk, without the ISO. The other commands of xcraft vm inspect or stop it. In the
-    foreground, it fails when the VM stops otherwise, like powered off, or by a panic of the kernel or of Xen, on the
-    serial console or by the pvpanic driver; with --unattended, unless the installer's log, in install.log of the
-    session, says it succeeded, as it asks to reboot after a failure too.
+    As with xcraft iso, a configured builder creates the ISO unless you use --local. Add --local to use --final or
+    --key in that case. Local netinstall images are always prepared here.
+
+    The VM reuses its disks between runs. Installation can overwrite existing data. By default, the VM exits when
+    the installer requests a reboot. Use xcraft vm start to boot from disk, or add --start to do this automatically.
+
+    In the foreground, an unexpected stop or a Linux or Xen panic reported on the serial console or via pvpanic
+    fails the command. An unattended installation can reboot after a failure, so xcraft also checks install.log for
+    success with --unattended.
     """
     for refused, why in (
-        (iso and stage, "--iso and --stage both give the ISO to boot"),
+        (iso and stage, "Choose either --iso or --stage."),
         (
             start and background,
-            "--background returns before the installer asks to reboot, so --start can't start the installed disk then",
+            "--start waits for the installer to request a reboot. Omit --background to use --start.",
         ),
         (
             netinstall and iso,
-            "--netinstall boots the netinstall ISO of the checkout, or of --stage, with its repository: not with --iso",
+            "--netinstall requires the checkout or a published stage. Omit --iso.",
         ),
         (
             netinstall and background and not stage,
-            "--netinstall serves the repository of the checkout while the command runs, so not with --background",
+            "Local netinstall needs xcraft to keep serving the repository. Omit --background.",
         ),
-        (iso and "://" not in iso and not Path(iso).is_file(), f"no ISO file {iso}"),
+        (iso and "://" not in iso and not Path(iso).is_file(), f"ISO file not found: {iso}"),
         (
             bios and (kernel_args or unattended),
-            "--kernel-args and --unattended edit the GRUB menu of the ISO, so they can't be used with --bios",
+            "--kernel-args and --unattended need UEFI to edit the GRUB menu. Omit --bios.",
         ),
         (bios and (firmware_code or firmware_vars), "--bios cannot be used with --firmware-code or --firmware-vars"),
         (answer and not unattended, "--answer needs --unattended"),
@@ -394,14 +422,14 @@ def boot_iso(
     disk = (disk or vm_dir / "disk.qcow2").resolve()
     disk2 = vm_dir / "disk2.qcow2"
     if disk.exists() and not disk.is_file():
-        msg = f"virtual disk is not a file: {disk}"
+        msg = f"The virtual disk path is not a file: {disk}"
         raise typer.BadParameter(msg)
     # but its disk: xcraft vm destroy deletes the directory
     ours = project.state.resolve() / "vm" in vm_dir.parents or (vm_dir / "session.json").exists()
     if not ours and vm_dir.is_dir() and any(path != disk for path in vm_dir.iterdir()):
         msg = (
-            f"{vm_dir} has no saved VM session, and other files than the disk {disk}, so it can't be the directory of "
-            "the VM: xcraft vm destroy deletes it whole. Give an empty --vm-dir"
+            f"{vm_dir} contains files other than {disk} and has no saved VM session. Choose an empty "
+            "directory. xcraft vm destroy deletes the entire directory."
         )
         raise typer.BadParameter(msg, param_hint="--vm-dir")
     accel = accel or vm.default_accel(project.arch)
@@ -462,11 +490,11 @@ def boot_iso(
             vm.boot_with(proc, vm_dir, kernel_args)
             process.log.debug("booted the default entry with %s", kernel_args)
         if events:
-            _ended(proc, vm_dir, events, unattended=unattended, start=start)
+            _ended(proc, vm_dir, project.arch, events, unattended=unattended, start=start)
 
 
 @functools.wraps(boot_iso)
 def boot(*args: object, **kwargs: object) -> None:
     """Run xcraft vm boot-iso, by its former name, with a warning."""
-    warn("xcraft boot is xcraft vm boot-iso now, and will go away")
+    warn("xcraft boot is deprecated and will be removed. Use xcraft vm boot-iso")
     boot_iso(*args, **kwargs)  # ty: ignore[invalid-argument-type]

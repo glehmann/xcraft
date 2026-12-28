@@ -179,9 +179,7 @@ class _Proxy:
             return []
         text, actions = opened.text, []
         if CONFLICT.search(text):
-            actions.append(
-                ("quickfix", f"Resolve the conflicts of the release and changelog of {package}", RESOLVE, [])
-            )
+            actions.append(("quickfix", f"Resolve release and changelog conflicts in {package}", RESOLVE, []))
         elif (typed := _typed_version(text)) and (old := release.entry_version(text)) and evr_compare(typed, old) > 0:
             actions.append(("refactor.rewrite", f"Update {package} to {typed}", BUMP, [typed]))
         else:
@@ -212,7 +210,7 @@ class _Proxy:
         uri = next((a for a in arguments if isinstance(a, str) and "://" in a), self.latest)
         version = next((a for a in arguments if isinstance(a, str) and "://" not in a), "")
         if uri not in opened or not (package := self.package(_path(uri))):
-            msg = "no spec of a package is open, so it can't be changed"
+            msg = "Open a package spec before running this action."
             raise ValueError(msg)
         uris = {_path(u).resolve(): u for u in opened}  # the files of links
         texts = {str(path): opened[u].text for path, u in uris.items()}
@@ -235,7 +233,10 @@ class _Proxy:
         ]
         edit: _Message = {"label": f"xcraft {args[0]}", "edit": {"documentChanges": changes}}
         if changes and not self.request("workspace/applyEdit", edit).get("applied"):
-            msg = f"{output}\nThe editor did not take the changes, as the specs changed meanwhile: run it again"
+            msg = (
+                f"{output}\nThe specs changed while xcraft was running. "
+                "The editor skipped the update. Run the action again."
+            )
             raise RuntimeError(msg)
         return output
 
@@ -308,7 +309,7 @@ def _unavailable(error: str, requests: IO[bytes], answers: IO[bytes]) -> None:
     """Answer the messages on `requests` in place of specls, which `error` kept from starting, on `answers`: with the
     error as a message and as the diagnostic of the specs opened, for the code actions of xcraft's commands to work.
     """
-    lock, text = threading.Lock(), f"specls isn't running: {error}"
+    lock, text = threading.Lock(), f"specls is not running: {error}"
     while (message := _read(requests)) is not None:
         method, id_ = message.get("method"), message.get("id")
         document = _Params.model_validate(message.get("params") or {}).textDocument
@@ -337,7 +338,7 @@ def _write_packages(project: Project) -> None:
     try:
         resolution.write_packages(project.on_host(), packages_file(project))
     except (RuntimeError, ValueError, OSError) as e:
-        print(f"error: listing the upstream packages: {e}", file=sys.stderr)  # noqa: T201, for the log of the editor
+        print(f"error: Listing upstream packages failed: {e}", file=sys.stderr)  # noqa: T201, for the log of the editor
 
 
 def serve(project: Project) -> int:

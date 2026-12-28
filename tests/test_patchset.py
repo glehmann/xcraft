@@ -89,7 +89,7 @@ def should_replace_the_patches_exported_by_hand(repo: Path, pkg: Path) -> None:
 def should_replace_other_patches_of_the_same_subjects_only_to_adopt_them(repo: Path, pkg: Path) -> None:
     other = "From: Other <other@example.com>\nSubject: [PATCH] second change\n\nanother change\n"
     (pkg / "0002-second-change.patch").write_text(other)
-    with pytest.raises(PatchsetError, match=r"not of their authors and dates: 0002-second-change\.patch; --adopt"):
+    with pytest.raises(PatchsetError, match=r"authors or dates differ: 0002-second-change\.patch.*--adopt"):
         update_patchset(pkg, pkg / "foo.spec", repo, "v1.0", 1000)
     assert (pkg / "0002-second-change.patch").read_text() == other
     assert (pkg / "foo.spec").read_text() == SPEC
@@ -324,7 +324,7 @@ def should_guess_the_base_and_package_of_a_repository(repo: Path) -> None:
     git(repo, "remote", "add", "origin", "git@github.com:xcp-ng/foo.git")
     assert repo_name(repo) == "foo"
     assert guess_base(repo, "1.0") == "v1.0"
-    with pytest.raises(PatchsetError, match="give the base of the patchset with --base"):
+    with pytest.raises(PatchsetError, match="Specify the starting revision with --base"):
         guess_base(repo, "2.0")
     binary = Binary(name="foo-tools", evr="1.0-1", arch="noarch", provides=[], requires=[])
     packages = {"bar": Package(name="bar", binaries=[binary], source0="https://example.com/v1.0/foo-1.0.tar.gz")}

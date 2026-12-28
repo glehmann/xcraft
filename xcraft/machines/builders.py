@@ -67,7 +67,7 @@ def builders() -> dict[str, str]:
     for item in filter(None, os.environ.get("XCRAFT_BUILDERS", "").split(",")):
         arch, separator, host = item.partition("=")
         if not separator:
-            msg = f"$XCRAFT_BUILDERS: not <arch>=<host>: {item}"
+            msg = f"Invalid XCRAFT_BUILDERS entry: {item}. Use <arch>=<host>."
             raise ValueError(msg)
         found[arch.strip()] = host.strip()
     return {arch: host for arch, host in found.items() if host}
@@ -393,7 +393,7 @@ def _held(host: Host, remote: str) -> Generator[None]:
     try:
         with activity(f"waiting for the other commands on {host.name}"):
             if holder.stdout.readline() != "held\n":
-                msg = f"could not acquire the checkout lock on {host.name}"
+                msg = f"The checkout lock on {host.name} could not be acquired."
                 raise BuilderError(msg)
         yield
     finally:
@@ -451,7 +451,7 @@ def _copied(
                 with activity(f"copying the checkout to {name}"):
                     source_trees = _copy_checkout(project, host, remote, Path(tmp))
             elif process.run(host.ssh(f"test -d {remote}"), check=False).returncode:
-                msg = f"{name} has no copy of the checkout yet"
+                msg = f"No copy of the checkout on {name} yet."
                 raise BuilderError(msg)
             else:
                 source_trees = {}
@@ -461,7 +461,8 @@ def _copied(
                 with activity(f"checking the xcraft of {name}"):
                     if (there := copy.keys("--recipe").recipe) != (here := buildkey.recipe(project)):
                         msg = (
-                            f"{name} has the recipe hash {there[:12]}, not {here[:12]}. Install the same xcraft there."
+                            f"Build recipe mismatch. Local: {here[:12]}. Builder {name}: {there[:12]}. "
+                            "Install the same xcraft there."
                         )
                         raise BuilderError(msg)
             yield copy
@@ -669,7 +670,7 @@ def iso(project: Project, name: str, args: list[str], keys: Callable[[], list[st
             isos, made = f"{copy.remote}/.xcraft/cache/isos/{project.arch}", keys()
             found = f"for k in {shlex.join(made)}; do test -f {isos}/$k/image.json && echo $k && break; done"
             if not (key := process.run(copy.host.ssh(found), capture=True).stdout.strip()):
-                msg = f"no ISO to copy back from {name} (expected cache keys {', '.join(made)})"
+                msg = f"No ISO to copy from {name}. Expected cache keys: {', '.join(made)}"
                 raise BuilderError(msg)
             tree = cached_iso(project, key)
             tree.parent.mkdir(parents=True, exist_ok=True)
@@ -678,7 +679,7 @@ def iso(project: Project, name: str, args: list[str], keys: Callable[[], list[st
                     copy.host.rsync(f"{copy.host.destination}:{isos}/{key}/", f"{tree}/")
                 except subprocess.CalledProcessError as e:
                     error = (e.stderr or "").strip() or f"rsync exited with {e.returncode}"
-                    msg = f"could not copy the ISO from {name} (cache key {key}): {error}"
+                    msg = f"Copying the ISO from {name} with cache key {key} failed: {error}"
                     raise BuilderError(msg) from e
     return code
 

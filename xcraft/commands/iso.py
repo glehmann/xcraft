@@ -99,20 +99,26 @@ def made_netinstall(
 
 def iso(
     ctx: typer.Context,
-    packages: Annotated[list[str] | None, package_argument("Packages to build, for a partial ISO of them.")] = None,
+    packages: Annotated[
+        list[str] | None, package_argument("Build only these packages for a partial ISO. Omit for a complete ISO.")
+    ] = None,
     netinstall: Annotated[
         bool,
         typer.Option(
             "--netinstall",
-            help="Make a netinstall ISO, without the packages, which the installer downloads from a repository.",
+            help="Create a smaller ISO that downloads packages during installation.",
         ),
     ] = False,
     output: Annotated[
         Path | None,
-        typer.Option(help="Path of the ISO. .xcraft/iso/<name>-<version>-<id>-<arch>\\[-netinstall].iso by default."),
+        typer.Option(
+            help="Write the ISO here. Full snapshots default to "
+            ".xcraft/iso/<name>-<version>-<id>-<arch>\\[-netinstall].iso."
+        ),
     ] = None,
     volid: Annotated[
-        str | None, typer.Option("--volume-id", "-V", help="Volume id. \\[iso] volid of xcraft.toml by default.")
+        str | None,
+        typer.Option("--volume-id", "-V", help="Set the volume ID. Defaults to volid in \\[iso] in xcraft.toml."),
     ] = None,
     locked: cli.Locked = False,
     arch: cli.Arch = None,
@@ -122,19 +128,18 @@ def iso(
     nocheck: cli.NoCheck = False,
     local: cli.Local = False,
 ) -> None:
-    r"""Make the installation ISO from a local snapshot, the one xcraft publish --local makes.
+    r"""Create an installation ISO from the current checkout.
 
-    The installer's root filesystem, install.img, comes from the snapshot, which has its packages, and so does the
-    repository of the ISO, with \[iso] packages and what they need. The hook of the project, iso/hook, makes what is
-    particular to the distribution. Like xcraft build, it has the development builds of the packages whose build ID is
-    not the main branch's, unless --final.
+    xcraft prepares a local snapshot, builds install.img and includes the packages in \[iso] and their
+    dependencies. The project's iso/hook customizes the image.
 
-    With packages, a partial ISO, to iterate quickly: only these packages are built, and the others are their latest
-    builds, whatever they are built against, rather than built again; with a name of its own, ending in -partial. A
-    hint names the packages built against them to build before committing.
+    Naming packages creates a partial ISO for testing. xcraft builds only those packages and uses the latest
+    available builds for the rest, even if their dependencies have changed. It can list dependents to build before
+    committing. The default filename ends in -partial.iso.
 
-    It is made on the builder of the architecture, if any, unless --local, which --final and --key need then: natively,
-    rather than with the programs of its packages emulated here, then copied back.
+    As with xcraft build, changed packages get development builds by default. If a builder is configured, xcraft
+    creates the ISO there and copies it back unless you use --local. Add --local to use --final or --key in that
+    case.
     """
     ident = cli.dev_ident(ctx, dev, final=final, nocheck=nocheck)
     project = cli.unprepared_project(packages, arch=arch)

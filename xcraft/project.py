@@ -66,7 +66,7 @@ class ProjectNotFoundError(RuntimeError):
 def fingerprint(key: str) -> str:
     """Return the fingerprint `key`, of 40 hexadecimal digits, in uppercase, like the storage has the keys."""
     if not re.fullmatch(r"[0-9A-Fa-f]{40}", key):
-        msg = f"not the fingerprint of a key, of 40 hexadecimal digits: {key}"
+        msg = f"Invalid key fingerprint: {key}. Expected 40 hexadecimal digits."
         raise ValueError(msg)
     return key.upper()
 
@@ -365,28 +365,38 @@ class Config(BaseModel):
     @model_validator(mode="after")
     def _remotes(self) -> Config:
         if bad := [name for name in self.remote if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name)]:
-            msg = f"remote names are lowercase letters, digits, _ and -: {', '.join(bad)}"
+            msg = (
+                f"Invalid remote names: {', '.join(bad)}. Start with a lowercase ASCII letter or digit. Use only "
+                "lowercase ASCII letters, digits, underscores and hyphens."
+            )
             raise ValueError(msg)
         if missing := [name for name, storage in self.remote.items() if not storage.url and name != "private"]:
-            msg = f"the url of the public reads of remote.{missing[0]} is missing"
+            msg = f"Missing public URL for [remote.{missing[0]}]."
             raise ValueError(msg)
         if (dev := self.remote.get("dev")) and dev.trusted_keys:
             msg = (
-                "remote.dev cannot have trusted_keys: the keys of all the buckets are trusted, see docs/pr-ci-design.md"
+                "Do not set trusted_keys for remote.dev. It trusts keys from all configured remotes. See "
+                "docs/pr-ci-design.md."
             )
             raise ValueError(msg)
         if self.preview is not None and not re.fullmatch(branches.PREVIEW_NAME, self.preview):
             msg = (
-                f"the preview {self.preview} isn't lowercase letters and numbers without leading zeros, "
-                "from a letter, so rpm can't order its builds by it"
+                f"Invalid preview name: {self.preview}. RPM needs a name it can sort. Start with a lowercase "
+                "letter and use only lowercase letters and numbers without leading zeros."
             )
             raise ValueError(msg)
         for kind in ("maintenance", "embargo"):
             if (name := getattr(self, kind)) is not None and not re.fullmatch(branches.LINE_NAME, name):
-                msg = f"the {kind} {name} isn't letters, digits, ., _ and -, from a letter or a digit"
+                msg = (
+                    f"Invalid {kind} name: {name}. Start with a letter or digit. Use only letters, digits, "
+                    "periods, underscores and hyphens."
+                )
                 raise ValueError(msg)
         if len(declared := [k for k in branches.DECLARATIONS if getattr(self, k) is not None]) > 1:
-            msg = f"xcraft.toml declares several lines, {' and '.join(declared)}: a branch is of one line only"
+            msg = (
+                f"xcraft.toml declares multiple branches: {' and '.join(declared)}. Choose a maintenance, embargo "
+                "or preview branch."
+            )
             raise ValueError(msg)
         if storage := self.remote.get("private"):
             url = storage.url or f"{storage.s3_endpoint.rstrip('/')}/{storage.bucket}"  # for the messages
@@ -444,9 +454,16 @@ class Project:
             [Path(given).resolve()] if given is not None else [Path.cwd(), *Path.cwd().parents, *executable.parents]
         )
         if not (root := next((d for d in candidates if (d / "xcraft.toml").exists()), None)):
-            msg = f"no xcraft.toml in {candidates[0]}"
+            msg = f"No xcraft.toml in {candidates[0]}"
             if given is None:
-                msg += f" or its parents, or the parents of {executable}"
+                msg += (
+                    f", its parent directories or the parent directories of {executable}. Run xcraft inside a project."
+                )
+            else:
+                msg += (
+                    " (from XCRAFT_PROJECT). Set XCRAFT_PROJECT to the project root or unset it to search "
+                    "from the current directory."
+                )
             raise ProjectNotFoundError(msg)
         project = cls.at(root, arch)
         if use:
@@ -461,7 +478,7 @@ class Project:
         platforms: dict[str, Platform] = {ARCHES[p]: p for p in config.platforms}
         if arch := arch or os.environ.get("XCRAFT_ARCH"):
             if arch not in platforms:
-                msg = f"{arch} is not an architecture of the project: {', '.join(platforms)}"
+                msg = f"Unsupported project architecture {arch!r}. Available architectures: {', '.join(platforms)}"
                 raise RuntimeError(msg)
             return cls(root, config, platforms[arch])
         return next((p for p in cls(root, config).all_platforms() if p.native), cls(root, config, config.platforms[0]))

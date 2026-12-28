@@ -17,14 +17,14 @@ from xcraft.project import write_atomically
 
 
 def bump(
-    packages: Annotated[list[str], package_argument("Packages to bump, one only with --version.")],
+    packages: Annotated[list[str], package_argument("Packages to update. With --version, specify exactly one.")],
     message: Annotated[
         str,
         typer.Option(
             "--message",
             "-m",
-            help="Changelog entry: Update to <version> with --version by default; otherwise empty, to fill in the "
-            "spec.",
+            help='Set the changelog text. Defaults to "Update to <version>" with --version. Otherwise, fill in '
+            "the blank entry in the spec.",
             show_default=False,
         ),
     ] = "",
@@ -32,19 +32,25 @@ def bump(
         str,
         typer.Option(
             "--version",
-            help="New version, also given to the packages of its same_version group in xcraft.toml, with the archive "
-            "of their Source0, which must be a URL, downloaded. Their release is reset to 1 when the epoch and version "
-            "of all their binaries advance, and bumped when some keep theirs.",
+            help="Set a newer version for the package and its same_version group.",
             show_default=False,
         ),
     ] = "",
     buffers: Buffers = False,
 ) -> None:
-    """Increase the release of packages, or update them to a new --version, with a changelog entry by the git user. On a
-    preview, the first bump of a package adds a sub-number to master's release, like 1.1.12.1.
+    """Bump an RPM release or version and update the changelog.
+
+    xcraft uses your Git identity for the changelog. On a preview branch, the first bump adds a component to the
+    release on master, for example 1.1.12 becomes 1.1.12.1.
+
+    With --version, xcraft also updates packages in the same_version group in xcraft.toml. Each Source0 must be a
+    URL. xcraft downloads the archives and updates their checksums.
+
+    With --version, xcraft resets the release to 1 if the epoch-version increases for every continuing binary. If
+    any stay the same, it bumps the release. A decrease fails the update.
     """
     if version and len(packages) != 1:
-        msg = "--version needs one package"
+        msg = "Specify exactly one package with --version."
         raise typer.BadParameter(msg)
     texts = read_buffers() if buffers else {}
     with contextlib.redirect_stdout(sys.stderr) if buffers else contextlib.nullcontext():
@@ -59,10 +65,13 @@ def bump(
             for name in names:
                 spec = main_spec(project.package_dirs[name])
                 if release.bumped(project, spec, texts.get(spec.resolve())):
-                    warn(f"{name} was already bumped in this branch, to {release.evr(before[name])}")
+                    warn(
+                        f"{name} was already bumped to {release.evr(before[name])} on this branch. "
+                        "Continuing with another bump."
+                    )
                     hint(
-                        "a branch bumps each package once: for the next changes, add a line to the changelog entry of "
-                        "that bump rather than bumping again"
+                        "Normally, bump each package once per branch. For later edits, add a line to the existing "
+                        "changelog entry."
                     )
             files, after = release.updated_files(
                 project,
@@ -79,6 +88,6 @@ def bump(
             for package in names:
                 console.print(f"[bold]{package}[/]: {release.evr(before[package])} -> {release.evr(after[package])}")
         if version:
-            hint("once built, share the new archives with ", f"xcraft push sources {' '.join(names)}")
+            hint("After building, share the new source archives with ", f"xcraft push sources {' '.join(names)}")
     if buffers:
         write_buffers(files)

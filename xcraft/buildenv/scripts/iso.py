@@ -90,7 +90,7 @@ def one(directory: Path, pattern: str) -> Path:
     """Return the only file of `directory` matching `pattern`."""
     found = sorted(directory.glob(pattern))
     if len(found) != 1:
-        sys.exit(f"not one {pattern} in {directory}: {[f.name for f in found]}")
+        sys.exit(f"Expected exactly one match for {pattern} in {directory}. Found: {[f.name for f in found]}")
     return found[0]
 
 
@@ -165,7 +165,7 @@ def kernel(root: Path) -> Path:
         f for f in files if re.fullmatch(r"/boot/vmlinuz-[^/]*[0-9]", f[1])
     ]
     if len(found) != 1:
-        sys.exit(f"not one kernel in install.img: {found}")
+        sys.exit(f"Expected exactly one kernel in install.img. Found: {found}")
     name, path = found[0]
     return extract(name, f".{path}") / path.lstrip("/")
 

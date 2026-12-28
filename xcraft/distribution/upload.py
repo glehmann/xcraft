@@ -284,7 +284,7 @@ class Uploader:
                 )
             ):
                 return name
-        msg = f"too many snapshots on {day}"
+        msg = f"Too many snapshots for {day}."
         raise BuildError(msg)
 
     def check_history(self, kinds: list[str], diverging: list[str], *, stable: bool = False) -> None:
@@ -302,15 +302,18 @@ class Uploader:
             commit = self._published_commit(latest, *self._read_latest(latest))
             if commit and kind in kinds:
                 if commit in diverging:
-                    warn(f"{latest} is of {commit[:12]}, which the checkout may not descend from, as acknowledged")
+                    warn(
+                        f"Ancestry check waived for {latest} at {commit[:12]}. The checkout may not descend from "
+                        "that commit."
+                    )
                 elif (
                     branches.git(self.project, "merge-base", "--is-ancestor", commit.removesuffix("-dirty"), head)
                     is None
                 ):
                     msg = (
-                        f"{latest} is of {commit[:12]}, which the checkout doesn't descend from: the published history "
-                        "is kept, by reverts or corrections, or the fixes the checkout omits are reviewed, and "
-                        f"acknowledged with --diverge-from {commit}"
+                        f"The checkout doesn't descend from {commit[:12]}, the last commit published to {latest}. "
+                        "Include the published commit before reverting or correcting changes. "
+                        f"Only after reviewing the omitted fixes, use --diverge-from {commit}"
                     )
                     raise BuildError(msg)
             if not stable or kind != "repos":
@@ -368,7 +371,11 @@ class Uploader:
         if self.project.config.publish.current().withdrawals:
             return
         latest = snapshot_tree(self.project, "repos", "latest")
-        anyway = "The stable stage never withdraws them" if stable else "--withdraw publishes the new snapshot anyway"
+        anyway = (
+            "The stable stage never allows package withdrawals"
+            if stable
+            else "--withdraw publishes the new snapshot anyway"
+        )
         inputs, manifest = self._read_latest(latest)
         if inputs and inputs.pending and published(inputs, manifest)[1]:
             # interrupted: only its pending commit completes it, checked against the snapshot it replaces, whose files
@@ -531,7 +538,7 @@ class Uploader:
                 if not remote.download(self.storage, f"{tree}/{path}", work / path) or (
                     sha256_of(work / path) != manifest[path]
                 ):
-                    msg = f"{tree}/{path} is missing or corrupted in the storage"
+                    msg = f"{tree}/{path}: missing or corrupt in remote storage."
                     raise BuildError(msg)
                 repomds[repo] = (work / path).read_bytes()
         return repomds
@@ -861,7 +868,7 @@ class Uploader:
                 pages.update_pages(
                     self.project, self.storage, [f"{tree}/", f"{latest}/", f"{inputs_tree(latest)}/", *(dirs or [])]
                 )
-            console.print(f"[bold green]✓[/] published {tree}, and as {latest}")
+            console.print(f"[bold green]✓[/] Published {tree}\nUpdated latest: {latest}")
 
         return make_latest
 

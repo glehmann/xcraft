@@ -48,17 +48,19 @@ Inputs = Annotated[
     bool,
     typer.Option(
         "--inputs",
-        help="Show instead what the build keys of the packages are computed from, as hashed: see docs/build-keys.md.",
+        help="Show the inputs hashed for each build key. See docs/build-keys.md.",
         hidden=True,  # for checking the keys, not for the packagers
     ),
 ]
 
-Full = Annotated[bool, typer.Option("--full", help="Show the ready packages too.")]
+Full = Annotated[bool, typer.Option("--full", help="Include ready packages.")]
 
 Local = Annotated[
     bool,
     typer.Option(
-        "--local", help="Skip the remote storage check. Fetchable packages appear as outdated or missing instead."
+        "--local",
+        help="Skip remote storage checks. xcraft still checks the configured builder. Fetchable builds "
+        "may appear outdated or missing.",
     ),
 ]
 
@@ -96,7 +98,7 @@ def _on_builder(project: Project, missing: dict[str, Path]) -> builders.OnBuilde
         try:
             return builders.on_builder(project, name, missing)
         except (OSError, subprocess.CalledProcessError) as e:
-            warn(f"the builds of {name} are unknown: {escape(str(e))}")
+            warn(f"Build availability on {name} is unknown: {escape(str(e))}")
     return builders.OnBuilder(set(), [], set())
 
 
@@ -139,7 +141,7 @@ def _state(
 
 def status(
     ctx: typer.Context,
-    packages: Annotated[list[str] | None, package_argument("Packages to show, those not ready by default.")] = None,
+    packages: Annotated[list[str] | None, package_argument("Show these packages even if they are ready.")] = None,
     dev: Dev = None,
     final: Final = False,
     arch: Arch = None,
@@ -147,25 +149,25 @@ def status(
     full: Full = False,
     local: Local = False,
 ) -> None:
-    """Show the version and build state of the packages not ready, of the given ones, or of all with --full, and how
-    many are in each state.
+    """Show package versions and build states.
 
-    The version has the build number, and the development build suffix of those whose build ID is not the main branch's,
-    unless --final. The states:
+    By default, hide ready packages but include them in the totals. Name packages to see their states, or use --full
+    to show everything.
 
-    - [not dim red]error[/]: the spec could not be parsed.
-    - [not dim yellow]building[/]: the build is in progress, locally or on a remote builder.
-    - [not dim bright_yellow]unchecked[/]: built with --nocheck. A regular build will rebuild it with tests enabled.
-    - [not dim cyan]queued[/]: waiting for its turn to build.
-    - [not dim blue]built remotely[/]: built on a remote builder but not yet transferred to the local cache.
-    - [not dim green]ready[/]: the current build is in the local cache.
-    - [not dim bright_green]fetchable[/]: the current build is available in remote storage.
-    - [not dim magenta]outdated[/]: the local cache contains a previous build.
-    - [dim]missing[/]: no build was found.
+    Versions include build numbers. Packages whose build IDs differ from the main branch get a development suffix
+    unless you use --final. This command leaves the project unchanged. It calculates lock changes in memory. The
+    next command that updates the project can save them, for example xcraft build --ids.
 
-    It changes nothing of the project: the locks, build IDs included, are updated in memory only, for the right build
-    keys, and saved by the next command changing the project, which may run meanwhile, like xcraft build --ids, which a
-    hint gives then.
+    - [not dim red]error[/]: xcraft could not parse the spec.
+    - [not dim yellow]building[/]: a local or remote build is running.
+    - [not dim cyan]queued[/]: waiting to build.
+    - [not dim bright_yellow]unchecked[/]: built with --nocheck. A normal build rebuilds the package with tests
+    enabled.
+    - [not dim green]ready[/]: the current build is cached locally.
+    - [not dim blue]built remotely[/]: the builder has the build, but the local cache does not.
+    - [not dim bright_green]fetchable[/]: the current build is available from a remote.
+    - [not dim magenta]outdated[/]: the local cache has an older build.
+    - [dim]missing[/]: no build was found in the locations checked.
     """
     ident = dev_ident(ctx, dev, final=final)
     project = prepared_project(packages, arch=arch, readonly=True)
@@ -207,13 +209,9 @@ def status(
         path.name for path, text in project.written.items() if not path.exists() or text != path.read_text()
     ):
         hint(
-            "",
+            f"Pending changes to {' and '.join(changed)}."
+            + (f" Build IDs or history: {', '.join(renumbered)}." if renumbered else "")
+            + (f" Conflicts in xcraft.builds: {', '.join(conflicted)}." if conflicted else "")
+            + " To save the changes, run ",
             f"xcraft build --ids{f' --arch {arch}' if arch else ''}",
-            f" saves the changes of {' and '.join(changed)}"
-            + (f": the build numbers of {', '.join(renumbered)}" if renumbered else "")
-            + (
-                f", numbered again for the merge conflicts of xcraft.builds, of {', '.join(conflicted)}"
-                if conflicted
-                else ""
-            ),
         )

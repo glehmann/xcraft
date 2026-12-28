@@ -108,8 +108,8 @@ def should_copy_pushed_isos_to_snapshots_rather_than_upload_them(
     (cached / SIGNATURE).write_text("damaged")
     code, output = xcraft("push", "isos")
     assert code == 1
-    assert "has no valid signature by" in " ".join(output.split())
-    with pytest.raises(RuntimeError, match="has no valid signature by"):
+    assert "has no valid signature from" in " ".join(output.split())
+    with pytest.raises(RuntimeError, match="has no valid signature from"):
         checkout_iso(project, IsoRequest(signer=signer))
 
     (cached / SIGNATURE).write_bytes(signature)
@@ -150,7 +150,7 @@ def should_publish_dated_and_latest_snapshots_of_all_architectures(
     assert bc.repo == "baseos"
     storage = Project.find().config.remote.get("main")
     assert storage
-    day = output.split(f"published repos/9.0/{STAGE}/")[1].split(",")[0]  # of the publish, which may be yesterday
+    day = output.split(f"Published repos/9.0/{STAGE}/")[1].splitlines()[0]  # of the publish, which may be yesterday
     for name in (day, "latest"):
         base = f"repos/9.0/{STAGE}/{name}/base"
         for repo in (*arches, "Source"):
@@ -176,7 +176,7 @@ def should_publish_dated_and_latest_snapshots_of_all_architectures(
     assert xcraft("build", "--ids")[0] == 0
     code, output = xcraft("publish", "repos", "--to", "main", "--locked")
     assert code == 0, output
-    assert f"published repos/9.0/{STAGE}/{day}.2, and as repos/9.0/{STAGE}/latest" in output
+    assert f"Published repos/9.0/{STAGE}/{day}.2\nUpdated latest: repos/9.0/{STAGE}/latest" in output
     assert trees.download_tree(storage, f"repos/9.0/{STAGE}/latest", tmp_path / "latest")
     sources = tmp_path / "latest/base/Source"
     srpms = {sha256_of(srpm) for srpm in sources.glob("*.src.rpm")}
@@ -187,12 +187,14 @@ def should_publish_dated_and_latest_snapshots_of_all_architectures(
     incoming = f"{STAGE}-incoming"
     code, output = xcraft("publish", "--to", "main", "--stage", incoming, "repos", "--locked")
     assert code == 0, output
-    assert f"published repos/9.0/{incoming}/{day}, and as repos/9.0/{incoming}/latest" in output
+    assert f"Published repos/9.0/{incoming}/{day}\nUpdated latest: repos/9.0/{incoming}/latest" in output
     assert trees.tree_exists(storage, f"repos/9.0/{STAGE}/latest")
     assert trees.tree_exists(storage, f"repos/9.0/{incoming}/latest")
     code, output = xcraft("publish", "isos", "--to", "main")
     assert code == 2
-    assert "no ISO to publish: see [iso] in xcraft.toml" in output
+    assert "No installer packages configured for ISO publication. Check [iso] in xcraft.toml." in " ".join(
+        output.replace("│", "").split()
+    )
     # a local one is of the host's architecture, unless asked; signed again, from the originals of the pinned packages
     code, output = xcraft("publish", "--local")
     assert code == 0, output
@@ -210,7 +212,9 @@ def should_publish_dated_and_latest_snapshots_of_all_architectures(
     assert code == 0, output
     assert sorted(p.name for p in (root / ".xcraft/publish/base").iterdir()) == ["Source", ARCH]
     if len(arches) > 1:
-        assert f"warning: only {ARCH} is published, not x86_64: --arch all publishes them all" in output
+        assert (
+            f"warning: This local snapshot includes only {ARCH}. Excluded: x86_64. Nothing will be published." in output
+        )
         code, output = xcraft("publish", "--local", "--arch", "x86_64")
         assert code == 0, output
         assert "warning" not in output
@@ -222,7 +226,7 @@ def should_publish_only_what_the_storage_has_with_fetch_only(root: Path) -> None
     # nothing built yet: it fails, rather than building
     code, output = xcraft("publish", "repos", "--to", "main", "--fetch-only")
     assert code != 0
-    assert f"not built for {ARCH}: trivial" in output
+    assert f"Packages without builds for {ARCH}: trivial" in output
     assert not list((root / ".xcraft/cache/builds").glob(f"*/{ARCH}/trivial/*"))
     code, output = xcraft("publish", "repos", "--to", "main")
     assert code == 0, output
@@ -230,7 +234,7 @@ def should_publish_only_what_the_storage_has_with_fetch_only(root: Path) -> None
     shutil.rmtree(root / ".xcraft/cache/builds")
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", f"{STAGE}-ci", "--fetch-only", "--locked")
     assert code == 0, output
-    assert f"published repos/9.0/{STAGE}-ci/" in output
+    assert f"Published repos/9.0/{STAGE}-ci/" in output
     assert "trivial built" not in output
 
 
@@ -255,8 +259,8 @@ def should_publish_nothing_when_the_builds_find_dependencies_with_locked(root: P
     assert xcraft("build", "--ids")[0] == 0
     code, output = xcraft("publish", "repos", "--to", "main", "--locked")
     assert code == 1, output
-    assert "  The generated requirements of with-deps resolve to:\n    no longer: bash\n" in output
-    assert "published" not in output
+    assert "  Packages satisfying generated requirements for with-deps:\n    no longer: bash\n" in output
+    assert "published" not in output.lower()
 
 
 def should_publish_releases_with_the_builds_of_main_signed_again_by_the_release_key(root: Path) -> None:
@@ -287,7 +291,7 @@ def should_publish_releases_with_the_builds_of_main_signed_again_by_the_release_
     stage = f"{STAGE}-release"
     code, output = xcraft("publish", "repos", "--to", "nope", "--dev-key", "--stage", stage)
     assert code == 2
-    assert "no nope remote storage: see [remote.nope] in xcraft.toml" in " ".join(output.replace("│", "").split())
+    assert "No remote named nope. Check [remote.nope] in xcraft.toml" in " ".join(output.replace("│", "").split())
     code, output = xcraft(
         "publish", "repos", "--to", "release-9", "--dev-key", "--stage", stage, "--fetch-only", "--locked"
     )
@@ -330,7 +334,7 @@ def should_lock_what_is_published_when_preparing(root: Path) -> None:
                  ["publish", "--locked", "repos", "--local"], ["build", "--locked", "--dry-run"]):  # fmt: skip
         code, output = xcraft(*args)
         assert code == 1
-        assert re.search(rf"--locked forbids it: .*-runtime\.{ARCH} bc\b", output)
+        assert re.search(rf"--locked prevents updates: .*-runtime\.{ARCH} bc\b", output)
 
 
 def should_refuse_upstream_packages_not_signed_by_their_repositories(root: Path) -> None:
@@ -440,7 +444,8 @@ def should_keep_the_published_history_of_a_stage_through_interrupted_publication
     git(root, "commit", "-qam", "other")
     code, output = xcraft("publish", "repos", "--to", "main")
     assert code == 1
-    assert f"is of {later[:12]}, which the checkout doesn't descend from" in " ".join(output.split())
+    assert f"checkout doesn't descend from {later[:12]}" in " ".join(output.split())
+    assert "Include the published commit before reverting or correcting changes." in " ".join(output.split())
     assert f"--diverge-from {later}" in " ".join(output.split())
     code, output = xcraft("publish", "repos", "--to", "main", "--diverge-from", later)
     assert code == 0, output
@@ -526,12 +531,12 @@ def should_promote_the_recorded_builds_of_a_commit_even_once_its_branch_is_delet
     # of the stage of the branch, by a promotion only
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", STAGE, "--locked", "--fetch-only")
     assert code == 2
-    assert f"promotes to the stage {stage} of the release 9.0, but this publishes to {STAGE}" in " ".join(
+    assert f"targets release 9.0, stage {stage}. This publication targets release 9.0, stage {STAGE}" in " ".join(
         output.replace("│", "").split()
     )
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked")
     assert code == 2
-    assert "which is published with --locked --fetch-only" in " ".join(output.replace("│", "").split())
+    assert "requires a promotion. Use --locked --fetch-only" in " ".join(output.replace("│", "").split())
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked", "--fetch-only")
     assert code == 0, output
     assert "built" not in output
@@ -545,9 +550,7 @@ def should_promote_the_recorded_builds_of_a_commit_even_once_its_branch_is_delet
     monkeypatch.setenv("GITHUB_SHA", "1" * 40)
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked", "--fetch-only")
     assert code == 2
-    assert f"promotes {'1' * 12}, the commit pushed, but the checkout is {fix[:12]}" in " ".join(
-        output.replace("│", "").split()
-    )
+    assert f"is {'1' * 12}, but the checkout is at {fix[:12]}" in " ".join(output.replace("│", "").split())
     monkeypatch.delenv("GITHUB_SHA")
     # of the signed builds of the storage, which the local ones fetched don't stand for, even republished
     signer = release_signer(project)
@@ -563,7 +566,7 @@ def should_promote_the_recorded_builds_of_a_commit_even_once_its_branch_is_delet
     builds.write_text(builds.read_text().replace(buildid.read(Project.find())["trivial"].key, "0" * 64))
     code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage, "--locked", "--fetch-only")
     assert code == 2
-    assert "a promotion publishes a commit as it is, but the checkout has changes" in " ".join(
+    assert "A promotion must publish an unchanged commit. The checkout has local changes." in " ".join(
         output.replace("│", "").split()
     )
     git(root, "commit", "-qam", "renumbered")
@@ -599,9 +602,9 @@ def should_publish_to_the_stable_stage_only_the_promotions_of_commits(root: Path
             edit(root, "changed")
         code, output = xcraft(*args)
         assert code == 2, (checkout, output)
-        assert "stable stage, which only the promotion of a commit publishes" in " ".join(
+        assert "accepts only promotions from a clean Git checkout" in " ".join(
             output.replace("│", "").split()
-        ) or "the checkout has changes" in " ".join(output.replace("│", "").split()), (checkout, output)
+        ) or "The checkout has local changes" in " ".join(output.replace("│", "").split()), (checkout, output)
     git(root, "checkout", "-q", ".")
     project = Project.find()
     storage = project.config.remote["main"]
@@ -611,7 +614,7 @@ def should_publish_to_the_stable_stage_only_the_promotions_of_commits(root: Path
     assert xcraft(*promote)[0] == 0
     code, output = xcraft(*promote, "--withdraw")
     assert code == 2
-    assert f"--withdraw can't publish to {stable}, the stable stage" in " ".join(output.replace("│", "").split())
+    assert f"The stable stage {stable} never allows package withdrawals" in " ".join(output.replace("│", "").split())
     # a fix, whose numbers the next publications keep, even acknowledging a divergence
     edit(root, "fix")
     assert xcraft("build")[0] == 0  # which records what the builds find
@@ -623,7 +626,7 @@ def should_publish_to_the_stable_stage_only_the_promotions_of_commits(root: Path
     git(root, "checkout", "-q", "-b", "older", base)
     code, output = xcraft(*promote, "--diverge-from", fix)
     assert code == 1
-    assert f"lose or lower numbers {fix[:12]} published on the stable stage" in " ".join(output.split())
+    assert f"stable build numbers from {fix[:12]} would be lost or lowered" in " ".join(output.split())
     assert "trivial 1.0-1 +b2 (+b1)." in " ".join(output.split())
     # but the same builds, signed by another key: of the same headers
     git(root, "checkout", "-q", "master")
@@ -638,7 +641,7 @@ def should_publish_to_the_stable_stage_only_the_promotions_of_commits(root: Path
     published = remote.listing(storage, f"repos/9.0/{stable}/")
     code, output = xcraft("unpublish", "--to", "main", "--stage", stable)
     assert code == 2, output
-    assert f"{stable} is the stable stage of main" in " ".join(output.replace("│", "").split())
+    assert f"{stable} is the stable stage on main" in " ".join(output.replace("│", "").split())
     assert xcraft("unpublish", "--to", "main", "--stage", stable, "--snapshot", "2026-12-26")[0] == 2
     assert remote.listing(storage, f"repos/9.0/{stable}/") == published
 
@@ -665,7 +668,7 @@ def should_keep_the_numbers_of_the_stable_repositories_when_publishing_only_isos
     uploader.check_history(["isos"], [], stable=True)
     uploader.check_history(["repos", "isos"], [side], stable=True)
     assert checked == [side, side]
-    with pytest.raises(BuildError, match="which the checkout doesn't descend from"):
+    with pytest.raises(BuildError, match="The checkout doesn't descend from"):
         uploader.check_history(["repos"], [], stable=True)
     for commit, error in ((f"{base}-dirty", f"records {base}-dirty, so"), (None, "records no commit, so")):
         monkeypatch.setitem(commits, "repos", commit)
@@ -787,7 +790,7 @@ def should_restore_the_builds_of_a_commit_of_the_main_branch(root: Path) -> None
     assert code == 0, output
     text = " ".join(output.split())
     assert f"trivial: +b1 of 1.0-1 → +b1 of 1.0-1, restored from {good[:12]}" in text, output
-    assert "go back to lower builds than those of master" in text
+    assert "These builds are lower than those on master" in text
     assert "dnf distro-sync" in text
     ids = buildid.read(Project.find())
     assert all(ids[n].same(before[n]) and ids[n].restored_from == good for n in ("trivial", "with-deps")), ids
@@ -806,18 +809,18 @@ def should_restore_the_builds_of_a_commit_of_the_main_branch(root: Path) -> None
     trees.forget()
     code, output = xcraft("reuse", "--check")
     assert code == 1
-    assert "the main remote storage has no build signed by a key it trusts of with-deps +b1 on" in " ".join(
+    assert "The main remote lacks trusted, signed copies of these restored builds: with-deps +b1 on" in " ".join(
         output.split()
     )
     # nor kept from another commit than the one asked, when neither's is there
     code, output = xcraft("reuse", "--from", same)
     assert code == 1, output
-    assert f"with-deps: the main remote storage has no build of {same[:12]} signed" in " ".join(output.split())
-    assert "which the build IDs restore, and a restored build is never rebuilt" in " ".join(output.split())
+    assert f"with-deps: the main remote lacks trusted, signed builds for {same[:12]}" in " ".join(output.split())
+    assert "xcraft never rebuilds a restored build" in " ".join(output.split())
     assert (root / "xcraft.builds").read_text() == builds
     code, output = xcraft("reuse", "--from", good)
     assert code == 0, output
-    assert f"with-deps: the main remote storage has no build of {good[:12]} signed" in " ".join(output.split())
+    assert f"with-deps: the main remote lacks trusted, signed builds for {good[:12]}" in " ".join(output.split())
     assert buildid.read(Project.find())["with-deps"].build == 3
     remote.upload(storage, manifest, root / ".xcraft/manifest")
     trees.forget()
@@ -858,7 +861,7 @@ def should_restore_the_builds_of_a_commit_of_the_main_branch(root: Path) -> None
     trees.forget()
     code, output = xcraft("reuse", "--from", good)
     assert code == 1
-    assert "which the build IDs restore, and a restored build is never rebuilt" in " ".join(output.split())
+    assert "xcraft never rebuilds a restored build" in " ".join(output.split())
     remote.upload(storage, manifest, root / ".xcraft/manifest")
     trees.forget()
     # verified with the history down to the commit it restores, which a shallow clone lacks
@@ -880,7 +883,7 @@ def should_restore_the_builds_of_a_commit_of_the_main_branch(root: Path) -> None
     git(root, "commit", "-qam", "rewritten without the restores")
     code, output = xcraft("build", "--ids", "--check-against", merged)
     assert code == 1
-    assert "the build IDs would change, but --locked forbids it: trivial" in " ".join(output.split())
+    assert "These build IDs would change, but --locked prevents updates: trivial" in " ".join(output.split())
     git(root, "checkout", merged, "--", "xcraft.builds")
     builds = load_builds(Project.find())
     builds.ids["trivial"] = builds.ids["trivial"].model_copy(update={"restored_from": side})
@@ -888,7 +891,7 @@ def should_restore_the_builds_of_a_commit_of_the_main_branch(root: Path) -> None
     git(root, "commit", "-qam", "rewritten with another commit to restore")
     code, output = xcraft("build", "--ids", "--check-against", merged)
     assert code == 1
-    assert "the build IDs would change, but --locked forbids it: trivial" in " ".join(output.split())
+    assert "These build IDs would change, but --locked prevents updates: trivial" in " ".join(output.split())
     # nor promoted with another commit than the one it restores, with the same builds
     git(root, "checkout", "-q", "--detach", merged)
     (root / "xcraft.builds").write_text((root / "xcraft.builds").read_text().replace(good, side))
@@ -951,7 +954,7 @@ def should_restore_only_the_builds_made_from_the_current_keys(root: Path) -> Non
         i = buildid.read(Project.find())["with-deps"]
         assert (i.build, i.restored_from) == (3, None)
     exact = "+b1 requires an exact match of its original build key, and no accepts entry"
-    assert f"with-deps: not restoring a build: {exact}" in " ".join(output.split())
+    assert f"with-deps: skipping restoration: {exact}" in " ".join(output.split())
     # nor recorded by hand, which the checks refuse offline
     reverted = (root / "xcraft.builds").read_text()
     builds = load_builds(Project.find())
@@ -976,7 +979,7 @@ def should_restore_only_the_builds_made_from_the_current_keys(root: Path) -> Non
     git(root, "checkout", "-q", "maint/9.0")
     code, output = xcraft("reuse", "--from", accepting)
     assert code == 2
-    assert "restoring builds is for the branches of master" in " ".join(output.replace("│", "").split())
+    assert "Restoring builds requires a Git branch based on master" in " ".join(output.replace("│", "").split())
 
 
 def should_start_maintenance_and_embargo_branches_at_the_latest_published_commit(root: Path) -> None:
@@ -994,19 +997,19 @@ def should_start_maintenance_and_embargo_branches_at_the_latest_published_commit
     # at the commit of its latest snapshot, with a first commit declaring the branch
     code, output = xcraft("branch", "maint", "--stage", STAGE)
     assert code == 0, output
-    assert f"created maint/9.0 from {release[:12]}" in output
+    assert f"Created maint/9.0 from {release[:12]}" in output
     assert git(root, "rev-parse", "maint/9.0^") == release
     assert git(root, "show", "maint/9.0:xcraft.toml").startswith('maintenance = "9.0"\n')
-    assert "maint/9.0 exists already" in xcraft("branch", "maint", "--stage", STAGE)[1]
+    assert "Branch maint/9.0 already exists" in xcraft("branch", "maint", "--stage", STAGE)[1]
     # a fix of its own, from the release
     code, output = xcraft("branch", "maint", "xsa-1", "--stage", STAGE)
     assert code == 0, output
     assert git(root, "show", "maint/xsa-1:xcraft.toml").startswith('maintenance = "xsa-1"\n')
-    assert "isn't letters, digits" in xcraft("branch", "maint", "../x", "--stage", STAGE)[1]
+    assert "Invalid maintenance branch name" in xcraft("branch", "maint", "../x", "--stage", STAGE)[1]
     # an embargo branch, and one from a release of another fix, whose declaration it replaces
     code, output = xcraft("branch", "embargo", "xsa-123", "--stage", STAGE)
     assert code == 0, output
-    assert f"created embargo/xsa-123 from {release[:12]}" in output
+    assert f"Created embargo/xsa-123 from {release[:12]}" in output
     assert git(root, "rev-parse", "embargo/xsa-123^") == release
     config = git(root, "show", "embargo/xsa-123:xcraft.toml")
     assert config.startswith('embargo = "xsa-123"\n')
@@ -1018,7 +1021,10 @@ def should_start_maintenance_and_embargo_branches_at_the_latest_published_commit
     assert config.startswith('embargo = "xsa-124"\n')
     assert "maintenance =" not in config
     # a preview starts from the main branch only
-    assert "declares a line already" in xcraft("branch", "preview", "qcow2", "--at", "maint/xsa-1")[1]
+    assert (
+        "already declares a maintenance, embargo or preview branch"
+        in xcraft("branch", "preview", "qcow2", "--at", "maint/xsa-1")[1]
+    )
     # not from the inputs of the previous snapshot, its publication interrupted before writing those of its own
     storage, latest = Project.find().config.remote["main"], f"repos/9.0/{STAGE}/latest"
     signer = release_signer(Project.find())
@@ -1077,7 +1083,7 @@ def should_copy_the_metadata_of_the_latest_snapshot(
     manifest = trees.read_manifest(storage, latest)
     # trivial rebuilt, keeping its version-release: published rather than the previous build of the storage
     rpm = f"base/{ARCH}/trivial-1.0-1+b1.xcpng8.99.noarch.rpm"
-    published = re.search(r"published (repos/\S+),", output)
+    published = re.search(r"Published (repos/\S+)", output)
     assert published, output
     for name in (published[1], latest):
         assert trees.read_manifest(storage, name)[rpm] == sha256_of(root / ".xcraft/publish" / rpm)
@@ -1119,7 +1125,7 @@ def should_republish_the_latest_snapshot_only_when_nothing_changed(
         )
     assert code == 0, output
     assert "republished the matching snapshot" in output
-    target = output.split("✓ published ")[1].split(",")[0]
+    target = output.split("✓ Published ")[1].splitlines()[0]
     # its summary too, for CI
     assert f"/{target}/" in summary.read_text()
     assert not (project.state / "publish").exists()
@@ -1227,7 +1233,7 @@ def should_remove_expired_snapshots_of_stages_with_snapshot_days(root: Path) -> 
         assert not remote.listing(storage, f"{tree}/")
         assert f'href="{tree.rsplit("/", 1)[1]}/"' not in page(f"{tree.rsplit('/', 1)[0]}/")
     assert trees.tree_exists(storage, old[3])
-    today = output.split(f"published repos/9.0/{stage}/")[1].split(",")[0]
+    today = output.split(f"Published repos/9.0/{stage}/")[1].splitlines()[0]
     assert trees.tree_exists(storage, f"repos/9.0/{stage}/{today}")
     assert trees.tree_exists(storage, f"repos/9.0/{stage}/latest")
 
@@ -1370,7 +1376,7 @@ def should_keep_older_versions_in_cumulative_stages(root: Path, monkeypatch: pyt
         spec.write_text(re.sub(r"^Version: .*$", f"Version: {version}", spec.read_text(), flags=re.MULTILINE))
         code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
         assert code == 0, output
-        names.append(output.split(f"published repos/9.0/{stage}/")[1].split(",")[0])
+        names.append(output.split(f"Published repos/9.0/{stage}/")[1].splitlines()[0])
         # the dated snapshot is exact, the latest one has the older versions too, in its metadata
         assert _versions(storage, f"repos/9.0/{stage}/{names[-1]}") == [version]
     assert _versions(storage, latest) == ["1.0", "1.1", "1.2"]
@@ -1577,7 +1583,7 @@ def should_publish_metalinks_with_mirrors_and_previous_metadata(root: Path, tmp_
         spec.write_text(re.sub(r"^Version: .*$", f"Version: {version}", spec.read_text(), flags=re.MULTILINE))
         code, output = xcraft("publish", "repos", "--to", "main", "--stage", stage)
         assert code == 0, output
-        name = output.split(f"published repos/9.0/{stage}/")[1].split(",")[0]
+        name = output.split(f"Published repos/9.0/{stage}/")[1].splitlines()[0]
         dated = f"repos/9.0/{stage}/{name}"
         # the dated snapshot on our server only, the latest one on the mirrors first
         for tree, servers in ((dated, [WEB]), (latest, [mirror, WEB])):
@@ -1650,7 +1656,7 @@ def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> No
     assert remote.listing(storage, f"{unpublished}/")
     # a latest snapshot without its manifest, as while a cumulative one changes, keeps its builds by what it was
     # made from, its dated snapshot gone
-    dated, latest = re.findall(r"published (repos/\S+), and as (repos/\S+)", published_output)[0]
+    dated, latest = re.findall(r"Published (repos/\S+)\nUpdated latest: (repos/\S+)", published_output)[0]
     upload.remove_trees(project, storage, [dated])
     remote.delete(storage, [f"{latest}/{trees.MANIFEST}"])
     # a publication which cannot be read may need any build: nothing is removed
@@ -1659,15 +1665,16 @@ def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> No
     remote.upload(storage, unreadable, tmp_path / "unreadable")
     code, output = xcraft("prune", "--to", "main", "--keep-days", "0")
     assert code == 1
-    assert f"{unreadable} can't be read, so nothing is removed" in " ".join(output.split())
+    assert f"{unreadable} could not be read. No files were removed." in " ".join(output.split())
     # but its removal is advised, and unblocks it
     advised = "unpublish --to main --stage unreadable --snapshot 2026-12-26"
-    assert f"xcraft {advised}" in " ".join(output.split())
+    assert "As a last resort" in output
+    assert " ".join(output.split()).endswith(f"xcraft {advised}")
     code, output = xcraft(*advised.split())
     assert code == 0, output
-    with pytest.raises(BuildError, match=r"manifest.asc can't be read"):  # listed, but not read, by another URL
+    with pytest.raises(BuildError, match=r"manifest.asc could not be read"):  # listed, but not read, by another URL
         prune.pruned(storage.model_copy(update={"url": f"{web}/elsewhere"}), 0, datetime.now(UTC))
-    with pytest.raises(BuildError, match=r"manifest.asc can't be read.*http://127.0.0.1:1/"):  # nor sent
+    with pytest.raises(BuildError, match=r"manifest.asc could not be read.*http://127.0.0.1:1/"):  # nor sent
         prune.pruned(storage.model_copy(update={"url": "http://127.0.0.1:1"}), 0, datetime.now(UTC))
     inputs = upload.inputs_tree(latest)
     # of the generation its manifest names, rather than of an earlier one, like that of the pending publication
@@ -1676,13 +1683,15 @@ def should_prune_the_builds_no_publication_has(root: Path, tmp_path: Path) -> No
     remote.delete(storage, [f"{inputs}/{moved}"])
     code, output = xcraft("prune", "--to", "main", "--keep-days", "0")
     assert code == 1
-    assert f"{upload.INPUTS} can't be read" in " ".join(output.split())
+    assert f"{upload.INPUTS} could not be read" in " ".join(output.split())
+    assert "xcraft unpublish" not in output
     # nor with those of other contents than its manifest says
     (tmp_path / "other.json").write_text(upload.SnapshotInputs(keys={}, files={}).model_dump_json())
     remote.upload(storage, f"{inputs}/{moved}", tmp_path / "other.json")
     code, output = xcraft("prune", "--to", "main", "--keep-days", "0")
     assert code == 1
-    assert f"{upload.INPUTS} can't be read" in " ".join(output.split())
+    assert f"{upload.INPUTS} could not be read" in " ".join(output.split())
+    assert "xcraft unpublish" not in output
     remote.upload(storage, f"{inputs}/{moved}", tmp_path / upload.INPUTS)
     assert remote.listing(storage, f"{unpublished}/")
     # a snapshot which lost its manifest keeps what is like its files: the build of a.rpm, of the same size
@@ -1775,7 +1784,7 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     copy = tmp_path / "copy"
     code, output = xcraft("mirror", str(copy), "--stage", stage)
     assert code == 0, output
-    assert f"copied {latest}" in output
+    assert f"Copied: {latest}" in output
     link = copy / latest
     assert link.is_symlink()
     manifest = trees.read_manifest(storage, latest)
@@ -1795,7 +1804,7 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     (link / trees.MANIFEST).unlink()
     code, output = xcraft("mirror", str(copy), "--stage", stage)
     assert code == 0, output
-    assert f"copied {latest}" in output
+    assert f"Copied: {latest}" in output
     assert (link / trees.MANIFEST).read_bytes() == trees.manifest_bytes(storage, latest)
     assert link.resolve() != old
     assert old.exists()
@@ -1840,7 +1849,7 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     assert _stats((again / latest).resolve()) == _stats(link.resolve())
     code, output = xcraft("mirror", str(tmp_path / "nowhere"), "--stage", stage, "--check")
     assert code == 1
-    assert "no copy of the latest snapshots of the stage in" in " ".join(output.split())
+    assert "No local copy of this stage's latest snapshots in" in " ".join(output.split())
     # checked against its manifests: the damaged files downloaded again, the others reported
     code, output = xcraft("mirror", str(copy), "--stage", stage, "--check")
     assert code == 0, output
@@ -1849,8 +1858,9 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     (link / "extra").write_text("extra")
     code, output = xcraft("mirror", str(copy), "--stage", stage, "--check")
     assert code == 1
-    assert f"✗ {latest}/{key}: damaged" in output
-    assert f"✗ {latest}/extra: not in the manifest" in output
+    assert f"✗ {latest}/{key}: damaged. Downloaded and verified a replacement." in output
+    assert "Problems found: 2. Files replaced: 1." in output
+    assert f"✗ {latest}/extra: file is absent from the manifest" in output
     assert sha256_of(link / key) == trees.read_manifest(storage, latest)[key]
     (link / "extra").unlink()
     code, output = xcraft("mirror", str(copy), "--stage", stage, "--check")
@@ -1862,7 +1872,9 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     remote.upload(storage, f"{latest}/{key}", link / key)
     code, output = xcraft("mirror", str(copy), "--stage", stage, "--check")
     assert code == 1
-    assert f"✗ {latest}/{key}: not repaired" in output
+    assert f"✗ {latest}/{key}: damaged. Repair failed" in output
+    assert "missing or corrupt in remote storage. Copy the stage again." in output
+    assert "Problems found: 1. Files replaced: 0." in output
     assert [p.name for p in link.resolve().rglob("*.part")] == []
     remote.upload(storage, f"{latest}/{key}", good)
     xcraft("mirror", str(copy), "--stage", stage, "--check")
@@ -1874,7 +1886,7 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     (link / trees.MANIFEST).unlink()
     code, output = xcraft("mirror", str(copy), "--stage", stage)
     assert code == 1
-    assert "is missing or corrupted in the storage" in output
+    assert "missing or corrupt in remote storage" in output
     assert list(link.parent.glob("*.part")) == []
     remote.upload(storage, f"{latest}/{key}", good)
     code, output = xcraft("mirror", str(copy), "--stage", stage)
@@ -1921,7 +1933,7 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
     monkeypatch.setattr(remote, "modified", later)
     project = Project.find()
     project.config.publish.stage = stage
-    with pytest.raises(BuildError, match="was published again while it was copied"):
+    with pytest.raises(BuildError, match="was republished during the copy"):
         mirror.mirrored(project, storage, tmp_path / "raced", key_signer(project))
     assert not list((tmp_path / "raced" / latest).parent.iterdir())
     monkeypatch.undo()
@@ -1946,8 +1958,11 @@ def should_mirror_the_latest_snapshot_of_a_stage(root: Path, tmp_path: Path, mon
         assert mirror.mirrored(project, storage, copy, signer) == [latest]
         assert runs[-1].result() == []
         (copy / latest / key).unlink()
-        second.append(lambda: mirror.checked(project, storage, copy, signer))
-        assert mirror.checked(project, storage, copy, signer) == [f"{latest}/{key}: missing"]
+        second.append(lambda: mirror.checked(project, storage, copy, signer)[0])
+        assert mirror.checked(project, storage, copy, signer) == (
+            [f"{latest}/{key}: missing. Downloaded and verified a replacement."],
+            1,
+        )
         assert runs[-1].result() == []
 
 
@@ -2183,10 +2198,10 @@ def should_unpublish_a_single_snapshot_even_damaged(root: Path, tmp_path: Path) 
     assert stored() == {*damaged, *others}
     code, output = xcraft("unpublish", "--stage", stage, "--snapshot", "2026-12-26")
     assert code == 0, output
-    assert f"removed 3 files of the snapshot 2026-12-26 of {stage}" in " ".join(output.split())
+    assert f"Removed 3 files from snapshot 2026-12-26 of stage {stage}" in " ".join(output.split())
     assert stored() == set(others)
     output = " ".join(xcraft("unpublish", "--stage", stage, "--snapshot", "2026-12-26")[1].split())
-    assert f"no snapshot 2026-12-26 of {stage} to remove" in output
+    assert f"No files to remove for snapshot 2026-12-26 of stage {stage}" in output
     assert xcraft("unpublish", "--stage", stage)[0] == 0
     assert not stored()
 
@@ -2239,7 +2254,7 @@ def should_publish_pull_requests_to_a_stage_of_their_own(
     check_signatures(Project.find(), snapshot, [ours[1]], what="the pull request's", public_key=developer.public_key())
     assert {"RPM-GPG-KEY", f"RPM-GPG-KEY-{ci.key}"} <= set(manifest)
     # the repository of the snapshot for the hosts, trusting all the signers of its packages
-    day = re.search(rf"published repos/9.0/{stage}/(\S+), and as", output)
+    day = re.search(rf"Published repos/9.0/{stage}/(\S+)\nUpdated latest:", output)
     assert day, output
     tree = f"{dev.url.rstrip('/')}/repos/9.0/{stage}/{day[1]}"
     repo = (snapshot / f"xcraft-{stage}-{ARCH}.repo").read_text()
@@ -2270,7 +2285,7 @@ def should_publish_pull_requests_to_a_stage_of_their_own(
     assert code == 0, output
     assert not remote.listing(dev, f"repos/9.0/{stage}/")
     assert not remote.listing(dev, f".xcraft/inputs/repos/9.0/{stage}/")
-    assert xcraft("unpublish", "--stage", stage)[1].endswith(f"no stage {stage} to remove\n")
+    assert xcraft("unpublish", "--stage", stage)[1].endswith(f"No files to remove for stage {stage}.\n")
 
 
 @needs_gpg
@@ -2332,7 +2347,7 @@ def should_sign_upstream_packages_once_in_final_mode(
         without.write_text((tmp_path / "repomd.xml").read_text().replace('checksum type="sha256"', 'checksum type="x"'))
         remote.upload(storage, repomd, without)
         remote.upload(storage, signature, signer.sign_file(without))
-        with pytest.raises(upstream_copy.UpstreamError, match="metadata not matching its repomd"):
+        with pytest.raises(upstream_copy.UpstreamError, match="repository metadata does not match repomd"):
             upstream_signed.read(Project.find(), storage, signer, tmp_path / "without")
     finally:
         remote.upload(storage, repomd, tmp_path / "repomd.xml")

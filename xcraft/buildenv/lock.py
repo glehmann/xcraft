@@ -200,7 +200,7 @@ class Lock(BaseModel):
             *self.unsigned,
         }  # fmt: skip
         if unpinned := sorted(arches - self.binaries.keys()):
-            msg = f"these architectures have no pinned binary packages: {', '.join(unpinned)}"
+            msg = f"No binary packages pinned for these architectures: {', '.join(unpinned)}"
             raise ValueError(msg)
         for arch, pins in self.binaries.items():
             names = {
@@ -295,7 +295,7 @@ def conflict_sides(text: str) -> tuple[str | None, list[str]]:
         elif marker[:1] != "\\":  # jj's line saying which side a diff goes to
             sections[-1][1].append(line)
     if size:
-        msg = "a merge conflict has no end, so it can't be resolved"
+        msg = "A merge conflict has no closing marker, so it can't be resolved."
         raise ValueError(msg)
     return None if base is None else "".join(base), ["".join(side) for side in sides]
 
@@ -391,13 +391,16 @@ def cached_lock(project: Project) -> Lock:
     if (text := project.read(path := lock_path(project))) is None:
         return Lock()
     if project.frozen and CONFLICT.search(text):
-        msg = f"{path.name} has merge conflicts, so --locked refuses it: xcraft resolve resolves them"
+        msg = (
+            f"{path.name} has unresolved merge conflicts. --locked prevents changes. "
+            "Run xcraft resolve and review the result. This also processes spec conflicts."
+        )
         raise LockedError(msg)
     if (cached := _parsed.get(path)) is None or cached[0] != text:
         try:
             _parsed[path] = cached = text, parse_lock(text)
         except tomllib.TOMLDecodeError as e:
-            msg = f"{path.name} isn't valid TOML, so it can't be read: {e}"
+            msg = f"{path.name} contains invalid TOML: {e}"
             raise ValueError(msg) from e
     return cached[1]
 
@@ -418,7 +421,7 @@ def resolve_conflicts(project: Project) -> bool:
             f"the sides of the merge locked {escape(name)} in {escape(' and '.join(versions))}, so the newer one is "
             "kept"
         )
-    console.print(f"resolved the merge conflicts of {lock_path(project).name}", markup=False)
+    console.print(f"Resolved merge conflicts in {lock_path(project).name}.", markup=False)
     return True
 
 
@@ -461,7 +464,7 @@ def save_lock(project: Project, lock: Lock) -> None:
     """
     if project.frozen:
         if differences := changes(_entries(load_lock(project)), _entries(lock)):
-            msg = f"the lock would change, but --locked forbids it: {', '.join(differences)}"
+            msg = f"xcraft.lock would change. --locked prevents updates: {', '.join(differences)}"
             raise LockedError(msg)
         return
     lines = [

@@ -40,7 +40,9 @@ def main_spec(pkg_dir: Path) -> Path:
         return spec
     if len(specs := list(pkg_dir.glob("*.spec"))) == 1:
         return specs[0]
-    msg = f"{pkg_dir.name} has no {pkg_dir.name}.spec" + (", and several other specs" if specs else "")
+    msg = f"Missing spec file: {pkg_dir.name}/{pkg_dir.name}.spec" + (
+        ". Multiple other specs found. The main spec is ambiguous." if specs else ""
+    )
     raise RuntimeError(msg)
 
 

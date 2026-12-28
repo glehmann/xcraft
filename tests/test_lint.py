@@ -46,7 +46,7 @@ def should_report_the_errors_of_the_specs(root: Path) -> None:
     code, output = xcraft("lint", "trivial")
     assert code == 1, output
     assert f"{spec}:16: E: use-of-RPM_SOURCE_DIR" in output
-    assert "no builds available; linted only the specs for: trivial" in output
+    assert "No builds available for these packages. Checked their specs only: trivial" in output
     # alone, for the editors: its findings only
     code, output = xcraft("lint", "--spec", str(spec))
     assert code == 1, output
@@ -138,17 +138,20 @@ def should_fail_final_builds_when_the_spec_has_errors(root: Path) -> None:
     # failing the development builds with --lint
     code, output = xcraft("build", "--lint", "trivial")
     assert code == 1, output
-    assert "✗ trivial: rpmlint found errors in its spec" in output
+    assert "✗ trivial: rpmlint found errors in the spec" in output
     # or else shown before them, which go on, and named at the end
     code, output = xcraft("build", "trivial")
     assert code == 0, output
     assert output.index("E: use-of-RPM_SOURCE_DIR") < output.index("✓ trivial built")
-    assert "warning: rpmlint found errors in trivial, which fail their final builds, like those of CI" in output
-    assert "hint: see them with xcraft lint trivial, or fail on them with --lint" in output
+    assert "warning: rpmlint found errors in trivial. These errors fail final builds, like those of CI" in output
+    assert (
+        "hint: Run xcraft lint trivial to see the errors. Add --lint to the development build to fail on them."
+        in output
+    )
     # but fail the final builds
     code, output = xcraft("build", "--final", "trivial")
     assert code == 1, output
-    assert "✗ trivial: rpmlint found errors in its spec" in output
+    assert "✗ trivial: rpmlint found errors in the spec" in output
 
 
 def should_skip_the_lint_of_development_builds_with_no_lint(root: Path) -> None:
@@ -160,7 +163,7 @@ def should_skip_the_lint_of_development_builds_with_no_lint(root: Path) -> None:
     # never the final builds
     code, output = xcraft("build", "--no-lint", "--final", "trivial")
     assert code == 2, output
-    assert "--no-lint skips the lint of development builds only" in " ".join(output.replace("│", "").split())
+    assert "Final builds always run rpmlint. Remove --no-lint." in " ".join(output.replace("│", "").split())
 
 
 def should_filter_the_errors_of_the_specs_as_configured(root: Path) -> None:
@@ -190,7 +193,7 @@ def should_fail_final_builds_when_the_packages_have_errors(root: Path) -> None:
     code, output = xcraft("build", "trivial")
     assert code == 0, output
     assert "trivial.noarch: E: dir-or-file-in-usr-local /usr/local/share/x" in output
-    assert "warning: rpmlint found errors in trivial, which fail their final builds" in output
+    assert "warning: rpmlint found errors in trivial. These errors fail final builds" in output
     code, output = xcraft("lint", "trivial")
     assert code == 1, output
     assert "trivial.noarch: E: dir-or-file-in-usr-local /usr/local/share/x" in output
@@ -200,22 +203,22 @@ def should_fail_final_builds_when_the_packages_have_errors(root: Path) -> None:
     code, output = xcraft("build", "--lint", "trivial")
     assert code == 1, output
     assert "trivial.noarch: E: dir-or-file-in-usr-local /usr/local/share/x" in output
-    assert "✗ trivial: rpmlint found errors in its spec or its packages" in output
+    assert "✗ trivial: rpmlint found errors in the spec or binary RPMs" in output
     # with --lint, failing them, a release without its changelog entry shown too
     replace(spec, "Release: 1%", "Release: 2%")
     code, output = xcraft("build", "--lint", "trivial")
     assert code == 1, output
     assert "E: dir-or-file-in-usr-local" in output
     assert "W: incoherent-version-in-changelog 1.0-1" in output
-    assert "✗ trivial: rpmlint found errors in its packages" in output
+    assert "✗ trivial: rpmlint found errors in the binary RPMs" in output
     # the final builds fail, not cached
     code, output = xcraft("build", "--final", "trivial")
     assert code == 1, output
     assert "E: dir-or-file-in-usr-local" in output
-    assert "✗ trivial: rpmlint found errors in its packages" in output
+    assert "✗ trivial: rpmlint found errors in the binary RPMs" in output
     code, output = xcraft("lint", "--final", "trivial")
     assert code == 0, output
-    assert "no builds available; linted only the specs for: trivial" in output
+    assert "No builds available for these packages. Checked their specs only: trivial" in output
 
 
 class _Diagnostic(BaseModel):
@@ -420,7 +423,7 @@ def should_serve_the_findings_and_the_changes_of_the_specs_to_the_editors(root: 
     conflict = f"<<<<<<< ours\n{bumped('Ours')}||||||| base\n{base}=======\n{bumped('Theirs')}>>>>>>> theirs\n"
     editor.change({"text": conflict})
     [resolve] = editor.xcraft_actions()
-    assert resolve.title == "Resolve the conflicts of the release and changelog of trivial", resolve
+    assert resolve.title == "Resolve release and changelog conflicts in trivial", resolve
     assert editor.execute(resolve).error is None
     assert "<<<<<<<" not in editor.texts[editor.uri]
     assert "Release: 3%{?dist}" in editor.texts[editor.uri]
@@ -468,9 +471,7 @@ def should_tell_the_editors_why_the_specs_cannot_be_linted(root: Path) -> None:
     spec = root / "base/trivial/trivial.spec"
     editor = _Editor(root, spec)
     [diagnostic] = editor.diagnostics()
-    assert diagnostic.message.startswith("specls isn't running: xcraft.lock isn't valid TOML, so it can't be read"), (
-        diagnostic
-    )
+    assert diagnostic.message.startswith("specls is not running: xcraft.lock contains invalid TOML"), diagnostic
     # xcraft's actions still offered
     assert [a.title for a in editor.xcraft_actions()] == ["Bump the release of trivial"]
     editor.send("shutdown", None, request=True)
@@ -482,8 +483,8 @@ def should_fail_to_lint_specs_that_cannot_be_parsed(root: Path) -> None:
     (root / "base/trivial/trivial.spec").write_text("%if\n")
     code, output = xcraft("lint", "trivial")
     assert code == 1, output
-    assert "specs that cannot be parsed: trivial" in output
-    assert "without errors" not in output
+    assert "These specs could not be parsed: trivial" in output
+    assert "No errors found" not in output
 
 
 def should_fail_the_rpmlint_runs_that_end_without_a_status(tmp_path: Path) -> None:

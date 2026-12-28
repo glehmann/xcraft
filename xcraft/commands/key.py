@@ -12,18 +12,23 @@ from xcraft.process import git
 from xcraft.project import Project
 from xcraft.signing import create_dev_key, dev_keyring, dev_signer
 
-app = typer.Typer(name="key", help="The developer's key, which signs the development builds.", no_args_is_help=True)
+app = typer.Typer(
+    name="key",
+    help="Manage the developer signing key for this checkout. The key signs development builds.",
+    no_args_is_help=True,
+)
 
 
 @app.command()
 def create(
     name: Annotated[
         str | None,
-        typer.Option(help="User id of the key. The git user's, marked as for development builds, by default."),
+        typer.Option(help="Set the key's user ID. Defaults to your Git identity marked for development builds."),
     ] = None,
 ) -> None:
-    """Make the developer's key, without passphrase, in its own keyring: it signs the development builds of the
-    checkout.
+    """Create a developer signing key for this checkout.
+
+    xcraft stores the key without a passphrase in a separate keyring. The key signs development builds.
     """
     project = Project.find()
     if not name:
@@ -32,7 +37,8 @@ def create(
     signer = create_dev_key(project, name)
     console.print(f"[bold green]✓[/] key {signer.key} in {dev_keyring(project)}, for: {escape(name)}")
     console.print(
-        "development builds are now signed with it, and test hosts get it with the repositories of development builds"
+        "Without --key or \\[sign], it signs the development builds. Test hosts receive the public key with "
+        "the development repositories."
     )
 
 
@@ -40,10 +46,10 @@ def create(
 def show(
     export: Annotated[bool, typer.Option("--export", help="Print the public key.")] = False,
 ) -> None:
-    """Show the developer's key."""
+    """Show the developer signing key."""
     project = Project.find()
     if not (signer := dev_signer(project)):
-        console.print("no key: run xcraft key create")
+        console.print("No developer key found. Run xcraft key create")
         raise typer.Exit(1)
     if export:
         console.print(signer.public_key(), end="", markup=False)

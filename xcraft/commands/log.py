@@ -57,32 +57,41 @@ def _ready_log(
 
 def log(
     ctx: typer.Context,
-    package: Annotated[str, package_argument("Package whose build log to show.")],
+    package: Annotated[str, package_argument("Package name.")],
     step: Annotated[
         str | None,
         typer.Option(
-            help="Only show this rpmbuild step: prep, build, install..., or last, the last one run.",
+            help="Show one rpmbuild step, such as prep, build or install. Use last for the most recent step.",
             autocompletion=_complete_step,
         ),
     ] = None,
-    grep: Annotated[str | None, typer.Option(help="Only show the lines matching a regular expression.")] = None,
+    grep: Annotated[str | None, typer.Option(help="Show lines matching this regular expression.")] = None,
     last: Annotated[
-        int | None, typer.Option("--last", "-n", min=0, help="Only show the last lines.", show_default=False)
+        int | None,
+        typer.Option(
+            "--last",
+            "-n",
+            min=0,
+            help="Show only the last N matching lines of the initial log. With --follow, keep showing new matches.",
+            show_default=False,
+        ),
     ] = None,
     follow: Annotated[
-        bool, typer.Option("--follow", "-f", help="Show the lines added by a running build, until it ends.")
+        bool, typer.Option("--follow", "-f", help="Follow the latest local build log until the build ends.")
     ] = False,
     dev: Dev = None,
     final: Final = False,
     arch: Arch = None,
 ) -> None:
-    """Show the build log of a package: of its current build, built here or fetched, or else of its last attempt here,
-    like a failed or running one, which --follow follows.
+    """Show a package's build log.
+
+    Show the current build's log, including fetched builds. If unavailable, show the latest local attempt, even if
+    it failed or is still running.
     """
     project = Project.find(use=False)  # following a build, during xcraft clean
     path = (None if follow else _ready_log(ctx, project, package, dev, final=final, arch=arch)) or project.log(package)
     if not path.exists() and not (follow and progress.building(project, package)):
-        msg = f"{package} has no build log"
+        msg = f"No build log for {package}."
         raise RuntimeError(msg)
     lines: Iterable[str]
     lines, offset = _complete_lines(path) if follow else (_read_lines(path), 0)
@@ -91,7 +100,9 @@ def log(
         all_lines = list(lines)
         running = running_step(all_lines)
         if not (lines := log_step(all_lines, step)) and not follow:  # which may come
-            msg = f"no {step} step in the build log of {package}. It has: {', '.join(log_steps(all_lines)) or 'none'}"
+            steps = ", ".join(log_steps(all_lines))
+            msg = f"{package}: no {step} step in the build log. "
+            msg += f"Available steps: {steps}." if steps else "The log contains no build steps."
             raise RuntimeError(msg)
     if grep:
         lines = (line for line in lines if re.search(grep, line))

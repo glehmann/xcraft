@@ -192,7 +192,7 @@ def _srpm_names(project: Project, names: list[str]) -> dict[str, str]:
         lines = (work / "srpms").read_text().splitlines()
     srpms = {n: srpm for n, srpm in (line.split() for line in lines if line) if n in nevras}
     if unknown := sorted(set(names) - srpms.keys()):
-        msg = f"no source package for: {', '.join(unknown)}"
+        msg = f"No source package found for: {', '.join(unknown)}"
         raise BuildError(msg)
     return srpms
 
@@ -310,7 +310,7 @@ def _built(
         nocheck=nocheck,
     )
     if failed := [r.name for r in results if r.failed]:
-        msg = f"not built for {project.arch}: {', '.join(failed)}"
+        msg = f"Packages without builds for {project.arch}: {', '.join(failed)}"
         raise RuntimeError(msg)
     if only is not None:  # once built
         keys, current = partial_keys(project, only, dev)[0], devbuilds.dev_keys(project, dev)[0]
@@ -401,7 +401,7 @@ def _download_stored(storage: Remote | None, file: StoredFile, dest: Path) -> No
     """Download `file`, of `storage` unless it says otherwise, as `dest`, checking its SHA-256."""
     storage, path = file.path if isinstance(file.path, remote.Located) else (storage, file.path)
     if not (storage and remote.download(storage, path, dest)) or sha256_of(dest) != file.digest:
-        msg = f"{path} is missing or corrupted in the storage"
+        msg = f"{path}: missing or corrupt in remote storage."
         raise BuildError(msg)
 
 
@@ -530,7 +530,7 @@ class _Assembler:
         if not (data := remote.contents(storage, f"{root}/{REPODATA}")):
             return {}
         if hashlib.sha256(data).hexdigest() != digest:
-            msg = f"{root}/{REPODATA} is corrupted in the storage"
+            msg = f"Corrupt repository metadata in remote storage: {root}/{REPODATA}"
             raise BuildError(msg)
         return {
             sha256: (entry, remote.Located(storage, f"{root}/{href}"))

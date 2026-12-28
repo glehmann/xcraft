@@ -109,7 +109,8 @@ def should_keep_the_build_numbers_published_on_the_stable_stage(root: Path) -> N
     git(root, "checkout", "-q", "-f", "master~1")
     with pytest.raises(
         buildid.BuildIdError,
-        match=r"lose or lower numbers .*: gone 1:1\.0-1 \+b2\.1, trivial 0\.9-1 \+b5, trivial 1\.0-1 \+b3 \(\+b1\)\. ",
+        match=r"stable build numbers from .* would be lost or lowered: "
+        r"gone 1:1\.0-1 \+b2\.1, trivial 0\.9-1 \+b5, trivial 1\.0-1 \+b3 \(\+b1\)\. ",
     ):
         buildid.check_published_numbers(project, commit)
     # unverifiable without the numbers it published
@@ -123,7 +124,7 @@ def should_check_no_restored_build_without_the_remote_storage(root: Path) -> Non
     commit_base(root, fetched=True)
     code, output = xcraft("reuse", "--check")
     assert code == 0, output
-    assert "the main remote storage has the restored builds: none" in output
+    assert "Restored builds available on the main remote: none" in output
 
 
 def should_reject_malformed_build_ids() -> None:
@@ -174,7 +175,7 @@ def should_number_the_builds_until_locked(root: Path) -> None:
     (root / "xcraft.toml").write_text(f'{toml}installer = ["bash"]\n')  # for the ISO
     code, output = xcraft("build")
     assert code == 0, output
-    assert "updated the build IDs: trivial +b1, with-deps +b1" in output
+    assert "Updated build IDs: trivial +b1, with-deps +b1" in output
     ids = buildid.read(Project.find())
     assert (
         f'\n# trivial\ntrivial.build = 1\ntrivial.key = "{ids["trivial"].key}"\n'
@@ -208,18 +209,18 @@ def should_number_the_builds_until_locked(root: Path) -> None:
     )
     code, output, errors = streams("status")
     assert code == 0, errors
-    assert "numbered again for the merge conflicts of xcraft.builds, of trivial" in " ".join(errors.split())
+    assert "Conflicts in xcraft.builds: trivial" in " ".join(errors.split())
     code, output = xcraft("build", "--ids")
     assert code == 0, output
-    assert "resolved the merge conflicts of xcraft.builds: trivial numbered again\n" in output
+    assert "Resolved merge conflicts in xcraft.builds. Renumbered: trivial\n" in output
     # checked by all the builds, of the ISOs too, of x86_64, whatever the host
     edit(root, "changed again")
     code, output = xcraft("build", "--locked")
     assert code == 1
-    assert "--locked forbids it: trivial, with-deps" in output
+    assert "--locked prevents updates: trivial, with-deps" in output
     project = Project.find("x86_64_v2")
     project.frozen = True
-    with pytest.raises(buildid.BuildIdError, match="--locked forbids it: trivial, with-deps"):
+    with pytest.raises(buildid.BuildIdError, match="--locked prevents updates: trivial, with-deps"):
         checkout_iso(project, IsoRequest())
 
 
@@ -249,12 +250,12 @@ def should_change_nothing_with_xcraft_status_nor_dry_runs(root: Path) -> None:
     assert {path: path.read_text() for path in files} == files
     code, output = xcraft("build", "--dry-run", "--locked")
     assert code == 1, output
-    assert "the build IDs would change, but --locked forbids it" in " ".join(output.split())
+    assert "These build IDs would change, but --locked prevents updates" in " ".join(output.split())
     spec.write_text(changed)
     # but tells how to save them, the build IDs too, with the keys it gets then
     hinted = (
-        "hint: xcraft build --ids saves the changes of xcraft.builds and xcraft.lock: the build numbers of trivial, "
-        "with-deps\n"
+        "hint: Pending changes to xcraft.builds and xcraft.lock. Build IDs or history: trivial, "
+        "with-deps. To save the changes, run xcraft build --ids\n"
     )
     assert shown.endswith(hinted)
     assert xcraft("build", "--ids")[0] == 0
@@ -445,10 +446,10 @@ def should_number_a_preview_after_the_builds_of_master_until_master_has_its_chan
     git(root, "branch", "-qD", "preview/qcow2")
     code, output = xcraft("branch", "preview", "qcow2")
     assert code == 0, output
-    assert "created preview/qcow2" in output
+    assert "Created preview/qcow2" in output
     assert git(root, "log", "-1", "--format=%s", "preview/qcow2") == "Start the preview qcow2"
-    assert "preview/qcow2 exists already" in xcraft("branch", "preview", "qcow2")[1]
-    assert "isn't lowercase letters and numbers" in xcraft("branch", "preview", "QCow2")[1]
+    assert "Branch preview/qcow2 already exists" in xcraft("branch", "preview", "qcow2")[1]
+    assert "Invalid preview name: QCow2" in xcraft("branch", "preview", "QCow2")[1]
     # which rpm sorts like qcow2
     assert "without leading zeros" in xcraft("branch", "preview", "qcow02")[1]
     git(root, "checkout", "-q", "preview/qcow2")
@@ -681,16 +682,22 @@ def should_refuse_numbers_given_again_before_they_reach_their_branch(
     git(root, "commit", "-qam", "feature")
     # numbered again on a branch going nowhere known; refused as given again when going to the preview, before the
     # push, or in a pull request targeting it, on the merge commit CI checks out
-    with pytest.raises(buildid.LockedBuildIdError, match="build IDs would change, but --locked forbids it: trivial"):
+    with pytest.raises(
+        buildid.LockedBuildIdError, match="build IDs would change, but --locked prevents updates: trivial"
+    ):
         locked()
     monkeypatch.setenv("PRE_COMMIT_REMOTE_BRANCH", "refs/heads/preview/qcow2")
-    with pytest.raises(buildid.BuildIdError, match="the build IDs would change, but --locked forbids it: trivial"):
+    with pytest.raises(
+        buildid.BuildIdError, match="These build IDs would change, but --locked prevents updates: trivial"
+    ):
         locked()
     monkeypatch.delenv("PRE_COMMIT_REMOTE_BRANCH")
     git(root, "checkout", "-q", "--detach", "preview/qcow2")
     git(root, "merge", "-q", "--no-ff", "feature", "-m", "merge")
     monkeypatch.setenv("GITHUB_BASE_REF", "preview/qcow2")
-    with pytest.raises(buildid.BuildIdError, match="the build IDs would change, but --locked forbids it: trivial"):
+    with pytest.raises(
+        buildid.BuildIdError, match="These build IDs would change, but --locked prevents updates: trivial"
+    ):
         locked()
     # and to master, which a preview never goes to
     monkeypatch.setenv("GITHUB_BASE_REF", "master")
@@ -867,7 +874,7 @@ def should_refuse_maintenance_numbers_merged_by_fast_forward(root: Path, monkeyp
     undeclare(root)
     git(root, "commit", "-qam", "undeclare")
     with pytest.raises(
-        buildid.BuildIdError, match="the build IDs would change, but --locked forbids it: trivial, with-deps"
+        buildid.BuildIdError, match="These build IDs would change, but --locked prevents updates: trivial, with-deps"
     ):
         locked()
 
@@ -908,14 +915,14 @@ def should_skip_spec_tests_only_for_development_builds(root: Path) -> None:
 def should_refuse_development_build_options_that_conflict(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     code, output = xcraft("build", "--final", "--dev", "x")
     assert code == 2
-    assert "--final and --dev cannot be used together" in output
+    assert "Choose either --final or --dev" in output
     code, output = xcraft("build", "--nocheck", "--final")
     assert code == 2
-    assert "final builds run the %check of the specs. Remove --nocheck." in " ".join(output.replace("│", "").split())
+    assert "Final builds always run %check. Remove --nocheck." in " ".join(output.replace("│", "").split())
     monkeypatch.setenv("XCRAFT_DEV_COUNTER", "-1")
     code, output = xcraft("build", "--dev", "pr7")
     assert code != 0
-    assert "$XCRAFT_DEV_COUNTER must be a positive number: -1" in output
+    assert "Invalid XCRAFT_DEV_COUNTER: -1. Use a positive number." in output
 
 
 @pytest.mark.parametrize(
@@ -1010,13 +1017,13 @@ def should_make_development_builds_of_the_changed_packages(root: Path, monkeypat
         code, output, errors = streams("repo", "with-deps", "trivial", "--host", "h")
     assert code == 0, errors
     # the warnings on stderr, apart from the results on stdout
-    assert "warning: no development builds of trivial; using the main branch's instead" in errors
+    assert "warning: No development builds for trivial. Using the main branch builds for those packages." in errors
     assert "warning" not in output
     assert sorted(p.name for p in repo.glob("*.rpm")) == [
         "trivial-1.0-1+b1.xcpng8.99.noarch.rpm",
         "with-deps-1.0-1+b2~3.qcow2.xcpng8.99.noarch.rpm",
     ]
-    assert "repository on h, in /var/local/xcraft/qcow2" in output
+    assert "Copied the repository to h: /var/local/xcraft/qcow2" in output
     # with the key of its .repo file imported, for dnf not to ask, even with --assumeno
     assert (
         "rpm --import $(sed -n 's|^gpgkey=file://||p' /etc/yum.repos.d/xcraft-qcow2.repo)"
@@ -1030,7 +1037,7 @@ def should_make_development_builds_of_the_changed_packages(root: Path, monkeypat
     edit(root, "changed once more", name="with-deps")
     code, output = xcraft("build")
     assert code == 0, output
-    assert "hint: create a repository for test hosts with xcraft repo with-deps" in output
+    assert "hint: To create a repository for test hosts, run xcraft repo with-deps" in output
     assert ".rpm" not in output
     # numbered by CI, by the run number of a workflow, rather than the counters of .xcraft, which it does not keep
     edit(root, "changed in CI", name="with-deps")
@@ -1135,7 +1142,7 @@ def should_refuse_numbers_given_again_on_the_main_branch(root: Path, monkeypatch
     git(root, "checkout", "-q", "--theirs", "--", ".")
     git(root, "commit", "-qam", "merged")
     with pytest.raises(
-        buildid.BuildIdError, match="the build IDs would change, but --locked forbids it: trivial, with-deps"
+        buildid.BuildIdError, match="These build IDs would change, but --locked prevents updates: trivial, with-deps"
     ):
         locked()
     # which xcraft status names, and the next update numbers after those of the previous commit, to commit: the push of
@@ -1143,7 +1150,8 @@ def should_refuse_numbers_given_again_on_the_main_branch(root: Path, monkeypatch
     code, output = xcraft("status", "--local")
     assert code == 0, output
     assert output.endswith(
-        "hint: xcraft build --ids saves the changes of xcraft.builds: the build numbers of trivial, with-deps\n"
+        "hint: Pending changes to xcraft.builds. Build IDs or history: trivial, with-deps. "
+        "To save the changes, run xcraft build --ids\n"
     )
     assert update() == {"trivial": 3, "with-deps": 3}
     git(root, "commit", "-qam", "numbered again")
@@ -1172,7 +1180,7 @@ def should_check_against_the_commit_built_before_when_given(root: Path, monkeypa
     # the first built
     monkeypatch.setenv("XCRAFT_PREVIOUS", first)
     with pytest.raises(
-        buildid.BuildIdError, match="the build IDs would change, but --locked forbids it: trivial, with-deps"
+        buildid.BuildIdError, match="These build IDs would change, but --locked prevents updates: trivial, with-deps"
     ):
         locked()
     # a new branch, whose previous commit is zeros, of the main one, which starts from no commit
@@ -1197,7 +1205,7 @@ def should_number_a_revert_after_the_reverted_builds(root: Path, monkeypatch: py
     monkeypatch.setenv("XCRAFT_PREVIOUS", git(root, "rev-parse", "HEAD"))
     git(root, "revert", "--no-edit", "HEAD")
     with pytest.raises(
-        buildid.BuildIdError, match="the build IDs would change, but --locked forbids it: trivial, with-deps"
+        buildid.BuildIdError, match="These build IDs would change, but --locked prevents updates: trivial, with-deps"
     ):
         locked()
     assert update() == {"trivial": 3, "with-deps": 3}
@@ -1214,7 +1222,7 @@ def should_number_a_revert_after_the_reverted_builds(root: Path, monkeypatch: py
     monkeypatch.setenv("XCRAFT_PREVIOUS", git(root, "rev-parse", "HEAD"))
     git(root, "revert", "--no-edit", "HEAD")
     with pytest.raises(
-        buildid.BuildIdError, match="the build IDs would change, but --locked forbids it: trivial, with-deps"
+        buildid.BuildIdError, match="These build IDs would change, but --locked prevents updates: trivial, with-deps"
     ):
         locked()
     update()
@@ -1302,18 +1310,20 @@ def should_resume_the_numbers_of_an_epoch_version_release_reverted_to(
     monkeypatch.setenv("GITHUB_BASE_REF", "master")
     git(root, "checkout", "-q", "-b", "clean", "master")
     git(root, "revert", "--no-edit", c, b)
-    with pytest.raises(buildid.LockedBuildIdError, match="build IDs would change, but --locked forbids it: trivial"):
+    with pytest.raises(
+        buildid.LockedBuildIdError, match="build IDs would change, but --locked prevents updates: trivial"
+    ):
         locked()
     # its history edited, the build IDs the same: refused, and written again by xcraft build --ids
     git(root, "checkout", "-q", "revert")
     locked()
     (root / "xcraft.builds").write_text(reverted.replace('trivial.previous."1.0-3" = 1\n', ""))
     git(root, "commit", "-q", "--amend", "-am", "Revert B and C")
-    with pytest.raises(buildid.LockedBuildIdError, match=r"history of the build numbers would change, .*: trivial"):
+    with pytest.raises(buildid.LockedBuildIdError, match=r"Build number history would change, .*: trivial"):
         locked()
     code, output = xcraft("build", "--ids")
     assert code == 0, output
-    assert "updated the build IDs: trivial history\n" in output
+    assert "Updated build IDs: trivial history\n" in output
     assert (root / "xcraft.builds").read_text() == reverted
     monkeypatch.delenv("GITHUB_BASE_REF")
     # pushed to master with the commit in between, whose numbers CI never gave: one update from C
@@ -1331,7 +1341,9 @@ def should_resume_the_numbers_of_an_epoch_version_release_reverted_to(
     update()
     assert (root / "xcraft.builds").read_text() == reverted
     edit(root, "unreviewed")
-    with pytest.raises(buildid.LockedBuildIdError, match="build IDs would change, but --locked forbids it: trivial"):
+    with pytest.raises(
+        buildid.LockedBuildIdError, match="build IDs would change, but --locked prevents updates: trivial"
+    ):
         locked()
     git(root, "checkout", "-q", "-f", "master")
     # B corrected: after its own build
@@ -1343,7 +1355,9 @@ def should_resume_the_numbers_of_an_epoch_version_release_reverted_to(
     # a pull request that doesn't have its target
     monkeypatch.setenv("GITHUB_BASE_REF", "master")
     git(root, "checkout", "-q", "revert")
-    with pytest.raises(branches.BranchError, match="the checkout doesn't descend from master: merge it"):
+    with pytest.raises(
+        branches.BranchError, match=r"This checkout does not descend from master\. Merge it into the checkout\."
+    ):
         update()
 
 
@@ -1508,7 +1522,7 @@ def should_reuse_the_builds_built_against_a_changed_package_of_ours(root: Path) 
     code, output, errors = streams("reuse", "--built-against", "trivial")
     assert code == 0, errors
     assert (
-        "warning: with-deps: not reusing its build of master: its build environment changed: toyrec, toytool"
+        "warning: with-deps: skipping reuse of the build from master: its build environment changed: toyrec, toytool"
     ) in " ".join(errors.split())
     assert (
         "hint: when these changes don't need a rebuild either, xcraft reuse with-deps keeps their builds anyway"
@@ -1523,7 +1537,7 @@ def should_reuse_the_builds_built_against_a_changed_package_of_ours(root: Path) 
     edit(root, "changed again")
     code, output, errors = streams("build", "--ids")
     assert code == 0, errors
-    assert "updated the build IDs: trivial +b3, with-deps +b2\n" in output
+    assert "Updated build IDs: trivial +b3, with-deps +b2\n" in output
     assert (
         "hint: with-deps no longer reuses its build of master: when the changes don't need a rebuild, "
         "xcraft reuse with-deps keeps it"
@@ -1597,7 +1611,7 @@ def should_reuse_the_main_branch_build_a_rebuild_makes_the_same(root: Path, capl
     # architecture lacks the build of master
     code, output = xcraft("build", "--no-reuse")
     assert code == 0, output
-    assert "updated the build IDs: top +b2, trivial +b2, with-deps +b2\n" in output
+    assert "Updated build IDs: top +b2, trivial +b2, with-deps +b2\n" in output
     assert output.splitlines()[-1] == "3 built"
     for build in root.glob(f".xcraft/cache/builds/*/{ARCH}/*/*+b2*"):
         shutil.rmtree(build)
@@ -1698,9 +1712,9 @@ def should_not_reuse_a_build_for_inputs_changed_during_its_comparison(
     # trivial changed again while with-deps, built against the first change, is compared, which cannot be timed
     compare = checks.differences
 
-    def edited(project: Project, name: str, key: str, other: str) -> list[str]:
+    def edited(project: Project, name: str, key: str, other: str, *, labels: tuple[str, str]) -> list[str]:
         edit(root, "changed again")
-        return compare(project, name, key, other)
+        return compare(project, name, key, other, labels=labels)
 
     monkeypatch.setattr(checks, "differences", edited)
     code, output = xcraft("build", "with-deps")
@@ -1781,7 +1795,7 @@ def should_compare_the_builds_but_for_the_releases_of_what_they_provide(root: Pa
 
     def differences(name: str) -> list[str]:
         builds = [(tmp_path / name / n, f"+b{n}") for n in ("1", "2")]
-        return checks.compare(project, "toy", builds[0], builds[1])
+        return checks.compare(project, "toy", builds[0], builds[1], labels=("the original", "the rebuild"))
 
     assert differences("same") == []
     for name in ("build", "version"):
@@ -1791,8 +1805,8 @@ def should_compare_the_builds_but_for_the_releases_of_what_they_provide(root: Pa
     assert differences("lang") == ["toy.noarch: /opt/a: FILELANGS"]
     assert differences("verify") == ["toy.noarch: /opt/a: FILEVERIFYFLAGS"]
     assert differences("links") == [
-        "toy.noarch: hard links: /opt/a /opt/b only in one",
-        "toy.noarch: hard links: /opt/a /opt/c only in one",
+        "toy.noarch: hard links: /opt/a /opt/b only in the original",
+        "toy.noarch: hard links: /opt/a /opt/c only in the rebuild",
     ]
 
 
@@ -1845,7 +1859,7 @@ def should_reuse_builds_across_upstream_updates(root: Path, monkeypatch: pytest.
     # not for other updates
     code, output = xcraft("reuse", "--built-against", "trivial-upstream")
     assert code == 1
-    assert "these packages aren't locked: trivial-upstream" in output
+    assert "These packages are missing from the lock: trivial-upstream" in output
     code, output = xcraft("reuse", "--built-against", "glibc")
     assert code == 0, output
     assert update() == {"trivial": 1, "with-deps": 2}
@@ -1881,23 +1895,23 @@ def should_update_the_build_ids_without_building(root: Path) -> None:
     code, output = xcraft("build", "--ids")
     assert code == 0, output
     assert set(load_builds(Project.find()).ids) == {"trivial", "with-deps"}
-    assert "updated the build IDs: trivial +b1, with-deps +b1" in output
-    assert xcraft("build", "--ids")[1].endswith("the build IDs are up to date\n")
+    assert "Updated build IDs: trivial +b1, with-deps +b1" in output
+    assert xcraft("build", "--ids")[1].endswith("Build IDs are up to date.\n")
     # a change, which --locked refuses, then updates the IDs of trivial and of with-deps, built against it
     key = load_builds(Project.find()).ids["trivial"].key
     spec = root / "base/trivial/trivial.spec"
     spec.write_text(spec.read_text().replace('echo "hello"', 'echo "hello again"'))
     code, output = xcraft("build", "--ids", "--locked")
     assert code == 1
-    assert "the build IDs would change, but --locked forbids it: trivial, with-deps" in output
+    assert "These build IDs would change, but --locked prevents updates: trivial, with-deps" in output
     code, output = xcraft("build", "--ids")
     assert code == 0, output
-    assert "updated the build IDs: trivial +b1, with-deps +b1" in output
+    assert "Updated build IDs: trivial +b1, with-deps +b1" in output
     assert load_builds(Project.find()).ids["trivial"].key != key
     assert not (root / ".xcraft/cache/builds").exists()  # nothing built
     code, output = xcraft("build", "trivial", "--ids")
     assert code == 2
-    assert "--ids updates build IDs for all packages" in " ".join(output.replace("│", "").split())
+    assert "--ids applies to all packages" in " ".join(output.replace("│", "").split())
 
 
 def should_keep_the_dune_cache_of_development_builds_asking_for_it(root: Path) -> None:
@@ -1952,13 +1966,18 @@ def should_number_a_preview_from_the_fetched_tip_of_master_only(root: Path, monk
     monkeypatch.setenv("GITHUB_REF_TYPE", "branch")
     monkeypatch.setenv("GITHUB_REF_NAME", "preview/qcow2")
     monkeypatch.setenv("XCRAFT_PREVIOUS", "0" * 40)
-    with pytest.raises(branches.BranchError, match="the checkout doesn't descend from master, which a new preview"):
+    with pytest.raises(branches.BranchError) as error:
         locked()
+    assert str(error.value) == (
+        "This checkout does not descend from master, which a new preview starts from. Merge it into the checkout."
+    )
     monkeypatch.delenv("XCRAFT_PREVIOUS")
     monkeypatch.delenv("GITHUB_REF_NAME")
     # X, behind the tip of master, gives its build to none: the preview numbers it
     git(root, "merge", "-q", "--no-commit", x)
-    with pytest.raises(buildid.LockedBuildIdError, match="build IDs would change, but --locked forbids it: with-deps"):
+    with pytest.raises(
+        buildid.LockedBuildIdError, match="build IDs would change, but --locked prevents updates: with-deps"
+    ):
         locked()
     assert update() == {"trivial": 1, "with-deps": "1.0.qcow2.1"}
     git(root, "reset", "-q", "--hard")
@@ -1999,11 +2018,11 @@ def should_refuse_to_number_without_the_inputs_it_needs(root: Path, monkeypatch:
     monkeypatch.setenv("GITHUB_REF_NAME", "feature")
     update()
     monkeypatch.setenv("GITHUB_REF_NAME", "master")
-    with pytest.raises(branches.BranchError, match="master isn't fetched"):
+    with pytest.raises(branches.BranchError, match="build IDs going to an official branch can't be checked"):
         update()
     monkeypatch.delenv("GITHUB_REF_NAME")
     monkeypatch.setenv("GITHUB_BASE_REF", "master")
-    with pytest.raises(branches.BranchError, match="master isn't fetched"):
+    with pytest.raises(branches.BranchError, match="master may be missing locally"):
         update()
 
 
@@ -2093,32 +2112,32 @@ def should_number_a_rewrite_of_master_after_the_tip_it_replaces(root: Path, monk
     # numbered from A, the numbers of B, given again
     code, output = check_against(c)
     assert code == 1
-    assert "the build IDs would change, but --locked forbids it: trivial, with-deps" in output
+    assert "These build IDs would change, but --locked prevents updates: trivial, with-deps" in output
     # after C, as a commit descending from it: the next numbers, with the history of C, of 1.0-2 of trivial too
     assert numbered_after(monkeypatch, c) == {"trivial": 3, "with-deps": 4}
     project = Project.find()
     assert load_builds(project).history["trivial"] == {"1.0-2": "1"}
     code, output = check_against(c)
     assert code == 0, output
-    assert f"the build IDs are up to date after {c}, which they rewrite" in output
+    assert f"This checkout replaces {c} rather than descending from it" in output
     # never skipping numbers, nor a maintenance build on master, nor a number below
     good = builds_path(project).read_text()
     for numbers in ({"trivial": "5"}, {"trivial": "3.1"}, {"trivial": "1"}):
         renumber(root, c, numbers)
         code, output = check_against(c)
         assert code == 1
-        assert "the build IDs would change, but --locked forbids it: trivial" in output
+        assert "These build IDs would change, but --locked prevents updates: trivial" in output
     # nor another history, key or source epoch-version-release
     builds_path(project).write_text(good.replace('trivial.previous."1.0-2" = 1\n', ""))
     code, output = check_against(c)
     assert code == 1
-    assert "the history of the build numbers would change, but --locked forbids it: trivial" in output
+    assert "Build number history would change, but --locked prevents updates: trivial" in output
     key = parse_builds(good).ids["with-deps"].key
     for old, new in ((key, "ab" * 32), ('trivial.evr = "1.0-1"', 'trivial.evr = "1.0-3"')):
         builds_path(project).write_text(good.replace(old, new))
         code, output = check_against(c)
         assert code == 1
-        assert "the build IDs would change, but --locked forbids it" in output
+        assert "These build IDs would change, but --locked prevents updates" in output
     # a commit it doesn't have
     builds_path(project).write_text(good)
     code, output = check_against("1" * 40)
@@ -2141,7 +2160,7 @@ def should_keep_the_build_of_the_tip_replaced_with_its_key(root: Path, monkeypat
     renumber(root, c, {"with-deps": "4"})
     code, output = check_against(c)
     assert code == 1
-    assert "the build IDs would change, but --locked forbids it: with-deps" in output
+    assert "These build IDs would change, but --locked prevents updates: with-deps" in output
 
 
 def should_refuse_a_rewrite_of_another_main_branch_or_without_its_build_ids(
@@ -2177,7 +2196,7 @@ def should_refuse_a_blank_commit_to_check_against(root: Path) -> None:
         before = builds_path(Project.find()).read_text()
         code, output = xcraft("build", *args)
         assert code == 2
-        assert "--check-against needs the commit of the branch" in " ".join(output.split())
+        assert "Specify a branch revision for --check-against" in " ".join(output.split())
         assert builds_path(Project.find()).read_text() == before
 
 
@@ -2190,13 +2209,15 @@ def should_check_a_rewrite_pushed_in_ci_and_number_after_it(root: Path, monkeypa
     locked()
     # master is not: numbered after the tip it replaces, as by any push, without the numbers it gave again
     monkeypatch.setenv("GITHUB_REF_NAME", "master")
-    with pytest.raises(buildid.LockedBuildIdError, match="the build IDs would change, but --locked forbids it: tri"):
+    with pytest.raises(
+        buildid.LockedBuildIdError, match="These build IDs would change, but --locked prevents updates: tri"
+    ):
         locked()
     # in the pre-push hook too, against the branch as last fetched, which xcraft build --ids numbers after
     monkeypatch.delenv("GITHUB_REF_NAME")
     monkeypatch.delenv("XCRAFT_PREVIOUS")
     monkeypatch.setenv("PRE_COMMIT_REMOTE_BRANCH", "refs/heads/master")
-    with pytest.raises(buildid.LockedBuildIdError, match="the build IDs would change"):
+    with pytest.raises(buildid.LockedBuildIdError, match="These build IDs would change"):
         locked()
     assert update() == {"trivial": 3, "with-deps": 4}
     git(root, "commit", "-qam", "renumbered")
@@ -2224,17 +2245,17 @@ def should_check_a_rewrite_pushed_in_ci_and_number_after_it(root: Path, monkeypa
     locked()
     # skipping a number: refused, by xcraft build --ids --check-against too
     renumber(root, tip, {"trivial": "6"})
-    with pytest.raises(buildid.LockedBuildIdError, match="the build IDs would change"):
+    with pytest.raises(buildid.LockedBuildIdError, match="These build IDs would change"):
         locked()
     monkeypatch.delenv("XCRAFT_PREVIOUS")
     monkeypatch.delenv("GITHUB_REF_NAME")
     code, output = check_against(tip)
     assert code == 1
-    assert "the build IDs would change, but --locked forbids it: trivial, with-deps" in output
+    assert "These build IDs would change, but --locked prevents updates: trivial, with-deps" in output
     git(root, "checkout", "-q", "xcraft.builds")
     code, output = check_against(tip)
     assert code == 0, output
-    assert f"the build IDs are up to date after {tip}" in output
+    assert f"Build IDs are up to date relative to {tip}" in output
     assert check_against(a)[0] == 1
 
 
@@ -2255,14 +2276,14 @@ def should_refuse_to_rewrite_a_preview_an_embargo_or_another_line(root: Path, mo
     assert update() == {"trivial": "1.1", "with-deps": "1.1"}
     code, output = check_against(fixed)
     assert code == 1
-    assert "the build IDs would change, but --locked forbids it: trivial, with-deps" in output
+    assert "These build IDs would change, but --locked prevents updates: trivial, with-deps" in output
     assert numbered_after(monkeypatch, fixed) == {"trivial": "1.2", "with-deps": "1.2"}
     assert check_against(fixed)[0] == 0, check_against(fixed)[1]
     for numbers in ({"trivial": "1.3"}, {"trivial": "2"}, {"trivial": "2.1"}):
         renumber(root, fixed, numbers)
         code, output = check_against(fixed)
         assert code == 1
-        assert "the build IDs would change, but --locked forbids it: trivial" in output
+        assert "These build IDs would change, but --locked prevents updates: trivial" in output
     # against another line
     code, output = check_against("master")
     assert code == 1

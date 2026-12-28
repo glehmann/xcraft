@@ -71,7 +71,7 @@ def should_keep_the_rebuilds_which_differ_from_their_builds(root: Path) -> None:
     rpms = sorted(p.read_bytes() for p in (built("trivial") / "RPMS").rglob("*.rpm"))
     code, output = xcraft("reproduce", "trivial")
     assert code == 1, output
-    assert "✗ trivial: rebuild differs from the original. See .xcraft/reproduce/trivial/again." in output
+    assert "✗ trivial: rebuild differs from the original. See .xcraft/reproduce/trivial/again\n" in output
     assert "hello.txt" in output
     assert "0 reproducible, 1 failed to reproduce" in output
     # its build is the one it was, and the rebuild is kept, to see how they differ
@@ -88,10 +88,10 @@ def should_find_what_controls_scriptlets_and_triggers_different(root: Path) -> N
         code, output = xcraft("build", "trivial")
         assert code == 0, output
         keys.append(cache_keys(Project.find())["trivial"])
-    differences = checks.differences(Project.find(), "trivial", *keys)
+    differences = checks.differences(Project.find(), "trivial", *keys, labels=("the original", "the rebuild"))
     assert {d for d in differences if d.startswith("trivial.noarch: ")} == {
         "trivial.noarch: postinflags",
-        "trivial.noarch: require: rpmlib(ScriptletExpansion) 16777226 4.9.0-1 only in one",  # of -e
+        "trivial.noarch: require: rpmlib(ScriptletExpansion) 16777226 4.9.0-1 only in the rebuild",  # of -e
         "trivial.noarch: transfiletriggerpriorities",
     }
 

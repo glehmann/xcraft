@@ -173,7 +173,7 @@ def file_at(project: Project, commit: str, name: str) -> str | None:
     git cannot read it, like a blob missing from a partial clone.
     """
     if (text := git(project, "show", f"{commit}:./{name}")) is None and _output(project, "ls-tree", commit, "--", name):
-        msg = f"the {name} of {commit[:12]} can't be read: fetch it"
+        msg = f"{name} at {commit[:12]} can't be read. Retrieve the commit with git fetch"
         raise BranchError(msg)
     return text
 
@@ -343,8 +343,9 @@ def fork_point(project: Project) -> Fork | None:
     if not (line := declared(project)):
         if not fork and git(project, "rev-parse", "-q", "--verify", "HEAD") and _official(main_branch):
             msg = (
-                f"{main_branch} isn't fetched, or shares no history with the checkout, so the build IDs going to an "
-                "official branch can't be checked: fetch it"
+                f"{main_branch} may be missing locally or have no common ancestor with the checkout, "
+                "so the build IDs going to an official branch can't be checked. Check the target branch and "
+                "retrieve missing history with git fetch"
             )
             raise BranchError(msg)
         return Fork(fork, maintenance=False, branch=main_branch) if fork else None
@@ -381,7 +382,7 @@ def _declaring(project: Project, declares: Callable[[dict[str, object]], bool]) 
 def _descended(project: Project, commit: str, what: str) -> str:
     """Return `commit`, checking that the checkout descends from it, `what`. Raise a BranchError otherwise."""
     if not has(project, commit):
-        msg = f"the checkout doesn't descend from {what}: merge it"
+        msg = f"This checkout does not descend from {what}. Merge it into the checkout."
         raise BranchError(msg)
     return commit
 

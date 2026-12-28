@@ -102,7 +102,7 @@ def should_build_against_local_builds_and_cache_them(root: Path) -> None:
     code, output = xcraft("build", "with-deps")
     assert code == 0, output
     assert "trivial are not those of its manifest" in output
-    assert "so the build is removed, to be fetched or built again" in " ".join(output.split())
+    assert "Removing the cached build so xcraft can fetch or rebuild it" in " ".join(output.split())
     assert results(output) == ["✓ trivial built", "✓ with-deps built", "2 built"]
     deps.write_text(deps.read_text().replace('echo "with-deps again"', 'echo "with-deps"'))
 
@@ -157,7 +157,7 @@ def should_show_the_log_of_the_build_ready_rather_than_of_the_last_one(root: Pat
 
 def should_show_the_builds_of_a_package(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(root)  # the directory is shown relative to it
-    assert xcraft("info", "trivial") == (1, "trivial has no current build here")
+    assert xcraft("info", "trivial") == (1, "trivial: no current build in the local cache.")
     code, output = xcraft("build", "trivial")
     assert code == 0, output
     code, output = xcraft("info", "trivial")
@@ -172,7 +172,7 @@ def should_show_the_builds_of_a_package(root: Path, monkeypatch: pytest.MonkeyPa
     assert about["binaries"].split()[0] == next(build.glob("RPMS/**/*.rpm")).name
     # the current one only, but with --all, once the inputs change
     edit(root, "changed")
-    error = "trivial has no current build here: xcraft info trivial --all shows the previous ones"
+    error = "trivial: no current build in the local cache. To see other cached builds, run xcraft info trivial --all"
     assert xcraft("info", "trivial") == (1, error)
     assert xcraft("build", "trivial")[0] == 0
     code, output = xcraft("info", "trivial", "--all")
@@ -281,9 +281,9 @@ def should_not_cache_a_build_when_its_spec_changed_since_the_builds_started(
     assert not list(root.glob(".xcraft/cache/builds/*/*/trivial"))
 
 
-UP_TO_DATE = "locked versions are up to date\nhint: pin new contents of the same versions with xcraft lock --update"
+UP_TO_DATE = "No version changes found.\nhint: To refresh checksums and apply any new updates, run xcraft lock --update"
 LOCK_HEADER = "source locked latest binaries"
-TO_UPDATE = ["1 to update", "hint: apply these updates with xcraft lock --update"]
+TO_UPDATE = "hint: To apply updates and refresh checksums, run xcraft lock --update"
 
 
 def lock_lines(*args: str) -> tuple[int, list[str]]:
@@ -441,7 +441,7 @@ def should_record_the_files_our_builds_provide(root: Path) -> None:
     # then the build of tool records it, even when tool-user failed meanwhile, in parallel: built again after it
     code, output = xcraft("build", "tool", "tool-user", "--jobs", "2")
     assert code == 0, output
-    assert "↻ tool-user: its inputs changed since it failed" in output
+    assert "↻ tool-user: inputs changed after the build failed. Retrying." in output
     assert [line for line in results(output) if line[0] == "✓"] == [
         "✓ tool built",
         "✓ tool-user built",
@@ -574,7 +574,7 @@ def should_skip_dependents_when_a_build_fails(root: Path, monkeypatch: pytest.Mo
     # then its end, after the name of the package, padded to the longest of the builds, with-deps
     end = output[output.index("::endgroup::\n") :]
     assert "trivial   | + echo 'build failure'" in end
-    assert "trivial   | full log: xcraft log trivial" in end
+    assert "trivial   | Full build log: xcraft log trivial" in end
     assert "- with-deps skipped: required builds did not complete: trivial" in output
     assert results(output)[-1] == "1 failed, 1 skipped"
     code, output = xcraft("log", "trivial", "--step", "build", "--grep", "failure")
@@ -614,18 +614,23 @@ def should_not_build_packages_whose_specs_exclude_the_architecture(root: Path) -
         "✓ careful",
         "✓ trivial",
         "✓ with-deps",
-        "✗ user: its build root cannot be resolved: nothing provides elsewhere: elsewhere does, whose spec excludes "
-        + ARCH,
+        (
+            f"✗ user: its build root cannot be resolved: No provider for elsewhere on {ARCH}. "
+            f"elsewhere provides it, but its spec excludes {ARCH}."
+        ),
     ]
     code, output = xcraft("build", "elsewhere", "excluded")
     assert code == 2, output
     # in a box, wrapped at another place on each architecture, by the length of its name
-    assert f"the RPM specs exclude {ARCH} for these packages: elsewhere, excluded" in " ".join(
+    assert f"These packages exclude {ARCH} in their RPM specs: elsewhere, excluded" in " ".join(
         output.replace("│", " ").split()
     )
     # but they are cleaned, like by the clean of another architecture on its builder
     code, output = xcraft("clean", "elsewhere", "--dry-run", "--local")
     assert code == 0, output
+    assert "Only the selected packages' builds, build trees and compiler caches are in scope." in output
+    assert "Dry run: would keep current builds" in output
+    assert "ISOs" not in output
     # numbered all the same, with its release, from the specs of the architectures it is built for
     builds = (root / "xcraft.builds").read_text()
     assert "elsewhere.build = 1\n" in builds
@@ -658,8 +663,11 @@ def should_bump_the_release_with_a_changelog_entry(root: Path) -> None:
     assert (code, output) == (0, "trivial: 1.0-3 -> 1.0-4\n")
     code, output = xcraft("bump", "trivial")
     assert code == 0, output
-    assert "warning: trivial was already bumped in this branch, to 1.0-4\n" in output
-    assert "hint: a branch bumps each package once: for the next changes, add a line to the changelog entry" in output
+    assert "warning: trivial was already bumped to 1.0-4 on this branch. Continuing with another bump.\n" in output
+    assert (
+        "hint: Normally, bump each package once per branch. "
+        "For later edits, add a line to the existing changelog entry." in output
+    )
     assert "trivial: 1.0-4 -> 1.0-5\n" in output
     # a changelog changed with the release of the main branch, like a bump it made too, after a rebase: warned
     git(root, "checkout", "-qf", "master")
@@ -669,8 +677,8 @@ def should_bump_the_release_with_a_changelog_entry(root: Path) -> None:
     code, output, errors = streams("build", "--ids")
     assert code == 0, errors
     assert (
-        "warning: trivial: its changelog changed since master, but not its release, 1.0-3, so its builds would have "
-        "the release of those of master" in " ".join(errors.split())
+        "warning: trivial: the changelog changed since master, but the release is still 1.0-3. "
+        "Different changes would share the same release." in " ".join(errors.split())
     )
     assert "hint: bump it, once in the branch: xcraft bump trivial" in " ".join(errors.split())
     # a spec that cannot be parsed, like after a merge of two patches of the same number: its error, not a bump to do
@@ -678,12 +686,12 @@ def should_bump_the_release_with_a_changelog_entry(root: Path) -> None:
     recorded = (root / "xcraft.builds").read_text()
     code, output = xcraft("build", "--ids")
     assert code == 1, output
-    assert output == "the specs cannot be parsed: trivial: patch 1 defined multiple times"
+    assert output == "These specs could not be parsed: trivial: patch 1 defined multiple times"
     assert (root / "xcraft.builds").read_text() == recorded
     # the builds, which go on for the other packages, warn of it
     code, output, errors = streams("build", "trivial")
     assert code == 1, output
-    warning = "trivial: its spec cannot be parsed, so its release is unknown: patch 1 defined multiple times\n"
+    warning = "trivial: the spec failed to parse, so the release is unknown: patch 1 defined multiple times\n"
     assert f"warning: {warning}" in errors
     assert "bump it" not in errors
     # not a change of the spec alone
@@ -736,14 +744,14 @@ def should_refuse_a_bump_to_a_version_not_greater(root: Path, version: str) -> N
     before = {path: path.read_bytes() for path in paths}
     code, output = xcraft("bump", "trivial", "--version", version)
     assert code == 1
-    assert f"twin: --version {version} must be greater than current version 1.10" in output
+    assert f"twin: --version {version} must be newer than 1.10" in output
     assert {path: path.read_bytes() for path in paths} == before
 
 
 @pytest.mark.usefixtures("unprepared_root")
 def should_refuse_bumps_and_patchsets_of_no_known_package(tmp_path: Path) -> None:
     for args, error in [(["bump"], "Missing argument 'packages'"),
-                        (["patchset", str(tmp_path), "--package", "nope"], "unknown package: nope")]:  # fmt: skip
+                        (["patchset", str(tmp_path), "--package", "nope"], "Unknown package: nope")]:  # fmt: skip
         code, output = xcraft(*args)
         assert code == 2
         assert error in output
@@ -799,7 +807,7 @@ def should_lock_upstream_sources_when_builds_need_them(root: Path) -> None:
     assert xcraft("build", "trivial")[0] == 0
     assert "lzo" in load_lock(Project.find()).sources
     assert xcraft("build", "trivial", "--locked") == (0, "1 cached\n")
-    assert xcraft("lock", "--update", "lzo-devel")[1] == "0 updated\n"
+    assert xcraft("lock", "--update", "lzo-devel")[1] == "Source packages with updated versions: 0\n"
 
 
 def should_refuse_to_pin_upstream_packages_of_several_architectures(root: Path) -> None:
@@ -935,21 +943,26 @@ def should_lock_versions_that_all_the_architectures_have(root: Path) -> None:
     save_lock(Project.find(), lock)
     assert xcraft("build", "trivial")[0] == 0
     assert load_lock(Project.find()).sources["toyarch"] == "1-1"
-    assert xcraft("lock", "--outdated", "toyarch") == (0, f"{UP_TO_DATE}\n")
+    assert xcraft("lock", "--outdated", "toyarch") == (0, f"{UP_TO_DATE} toyarch\n")
     # the hint apart from the results, for a pipe or file to get the results only
     assert streams("lock", "--outdated", "toyarch") == (
         0,
-        "locked versions are up to date\n",
-        "hint: pin new contents of the same versions with xcraft lock --update\n",
+        "No version changes found.\n",
+        "hint: To refresh checksums and apply any new updates, run xcraft lock --update toyarch\n",
     )
     # by binary name, of the locked versions only
-    assert xcraft("lock", "--outdated", "toyarch-new")[1].endswith("these packages aren't locked: toyarch-new")
+    assert xcraft("lock", "--outdated", "toyarch-new")[1].endswith(
+        "These packages are missing from the lock: toyarch-new"
+    )
     table = [LOCK_HEADER, "toyrun 1-1 2-1 toyrun"]
-    assert lock_lines("--outdated", "toyarch", "toyrun") == (1, [*table, *TO_UPDATE])
+    assert lock_lines("--outdated", "toyarch", "toyrun") == (
+        1,
+        [*table, "Source packages with version changes: 1", f"{TO_UPDATE} toyarch toyrun"],
+    )
     assert load_lock(Project.find()).sources["toyrun"] == "1-1"
     assert lock_lines("--outdated", "--update", "toyrun")[0] == 2
     assert load_lock(Project.find()).sources["toyrun"] == "1-1"
-    assert lock_lines("--update", "toyarch", "toyrun") == (0, [*table, "1 updated"])
+    assert lock_lines("--update", "toyarch", "toyrun") == (0, [*table, "Source packages with updated versions: 1"])
     assert load_lock(Project.find()).sources["toyrun"] == "2-1"
     # with all the binary packages locked of it
     (root / "xcraft.toml").write_text(f'{TOML}\n[publish]\nextra = ["toyrun-bin"]\n')
@@ -957,14 +970,22 @@ def should_lock_versions_that_all_the_architectures_have(root: Path) -> None:
     lock = load_lock(Project.find())
     lock.sources["toyrun"] = "1-1"
     save_lock(Project.find(), lock)
-    assert lock_lines("--outdated", "toyrun") == (1, [LOCK_HEADER, "toyrun 1-1 2-1 toyrun, toyrun-bin", *TO_UPDATE])
+    assert lock_lines("--outdated", "toyrun-bin") == (
+        1,
+        [
+            LOCK_HEADER,
+            "toyrun 1-1 2-1 toyrun, toyrun-bin",
+            "Source packages with version changes: 1",
+            f"{TO_UPDATE} toyrun-bin",
+        ],
+    )
 
 
 def should_take_the_source_packages_the_image_locks_meanwhile(root: Path) -> None:
     # python-six, of the image, has no binary package of its name, but python3-six
     (root / "xcraft.lock").unlink()
     code, output = xcraft("lock", "--update", "python-six")
-    assert (code, output.splitlines()[-1]) == (0, "0 updated"), output
+    assert (code, output.splitlines()[-1]) == (0, "Source packages with updated versions: 0"), output
 
 
 def should_lock_only_versions_whose_source_packages_are_published(root: Path) -> None:
@@ -975,17 +996,21 @@ def should_lock_only_versions_whose_source_packages_are_published(root: Path) ->
     assert xcraft("build", "--ids")[0] == 0
     assert load_lock(Project.find()).sources["toyrun"] == "1-1"
     # not updated to a version whose source package is not published
-    expected = "toyrun 2-1: upstream has not published the source RPM, kept at 1-1\n"
-    assert xcraft("lock", "--outdated", "toyrun") == (0, f"{expected}{UP_TO_DATE}\n")
+    expected = "toyrun: upstream has not published a source RPM for 2-1, kept at 1-1.\n"
+    assert xcraft("lock", "--outdated", "toyrun") == (0, f"{expected}{UP_TO_DATE} toyrun\n")
     code, output = xcraft("lock", "--update", "toyrun")
-    assert (code, output.splitlines()[0], output.splitlines()[-1]) == (0, expected.strip(), "0 updated")
+    assert (code, output.splitlines()[0], output.splitlines()[-1]) == (
+        0,
+        expected.strip(),
+        "Source packages with updated versions: 0",
+    )
     assert load_lock(Project.find()).sources["toyrun"] == "1-1"
     # nor kept in a version locked whose source package is not published, but the latest one with one
     lock = load_lock(Project.find())
     lock.sources["toyrun"] = "2-1"
     save_lock(Project.find(), lock)
     code, lines = lock_lines("--update", "toyrun")
-    held = expected.strip().removesuffix(", kept at 1-1")
+    held = "toyrun: upstream has not published a source RPM for 2-1."
     assert (code, lines[:3]) == (0, [held, LOCK_HEADER, "toyrun 2-1 1-1 toyrun"])
     assert load_lock(Project.find()).sources["toyrun"] == "1-1"
 
@@ -1001,7 +1026,7 @@ def should_pin_what_is_published_on_all_the_architectures(root: Path) -> None:
     (root / "xcraft.toml").write_text(f'{TOML}\n[publish]\nextra = ["no-such-package"]\n')
     assert xcraft("build", "--ids")[0] == 0
     assert load_lock(Project.find()).runtime == lock.runtime
-    with pytest.raises(ResolutionError, match=f"cannot install, on {ARCH}: no-such-package"):
+    with pytest.raises(ResolutionError, match=f"Installation failed on {ARCH} for these packages: no-such-package"):
         resolution.published(Project.find())
     # the sources of what is published no more leave the lock, the others keep their versions
     (root / "xcraft.toml").write_text(TOML)
@@ -1148,7 +1173,7 @@ def should_plan_again_the_packages_of_ours_a_build_comes_to_need(root: Path) -> 
     assert Project.find().deps["with-deps"] == {"trivial"}
     code, output = xcraft("build", "with-deps")
     assert code == 0, output
-    assert "with-deps: it now needs toyrun-bin, not planned: replanning" in output
+    assert "with-deps: it now needs toyrun-bin. Adding it to the build plan." in output
     assert [line for line in results(output) if line[0] == "✓"] == [
         "✓ trivial built",
         "✓ toyrun-bin built",
@@ -1186,7 +1211,7 @@ def should_not_plan_again_with_the_packages_edited_since_the_start(root: Path, m
     monkeypatch.setattr(progress, "queue", edited)
     code, output = xcraft("build", "with-deps")
     assert code == 1, output
-    assert "with-deps: it now needs toyrun-bin, not planned: replanning" in output
+    assert "with-deps: it now needs toyrun-bin. Adding it to the build plan." in output
     assert "with-deps changed since the builds started, so they must be built again" in output
 
 
@@ -1203,7 +1228,7 @@ def should_build_first_what_a_build_waits_for_of_ours(root: Path) -> None:
     shutil.rmtree(root / ".xcraft/cache/builds")
     code, output = xcraft("build", "with-deps")
     assert code == 0, output
-    assert "with-deps: it now needs xtool, not planned: replanning" in output
+    assert "with-deps: it now needs xtool. Adding it to the build plan." in output
     assert [line for line in results(output) if line[0] == "✓"] == [
         "✓ trivial built",
         "✓ xtool built",
@@ -1370,10 +1395,10 @@ def should_say_once_what_the_commands_of_locked_fix(root: Path) -> None:
     buildid.update(Project.find())
     code, output = xcraft("build", "with-deps", "--locked")
     assert code == 1, output
-    assert "  The generated requirements of trivial resolve to:\n    now: bash\n" in output
+    assert "  Packages satisfying generated requirements for trivial:\n    now: bash\n" in output
     # what follows, which xcraft build --ids makes after the commands, said once
-    assert "but --locked forbids" not in output.split("error: xcraft.builds is out of date")[1], output
-    commands = output.split("with:\n")[-1].splitlines()
+    assert "--locked prevents updates" not in output.split("error: xcraft.builds needs an update")[1], output
+    commands = output.split("refresh the build IDs and locks:\n")[-1].splitlines()
     assert commands == [f"  xcraft lock --arch {ARCH} --set trivial --requires bash", "  xcraft build --ids"], output
     for command in commands:
         assert xcraft(*command.split()[1:])[0] == 0
@@ -1412,12 +1437,12 @@ def should_record_requirements_as_soon_as_they_resolve(root: Path, caplog: pytes
     code, output = xcraft("build", "trivial", "--locked")
     assert code == 1
     # those of the architecture of the host only, with the command recording them
-    shown = "  The dynamic BuildRequires of trivial:\n    now: zlib-ng-compat-devel\n"
-    assert f"✗ trivial: xcraft.builds is out of date on {ARCH}\n{shown}" in output
+    shown = "  Dynamic BuildRequires for trivial:\n    now: zlib-ng-compat-devel\n"
+    assert f"✗ trivial: xcraft.builds needs an update for {ARCH}.\n{shown}" in output
     command = f"xcraft lock --arch {ARCH} --set trivial --buildrequires zlib-ng-compat-devel"
-    error = "error: xcraft.builds is out of date for 1 package, which --locked forbids: trivial"
+    error = "error: xcraft.builds needs an update for 1 package: trivial. --locked prevents changes."
     # the commands after the error
-    hint = "hint: record them, then update the build IDs and the lock, with:"
+    hint = "hint: Record the dependency changes, then refresh the build IDs and locks:"
     assert output.index(error) < output.index(hint) < output.index(f"  {command}\n  xcraft build --ids\n"), output
     assert load_builds(Project.find()).buildrequires.of(ARCH) == {}  # not written
     assert xcraft(*command.split()[1:]) == (0, "")
@@ -1713,7 +1738,10 @@ def should_rebuild_dependents_when_a_lock_update_changes_implicit_deps(
     code, output = xcraft("build", "with-deps")
     assert code == 0, output
     assert load_builds(Project.find()).requires.of(ARCH)["trivial"] == ["toyrun"]
-    assert lock_lines("--outdated", "toyrun") == (1, [LOCK_HEADER, "toyrun 1-1 2-1 toyrun", *TO_UPDATE])
+    assert lock_lines("--outdated", "toyrun") == (
+        1,
+        [LOCK_HEADER, "toyrun 1-1 2-1 toyrun", "Source packages with version changes: 1", f"{TO_UPDATE} toyrun"],
+    )
     # nothing of an update which fails, like when a repository does once the versions are known
     files = {path: path.read_text() for path in (root / "xcraft.lock", root / "xcraft.builds")}
     with monkeypatch.context() as failing:
@@ -1733,11 +1761,16 @@ def should_rebuild_dependents_when_a_lock_update_changes_implicit_deps(
     (root / "xcraft.toml").write_text(config.replace('"bash", "bzip2"', '"bc", "bash", "bzip2"'))
     code, output = xcraft("lock", "--update", "no-such-package")
     assert code == 1
-    assert "these packages aren't locked: no-such-package" in output
+    assert "These packages are missing from the lock: no-such-package" in output
     assert {path: path.read_text() for path in files} == files
     (root / "xcraft.toml").write_text(config)
     # through trivial, with-deps was built against toyrun: its key changes
-    updated = [LOCK_HEADER, "toyrun 1-1 2-1 toyrun", "updated the build IDs: with-deps +b1", "1 updated"]
+    updated = [
+        LOCK_HEADER,
+        "toyrun 1-1 2-1 toyrun",
+        "Updated build IDs: with-deps +b1",
+        "Source packages with updated versions: 1",
+    ]
     assert lock_lines("--update", "toyrun") == (0, updated)
 
     # trivial stays cached, but toyrun-bin has its interpreter now: with-deps is built against it
@@ -1769,7 +1802,7 @@ def should_apply_options_given_before_subcommands(monkeypatch: pytest.MonkeyPatc
     for args in (["fetch", "--arch", "sparc", "sources"], ["push", "--arch", "sparc", "builds"]):
         code, output = xcraft(*args)
         assert code == 1, output
-        assert "sparc is not an architecture of the project" in output
+        assert "Unsupported project architecture 'sparc'" in output
     # those not for them are refused, rather than ignored, but from the environment
     for option, args in {
         "--key": ["push", "--key", "A" * 40, "sources"],
@@ -1778,11 +1811,11 @@ def should_apply_options_given_before_subcommands(monkeypatch: pytest.MonkeyPatc
     }.items():
         code, output = xcraft(*args)
         assert code == 2, output
-        assert f"Invalid value for {option}: not supported by" in " ".join(output.split())
+        assert f"{args[0]} {args[-1]} does not support {option}" in " ".join(output.split())
     monkeypatch.setenv("XCRAFT_KEY", "A" * 40)
     code, output = xcraft("push", "--arch", "sparc", "sources")
     assert code == 1, output
-    assert "sparc is not an architecture of the project" in output
+    assert "Unsupported project architecture 'sparc'" in output
 
 
 def should_show_the_dependencies_and_dependents(root: Path) -> None:
@@ -1883,14 +1916,14 @@ def should_refuse_builds_when_pinned_packages_have_other_contents(root: Path) ->
     code, output = xcraft("lock", "--update", "bash")
     assert code == 0, output
     assert load_lock(project).binaries[ARCH]["bash"] == pin
-    assert "updated checksums without changing versions: bash" in output
+    assert "Updated checksums without changing versions: bash" in output
     # a version the repositories do not have anymore, which the builds would pin again otherwise, as the lock does
     # not have it
     lock = load_lock(project)
     lock.binaries[ARCH]["bash"] = pin.model_copy(update={"evr": "0:0-0"})
     save_lock(project, lock)
     with pytest.raises(
-        container.ContainerError, match=rf"bash-0:0-0\.{pin.arch}: pinned, but in no repository anymore"
+        container.ContainerError, match=rf"bash-0:0-0\.{pin.arch}: the pinned package is no longer available"
     ):
         pinned.repository(Project.find())
 
@@ -1917,7 +1950,7 @@ def should_build_distinct_images_for_pins_of_other_contents(root: Path, tmp_path
     shutil.copytree(rpms / "b", repo)
     code, output = xcraft("lock", "--update", "toypayload")
     assert code == 0, output
-    assert "updated checksums without changing versions: toypayload" in output
+    assert "Updated checksums without changing versions: toypayload" in output
     assert payload() == "b\n"
 
 
@@ -2086,7 +2119,7 @@ def should_lock_the_image_and_the_build_roots(root: Path) -> None:
     spec.write_text(original)
     code, output = xcraft("build", "--dry-run", "--locked")
     assert code == 1
-    assert "--locked forbids it: " in output
+    assert "--locked prevents updates: " in output
     assert "-roots.trivial lzo" in output
     assert xcraft("build", "--ids")[0] == 0
     assert "lzo" not in load_lock(Project.find()).roots.shared.get("trivial", [])

@@ -232,20 +232,27 @@ def _warn_of_another_xcraft() -> None:
         direct = json.loads(dist.read_text("direct_url.json") or "{}")
         running = direct.get("vcs_info", {}).get("commit_id", dist.version)
         if "dir_info" not in direct and (pinned := _pinned(root)) and running != pinned:
-            warn(f"xcraft {running[:12]} runs, but the project pins {pinned[:12]} in uv.lock: run uv run xcraft")
+            warn(
+                f"Running xcraft {running[:12]}. This project pins {pinned[:12]} in uv.lock. "
+                "To run the project's version, use uv run xcraft"
+            )
 
 
 @app.callback()
 def options(
     ctx: typer.Context,
     trace: Annotated[  # noqa: ARG001, handled by main(), declared for --help
-        bool, typer.Option("--trace", help="Show stack traces on errors. Anywhere on the command line.")
+        bool, typer.Option("--trace", help="Show a stack trace on failure.")
     ] = False,
     debug: Annotated[  # noqa: ARG001, handled by main(), declared for --help
-        bool, typer.Option("--debug", help="Show the commands xcraft runs. Anywhere on the command line.")
+        bool, typer.Option("--debug", help="Show the commands xcraft runs.")
     ] = False,
 ) -> None:
-    """Build the XCP-ng distribution."""
+    """Build and publish XCP-ng packages, repositories and installation ISOs.
+
+    Use xcraft COMMAND --help for details. Place --trace and --debug before or after the xcraft command, but before
+    -- or the guest command in xcraft vm ssh.
+    """
     # what another command, in the same process like the tests, read
     trees.forget()
     resolution.forget()

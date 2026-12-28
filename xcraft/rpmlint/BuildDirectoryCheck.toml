@@ -1,7 +1,6 @@
 versioned-build-directory="""
-The sources are unpacked in a directory named after their version: a new version
-compiles everything again, as the compiler cache hashes the working directory of
-the compilers and the paths of their command lines. Unpack them in a directory
-without the version, whatever the top directory of their archive, with
-%setup -n %{name} -C, or %autosetup -n %{name} -C.
+The build directory includes the version. The compiler cache uses the working
+directory and command-line paths, so a new version compiles everything again.
+Use %setup -n %{name} -C or %autosetup -n %{name} -C to unpack into a stable
+path regardless of the archive's top-level directory.
 """

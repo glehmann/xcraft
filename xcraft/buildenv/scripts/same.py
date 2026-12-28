@@ -1,6 +1,6 @@
 """Write as JSON the differences between two builds of a package, an empty list when they are the same.
 
-Run in the build environment, with the rpm python API: ``same.py <output> <dir> <suffix> <dir> <suffix>``, each
+Run with the rpm python API: ``same.py <output> <dir> <suffix> <dir> <suffix> <label-a> <label-b>``, each
 directory with the RPMs and the source RPM of one build, of the release suffix, %autorev, given. The builds are the
 same with:
 
@@ -131,6 +131,7 @@ def _hard_links(h: rpm.hdr) -> set[tuple[str, ...]]:
 def _differences(
     a: rpm.hdr,
     b: rpm.hdr,
+    labels: tuple[str, str],
     suffixes: tuple[str, str],
     own: tuple[set[tuple[str, str]], set[tuple[str, str]]],
     evrs: tuple[set[str], set[str]],
@@ -138,17 +139,23 @@ def _differences(
 ) -> list[str]:
     files = _files(a), _files(b)
     differences = [
-        f"{path}: only in one"
+        f"{path}: only in {labels[1] if fa is None else labels[0]}"
         if fa is None or fb is None
         else f"{path}: {', '.join(n for n, x, y in zip(FILES, fa, fb, strict=True) if x != y)}"
         for path in sorted(files[0].keys() | files[1].keys())
         if (fa := files[0].get(path)) != (fb := files[1].get(path))
     ]
     links = _hard_links(a), _hard_links(b)
-    differences += [f"hard links: {' '.join(g)} only in one" for g in sorted(links[0] ^ links[1])]
+    differences += [
+        f"hard links: {' '.join(g)} only in {labels[0] if g in links[0] else labels[1]}"
+        for g in sorted(links[0] ^ links[1])
+    ]
     for kind in DEPS:
         deps = set(_deps(a, suffixes[0], own[0], evrs[0], kind)), set(_deps(b, suffixes[1], own[1], evrs[1], kind))
-        differences += [f"{kind.lower()}: {' '.join(map(str, d))} only in one" for d in sorted(deps[0] ^ deps[1])]
+        differences += [
+            f"{kind.lower()}: {' '.join(map(str, d))} only in {labels[0] if d in deps[0] else labels[1]}"
+            for d in sorted(deps[0] ^ deps[1])
+        ]
     scripts = _scripts(a, suffixes[0], nvrs[0], own[0]), _scripts(b, suffixes[1], nvrs[1], own[1])
     differences += [n.lower() for n, x, y in zip(SCRIPTS + TRIGGERS, *scripts, strict=True) if x != y]
     return differences
@@ -156,16 +163,21 @@ def _differences(
 
 def main() -> None:
     """Compare the builds of the command line."""
-    output, a, suffix_a, b, suffix_b = sys.argv[1:]
+    output, a, suffix_a, b, suffix_b, label_a, label_b = sys.argv[1:]
     headers = _headers(Path(a)), _headers(Path(b))
     own = _provided(headers[0]), _provided(headers[1])
     evrs = ({h[rpm.RPMTAG_EVR] for h in headers[0].values()}, {h[rpm.RPMTAG_EVR] for h in headers[1].values()})
     nvrs = ({h[rpm.RPMTAG_NVR] for h in headers[0].values()}, {h[rpm.RPMTAG_NVR] for h in headers[1].values()})
-    differences = [f"{key}: not in both" for key in sorted(headers[0].keys() ^ headers[1].keys())]
+    differences = [
+        f"{key}: only in {label_a if key in headers[0] else label_b}"
+        for key in sorted(headers[0].keys() ^ headers[1].keys())
+    ]
     differences += [
         f"{key}: {d}"
         for key in sorted(headers[0].keys() & headers[1].keys())
-        for d in _differences(headers[0][key], headers[1][key], (suffix_a, suffix_b), own, evrs, nvrs)
+        for d in _differences(
+            headers[0][key], headers[1][key], (label_a, label_b), (suffix_a, suffix_b), own, evrs, nvrs
+        )
     ]
     Path(output).write_text(json.dumps(differences))
 

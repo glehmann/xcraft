@@ -93,10 +93,10 @@ def should_find_the_project_in_the_parent_directories(tmp_path: Path, monkeypatc
     monkeypatch.chdir(tmp_path / "project/base/foo")
     assert Project.find().root == tmp_path / "project"
     monkeypatch.chdir(tmp_path)
-    with pytest.raises(RuntimeError, match=r"no xcraft.toml in .* or its parents"):
+    with pytest.raises(RuntimeError, match=r"No xcraft.toml in .*, its parent directories"):
         Project.find()
     monkeypatch.setenv("XCRAFT_PROJECT", str(tmp_path))
-    with pytest.raises(RuntimeError, match=r"no xcraft.toml in \S+$"):
+    with pytest.raises(RuntimeError, match=r"No xcraft.toml in \S+ \(from XCRAFT_PROJECT\)"):
         Project.find()
 
 
@@ -132,7 +132,9 @@ def should_build_for_the_host_architecture_by_default(tmp_path: Path, monkeypatc
     monkeypatch.setenv("XCRAFT_ARCH", "x86_64_v2")
     assert Project.find().arch == "x86_64_v2"
     assert Project.find("aarch64").arch == "aarch64"
-    with pytest.raises(RuntimeError, match="x86_64 is not an architecture of the project: x86_64_v2, aarch64"):
+    with pytest.raises(
+        RuntimeError, match=r"Unsupported project architecture 'x86_64'\. Available architectures: x86_64_v2, aarch64"
+    ):
         Project.find("x86_64")
 
 
@@ -151,7 +153,7 @@ def should_refuse_unknown_packages_before_preparing(project: Project, monkeypatc
     monkeypatch.setenv("XCRAFT_PROJECT", str(project.root))
     code, output = xcraft("build", "nope")
     assert code == 2, output
-    assert "unknown package(s): nope" in output
+    assert "Unknown package: nope" in output
     assert not (project.root / "xcraft.lock").exists()
 
 
@@ -164,7 +166,7 @@ def should_find_the_package_of_a_path(project: Project, monkeypatch: pytest.Monk
     assert package_of(project, ".") == "xen-tools"
     assert package_of(project, "../../xen") == "xen"
     for given in ("../..", "/"):
-        with pytest.raises(typer.BadParameter, match="neither a package nor in the directory of one"):
+        with pytest.raises(typer.BadParameter, match="does not identify a package"):
             package_of(project, given)
 
 
@@ -194,12 +196,12 @@ def should_require_a_platform() -> None:
 def should_declare_one_line_at_most() -> None:
     assert Config.model_validate({**tomllib.loads(TOML), "maintenance": "9.0"}).maintenance == "9.0"
     assert Config.model_validate({**tomllib.loads(TOML), "embargo": "xsa-123"}).embargo == "xsa-123"
-    with pytest.raises(ValidationError, match="declares several lines, preview and maintenance"):
+    with pytest.raises(ValidationError, match="declares multiple branches: preview and maintenance"):
         Config.model_validate({**tomllib.loads(TOML), "preview": "qcow2", "maintenance": "9.0"})
     for name in ("", "../x", "a/b", "-a", "9.0."):
-        with pytest.raises(ValidationError, match=r"the maintenance .* isn't letters, digits"):
+        with pytest.raises(ValidationError, match=r"Invalid maintenance name: .*Start with a letter or digit"):
             Config.model_validate({**tomllib.loads(TOML), "maintenance": name})
-    with pytest.raises(ValidationError, match="the preview  isn't lowercase letters"):
+    with pytest.raises(ValidationError, match="Invalid preview name:"):
         Config.model_validate({**tomllib.loads(TOML), "preview": ""})
 
 
@@ -208,7 +210,7 @@ def should_accept_remotes_of_any_plain_name() -> None:
     config = Config.model_validate({**tomllib.loads(TOML), "remote": {"release-9": remote}})
     assert config.remote["release-9"].bucket == "b"
     for name in ("Release", "../other", "a/b", "-a", ""):
-        with pytest.raises(ValidationError, match="remote names are lowercase letters"):
+        with pytest.raises(ValidationError, match="Invalid remote names:"):
             Config.model_validate({**tomllib.loads(TOML), "remote": {name: remote}})
 
 
@@ -218,4 +220,4 @@ def should_reject_stages_that_are_not_plain_names(unprepared_root: Path) -> None
             Publish(stage=stage)
     code, output = xcraft("publish", "repos", "--local", "--stage", "../other")
     assert code == 2
-    assert "stage must start" in " ".join(output.split())
+    assert "Start the stage name" in " ".join(output.split())

@@ -80,7 +80,7 @@ def _again(
     it differs from the build of `key`. The rebuild is kept only when it differs, and what was set aside is put back.
     """
     if not (builds := cached_builds(project, name, key)):
-        msg = f"{name} has no build {release_suffix(key)} to compare the rebuild with"
+        msg = f"{name}: original build {release_suffix(key)} is unavailable for comparison."
         raise BuildError(msg)
     work = project.state / DIR / name
     shutil.rmtree(work, ignore_errors=True)
@@ -115,11 +115,17 @@ def _again(
             width=width,
         )
         if any(r.failed for r in results):
-            return ["the rebuild failed"]
+            return ["The rebuild failed."]
         if keys[name] != key:
             return [f"the rebuild changed what the lock records, and so its key: {release_suffix(keys[name])}"]
         again = cached_build(project, name, key)
-        if found := checks.compare(project, name, (built, release_suffix(key)), (again, release_suffix(key))):
+        if found := checks.compare(
+            project,
+            name,
+            (built, release_suffix(key)),
+            (again, release_suffix(key)),
+            labels=("the original", "the rebuild"),
+        ):
             again.rename(work / "again")
         return found
     finally:

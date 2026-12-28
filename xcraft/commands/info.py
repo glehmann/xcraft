@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
@@ -101,16 +102,18 @@ def _show(project: Project, build: Path) -> None:
 
 def info(
     ctx: typer.Context,
-    package: Annotated[str, package_argument("Package whose build to show.")],
+    package: Annotated[str, package_argument("Package name.")],
     every: Annotated[
-        bool, typer.Option("--all", help="Show all its builds in the cache, one by line, the latest first.")
+        bool, typer.Option("--all", help="List cached builds by build log modification time, newest first.")
     ] = False,
     dev: Dev = None,
     final: Final = False,
     arch: Arch = None,
 ) -> None:
-    """Show the current build of a package, built here or fetched: its version, its build key, when it was built and how
-    long it took, the key which signed it, and its packages. With --all, compare the builds of the package in the cache.
+    """Show build details or compare cached builds of a package.
+
+    The default view shows the current cached build, including fetched builds. It lists the version, build key,
+    build time, duration, signing key and RPMs.
     """
     project = prepared_project([package], arch=arch, readonly=True)
     builds = [build for build in cached_builds(project, package) if not build.name.startswith(".")]
@@ -121,13 +124,21 @@ def info(
         current = cached_build(project, package, key)
     if not every:
         if current not in builds:
-            others = f": xcraft info {package} --all shows the previous ones" if builds else ""
-            msg = f"{package} has no current build here{others}"
+            msg = f"{package}: no current build in the local cache."
+            if builds:
+                args = ["xcraft", "info", package, "--all"]
+                if arch:
+                    args.extend(["--arch", arch])
+                if final:
+                    args.append("--final")
+                elif dev:
+                    args.extend(["--dev", dev])
+                msg += f" To see other cached builds, run {shlex.join(args)}"
             raise RuntimeError(msg)
         _show(project, current)
         return
     if not builds:
-        msg = f"{package} has no build here"
+        msg = f"{package}: no builds in the local cache."
         raise RuntimeError(msg)
     shown = {build: _entries(build) for build in builds}
     # by their logs, which the builds without metadata have too

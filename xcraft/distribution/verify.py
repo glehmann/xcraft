@@ -171,7 +171,7 @@ def plan(
     }
     since = (now or dt.datetime.now(dt.UTC)) - dt.timedelta(days=prune.UNFINISHED)
     problems = [
-        Problem(tree, "it has no manifest: it was lost, or its upload didn't finish")
+        Problem(tree, "no manifest: the upload may be incomplete or the manifest may have been lost")
         for tree in _without_manifest(files, prefixes, since)
     ]
     missing = {}
@@ -215,7 +215,9 @@ def remote_problems(storage: Remote, planned: Plan, shown: Transfer) -> list[Pro
         with shown(path, planned.sizes[path]) as read:
             digest, why = _read_back(storage, path, read)
         expected = planned.expected[path][2]
-        return why or ("" if digest == expected else f"not of its SHA-256 {expected[:12]}")
+        return why or (
+            "" if digest == expected else f"SHA-256 mismatch. Expected a digest starting with {expected[:12]}."
+        )
 
     with thread_pool(READS) as pool:
         failing = {p: why for p, why in zip(planned.expected, pool.map(check, planned.expected), strict=True) if why}
@@ -238,20 +240,25 @@ def remote_problems(storage: Remote, planned: Plan, shown: Transfer) -> list[Pro
 def cache_problems(project: Project) -> list[Problem]:
     """Return what fails the check in the caches: the source archives, the ISOs and the builds."""
     problems = [
-        Problem(str(f), "not of the SHA-256 it is named by", (str(f),))
+        Problem(str(f), "The file's SHA-256 checksum differs from the digest in its path.", (str(f),))
         for f in sorted(project.source_cache.glob("*/*"))
         if f.is_file() and not f.name.startswith(".") and sha256_of(f) != f.parent.name
     ]
     for tree in sorted(t for t in (project.state / "cache/isos").glob("*/*") if t.is_dir()):
         if not (image := tree / "image.iso").is_file():
-            problems.append(Problem(str(tree), "no image.iso", (str(tree),)))
+            problems.append(Problem(str(tree), "Missing image.iso", (str(tree),)))
             continue
         try:
             recorded = Image.model_validate_json(image.with_name("image.json").read_bytes()).sha256
-        except (FileNotFoundError, ValueError):  # none, or not one
-            recorded = ""
-        if recorded != sha256_of(image):
-            problems.append(Problem(str(image.parent), "image.iso not of the SHA-256 of its image.json", (str(image),)))
+        except FileNotFoundError:
+            why = "Missing image.json"
+        except ValueError:
+            why = "Invalid image.json"
+        else:
+            if recorded == sha256_of(image):
+                continue
+            why = "The SHA-256 checksum of image.iso differs from the value in image.json."
+        problems.append(Problem(str(tree), why, (str(image),)))
     for build in sorted((project.state / "cache/builds").glob("*/*/*/*/")):
         try:
             build_packages(build)
@@ -262,7 +269,7 @@ def cache_problems(project: Project) -> list[Problem]:
         rpms = sorted(str(p) for p in build.rglob("*.rpm"))
         checked = rpms and shutil.which("rpm")
         if checked and process.run(["rpm", "-K", "--nosignature", *rpms], check=False, capture=True).returncode:
-            problems.append(Problem(str(build), "RPMs whose digests do not match", tuple(rpms)))
+            problems.append(Problem(str(build), "RPM digest verification failed.", tuple(rpms)))
     return problems
 
 
@@ -284,7 +291,7 @@ def _lost(storage: Remote, path: str, digest: str, *, unreadable: bool) -> bool:
     try:
         return remote.lost(storage, path, digest, unreadable=unreadable)
     except remote.RemoteError as e:
-        warn(f"the storage can't tell whether {escape(path)} is lost, so it isn't reported as lost: {escape(str(e))}")
+        warn(f"Loss of {escape(path)} in remote storage is unconfirmed: {escape(str(e))}")
         return False
 
 
@@ -329,6 +336,22 @@ def _delete_lost(project: Project, storage: Remote, problem: Problem, *, unreada
         return False
     remote.delete(storage, lost)
     return len(lost) == len(problem.files)
+
+
+def removal_message(path: str, remote_name: str) -> str:
+    """Return what was removed for a repair and how to replace it."""
+    if path.startswith(PUBLISHED):
+        return "removed the affected files from this snapshot. Republish the stage to restore them."
+    if path.startswith(tuple(_COPIES)):
+        return f"removed the affected files. Push the upstream packages for this architecture again to {remote_name}"
+    if path.startswith(SOURCES):
+        return f"removed the source archive. Restore it with xcraft push sources --to {remote_name}"
+    if path.startswith(f"{image_copy.PREFIX}/"):
+        return f"removed the base image blob. Push the image again to {remote_name} for the affected architecture."
+    if path.startswith(f"{INTERNAL}/resolved/"):
+        return f"removed the dependency resolution. Restore it with xcraft push resolutions --to {remote_name}"
+    kind = "ISO" if path.startswith(f"{ISOS}/") else "build"
+    return f"removed the entire {kind}. Push it again to {remote_name} for the affected architecture."
 
 
 def repair(

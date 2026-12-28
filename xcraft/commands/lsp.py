@@ -9,13 +9,14 @@ from xcraft.project import Project
 
 
 def lsp() -> None:
-    """Run the language server of the specs for editors, on stdin and stdout: diagnostics as you type, macros,
-    completion, fixes, and xcraft bump and xcraft resolve. See docs/builds.md.
+    """Start the RPM spec language server for editors.
 
-    It is specls, with the diagnostics of xcraft lint --spec, filtered in lint/<package>.rpmlintrc, the definitions of
-    the macros and their documentation, completion, of the dependencies with the upstream packages too, and the fixes of
-    the findings; and the code actions bumping the
-    release, updating to the version typed in the spec, and resolving the conflicts of the release and changelog.
+    xcraft runs specls over stdin and stdout. It shows diagnostics from xcraft lint --spec as you type, with filters
+    from lint/<package>.rpmlintrc. It provides macro definitions and documentation, fixes and completion, including
+    dependencies on upstream packages.
+
+    Editor actions can bump a release, update to the version typed in the spec or resolve Release and %changelog
+    conflicts. See docs/builds.md.
     """
     # not using the project while the editor runs, which would hold xcraft clean off: specls copies the macro files
     # again, when removed

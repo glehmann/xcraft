@@ -56,29 +56,34 @@ def _sides(text: str, base: str | None = None) -> tuple[str, str, str] | None:
     if len(sides) == 1:
         return None
     if (base := base if marked is None else marked) is None:
-        msg = "a conflict has no base, so it can't be resolved: set merge.conflictStyle = diff3 for git"
+        msg = (
+            "This conflict has no common ancestor in its markers, so xcraft can't resolve it. For future Git "
+            "conflicts, set merge.conflictStyle = diff3"
+        )
         raise typer.BadParameter(msg)
     if len(sides) > 2:  # noqa: PLR2004, ours and theirs
-        msg = f"a conflict has {len(sides)} sides, so it can't be resolved: merge two at once"
+        msg = f"This conflict has {len(sides)} sides. Merge two sides at a time."
         raise typer.BadParameter(msg)
     return base, sides[0], sides[1]
 
 
 def resolve(
-    packages: Annotated[list[str] | None, package_argument("Packages whose specs to resolve, all by default.")] = None,
+    packages: Annotated[
+        list[str] | None, package_argument("Limit the merge to these specs. Omit to process all specs and xcraft.lock.")
+    ] = None,
     buffers: Buffers = False,
 ) -> None:
-    """Resolve the conflicts of the release and the changelog of the specs, and of xcraft.lock, left by a merge, a
-    rebase or a cherry-pick.
+    """Resolve merge conflicts in RPM specs and xcraft.lock.
 
-    The sides of the conflicts marked in the specs are merged, with the conflicts resolved by hand kept. They must have
-    their base, like in git's diff3 style, but in a merge of git in progress, whose index has it. The spec of a branch
-    bumped as its official line, like master, takes the release after it, and its changelog entry the first place, of
-    today, see xcraft merge-spec. The other conflicts are left marked in the specs. Exits with 1 then.
+    After a merge, rebase or cherry-pick, xcraft merges Release and %changelog changes and preserves manual
+    resolutions. Other conflicts stay marked. xcraft exits with status 1 if spec conflicts remain.
 
-    Without packages, xcraft.lock is written without its conflicts too: with the newer version of the upstream packages
-    the sides locked differently, and without the entries in conflict, which the next command resolves again. The
-    conflicts of xcraft.builds are left to xcraft build --ids, which gives their build IDs again.
+    Conflict markers must include the common ancestor, as in Git's diff3 format, unless Git's merge index provides
+    it. See xcraft merge-spec for release numbering.
+
+    With no package names and without --buffers, xcraft also resolves xcraft.lock. It keeps the newer upstream
+    version and drops conflicting entries for the next command to resolve. Run xcraft build --ids to resolve
+    xcraft.builds.
     """
     texts = read_buffers() if buffers else {}
     with contextlib.redirect_stdout(sys.stderr) if buffers else contextlib.nullcontext():
@@ -121,7 +126,7 @@ def _resolved_files(
         if write:
             file.write_text(files[file])
         if conflicted:
-            left.append(f"{name}: conflicts left in {path}")
+            left.append(f"{name}: unresolved conflicts in {path}")
             continue
         resolved.append(name)
         if write and path in unmerged:
@@ -129,9 +134,9 @@ def _resolved_files(
     for line in [*(f"{n}: resolved" for n in resolved), *left]:
         console.print(line, markup=False)
     if not resolved and not left:
-        console.print("no conflict in the specs")
+        console.print("No conflicts found in the selected specs.")
     if left:
-        hint("resolve the conflicts left in the specs, then build with ", "xcraft build --ids")
+        hint("Resolve the remaining spec conflicts, then update build IDs with ", "xcraft build --ids")
     return files, bool(left)
 
 
@@ -146,27 +151,33 @@ def _resolve_locks(project: Project, unmerged: list[str], *, left: bool) -> None
 
 
 def merge_spec(
-    base: Annotated[Path, typer.Argument(help="The spec of the common ancestor.")],
-    ours: Annotated[Path, typer.Argument(help="Our spec, written with the merge without --output.")],
-    theirs: Annotated[Path, typer.Argument(help="Their spec.")],
+    base: Annotated[Path, typer.Argument(help="Common ancestor spec.")],
+    ours: Annotated[
+        Path, typer.Argument(help="Our side (git's %A). xcraft overwrites this file unless you set --output.")
+    ],
+    theirs: Annotated[Path, typer.Argument(help="Their side (git's %B).")],
     output: Annotated[
-        Path | None, typer.Option("--output", "-o", help="The file of the merge, rather than OURS.", show_default=False)
+        Path | None,
+        typer.Option("--output", "-o", help="Write the merged spec to this path instead of OURS.", show_default=False),
     ] = None,
     path: Annotated[
         str | None,
         typer.Option(
-            help="The path of the spec in the repository, git's %P, jj's $path: its official side is told by that "
-            "spec only, rather than by all of them.",
+            help="Use only this repository path to identify the official side. Pass Git's %P or jj's $path.",
             show_default=False,
         ),
     ] = None,
 ) -> None:
-    """Merge the specs OURS and THEIRS from BASE, resolving the conflicts of their release and their changelog.
+    """Merge two RPM specs and resolve release and changelog conflicts.
 
-    The merge driver of git, which xcraft configures for the files of merge=xcraft in .gitattributes, or a merge tool
-    of jj. When both bumped the release, the spec of the branch takes the release after the one of its official line,
-    like master, and its changelog entry the first place, of today: the side whose latest entry is in no official
-    branch. Exits with 1 when conflicts are left, marked.
+    Use as a Git merge driver or a jj merge tool. xcraft configures the Git driver for merge=xcraft in
+    .gitattributes.
+
+    If both sides bumped the release, xcraft numbers the branch change after the official release. It puts the
+    branch entry first with today's date. The branch entry is the one absent from all official branches.
+
+    xcraft writes the result to OURS unless you set --output. If conflicts remain, xcraft writes the markers and
+    exits with status 1.
     """
     try:
         project: Project | None = Project.find()

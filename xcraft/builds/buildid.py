@@ -468,12 +468,12 @@ def update(
         if fork and point:
             _check_released(project, point, fork.commits[0])
         if changed:
-            msg = f"the build IDs would change, but --locked forbids it: {', '.join(changed)}"
+            msg = f"These build IDs would change, but --locked prevents updates: {', '.join(changed)}"
             raise LockedBuildIdError(msg)
         if moved:
             msg = (
-                f"the history of the build numbers would change, but --locked forbids it: {', '.join(moved)}. xcraft "
-                "build --ids computes it again from the commit the builds are numbered from"
+                f"Build number history would change, but --locked prevents updates: {', '.join(moved)}. Run "
+                "xcraft build --ids to recompute the history from the commit used for numbering."
             )
             raise LockedBuildIdError(msg)
     if changed or moved:
@@ -490,7 +490,7 @@ def check_published_numbers(project: Project, commit: str) -> None:
     packages removed too, one at least as high. Raise when `commit` has no xcraft.builds to check them.
     """
     if (text := branches.file_at(project, commit, name := builds_path(project).name)) is None:
-        msg = f"{commit[:12]}, published on the stable stage, has no {name}, so its build numbers can't be checked"
+        msg = f"Stable commit {commit[:12]} has no {name}, so its published build numbers can't be checked."
         raise BuildIdError(msg)
     published, builds = parse_builds(text), load_builds(project)
     lost = []
@@ -502,8 +502,9 @@ def check_published_numbers(project: Project, commit: str) -> None:
                 lost.append(f"{package} {evr} +b{number}" + (f" (+b{top})" if top else ""))
     if lost:
         msg = (
-            f"the build IDs lose or lower numbers {commit[:12]} published on the stable stage, which hosts may have, "
-            f"and would see go back: {', '.join(lost)}. Keep them, in the build IDs or their history"
+            f"These stable build numbers from {commit[:12]} would be lost or lowered: {', '.join(lost)}. "
+            "Hosts with these builds would go back to lower versions. Keep the published numbers "
+            "in the build IDs or the history of xcraft.builds."
         )
         raise BuildIdError(msg)
 
@@ -516,7 +517,9 @@ def check_recorded(project: Project) -> None:
     builds, head = load_builds(project), branches.git(project, "rev-parse", "HEAD") or ""
     inputs = buildkey.Inputs(project, buildkey.directories(project, source_trees=False))
     if missing := sorted(inputs.deps.keys() ^ builds.ids.keys()):
-        msg = f"the build IDs don't match the packages: {', '.join(missing)}. Run xcraft build --ids on their line"
+        msg = (
+            f"Build IDs do not match these packages: {', '.join(missing)}. Run xcraft build --ids on their own branch."
+        )
         raise BuildIdError(msg)
     problems = []
     for component in components(inputs.deps):
@@ -613,7 +616,7 @@ class _Reuses:
         platforms = zip(self.forked_inputs.platforms, self.current.platforms, strict=True)
         changed = set().union(*(f.deps.get(name, frozenset()) ^ c.deps.get(name, frozenset()) for f, c in platforms))
         if others := sorted(changed - self.dependencies):
-            return f"the packages it is built against changed: {', '.join(others)}"
+            return f"it is no longer built against the same packages: {', '.join(others)}"
         # those it is built against reuse their builds too, or are those it ignores the changes of
         if rebuilt := sorted(
             d

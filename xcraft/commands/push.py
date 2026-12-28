@@ -12,10 +12,11 @@ from xcraft.buildenv import image_copy, upstream_copy
 from xcraft.buildenv.resolution import push_resolutions
 from xcraft.builds import ccache
 from xcraft.commands import (
+    VERSIONS,
     Arch,
-    Final,
     Key,
     To,
+    complete_arch,
     package_argument,
     prepared_project,
     remote_storage,
@@ -30,6 +31,13 @@ from xcraft.project import Project, Remote, StorageName
 from xcraft.signing import key_signer
 from xcraft.storage import pages
 
+Final = Annotated[
+    bool,
+    typer.Option(
+        "--final", rich_help_panel=VERSIONS, help="Include final builds for packages that have development versions."
+    ),
+]
+
 app = typer.Typer(name="push", subcommand_metavar="[COMMAND] [ARGS]...")
 
 
@@ -40,7 +48,7 @@ def _push_upstream(project: Project, storage: Remote) -> list[str]:
     problems = push_upstream(project, storage)
     for problem in problems:
         console.print(f"[red]✗[/] {escape(problem)}")
-    return [f"the upstream copy is incomplete: {len(problems)} problems, see above"] if problems else []
+    return [f"Upstream copy incomplete. Problems found: {len(problems)}. See details above."] if problems else []
 
 
 @app.callback(invoke_without_command=True)
@@ -54,21 +62,20 @@ def everything(
         StorageName | None,
         typer.Option(
             "--from",
-            help="Copy from this remote storage instead, server-side, the source archives and the final builds of the "
-            "checkout the other one misses: those of a maintenance branch, made in private, for their release. Not "
-            "with a command. Both are buckets of the same S3 service.",
+            help="Instead of the normal upload, copy missing sources and trusted final builds directly between "
+            "buckets on the same S3 service. Use without a subcommand. Use this to release what a maintenance "
+            "branch built privately. The destination must trust the signing key.",
         ),
     ] = None,
 ) -> None:
-    """Upload to the remote storage what it does not have yet.
+    """Upload missing sources, builds and dependency data to a remote.
 
-    Without a command, it uploads the source archives and builds of all the packages, with the index pages of their
-    directories, then the resolutions and the pinned upstream packages. The packages with development builds are
-    skipped, unless --final, which uploads their final builds.
+    Without a subcommand, upload source archives for the selected architecture, eligible final builds and directory
+    indexes, then dependency resolutions and pinned upstream packages. Use another architecture for packages
+    excluded here. Use separate subcommands for ISOs and compiler caches.
 
-    The source archives are those of the packages of the architecture: another one pushes those its specs exclude here.
-    What is missing, like a failed build or an upstream package found nowhere, doesn't keep the rest from being
-    uploaded, but fails the command.
+    xcraft skips builds of packages with development versions unless you specify --final. If some inputs are
+    missing, xcraft uploads the available items and reports the missing ones as an error.
     """
     if ctx.invoked_subcommand:
         subcommand_defaults(ctx)
@@ -79,7 +86,7 @@ def everything(
         # the release of an embargo, to main only, see docs/embargo-design.md: the others refused on its branch
         storage = remote_storage(project, to, write=not (from_ == "private" and to == "main"))
         if missing := copy_packages(project, source, storage):
-            msg = f"in neither the {from_} nor the {to} remote storage: {', '.join(missing)}"
+            msg = f"Missing from both {from_} and {to}: {', '.join(missing)}"
             raise RuntimeError(msg)
         return
     storage = remote_storage(project, to)
@@ -91,8 +98,8 @@ def everything(
     push_resolutions(project, storage, signer=signer)
     copied = _push_upstream(project, storage)
     if problems := [
-        *([f"not in the source cache: {', '.join(absent)}"] if absent else []),
-        *([f"not built: {', '.join(not_built)}"] if not_built else []),
+        *([f"Missing from the source cache: {', '.join(absent)}"] if absent else []),
+        *([f"Packages without eligible builds: {', '.join(not_built)}"] if not_built else []),
         *copied,
     ]:
         raise RuntimeError("; ".join(problems))
@@ -100,20 +107,17 @@ def everything(
 
 @app.command()
 def sources(
-    packages: Annotated[
-        list[str] | None, package_argument("Packages whose source archives to upload, all by default.")
-    ] = None,
+    packages: Annotated[list[str] | None, package_argument("Package names. Omit to select all packages.")] = None,
     check: Annotated[
         bool,
-        typer.Option("--check", help="Only check that the remote storage has them all, failing otherwise, for CI."),
+        typer.Option("--check", help="Check availability without uploading. Exit 1 if any archives are missing."),
     ] = False,
     unfetchable: Annotated[
         bool,
         typer.Option(
             "--unfetchable",
-            help="Only the archives no URL of their spec serves, which the builds could not download: the others are "
-            "downloaded, which checks their URLs. All of them to the private remote storage, as an embargo may use "
-            "URLs not public yet.",
+            help="Only include archives unavailable from their spec URLs. xcraft tests the URLs by downloading the "
+            "files. Private storage includes all archives.",
         ),
     ] = False,
     arch: Arch = None,
@@ -121,14 +125,12 @@ def sources(
         StorageName,
         typer.Option(
             "--to",
-            help="Remote storage, by its name in xcraft.toml, \\[remote.<name>], or auto: the private one on an embargo"
-            " branch, dev otherwise.",
+            help="Select a destination remote from xcraft.toml. Use auto for private on embargo branches and dev "
+            "elsewhere.",
         ),
     ] = "dev",
 ) -> None:
-    """Upload the source archives of the packages, all by default, that the remote storage misses, or only check it with
-    --check.
-    """
+    """Upload missing source archives to a remote."""
     project = unprepared_project(packages, arch=arch)
     if to == "auto":
         # dev when the history fetched cannot tell, which refuses to write then
@@ -137,50 +139,66 @@ def sources(
         stored = stored_sources(project, remote_storage(project, to, write=False), packages, unfetchable=unfetchable)
         missing = [filename for (filename, _), here in stored.items() if not here]
         for filename in missing:
-            console.print(f"[red]✗[/] {filename} is not in the remote storage")
-        console.print(f"{len(stored) - len(missing)} archives in the remote storage, {len(missing)} missing")
+            console.print(f"[red]✗[/] {filename}: missing from remote storage")
+        console.print(f"Source archives: {len(stored) - len(missing)} available remotely, {len(missing)} missing.")
         if missing:
             raise typer.Exit(1)
         return
     copy_to_private(project, storage := remote_storage(project, to), packages, builds=False)
     if missing := push_sources(project, storage, packages, unfetchable=unfetchable):
-        msg = f"not in the source cache: {', '.join(missing)}"
+        msg = f"Missing from the source cache: {', '.join(missing)}"
         raise RuntimeError(msg)
 
 
 @app.command()
 def builds(
-    packages: Annotated[list[str] | None, package_argument("Packages whose builds to upload, all by default.")] = None,
+    packages: Annotated[list[str] | None, package_argument("Package names. Omit to select all packages.")] = None,
     final: Final = False,
     arch: Arch = None,
     key: Key = None,
     to: To = "dev",
 ) -> None:
-    """Upload the current builds of the given packages, all by default.
+    """Upload current final builds to a remote.
 
-    Development builds are never uploaded: the packages with ones are skipped, unless --final, which uploads their
-    final builds.
+    xcraft skips packages with development builds by default. This command never uploads development builds or
+    builds made with --nocheck.
     """
     project = prepared_project(packages, arch=arch)
     storage, signer = remote_storage(project, to), key_signer(project, key)
     copy_to_private(project, storage, packages)
     if not_built := push_builds(project, storage, packages, signer=signer, final=final):
-        msg = f"not built: {', '.join(not_built)}"
+        msg = f"Packages without eligible builds: {', '.join(not_built)}"
         raise RuntimeError(msg)
 
 
 @app.command()
 def isos(arch: Arch = None, key: Key = None, to: To = "dev") -> None:
-    """Upload cached full and netinstall ISOs matching the checkout, without building them."""
+    """Upload cached full and netinstall ISOs for this checkout.
+
+    This command does not build missing ISOs.
+    """
     project = Project.find(arch)
     with project.exclusive():
         push_isos(project, remote_storage(project, to), signer=key_signer(project, key))
 
 
 @app.command()
-def resolutions(arch: Arch = None, key: Key = None, to: To = "dev") -> None:
-    """Upload the resolutions of the project as it is: the images and the build roots of all the architectures, which
-    the commands fetch rather than resolving them, like in a new checkout.
+def resolutions(
+    arch: Annotated[
+        str | None,
+        typer.Option(
+            help="Select the architecture for project setup. xcraft uploads resolutions for all architectures "
+            "regardless of --arch.",
+            show_default=False,
+            autocompletion=complete_arch,
+        ),
+    ] = None,
+    key: Key = None,
+    to: To = "dev",
+) -> None:
+    """Upload resolved image and build root dependencies.
+
+    This covers all configured architectures so other checkouts can reuse the results.
     """
     project = prepared_project(arch=arch)
     push_resolutions(project, remote_storage(project, to), signer=key_signer(project, key))
@@ -189,20 +207,20 @@ def resolutions(arch: Arch = None, key: Key = None, to: To = "dev") -> None:
 @app.command("upstream")
 def upstream_packages(
     rpms: Annotated[
-        list[str] | None, typer.Argument(help="RPMs to add instead, by URL or path, like those of a vault.")
+        list[str] | None,
+        typer.Argument(help="Paths or URLs of signed RPMs to add instead of copying the locked packages."),
     ] = None,
     arch: Arch = None,
     to: To = "dev",
 ) -> None:
-    """Copy to the upstream copy of the remote storage the pinned upstream packages it misses, and their source
-    packages: from the store of the pinned RPMs of this machine, the latest snapshot, or else their repositories.
+    """Save upstream RPMs on a remote for future builds.
 
-    The builds, the resolution and publishing take them from there once their repositories drop them. The lock is
-    read as it is, not prepared: its pins may be resolved from that copy only.
+    By default, xcraft reads the existing lock without resolving it and copies missing pinned packages and source
+    RPMs from local storage, the latest snapshot or upstream repositories. Builds, dependency resolution and
+    publication can use these copies after upstream removes the originals.
 
-    With RPMs, they are added instead, to the copy of the architecture, or of the source packages: versions their
-    repositories dropped before any copy, which the lock can then pin. They must be signed with the keys of the
-    repositories, like the pinned ones.
+    Specify RPMs to add older packages that upstream no longer serves. Each RPM must carry a valid repository
+    signature. xcraft adds each RPM to the copy for --arch or to the source package copy. The lock can then pin it.
     """
     project = Project.find(arch)
     storage = remote_storage(project, to)
@@ -215,30 +233,28 @@ def upstream_packages(
 
 @app.command("image")
 def base_image(arch: Arch = None, to: To = "dev") -> None:
-    """Copy the base image of the architecture to the remote storage, from its registry, as the registry serves it:
-    the builds pull it from there once the registry drops it. Only what the storage misses is copied, the layers
-    shared with another image being stored once.
+    """Copy the base container image from its registry to a remote.
+
+    xcraft copies missing layers only. Builds can use this copy if the registry removes the image.
     """
     project = Project.find(arch)
     if image_copy.push_image(project, remote_storage(project, to)):
         console.print(f"[green]↑[/] the base image of {project.arch}")
     else:
-        console.print(f"the base image of {project.arch} is in the remote storage already")
+        console.print(f"The base image for {project.arch} is already in remote storage.")
 
 
 @app.command("ccache")
 def caches(
-    packages: Annotated[
-        list[str] | None, package_argument("Packages whose compiler caches to upload, all by default.")
-    ] = None,
+    packages: Annotated[list[str] | None, package_argument("Package names. Omit to select all packages.")] = None,
     arch: Arch = None,
     key: Key = None,
     to: To = "dev",
 ) -> None:
-    """Update the compiler caches of the remote storage with those of the given packages, all by default, for CI, with
-    the pages of their directories.
+    """Upload compiler caches for the selected packages.
 
-    They are not uploaded by xcraft push without a command: they are large, and change with each build.
+    This also updates directory indexes. Run it separately from xcraft push. Compiler caches can be large and change
+    after each build.
     """
     project = prepared_project(packages, arch=arch)
     storage = remote_storage(project, to)
@@ -252,14 +268,14 @@ def caches(
     if pushed:
         with activity("making the pages of the directories"):
             pages.update_pages(project, storage, [f"{ccache.remote_path(project, name)}/" for name in pushed])
-    console.print(f"{len(pushed)} pushed")
+    console.print(f"Compiler caches uploaded: {len(pushed)}")
 
 
 @app.command()
 def index(to: To = "dev") -> None:
-    """Make the index.html pages of all the directories of the remote storage, which does not list them."""
+    """Generate index.html listings for all remote directories."""
     project = Project.find()
     storage = remote_storage(project, to)
     with activity("making the pages of the directories"):
         count = pages.update_pages(project, storage, [""])
-    console.print(f"{count} pages")
+    console.print(f"Directory pages generated: {count}")

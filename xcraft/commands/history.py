@@ -12,9 +12,10 @@ from xcraft.process import git
 from xcraft.project import Project
 
 
-def history(package: Annotated[str, package_argument("Package whose commits to show.")]) -> None:
-    """Show the commits changing a package: those of its directory, and of its lines in xcraft.builds, its build IDs and
-    what its builds recorded.
+def history(package: Annotated[str, package_argument("Package name.")]) -> None:
+    """Show commits that changed a package or its build records.
+
+    Include changes to the package directory, build IDs and recorded dependencies in xcraft.builds.
     """
     project = Project.find()
     root = str(project.root)

@@ -77,10 +77,10 @@ def _parse(prefix: str, text: str) -> tuple[str, dict[str, str], dict[str, int]]
     root, *lines = text.removesuffix("\n").split("\n")
     entries = [re.fullmatch(r"([0-9a-f]{64})(?:  | ([0-9]+) )(.+)", line) for line in lines]
     if not re.fullmatch(rf"{re.escape(prefix)}(/[0-9a-f]{{64}})?", root) or not text.endswith("\n") or None in entries:
-        msg = f"not the manifest of {prefix}"
+        msg = f"Invalid manifest for {prefix}."
         raise ValueError(msg)
     if len(files := {str(e[3]): str(e[1]) for e in entries if e}) != len(lines):
-        msg = f"files listed twice in the manifest of {prefix}"
+        msg = f"Duplicate file entries in the manifest for {prefix}."
         raise ValueError(msg)
     if root != prefix and root != generation(prefix, files):
         msg = f"the manifest of {prefix} names the generation {root}, which does not match its files"
@@ -308,7 +308,7 @@ def download_tree(
                 report = chunk_progress(moved) if moved else progress.report(name)
                 found = remote.download(storage, f"{root}/{name}", tree / name, report=report)
                 if not found or sha256_of(tree / name) != digest:
-                    msg = f"{root}/{name} is missing or corrupted in the storage"
+                    msg = f"{root}/{name}: missing or corrupt in remote storage."
                     raise remote.RemoteError(msg)
                 progress.done(name)
 

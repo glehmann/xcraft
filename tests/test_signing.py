@@ -44,7 +44,7 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.Fixtur
 
 @needs_gpg
 def should_create_and_show_the_developer_key(root: Path) -> None:
-    assert xcraft("key", "show") == (1, "no key: run xcraft key create\n")
+    assert xcraft("key", "show") == (1, "No developer key found. Run xcraft key create\n")
     code, output = xcraft("key", "create")
     assert code == 0, output
     assert "for: Test User (xcraft development builds) <test@example.com>" in output
@@ -52,7 +52,7 @@ def should_create_and_show_the_developer_key(root: Path) -> None:
     assert signer
     assert xcraft("key", "show")[1].startswith(f"{signer.key}\n")
     assert xcraft("key", "show", "--export")[1].startswith("-----BEGIN PGP PUBLIC KEY BLOCK-----")
-    assert xcraft("key", "create")[1] == f"there is already a key in {dev_keyring(Project.find())}"
+    assert xcraft("key", "create")[1] == f"A key already exists in {dev_keyring(Project.find())}"
 
 
 @needs_gpg
@@ -62,7 +62,7 @@ def should_choose_the_key_to_sign_with(root: Path, monkeypatch: pytest.MonkeyPat
     (root / "xcraft.toml").write_text(REMOTE)
     for args in (["builds", "--key", "given"], ["--key", "given", "builds"]):
         monkeypatch.setenv("XCRAFT_KEY", "environment")
-        assert "hexadecimal digits: given" in xcraft("push", *args)[1]
+        assert "Invalid key fingerprint: given" in xcraft("push", *args)[1]
     developer = create_dev_key(project, "Developer")
     assert key_signer(project) == developer
     assert snapshot_signer(project, local=False, dev_key=False) == developer
@@ -72,10 +72,10 @@ def should_choose_the_key_to_sign_with(root: Path, monkeypatch: pytest.MonkeyPat
     assert key_signer(project, "A" * 40) == Signer("A" * 40, root / "release-keyring")
     # fingerprints, in uppercase, like the storage has the public keys
     assert key_signer(project, "a" * 40) == Signer("A" * 40, root / "release-keyring")
-    with pytest.raises(ValueError, match="not the fingerprint of a key"):
+    with pytest.raises(ValueError, match="Invalid key fingerprint"):
         key_signer(project, "Developer")
     assert Sign(key="b" * 40).key == "B" * 40
-    with pytest.raises(ValueError, match="not the fingerprint of a key"):
+    with pytest.raises(ValueError, match="Invalid key fingerprint"):
         Sign(key="B" * 39)
     assert snapshot_signer(project, local=True, dev_key=True) == developer
     with pytest.raises(SigningError, match="cannot be used"):
@@ -93,7 +93,7 @@ def should_require_the_fingerprints_of_downloaded_repository_keys() -> None:
     assert Repo(baseurl="file:///repo", gpgkey="https://example.com/key", fingerprints=["a" * 40]).fingerprints == [
         "A" * 40
     ]
-    with pytest.raises(ValueError, match="not the fingerprint of a key"):
+    with pytest.raises(ValueError, match="Invalid key fingerprint"):
         Repo(baseurl="file:///repo", gpgkey="https://example.com/key", fingerprints=["a" * 16])
 
 
@@ -102,10 +102,10 @@ def should_accept_fingerprints_as_trusted_keys_outside_the_development_bucket() 
     assert Remote.model_validate({"url": "http://main", "build_keys": ["a" * 40]}).trusted_keys == [
         "A" * 40
     ]  # as before
-    with pytest.raises(ValueError, match="not the fingerprint of a key"):
+    with pytest.raises(ValueError, match="Invalid key fingerprint"):
         Remote(url="http://main", trusted_keys=["A" * 64])
     dev = Remote(url="http://dev", trusted_keys=["A" * 40])
-    with pytest.raises(ValueError, match=r"remote\.dev cannot have trusted_keys"):
+    with pytest.raises(ValueError, match=r"Do not set trusted_keys for remote\.dev"):
         Config.model_validate({**config().model_dump(by_alias=True), "remote": {"dev": dev.model_dump()}})
     Config.model_validate({**config().model_dump(by_alias=True), "remote": {"main": dev.model_dump()}})
 
@@ -213,7 +213,7 @@ def should_sign_development_builds_with_the_developer_key(build_environment: Pat
     # signed by the developer's key, which the first build makes
     code, output = xcraft("build", "trivial", "--dev", "key")
     assert code == 0, output
-    assert "created the developer key" in output
+    assert "Created developer key" in output
     signed = sorted(root.glob(".xcraft/cache/builds/*/*/trivial/*~*.key/RPMS/*/*.rpm"))
     signer = dev_signer(Project.find())
     assert signer

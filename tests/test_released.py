@@ -135,7 +135,9 @@ def should_adopt_the_released_builds_only_from_the_release_master_merges(
     push(monkeypatch, "master", git(root, "rev-parse", "HEAD^"))
     locked()
     publish(unreleased)
-    with pytest.raises(buildid.LockedBuildIdError, match="the build IDs would change, but --locked forbids it: with-d"):
+    with pytest.raises(
+        buildid.LockedBuildIdError, match="These build IDs would change, but --locked prevents updates: with-d"
+    ):
         locked()
     for name in ("GITHUB_REF_TYPE", "GITHUB_REF_NAME", "XCRAFT_PREVIOUS"):
         monkeypatch.delenv(name)
@@ -422,12 +424,12 @@ def should_start_the_maintenance_branches_from_the_stable_stage(root: Path) -> N
     publish("3" * 40)
     code, output = xcraft("branch", "maint", "9.2")
     assert code == 1
-    assert "isn't in the repository: fetch it" in " ".join(output.split())
+    assert "Retrieve the commit with git fetch" in " ".join(output.split())
     # one published before the commits were recorded: its commit given
     publish(None)
     code, output = xcraft("branch", "maint", "9.2")
     assert code == 1
-    assert "its commit is unknown: give its commit with --at" in " ".join(output.split())
+    assert "its commit is unknown. Specify the release commit with --at" in " ".join(output.split())
     # a stable stage is one without withdrawals
     config = root / "xcraft.toml"
     config.write_text(config.read_text().replace("withdrawals = false", "withdrawals = true"))
@@ -501,7 +503,7 @@ def should_check_that_the_rewrites_of_maintenance_branches_have_the_release(
     builds = root / "xcraft.builds"
     builds.write_text(builds.read_text().replace(load_builds(Project.find()).ids["trivial"].key, "0" * 64))
     with pytest.raises(
-        buildid.LockedBuildIdError, match="the build IDs would change, but --locked forbids it: trivial"
+        buildid.LockedBuildIdError, match="These build IDs would change, but --locked prevents updates: trivial"
     ):
         locked()
 
@@ -564,7 +566,7 @@ def should_refuse_a_rewrite_keeping_a_build_the_release_superseded(root: Path, m
     git(root, "update-ref", "refs/remotes/origin/maint/waiting", "HEAD")
     push(monkeypatch, "maint/waiting", old)
     with pytest.raises(
-        buildid.LockedBuildIdError, match="the build IDs would change, but --locked forbids it: trivial"
+        buildid.LockedBuildIdError, match="These build IDs would change, but --locked prevents updates: trivial"
     ):
         locked()
     # the builds of the release

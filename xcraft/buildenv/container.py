@@ -120,7 +120,7 @@ def _extract_tool(name: str, tool: Tool, directory: Path) -> None:
     archive = directory / f"{name}.tar.gz"
     process.download(tool.url, archive)
     if (digest := sha256_of(archive)) != tool.sha256:
-        msg = f"{tool.url} has the SHA-256 {digest}, not {tool.sha256}"
+        msg = f"SHA-256 mismatch for {tool.url}\nExpected {tool.sha256}, got {digest}"
         raise ContainerError(msg)
     with tarfile.open(archive) as tar:
         member = next(m for m in tar if m.isfile() and Path(m.name).name == name)
@@ -209,7 +209,7 @@ def macro_files(project: Project) -> dict[str, str]:
     try:
         texts = {path: (project.root / path).read_text() for path in project.config.macro_files}
     except FileNotFoundError as e:
-        msg = f"no macro file {e.filename}: see macro_files in xcraft.toml"
+        msg = f"Macro file not found: {e.filename}\nCheck macro_files in xcraft.toml."
         raise RuntimeError(msg) from None
     return {path: text if text.endswith("\n") else f"{text}\n" for path, text in texts.items()}
 
@@ -390,7 +390,7 @@ def _podman_build(
         log = project.state / f"logs/_{step}.log"
         with activity(f"building {show}") as on_line:
             if _run_logged(cmd, log, on_line, None):
-                msg = f"{show} cannot be built, see {log}{_tail(log)}"
+                msg = f"Building {show} failed. See {log}{_tail(log)}"
                 raise ContainerError(msg)
         _record_use(tag)
 
@@ -652,7 +652,7 @@ def run_natively(
                 kill(container)
                 raise
         if failed:
-            msg = f"{show} failed, see {log}{_tail(log)}"
+            msg = f"{show} failed. See {log}{_tail(log)}"
             raise ContainerError(msg)
 
 

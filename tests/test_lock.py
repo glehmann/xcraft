@@ -96,7 +96,7 @@ def should_reject_invalid_locks(tmp_path: Path) -> None:
     # the packages of the images, of the build roots, of the published repositories and of the tools making the ISO,
     # all pinned, of locked sources
     for invalid, problem in (
-        ({"image": {"aarch64": ["glibc"]}}, "these architectures have no pinned binary packages: aarch64"),
+        ({"image": {"aarch64": ["glibc"]}}, "No binary packages pinned for these architectures: aarch64"),
         ({"binaries": {"aarch64": {"glibc": pin}}, "roots": Recorded(shared={"qemu": ["bash"]})}, "aren't pinned"),
         ({"binaries": {"aarch64": {"glibc": pin}}, "sources": {}}, "of source packages that aren't locked: glibc"),
     ):
@@ -116,7 +116,7 @@ def should_reject_invalid_locks(tmp_path: Path) -> None:
         load_lock(project)
     # nor one that isn't TOML, named
     lock_path(project).write_text('[sources\n"glibc" = "1-1"\n')
-    with pytest.raises(ValueError, match=r"^xcraft.lock isn't valid TOML, so it can't be read: .*\(at line 1"):
+    with pytest.raises(ValueError, match=r"^xcraft.lock contains invalid TOML: .*\(at line 1"):
         load_lock(project)
 
 
@@ -161,13 +161,13 @@ def should_merge_the_sides_of_the_merge_conflicts_of_the_lock(project: Project, 
     assert merged.roots == Recorded()
     # refused as it is by --locked
     project.frozen = True
-    with pytest.raises(LockedError, match=r"xcraft\.lock has merge conflicts, so --locked refuses it"):
+    with pytest.raises(LockedError, match=r"xcraft\.lock has unresolved merge conflicts\. --locked prevents changes"):
         load_lock(project)
     # written without them by xcraft resolve, telling the versions chosen
     code, output = xcraft("resolve")
     assert code == 0, output
     assert "the sides of the merge locked glibc in 2.39-9.el10_1 and 2.39-10, so the newer one is kept" in output
-    assert "resolved the merge conflicts of xcraft.lock" in output
+    assert "Resolved merge conflicts in xcraft.lock" in output
     assert "<<<<<<<" not in lock_path(project).read_text()
     assert load_lock(Project.find()) == merged
 
@@ -219,7 +219,7 @@ def should_refuse_lock_changes_when_locked(tmp_path: Path) -> None:
     project.frozen = True
     save_lock(project, lock)  # unchanged
     lock.sources["zlib-ng"] = "2.2-1"
-    with pytest.raises(RuntimeError, match=r"--locked forbids it: \+sources zlib-ng-2\.2-1$"):
+    with pytest.raises(RuntimeError, match=r"--locked prevents updates: \+sources zlib-ng-2\.2-1$"):
         save_lock(project, lock)
     assert "zlib-ng" not in load_lock(project).sources
 

@@ -62,15 +62,17 @@ def subcommand_defaults(ctx: typer.Context) -> None:
         if not source or source.name != "COMMANDLINE":  # like $XCRAFT_KEY
             continue
         if option.name not in known:
-            msg = f"not supported by {ctx.command_path} {name}"
+            msg = f"{ctx.command_path} {name} does not support {option.opts[0]}."
             raise typer.BadParameter(msg, param_hint=option.opts[0])
         os.environ.pop(str(option.envvar), None)  # which would win over the defaults
     ctx.default_map = {name: {k: v for k, v in ctx.params.items() if v is not None}}
 
 
-Packages = Annotated[list[str] | None, package_argument("Packages, all by default.")]
-Dependents = Annotated[bool, typer.Option("--dependents", help="Also build the packages built against these ones.")]
-Verbose = Annotated[bool, typer.Option("--verbose", "-v", help="Show the build logs.")]
+Packages = Annotated[list[str] | None, package_argument("Package names. Omit to select all packages.")]
+Dependents = Annotated[
+    bool, typer.Option("--dependents", help="Also build packages that build against the selected packages.")
+]
+Verbose = Annotated[bool, typer.Option("--verbose", "-v", help="Show build logs.")]
 
 
 Key = Annotated[
@@ -79,7 +81,7 @@ Key = Annotated[
         "--key",
         metavar="FINGERPRINT",
         envvar="XCRAFT_KEY",
-        help="GPG key to sign with, instead of \\[sign] in xcraft.toml, or else the developer's key.",
+        help="Sign with this GPG key. Defaults to \\[sign] in xcraft.toml, then the developer key.",
     ),
 ]
 
@@ -89,8 +91,8 @@ Buffers = Annotated[
     typer.Option(
         "--buffers",
         hidden=True,
-        help="Read the specs as an editor has them, a JSON object of their texts by path, on stdin, and write the "
-        "files changed in the same form on stdout, rather than to the disk: for xcraft lsp. The messages go to stderr.",
+        help="For xcraft lsp, read a JSON object mapping spec paths to text from stdin. Write changes in the same "
+        "format to stdout instead of editing files. Send messages to stderr.",
     ),
 ]
 
@@ -109,7 +111,9 @@ def write_buffers(files: dict[Path, str]) -> None:
     sys.stdout.flush()
 
 
-To = Annotated[StorageName, typer.Option("--to", help="Remote storage, by its name in xcraft.toml, \\[remote.<name>].")]
+To = Annotated[
+    StorageName, typer.Option("--to", help="Select a destination remote from \\[remote.<name>] in xcraft.toml.")
+]
 
 
 def complete_arch(incomplete: str) -> list[str]:
@@ -123,7 +127,8 @@ def complete_arch(incomplete: str) -> list[str]:
 Arch = Annotated[
     str | None,
     typer.Option(
-        help="RPM architecture to work on, like aarch64. $XCRAFT_ARCH, or the host's, by default.",
+        help="Select the RPM architecture. Defaults to $XCRAFT_ARCH, then a native platform, then the first "
+        "configured platform.",
         show_default=False,
         autocompletion=complete_arch,
     ),
@@ -135,10 +140,10 @@ def package_of_repo(project: Project, repo: Path, package: str | None) -> str:
     name = repo_name(repo)
     # the specs parsed only when the name of the repository is not the one of a package directory
     if not (package := package or (name if name in project.package_dirs else guess_package(name, project.parsed))):
-        msg = f"no package matches the repository {name}, give it with --package"
+        msg = f"No package matches repository {name}. Specify the package with --package."
         raise typer.BadParameter(msg)
     if package not in project.package_dirs:
-        msg = f"unknown package: {package}"
+        msg = f"Unknown package: {package}"
         raise typer.BadParameter(msg)
     return package
 
@@ -149,7 +154,7 @@ def unprepared_project(names: list[str] | None = None, *, arch: str | None = Non
     """
     project = Project.find(arch)
     if unknown := sorted(set(names or []) - project.package_dirs.keys()):
-        msg = f"unknown package(s): {', '.join(unknown)}"
+        msg = f"Unknown package{'s' if len(unknown) > 1 else ''}: {', '.join(unknown)}"
         raise typer.BadParameter(msg)
     links.show(project)
     return project
@@ -175,7 +180,7 @@ def prepared_project(
     project.frozen, project.readonly = locked, readonly
     resolution.prepare(project)
     if not excluded and (others := sorted(set(names or []) - project.packages.keys())):
-        msg = f"the RPM specs exclude {project.arch} for these packages: {', '.join(others)}"
+        msg = f"These packages exclude {project.arch} in their RPM specs: {', '.join(others)}"
         raise typer.BadParameter(msg)
     return project
 
@@ -199,7 +204,10 @@ def staged(project: Project, stage: str) -> Project:
     try:
         publish = Publish.model_validate(project.config.publish.model_dump() | {"stage": stage})
     except ValidationError as e:
-        msg = "stage must start with a letter, digit or underscore and contain only letters, digits, _, - or ."
+        msg = (
+            "Start the stage name with a letter, digit or underscore. Use only letters, digits, underscores, "
+            "hyphens and periods."
+        )
         raise typer.BadParameter(msg, param_hint="--stage") from e
     return replace(project, config=project.config.model_copy(update={"publish": publish}))
 
@@ -211,8 +219,8 @@ Dev = Annotated[
         metavar="NAME",
         rich_help_panel=VERSIONS,
         envvar="XCRAFT_DEV",
-        help="Name in the suffix of the development builds, <release>+b<n>~<counter>.NAME, which the packages whose "
-        "build ID differs from the main branch's get. dev by default.",
+        help="Set NAME in <release>+b<n>~<counter>.NAME for packages whose build ID differs from the main branch. "
+        "Use 1 to 16 ASCII letters or digits. Default: $XCRAFT_DEV or dev.",
         show_default=False,
     ),
 ]
@@ -226,8 +234,8 @@ Jobs = Annotated[
         min=1,
         envvar="XCRAFT_JOBS",
         show_default=False,
-        help="Packages built at once, among those independent of each other: by default, a third of the processors, "
-        "and at most one per 4 GiB of memory.",
+        help="Limit concurrent package builds. The default allows one job per three CPUs, capped at one per 4 GiB "
+        "of RAM, with at least one job.",
     ),
 ]
 
@@ -237,26 +245,24 @@ Final = Annotated[
     typer.Option(
         "--final",
         rich_help_panel=VERSIONS,
-        help="Final builds, without development suffix, as CI makes them on the main branch, even for the changed "
-        "packages.",
+        help="Use final builds even for changed packages. Omit the development suffix. Overrides $XCRAFT_DEV and "
+        "conflicts with an explicit --dev.",
     ),
 ]
 
 
-Locked = Annotated[bool, typer.Option("--locked", help="Fail rather than change the locks, for CI.")]
+Locked = Annotated[bool, typer.Option("--locked", help="Fail if xcraft.lock or xcraft.builds would change.")]
 
 
-Local = Annotated[
-    bool, typer.Option("--local", help="On this machine, rather than on the builder of the architecture, if any.")
-]
+Local = Annotated[bool, typer.Option("--local", help="Run on this machine even if a remote builder is configured.")]
 
 
 NoCheck = Annotated[
     bool,
     typer.Option(
         "--nocheck",
-        help="Skip the %check tests in the development builds, for faster iterations. Final builds always run them, "
-        "and the next build without --nocheck builds the packages again.",
+        help="Skip %check for development builds only. The next build without --nocheck rebuilds these packages "
+        "with tests enabled.",
     ),
 ]
 
@@ -264,7 +270,7 @@ NoCheck = Annotated[
 def check_dev_ident(ident: str, param_hint: str | None = None) -> None:
     """Raise when `ident` is not an identifier of development builds: 1 to 16 letters and digits."""
     if not re.fullmatch(r"[a-zA-Z0-9]{1,16}", ident):
-        msg = f"a development build name is 1 to 16 letters or digits: {ident!r}"
+        msg = f"{ident!r}. Use 1 to 16 ASCII letters or digits."
         raise typer.BadParameter(msg, param_hint=param_hint)
 
 
@@ -273,14 +279,15 @@ def dev_ident(ctx: typer.Context, dev: str | None, *, final: bool, nocheck: bool
     cannot be used with --nocheck.
     """
     if final and nocheck:
-        msg = "final builds run the %check of the specs. Remove --nocheck."
+        msg = "Final builds always run %check. Remove --nocheck."
         raise typer.BadParameter(msg)
     if final:
         if (source := ctx.get_parameter_source("dev")) and source.name == "COMMANDLINE":  # not $XCRAFT_DEV
-            msg = "--final and --dev cannot be used together"
+            msg = "Choose either --final or --dev."
             raise typer.BadParameter(msg)
         return None
-    check_dev_ident(ident := dev or "dev")
+    source = ctx.get_parameter_source("dev")
+    check_dev_ident(ident := dev or "dev", "XCRAFT_DEV" if source and source.name == "ENVIRONMENT" else "--dev")
     return ident
 
 
@@ -299,7 +306,7 @@ def forwarded(ctx: typer.Context) -> list[str]:
 def builder_ident(ident: str | None, key: str | None) -> str:
     """Require development builds signed with the developer key on a builder."""
     if ident is None or key:
-        msg = "remote builders sign with the developer key only. Add --local to use --final or --key."
+        msg = "Remote builders use the developer key only. Add --local to use --final or --key."
         raise typer.BadParameter(msg)
     return ident
 

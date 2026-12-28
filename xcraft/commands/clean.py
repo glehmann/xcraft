@@ -15,7 +15,7 @@ from xcraft.buildenv.container import checkout_images, checkout_repositories
 from xcraft.builds import clean as cleaner
 from xcraft.builds.cache import cache_keys
 from xcraft.builds.devbuilds import built_dev_suffixes
-from xcraft.commands import Arch, Local, package_argument, prepared_project
+from xcraft.commands import complete_arch, package_argument, prepared_project
 from xcraft.display import activity, amount, console, warn
 from xcraft.distribution.iso import checkout_iso_keys
 from xcraft.distribution.prune import GRACE
@@ -58,11 +58,15 @@ def _shared(
     return {what: names for what, names in removed.items() if names}, sizes
 
 
-def _policy(keep_days: float, *, reset: bool) -> str:
+def _policy(keep_days: float, *, reset: bool, dry_run: bool, selected: bool) -> str:
+    current = "current builds" if selected else "current builds, ISOs and metadata"
+    scope = "Only the selected packages' builds, build trees and compiler caches are in scope. " if selected else ""
     if reset:
-        return "Removing the current builds, ISOs and metadata too, and files whatever their age."
+        action = "Dry run: would remove" if dry_run else "Removing"
+        return f"{scope}{action} files whatever their age, {current} included."
     since = f", and files used in the last {keep_days:g} days" if keep_days else ""
-    return f"Keeping current builds, ISOs and metadata{since}."
+    action = "Dry run: would keep" if dry_run else "Keeping"
+    return f"{scope}{action} {current}{since}."
 
 
 def _show(
@@ -91,43 +95,49 @@ def _show(
 
 
 def clean(
-    packages: Annotated[list[str] | None, package_argument("Packages to clean, all by default.")] = None,
+    packages: Annotated[
+        list[str] | None,
+        package_argument("Limit normal cleanup to these packages' builds, build trees and compiler caches."),
+    ] = None,
     keep_days: Annotated[
         float | None,
         typer.Option(
             "--keep-days",
             metavar="DAYS",
             min=0,
-            help=f"Keep files used in the last DAYS days. Use 0 to ignore age. [default: {GRACE}]",
+            help=f"Keep files used within this many days. Use 0 to ignore age. Default: {GRACE}.",
             show_default=False,
         ),
     ] = None,
     reset: Annotated[
         bool,
-        typer.Option(
-            "--reset", help="Like --keep-days 0, but also remove current builds, ISOs and metadata within the scope."
-        ),
+        typer.Option("--reset", help="Ignore age and also remove current builds, ISOs and metadata in scope."),
     ] = False,
     dry_run: Annotated[
-        bool, typer.Option("--dry-run", "-n", help="Show what would be removed and how much space it would free.")
+        bool, typer.Option("--dry-run", "-n", help="Preview removals and estimated disk space savings.")
     ] = False,
-    arch: Arch = None,
-    local: Local = False,
+    arch: Annotated[
+        str | None,
+        typer.Option(
+            help="Select the RPM architecture for local cleanup only. Each builder cleans its own architecture.",
+            show_default=False,
+            autocompletion=complete_arch,
+        ),
+    ] = None,
+    local: Annotated[bool, typer.Option("--local", help="Clean only this machine. Skip all remote builders.")] = False,
 ) -> None:
-    """Free disk space by removing unused files and caches.
+    """Free disk space on this machine and configured builders.
 
-    Keep current builds, ISOs and metadata, and files used in the last 15 days. Recent build trees stay, even large
-    ones. By default, remove compiler caches and their entries, unused images and unused pinned repositories after 15
-    days. The next build may take longer. Unused source archives go only when the remote storage has them.
+    By default, keep current builds, ISOs and metadata, plus files used in the last 15 days. Remove older unused
+    build trees, caches, images and pinned repositories. Remove unused source archives only if a remote has a copy.
 
-    Clean the host architecture by default. Unless --local, also clean each builder for its own architecture. Package
-    names limit cleanup to those packages: their build trees, builds and compiler caches.
-
-    When the disk of a builder is full, first remove there the RPMs dnf downloaded, then the least recently used build
-    trees and compiler caches, whatever their age and package, until there is enough room to clean it.
+    Local cleanup uses the selected architecture. Each builder cleans its own architecture. If a builder runs out of
+    space, xcraft may first remove downloaded RPMs, then the least recently used build trees and compiler caches
+    until enough space is available, regardless of age or package selection. A dry run skips this emergency cleanup.
+    Later builds may take longer after cleanup.
     """
     if reset and keep_days:
-        msg = "--reset removes files whatever their age, so --keep-days can't keep any"
+        msg = "--reset ignores file age. Omit --keep-days or set it to 0."
         raise typer.BadParameter(msg, param_hint="--keep-days")
     days = 0 if reset else GRACE if keep_days is None else keep_days
     project = prepared_project(packages, arch=arch, excluded=True, readonly=dry_run)
@@ -148,7 +158,7 @@ def clean(
         shared, shared_sizes = _shared(project, retention, dry_run=dry_run) if machine else ({}, {})
     builders_cleaned = {} if local else builders.builders()
     _show(
-        _policy(days, reset=reset),
+        _policy(days, reset=reset, dry_run=dry_run, selected=names is not None),
         removal,
         shared,
         sizes | shared_sizes,
@@ -160,7 +170,9 @@ def clean(
         console.print(f"Kept {kept_sources} unused source archives that could not be confirmed available remotely.")
     # the repositories xcraft repo made, which clean leaves alone, keep the files of builds
     if kept := cleaner.repos_disk_usage(project):
-        console.print(f"{amount(kept)} more would be freed without the repositories of xcraft repo, in repo*/")
+        console.print(
+            f"Repositories in repo*/ retain another {amount(kept)}. xcraft clean leaves those repositories in place."
+        )
     flags = [*(["--reset"] if reset else []), *(["--dry-run"] if dry_run else [])]
     flags += [] if keep_days is None else ["--keep-days", str(keep_days)]
     failed = 0
@@ -170,6 +182,6 @@ def clean(
             args = [*(packages or []), *flags, "--arch", builder_arch, "--local"]
             failed |= builders.clean(project, host, args, shared=os.environ.get(SHARED) != "0")
         except builders.BuilderError as e:
-            warn(f"the builder {host} was not cleaned: {e}")
+            warn(f"Could not clean builder {host}: {e}")
     if failed:
         raise typer.Exit(1)

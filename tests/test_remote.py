@@ -111,7 +111,7 @@ def should_fetch_pushed_isos_without_preparing_the_checkout(root: Path, tmp_path
     config.write_text(text)
     # its signature checked with the public key of the storage trusting it: not when damaged
     (tree / SIGNATURE).write_text("damaged")
-    with pytest.raises(RuntimeError, match="has no valid signature by"):
+    with pytest.raises(RuntimeError, match="has no valid signature from"):
         checkout_iso(project, IsoRequest(signer=Signer("0" * 40), published=True))
     assert not (project.state / "publish").exists()
     assert not (project.state / "cache/builds").exists()
@@ -160,7 +160,7 @@ def should_push_the_source_archives_missing_from_the_storage(
     cache = Project.find().source_cache
     code, output = xcraft("push", "sources", "--check", "--to", "main")
     assert code == 1
-    assert f"✗ {archive.name} is not in the remote storage" in output
+    assert f"✗ {archive.name}: missing from remote storage" in output
     with caplog.at_level(logging.DEBUG, logger="xcraft"):  # what xcraft --debug shows
         assert xcraft("push", "sources")[1].endswith("1 pushed, 0 already in the remote storage\n")
     assert (
@@ -171,7 +171,10 @@ def should_push_the_source_archives_missing_from_the_storage(
     shutil.rmtree(cache)
     assert (prepare_tree(Project.find(), "trivial") / "SOURCES" / archive.name).read_text() == archive.name
     assert xcraft("push", "--to", "main")[0] == 1  # sources are uploaded before reporting the missing builds
-    assert xcraft("push", "sources", "--check", "--to", "main") == (0, "1 archives in the remote storage, 0 missing\n")
+    assert xcraft("push", "sources", "--check", "--to", "main") == (
+        0,
+        "Source archives: 1 available remotely, 0 missing.\n",
+    )
 
 
 def should_download_the_pushed_source_archives(root: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -188,7 +191,7 @@ def should_download_the_pushed_source_archives(root: Path, tmp_path: Path, caplo
     assert not [path for path in opened if archive.name in path]  # closed, once downloaded
     shutil.rmtree(cache)
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
-        assert xcraft("fetch", "sources") == (0, "all the source archives are in the source cache\n")
+        assert xcraft("fetch", "sources") == (0, "All requested source archives are in the local cache.\n")
     assert any(m.startswith(f"downloading {WEB}/.xcraft/sources/{digest}/") for m in caplog.messages)
     assert (cache / digest / archive.name).read_text() == archive.name
 
@@ -238,23 +241,26 @@ def should_push_only_the_source_archives_no_url_serves_when_asked(root: Path, tm
     spec.write_text(spec.read_text().replace("BuildArch: noarch", f"BuildArch: noarch\n{sources}"))
     assert xcraft("push", "sources", "--check", "--unfetchable") == (
         1,
-        f"✗ {made.name} is not in the remote storage\n0 archives in the remote storage, 1 missing\n",
+        f"✗ {made.name}: missing from remote storage\nSource archives: 0 available remotely, 1 missing.\n",
     )
     code, output = xcraft("push", "sources", "--unfetchable")
     assert code == 0, output
     assert output.endswith("1 pushed, 0 already in the remote storage\n"), output
-    assert xcraft("push", "sources", "--check", "--unfetchable") == (0, "1 archives in the remote storage, 0 missing\n")
+    assert xcraft("push", "sources", "--check", "--unfetchable") == (
+        0,
+        "Source archives: 1 available remotely, 0 missing.\n",
+    )
     # the builds download the other one from its URL
     code, output = xcraft("push", "sources", "--check")
     assert code == 1
-    assert f"✗ {fetched.name} is not in the remote storage" in output
+    assert f"✗ {fetched.name}: missing from remote storage" in output
     # but for a package whose spec has no URL for it: its builds read the URLs of their own spec only
     write_manifest(root / "base/with-deps/sources", {fetched.name: sha256_of(fetched)})
     other = root / "base/with-deps/with-deps.spec"
     other.write_text(other.read_text().replace("BuildArch: noarch", f"BuildArch: noarch\nSource0: {fetched.name}"))
     code, output = xcraft("push", "sources", "--check", "--unfetchable")
     assert code == 1
-    assert f"✗ {fetched.name} is not in the remote storage" in output
+    assert f"✗ {fetched.name}: missing from remote storage" in output
 
 
 def should_not_push_the_source_archives_the_main_storage_has(root: Path, tmp_path: Path) -> None:
@@ -264,7 +270,7 @@ def should_not_push_the_source_archives_the_main_storage_has(root: Path, tmp_pat
     write_manifest(root / "base/trivial/sources", {archive.name: sha256_of(archive)})
     code, output = xcraft("push", "sources", "--to", "main")
     assert code == 0, output
-    assert xcraft("push", "sources", "--check") == (0, "1 archives in the remote storage, 0 missing\n")
+    assert xcraft("push", "sources", "--check") == (0, "Source archives: 1 available remotely, 0 missing.\n")
     code, output = xcraft("push", "sources")
     assert code == 0, output
     assert output.endswith("0 pushed, 1 already in the remote storage\n"), output
@@ -280,20 +286,20 @@ def should_download_source_archives_from_the_urls_of_the_spec_and_report_those_f
     spec = root / "base/trivial/trivial.spec"
     sources = f"Source0: file://{archive}\nSource1: file://{extra}"
     spec.write_text(spec.read_text().replace("BuildArch: noarch", f"BuildArch: noarch\n{sources}"))
-    assert xcraft("fetch", "sources", "trivial") == (0, "all the source archives are in the source cache\n")
+    assert xcraft("fetch", "sources", "trivial") == (0, "All requested source archives are in the local cache.\n")
     for path in (archive, extra):  # Source1's too
         assert (Project.find().source_cache / sha256_of(path) / path.name).read_text() == path.name
     shutil.rmtree(Project.find().source_cache)
     code, output = xcraft("push", "--to", "main")
     assert code == 1
-    assert "not in the source cache" in output
+    assert "Missing from the source cache" in output
     assert xcraft("fetch", "sources", "trivial")[0] == 0
     code, output = xcraft("push", "--to", "main")
     assert code == 1, output
     assert "2 pushed, 0 already in the remote storage" in output
     assert xcraft("push", "sources", "trivial", "--check", "--to", "main") == (
         0,
-        "2 archives in the remote storage, 0 missing\n",
+        "Source archives: 2 available remotely, 0 missing.\n",
     )
     # checked too
     write_manifest(root / "base/trivial/sources", {archive.name: "0" * 64})
@@ -314,7 +320,7 @@ def should_download_source_archives_from_the_urls_of_the_spec_and_report_those_f
     code, output = xcraft("fetch")
     assert code == 1
     assert output.endswith(
-        f"✗ trivial: {archive.name} found nowhere: not in the remote storage, nor at a URL of the spec\n"
+        f"✗ trivial: Could not find these archives in remote storage or at the URLs in the spec: {archive.name}\n"
     )
     assert not (Project.find().source_cache / ("0" * 64)).exists()
 
@@ -433,9 +439,9 @@ def should_verify_a_storage_and_repair_it_from_the_caches(
     archive.write_text("archive")
     source = f".xcraft/sources/{sha256_of(archive)}/{archive.name}"
     remote.upload(storage, source, archive)
-    assert xcraft("verify", "--remote", "check") == (0, "✓ no integrity problems found\n")
+    assert xcraft("verify", "--remote", "check") == (0, "✓ No integrity problems found.\n")
     for path in (tree, source, source.rsplit("/", 1)[0], ".xcraft/"):
-        assert xcraft("verify", path, "--remote", "check") == (0, "✓ no integrity problems found\n")
+        assert xcraft("verify", path, "--remote", "check") == (0, "✓ No integrity problems found.\n")
     # inside a tree, or nowhere, there is nothing to check
     for path in (trees.read_tree(storage, tree)[0], ".xcraft/nothing"):
         code, output = xcraft("verify", path, "--remote", "check")
@@ -449,24 +455,33 @@ def should_verify_a_storage_and_repair_it_from_the_caches(
     remote.upload(storage, source, tmp_path / "other")
     code, output = xcraft("verify", "--remote", "check")
     assert code == 1, output
-    assert f"✗ {source}: not of its SHA-256" in output
-    assert f"✗ {tree}: a: missing, b: not of its SHA-256" in output
-    assert "2 broken. Run with --fix to attempt repairs." in output
+    assert f"✗ {source}: SHA-256 mismatch. Expected a digest starting with" in output
+    assert f"✗ {tree}: a: missing, b: SHA-256 mismatch. Expected a digest starting with" in output
+    assert "Found 2 problems on check. Review the affected paths before adding --fix" in output
+    assert "It can delete data. Do not run repairs during a push or publication." in output
     # sent again from the caches, which have them, the archive too, as the source cache would
     cache = project.source_cache / sha256_of(archive)
     cache.mkdir(parents=True)
     shutil.copy2(archive, cache / archive.name)
     code, output = xcraft("verify", "--remote", "check", "--fix")
     assert code == 0, output
-    assert f"↑ {tree}: uploaded a matching copy from the local cache" in output
-    assert f"↑ {source}: uploaded a matching copy from the local cache" in output
+    assert f"↑ {tree}: uploaded matching files from the local cache" in output
+    assert f"↑ {source}: uploaded matching files from the local cache" in output
     assert xcraft("verify", "--remote", "check")[0] == 0
     # removed when the caches have them not, for the next push to send them again
     remote.delete(storage, [f"{root_of_tree}/a"])
     shutil.rmtree(cached)
+    resolved = resolution.remote_tree(tmp_path / ARCH / "missing.json")
+    (tmp_path / "missing.json").write_text("{}")
+    trees.upload_tree(storage, resolved, tmp_path, ["missing.json"], signer=signer)
+    remote.delete(storage, [f"{trees.read_tree(storage, resolved)[0]}/missing.json"])
     code, output = xcraft("verify", "--remote", "check", "--fix")
     assert code == 0, output
-    assert f"- {tree}: deleted so the next push can upload it again" in output
+    assert f"- {tree}: removed the entire build" in output
+    assert (
+        f"- {resolved}: removed the dependency resolution. Restore it with xcraft push resolutions --to check\n"
+        in output
+    )
     assert not trees.tree_exists(storage, tree)
     assert remote.listing(storage, f"{tree}/") == []
     assert xcraft("verify", "--remote", "check")[0] == 0
@@ -501,7 +516,11 @@ def should_tell_the_missing_files_of_the_trees_updated_in_place(
     trees.write_manifest(storage, dated, {"b": digest}, signer=signer)
     code, output = xcraft("verify", "--remote", "check", "--published", "--fix")
     assert code == 1, output
-    assert f"✗ {dated}: b: not of its SHA-256 {digest[:12]}" in output
+    assert f"✗ {dated}: b: SHA-256 mismatch. Expected a digest starting with {digest[:12]}" in output
+    assert (
+        f"- {snapshot}: removed the affected files from this snapshot. Republish the stage to restore them." in output
+    )
+    assert f"- {dated}:" not in output
     assert not remote.exists(storage, f"{snapshot}/b")
     assert remote.exists(storage, f"{dated}/b")
     # but not those a publication writes meanwhile, which replaces the manifest
@@ -519,8 +538,9 @@ def should_tell_the_missing_files_of_the_trees_updated_in_place(
         patch.setattr(remote, "lost", publishing)
         code, output = xcraft("verify", snapshot, "--remote", "check", "--published", "--fix")
     assert code == 1, output
+    assert f"- {snapshot}:" not in output
     assert remote.exists(storage, f"{snapshot}/b")
-    assert xcraft("verify", snapshot, "--remote", "check", "--published") == (0, "✓ no integrity problems found\n")
+    assert xcraft("verify", snapshot, "--remote", "check", "--published") == (0, "✓ No integrity problems found.\n")
     # nor the metadata of the latest snapshot of a cumulative stage, the only ones of its older versions, to restore:
     # as the signed inputs of its publication say, whatever the checkout configures, or when it has none, or of other
     # files, of a previous publication, the next one interrupted before writing its own
@@ -578,7 +598,7 @@ def should_verify_with_the_keys_the_reads_of_the_storage_trust(
             f'build_keys = ["{ci.key}"]', f'build_keys = ["{"0" * 40}"]'
         )
     )
-    assert xcraft("verify", tree, "--remote", "dev") == (0, "✓ no integrity problems found\n")
+    assert xcraft("verify", tree, "--remote", "dev") == (0, "✓ No integrity problems found.\n")
     # but not where only the key of the releases is
     trees.upload_tree(release, tree, tmp_path, ["entry"], signer=ci)
     code, output = xcraft("verify", tree, "--remote", "check")
@@ -613,18 +633,18 @@ def should_tell_the_trees_without_a_manifest(root: Path, tmp_path: Path, build_s
         return [f"{p.path}: {p.why.split(':')[0]}" for p in verify.remote_problems(storage, planned, shown)]
 
     assert told() == [
-        f"{build}: it has no manifest",
-        f"{iso}: it has no manifest",
+        f"{build}: no manifest",
+        f"{iso}: no manifest",
         f"{signed}: repodata/repomd.xml is lost, so its packages can't be checked",
         f"{copy}: repodata/repomd.xml is lost, so its packages can't be checked",
     ]
-    assert f"{snapshot}: it has no manifest" in told(published=True)
-    assert told([build]) == [f"{build}: it has no manifest"]
+    assert f"{snapshot}: no manifest" in told(published=True)
+    assert told([build]) == [f"{build}: no manifest"]
     # a part of one is not one
     with pytest.raises(RuntimeError, match="nothing to check under"):
         told([inside])
     # nor is one just written broken: its upload may be running
-    assert xcraft("verify", "--remote", "check", "--published") == (0, "✓ no integrity problems found\n")
+    assert xcraft("verify", "--remote", "check", "--published") == (0, "✓ No integrity problems found.\n")
 
 
 def should_repair_a_compiler_cache_without_removing_its_other_entries(
@@ -652,8 +672,8 @@ def should_repair_a_compiler_cache_without_removing_its_other_entries(
         (cache / name).write_text(name)
     code, output = xcraft("verify", "--remote", "check", "--fix")
     assert code == 0, output
-    assert f"↑ {tree}: uploaded a matching copy from the local cache" in output
-    assert xcraft("verify", "--remote", "check") == (0, "✓ no integrity problems found\n")
+    assert f"↑ {tree}: uploaded matching files from the local cache" in output
+    assert xcraft("verify", "--remote", "check") == (0, "✓ No integrity problems found.\n")
 
 
 def should_not_remove_what_could_only_not_be_read(
@@ -673,7 +693,7 @@ def should_not_remove_what_could_only_not_be_read(
         assert f"✗ {source}: {why}" in output
         assert "1 not repaired" in output
         config.write_text(text)
-    assert xcraft("verify", "--remote", "check") == (0, "✓ no integrity problems found\n")
+    assert xcraft("verify", "--remote", "check") == (0, "✓ No integrity problems found.\n")
     # nor is a latest snapshot repaired when one of its damaged files only is deleted, the storage failing to give the
     # other, like with a node down
     signer = release_signer(Project.find())
@@ -787,17 +807,19 @@ def should_pull_the_base_image_from_the_storage_once_its_registry_dropped_it(roo
         assert sorted(remote.listing(storage, f"{image_copy.PREFIX}/")) == sorted(d[7:] for d in copied)
         assert xcraft("push", "image", "--to", "dev") == (
             0,
-            f"the base image of {ARCH} is in the remote storage already\n",
+            f"The base image for {ARCH} is already in remote storage.\n",
         )
         # a blob the storage altered is found by xcraft verify, which deletes it, for the next push to copy it
         layer = f"{image_copy.PREFIX}/{manifest['layers'][0]['digest'][7:]}"
         (tmp_path / "other").write_bytes(gzip.compress(b"other"))
         remote.upload(storage, layer, tmp_path / "other")
         code, output = xcraft("verify", image_copy.PREFIX, "--remote", "dev", "--fix")
-        assert f"not of its SHA-256 {manifest['layers'][0]['digest'][7:19]}" in output, output
+        assert f"SHA-256 mismatch. Expected a digest starting with {manifest['layers'][0]['digest'][7:19]}" in output, (
+            output
+        )
         assert not remote.exists(storage, layer)
         assert xcraft("push", "image", "--to", "dev") == (0, f"↑ the base image of {ARCH}\n")
-        assert xcraft("verify", image_copy.PREFIX, "--remote", "dev") == (0, "✓ no integrity problems found\n")
+        assert xcraft("verify", image_copy.PREFIX, "--remote", "dev") == (0, "✓ No integrity problems found.\n")
     try:
         image = container.base_image(project := Project.find())
         assert image == manifest["config"]["digest"][7:]
@@ -873,7 +895,7 @@ def should_take_what_a_storage_fails_to_give_for_lost_only_when_asked(root: Path
     with served(Failing) as url:
         storage = Project.find().config.remote["main"]
         storage = storage.model_copy(update={"s3_endpoint": url})
-        with pytest.raises(remote.RemoteError, match=r"fails to return it\. It is lost"):
+        with pytest.raises(remote.RemoteError, match=r"cannot return it\. The file may be lost"):
             remote.lost(storage, "file", "a" * 64)
         assert remote.lost(storage, "file", "a" * 64, unreadable=True)
     for args in (["--fix"], ["--remote", "main"]):  # without the storage, or the repair
@@ -896,6 +918,9 @@ def should_verify_the_caches_and_remove_what_fails(root: Path) -> None:
     truncated = iso.with_name("3" * 64)
     shutil.copytree(iso, truncated)
     (truncated / "image.json").write_text('{"sha')
+    missing = iso.with_name("9" * 64)
+    shutil.copytree(iso, missing)
+    (missing / "image.json").unlink()
     # or without its image
     lost = iso.with_name("4" * 64)
     shutil.copytree(iso, lost)
@@ -921,16 +946,19 @@ def should_verify_the_caches_and_remove_what_fails(root: Path) -> None:
     for broken in (older, damaged, unreadable):
         assert f"✗ {broken}: the cached build of toy has no valid manifest" in output
     assert str(built) not in output
-    assert f"✗ {bad}: not of the SHA-256 it is named by" in output
-    for broken in (iso, truncated):
-        assert f"✗ {broken}: image.iso not of the SHA-256 of its image.json" in output
-    assert f"✗ {lost}: no image.iso" in output
+    assert f"✗ {bad}: The file's SHA-256 checksum differs from the digest in its path." in output
+    assert f"✗ {iso}: The SHA-256 checksum of image.iso differs from the value in image.json." in output
+    assert f"✗ {truncated}: Invalid image.json" in output
+    assert f"✗ {missing}: Missing image.json" in output
+    assert f"✗ {lost}: Missing image.iso" in output
+    assert "Run xcraft verify --fix to remove damaged cache entries." in output
     assert str(good) not in output
     code, output = xcraft("verify", "--fix")
     assert code == 0, output
     assert not bad.parent.exists()
     assert not iso.exists()
     assert not truncated.exists()
+    assert not missing.exists()
     assert not lost.exists()
     assert not older.exists()
     assert not damaged.exists()
@@ -976,7 +1004,7 @@ def should_trust_only_trees_signed_by_a_build_key(root: Path, tmp_path: Path) ->
     # Changed bytes fail even when the manifest is authentic.
     (src / "file").write_text("tampered")
     remote.upload(storage, f"{generation}/file", src / "file")
-    with pytest.raises(remote.RemoteError, match="corrupted"):
+    with pytest.raises(remote.RemoteError, match="missing or corrupt"):
         trees.download_tree(storage, prefix, tmp_path / "corrupt")
     assert not (tmp_path / "corrupt").exists()
     # The manifest is signed in clear: the path of the files of the tree, then its files, with their sizes.
@@ -1075,7 +1103,7 @@ def should_push_to_main_only_the_developer_source_archives_of_their_manifest(roo
     remote.upload(dev_storage, path, archive)  # by a developer
     code, output = xcraft("push", "--to", "main")
     assert code == 1
-    assert "not in the source cache" in output
+    assert "Missing from the source cache" in output
     assert xcraft("fetch", "sources")[0] == 0
     code, output = xcraft("push", "--to", "main")
     assert code == 1, output
@@ -1091,7 +1119,7 @@ def should_push_to_main_only_the_developer_source_archives_of_their_manifest(roo
     remote.delete(storage, [path])
     code, output = xcraft("push", "--to", "main")
     assert code == 1
-    assert "not in the source cache" in output
+    assert "Missing from the source cache" in output
     code, output = xcraft("fetch", "sources")
     assert code == 1
     assert "does not match the SHA-256 of the manifest" in output
@@ -1173,7 +1201,7 @@ def should_push_again_the_compiler_cache_entries_the_storage_lost(root: Path) ->
     shutil.copytree(kept, cache, dirs_exist_ok=True)
     assert xcraft("push", "ccache", "with-deps", "--to", "main")[0] == 0
     shutil.rmtree(cache)
-    assert xcraft("fetch", "ccache", "with-deps") == (0, "↓ with-deps\n1 fetched\n")
+    assert xcraft("fetch", "ccache", "with-deps") == (0, "↓ with-deps\nCompiler caches fetched: 1\n")
     assert (cache / "0/lost").read_text() == "lost"
 
 
@@ -1307,8 +1335,8 @@ def should_keep_embargoed_builds_in_the_private_storage(
     # but incomplete, without with-deps
     code, output = xcraft("push", "--from", "private", "--to", "main")
     assert code == 1, output
-    assert output.splitlines()[-2] == "1 source archives and 1 builds copied"
-    assert output.splitlines()[-1] == "in neither the private nor the main remote storage: with-deps"
+    assert output.splitlines()[-2] == "Source archives copied: 1. Builds copied: 1."
+    assert output.splitlines()[-1] == "Missing from both private and main: with-deps"
     assert trees.tree_exists(project.config.remote["main"], path)
     # nor to a storage trusting no key, which no build can be copied to
     untrusting = project.config.remote["main"].model_copy(update={"trusted_keys": []})
@@ -1317,7 +1345,7 @@ def should_keep_embargoed_builds_in_the_private_storage(
     assert code == 0, output
     assert xcraft("push", "--from", "private", "--to", "main") == (
         0,
-        "↑ with-deps\n0 source archives and 1 builds copied\n",
+        "↑ with-deps\nSource archives copied: 0. Builds copied: 1.\n",
     )
 
 
@@ -1351,7 +1379,7 @@ def should_push_again_the_builds_the_storage_lost_files_of(root: Path) -> None:
     lost = lose(main)
     assert xcraft("push", "--from", "dev", "--to", "main") == (
         0,
-        "↑ trivial\n0 source archives and 1 builds copied\n",
+        "↑ trivial\nSource archives copied: 0. Builds copied: 1.\n",
     )
     assert remote.exists(main, lost)
     # which lost it too: the others are copied
@@ -1363,8 +1391,8 @@ def should_push_again_the_builds_the_storage_lost_files_of(root: Path) -> None:
     assert code == 1, output
     assert output.splitlines() == [
         "↑ with-deps",
-        "0 source archives and 1 builds copied",
-        "in neither the dev nor the main remote storage: trivial",
+        "Source archives copied: 0. Builds copied: 1.",
+        "Missing from both dev and main: trivial",
     ]
     # nor with a package damaged in the cache since it was signed, which the manifest would record
     lost = lose(main)
@@ -1535,11 +1563,11 @@ def should_copy_to_the_private_storage_what_the_main_one_has(
     # the sources only, without the builds
     code, output = xcraft("push", "sources", "--to", "private")
     assert code == 0, output
-    assert "source archives and 0 builds copied" in output, output
+    assert "Builds copied: 0." in output, output
     code, output = xcraft("push", "builds", "--final", "--key", build_signer[0], "--to", "private")
     assert code == 0, output
     # trivial copied from the main bucket, server-side, then with-deps uploaded
-    assert "0 source archives and 1 builds copied" in output, output
+    assert "Source archives copied: 0. Builds copied: 1." in output, output
     assert output.splitlines()[-1] == "1 pushed, 1 already in the remote storage", output
     project = Project.find()
     keys = cache_keys(project)
@@ -1552,7 +1580,7 @@ def should_copy_to_the_private_storage_what_the_main_one_has(
     assert remote.modified(private_storage, f"{manifest}.missing") is None
     # nothing more the next time
     code, output = xcraft("push", "builds", "--final", "--key", build_signer[0], "--to", "private")
-    assert "0 source archives and 0 builds copied" in output, output
+    assert "Source archives copied: 0. Builds copied: 0." in output, output
 
 
 def should_share_builds_between_checkouts_with_their_rpm_dependencies(
@@ -1578,7 +1606,7 @@ def should_share_builds_between_checkouts_with_their_rpm_dependencies(
     monkeypatch.setattr(resolution, "_run", getattr(resolution._run, "__wrapped__", resolution._run))
     code, output = xcraft("build")
     assert code == 0, output
-    assert "created the developer key" in output  # of this checkout, for its builds
+    assert "Created developer key" in output  # of this checkout, for its builds
     assert output.splitlines()[-1] == "2 fetched"
     assert not (other / f".xcraft/logs/_resolve-{ARCH}.log").exists()
     assert {p.parts[-3]: p.read_text() for p in other.glob(".xcraft/cache/builds/*/*/*/*/rpm-deps.json")} == recorded
@@ -1600,7 +1628,7 @@ def should_push_what_it_can_and_report_the_rest(root: Path, tmp_path: Path) -> N
     # the pages of what was pushed only: xcraft push index makes them all
     assert output.endswith(
         "already in the remote storage\n"  # the resolutions, which the other tests may have pushed
-        f"not in the source cache: {archive.name}; not built: with-deps"
+        f"Missing from the source cache: {archive.name}; Packages without eligible builds: with-deps"
     )
     assert re.search(r"^resolutions: \d+ pushed, \d+ already in the remote storage$", output, re.MULTILINE)
     assert f'href="{archive.name}"' in page(f".xcraft/sources/{sha256_of(archive)}/")
@@ -1625,7 +1653,7 @@ def should_not_reuse_resolutions_of_other_package_contents(root: Path, tmp_path:
     shutil.copytree(rpms / "b", repo)
     code, output = xcraft("lock", "--update", "toypayload")
     assert code == 0, output
-    assert "updated checksums without changing versions: toypayload" in output
+    assert "Updated checksums without changing versions: toypayload" in output
     project = Project.find()
     lock = load_lock(project)
     assert lock.sources == sources
@@ -1704,7 +1732,7 @@ def should_list_the_pushed_builds_in_browsable_pages(root: Path) -> None:
     assert re.search(
         r'href="builds/">builds/</a></td><td data-k="[1-9]\d*"[^>]*>[\d.]+ \w+</td><td data-k="\d{4}-', page(".xcraft/")
     )
-    assert xcraft("push", "index", "--to", "main")[1].endswith(" pages\n")
+    assert xcraft("push", "index", "--to", "main")[1].startswith("Directory pages generated: ")
 
 
 def should_fetch_pushed_builds_rather_than_building_them(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1715,12 +1743,12 @@ def should_fetch_pushed_builds_rather_than_building_them(root: Path, monkeypatch
     )
     assert xcraft("push", "builds", "--to", "main") == (
         1,
-        "0 pushed, 1 already in the remote storage\nnot built: with-deps",
+        "0 pushed, 1 already in the remote storage\nPackages without eligible builds: with-deps",
     )
 
     # a fresh checkout downloads it, with xcraft fetch, or instead of building it
     shutil.rmtree(root / ".xcraft/cache/builds")
-    assert xcraft("fetch", "builds") == (0, "↓ trivial\n1 fetched, 0 already cached, 1 not in the remote storage\n")
+    assert xcraft("fetch", "builds") == (0, "↓ trivial\nBuilds: 1 fetched, 0 already cached, 1 unavailable remotely.\n")
     shutil.rmtree(root / ".xcraft/cache/builds")
     # shown so, unless --local
     for args, state in (((), "fetchable"), (("--local",), "missing")):
@@ -1805,7 +1833,7 @@ def should_fetch_only_the_builds_others_are_built_against(root: Path, monkeypatc
     spec.write_text(f"# changed\n{spec.read_text()}")
     code, output = xcraft("build", "--fetch=needed")
     assert code == 1, output
-    assert "✗ with-deps: required builds not fetched from the remote storage: trivial" in output
+    assert "✗ with-deps: Could not fetch these required builds from remote storage: trivial" in output
 
 
 def should_wait_for_the_packages_a_fetched_build_comes_to_need(root: Path) -> None:
@@ -1912,7 +1940,10 @@ def should_share_compiler_caches_through_the_storage(
         """Push the cache, and return the entries uploaded."""
         caplog.clear()
         with caplog.at_level(logging.DEBUG, logger="xcraft"):
-            assert xcraft("push", "ccache", "compiled", "--to", "main", *options) == (0, "↑ compiled\n1 pushed\n")
+            assert xcraft("push", "ccache", "compiled", "--to", "main", *options) == (
+                0,
+                "↑ compiled\nCompiler caches uploaded: 1\n",
+            )
         return sorted(m.split(f"/{tree}/")[1] for m in caplog.messages if m.startswith("uploading ") and tree in m)
 
     tree = f".xcraft/ccache/9.0/{ARCH}/compiled"
@@ -1936,13 +1967,13 @@ def should_share_compiler_caches_through_the_storage(
     assert push() == []
     assert {p: p.stat().st_ino for p in files} == files
     shutil.rmtree(cache)
-    assert xcraft("fetch", "ccache", "compiled") == (0, "↓ compiled\n1 fetched\n")
+    assert xcraft("fetch", "ccache", "compiled") == (0, "↓ compiled\nCompiler caches fetched: 1\n")
     assert sorted(cache.rglob("*R")) == results
     assert levels() == {ccache.LEVEL}  # compressed again, for smaller transfers
     # a fetch adds what the local cache misses to it
     (results[0]).unlink()
     (cache / "local").write_text("kept")
-    assert xcraft("fetch", "ccache", "compiled") == (0, "↓ compiled\n1 fetched\n")
+    assert xcraft("fetch", "ccache", "compiled") == (0, "↓ compiled\nCompiler caches fetched: 1\n")
     assert sorted(cache.rglob("*R")) == results
     assert (cache / "local").read_text() == "kept"
     (cache / "local").unlink()
@@ -1954,13 +1985,13 @@ def should_share_compiler_caches_through_the_storage(
         assert ccache_hits(cache) == hits
     # signed by a developer's key, trusting no build key but theirs
     (root / "xcraft.toml").write_text(re.sub(r"trusted_keys = \[.*?\]", "trusted_keys = []", unsigned(REMOTE)))
-    assert xcraft("push", "ccache", "compiled", "--to", "main") == (0, "↑ compiled\n1 pushed\n")
+    assert xcraft("push", "ccache", "compiled", "--to", "main") == (0, "↑ compiled\nCompiler caches uploaded: 1\n")
     shutil.rmtree(cache)
-    assert xcraft("fetch", "ccache", "compiled") == (0, "↓ compiled\n1 fetched\n")
+    assert xcraft("fetch", "ccache", "compiled") == (0, "↓ compiled\nCompiler caches fetched: 1\n")
     # of its release only: the branches of another one build other packages
     toml = root / "xcraft.toml"
     toml.write_text(toml.read_text().replace('release = "9.0"', 'release = "9.1"'))
-    assert xcraft("fetch", "ccache", "compiled") == (0, "0 fetched\n")
+    assert xcraft("fetch", "ccache", "compiled") == (0, "Compiler caches fetched: 0\n")
 
 
 def should_refuse_to_push_compiler_caches_without_a_signing_key(root: Path) -> None:
@@ -1999,9 +2030,9 @@ def should_push_only_the_compiler_cache_entries_of_the_last_build(root: Path, tm
     # only a hit on the second: its entries only are pushed, with their last use
     build("3", "2")
     assert ccache_hits(cache) == 1
-    assert xcraft("push", "ccache", "compiled", "--to", "main") == (0, "↑ compiled\n1 pushed\n")
+    assert xcraft("push", "ccache", "compiled", "--to", "main") == (0, "↑ compiled\nCompiler caches uploaded: 1\n")
     shutil.rmtree(cache)
-    assert xcraft("fetch", "ccache", "compiled") == (0, "↓ compiled\n1 fetched\n")
+    assert xcraft("fetch", "ccache", "compiled") == (0, "↓ compiled\nCompiler caches fetched: 1\n")
     assert sorted(cache.rglob("*R")) == [second]  # not first, of the first build
     assert first != second
     # the next push deletes what the last build did not use, and what a push interrupted before its manifest left
@@ -2011,9 +2042,9 @@ def should_push_only_the_compiler_cache_entries_of_the_last_build(root: Path, tm
     build("4", "4")
     # nor what a fetch after the last build gets
     second.unlink()
-    assert xcraft("fetch", "ccache", "compiled") == (0, "↓ compiled\n1 fetched\n")
+    assert xcraft("fetch", "ccache", "compiled") == (0, "↓ compiled\nCompiler caches fetched: 1\n")
     assert second.exists()
-    assert xcraft("push", "ccache", "compiled", "--to", "main") == (0, "↑ compiled\n1 pushed\n")
+    assert xcraft("push", "ccache", "compiled", "--to", "main") == (0, "↑ compiled\nCompiler caches uploaded: 1\n")
     stored = trees.read_manifest(storage, tree, trusted=dev_signer(Project.find()))
     assert second.relative_to(cache).as_posix() not in stored
     assert sorted(remote.listing(storage, f"{tree}/")) == sorted([*stored, trees.MANIFEST])
@@ -2021,7 +2052,7 @@ def should_push_only_the_compiler_cache_entries_of_the_last_build(root: Path, tm
     (tmp_path / "compiled.ccache").write_text("archive")
     trees.upload_tree(storage, tree, tmp_path, ["compiled.ccache"], signer=release_signer(Project.find()))
     shutil.rmtree(cache)
-    assert xcraft("fetch", "ccache", "compiled") == (0, "↓ compiled\n1 fetched\n")
+    assert xcraft("fetch", "ccache", "compiled") == (0, "↓ compiled\nCompiler caches fetched: 1\n")
     assert not (cache / "compiled.ccache").exists()
 
 
@@ -2058,7 +2089,7 @@ def should_store_checked_credentials_in_the_keyring(
     path = source_path(archive.name, sha256_of(archive))
     with pytest.raises(remote.RemoteError, match="xcraft login"):
         remote.upload(config["dev"], path, archive)
-    assert "no S3 credentials 'http://localhost" in xcraft("doctor")[1]
+    assert "Missing S3 credentials 'http://localhost" in xcraft("doctor")[1]
     # checked before being stored
     result = runner.invoke(app, ["login"], input=f"{given.key}\nwrong\n")
     assert result.exit_code == 1
@@ -2070,9 +2101,9 @@ def should_store_checked_credentials_in_the_keyring(
     remote.upload(config["dev"], path, archive)
     remote.upload(config["main"], path, archive)
     assert "S3 credentials 'http://localhost:" in xcraft("doctor")[1]
-    assert ", from the keyring" in xcraft("doctor")[1]
-    assert xcraft("logout")[1].endswith(" removed\n")
-    assert "no credentials '" in xcraft("logout")[1]
+    assert " found in keyring" in xcraft("doctor")[1]
+    assert xcraft("logout")[1].startswith("Removed credentials '")
+    assert "No credentials named '" in xcraft("logout")[1]
     assert not stored.passwords
 
 
@@ -2097,7 +2128,7 @@ def should_share_the_credentials_of_the_remotes_of_the_same_name(root: Path, mon
     assert list(stored.passwords) == [("xcraft", "test")]
     config = Project.find().config.remote
     assert remote.credentials(config["main"].credentials_name) == given._replace(source="keyring")
-    assert "S3 credentials 'test', from the keyring" in xcraft("doctor")[1]
+    assert "S3 credentials 'test' found in keyring" in xcraft("doctor")[1]
 
 
 def should_not_ask_developers_for_the_credentials_of_ci_storage(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2109,7 +2140,7 @@ def should_not_ask_developers_for_the_credentials_of_ci_storage(root: Path, monk
     assert main in toml.read_text()
     toml.write_text(toml.read_text().replace(main, main.replace("localhost", "127.0.0.1")))
     output = xcraft("doctor")[1]
-    assert f"no S3 credentials 'http://localhost:{S3_PORT}'" in output  # the dev bucket's
+    assert f"Missing S3 credentials 'http://localhost:{S3_PORT}'" in output  # the dev bucket's
     assert "127.0.0.1" not in output
 
 
@@ -2118,10 +2149,8 @@ def should_build_locally_when_the_storage_is_unavailable(root: Path) -> None:
     (root / "xcraft.toml").write_text(REMOTE.replace(str(WEB_PORT), str(port)))
     code, output = xcraft("build", "trivial")
     assert code == 0, output
-    assert (
-        f"the remote storage is unavailable, so no more builds are fetched from it: http://xcraft-dev.web.garage.localhost:{port}/"
-        in output
-    )
+    assert f"Remote storage unavailable: http://xcraft-dev.web.garage.localhost:{port}/" in output
+    assert "Continuing without fetching more builds." in output
     assert output.splitlines()[-1] == "1 built"
 
 
@@ -2136,10 +2165,10 @@ def should_refuse_to_push_without_credentials(root: Path, monkeypatch: pytest.Mo
     # the operation, and where credentials come from, in the box of the error, wrapped
     message = " ".join(re.sub("[│╭╮╰╯─]", " ", output).split())
     assert re.search(
-        r"the S3 credentials 'http://localhost:\d+' are missing, so it's impossible to write \d+ files in xcraft",
+        r"The S3 credentials 'http://localhost:\d+' are missing, so it's impossible to write \d+ files in xcraft",
         message,
     ), message
-    assert "run xcraft login" in message
+    assert "Run xcraft login with the name of this remote" in message
 
 
 def should_not_push_builds_made_without_their_tests(root: Path) -> None:
@@ -2152,8 +2181,8 @@ def should_not_push_builds_made_without_their_tests(root: Path) -> None:
     (build / "nocheck").touch()
     code, output = xcraft("push", "builds", "trivial", "--to", "main")
     assert code == 1
-    assert "built without their tests, with --nocheck, not pushed: trivial\n" in output
-    assert output.endswith("not built: trivial")
+    assert "Skipped builds made with --nocheck: trivial. Their tests did not run.\n" in output
+    assert output.endswith("Packages without eligible builds: trivial")
 
 
 def should_keep_trees_complete_when_uploaded_concurrently(
@@ -2376,18 +2405,21 @@ def should_copy_the_pinned_upstream_packages_to_the_storage_once(
         f"{prefix}/Source/bc-{bc.evr.split(':')[-1]}.src.rpm",
         f"{prefix}/{ARCH}/{pinned.file_name('bc', bc)}",
     )
-    assert xcraft("verify", prefix, "--remote", "dev") == (0, "✓ no integrity problems found\n")
+    assert xcraft("verify", prefix, "--remote", "dev") == (0, "✓ No integrity problems found.\n")
     remote.delete(storage, [lost])
     (tmp_path / "changed.rpm").write_bytes(b"changed")
     remote.upload(storage, changed, tmp_path / "changed.rpm")
     code, output = xcraft("verify", prefix, "--remote", "dev", "--fix")
     assert f"✗ {lost.rsplit('/', 1)[0]}: {lost.rsplit('/', 1)[1]}: missing" in output
-    assert f"✗ {changed.rsplit('/', 1)[0]}: {changed.rsplit('/', 1)[1]}: not of its SHA-256 {bc.sha256[:12]}" in output
+    assert (
+        f"✗ {changed.rsplit('/', 1)[0]}: {changed.rsplit('/', 1)[1]}: SHA-256 mismatch. "
+        f"Expected a digest starting with {bc.sha256[:12]}" in output
+    )
     assert code == 0, output
     assert not remote.exists(storage, changed)
     code, output = xcraft("push", "upstream", "--to", "dev")
     assert code == 0, output
-    assert xcraft("verify", prefix, "--remote", "dev") == (0, "✓ no integrity problems found\n")
+    assert xcraft("verify", prefix, "--remote", "dev") == (0, "✓ No integrity problems found.\n")
     # publishing in dev mode copies them from the copy, as they are, while final mode signs them again
     caplog.clear()
     with caplog.at_level(logging.DEBUG, logger="xcraft"):
@@ -2469,7 +2501,7 @@ def should_add_the_given_rpms_to_the_upstream_copy(root: Path, tmp_path: Path) -
     # of the architecture of the copy only
     code, output = xcraft("push", "upstream", str(tmp_path / "bc-1.0-1.s390x.rpm"))
     assert code == 1
-    assert f"not of {ARCH}: bc-1.0-1.s390x.rpm" in output
+    assert f"RPMs for the wrong architecture. Expected {ARCH}: bc-1.0-1.s390x.rpm" in output
 
 
 def should_fetch_the_isos_of_a_publication_but_the_corrupted_ones(root: Path, tmp_path: Path) -> None:
@@ -2618,11 +2650,11 @@ def should_neither_push_nor_fetch_development_builds(root: Path) -> None:
     assert xcraft("build", "trivial")[0] == 0
     code, output = xcraft("push", "builds", "--to", "main")
     assert code == 0, output
-    assert "development builds, not pushed: trivial, with-deps" in output.splitlines()
+    assert "Skipped packages with development builds: trivial, with-deps" in output.splitlines()
     assert "0 pushed" in output
     code, output = xcraft("fetch", "builds")
     assert code == 0, output
-    assert "development builds, not fetched: trivial, with-deps" in output.splitlines()
+    assert "Skipped packages with development builds: trivial, with-deps" in output.splitlines()
     # their final builds, explicitly
     assert xcraft("build", "trivial", "--final")[0] == 0
     code, output = xcraft("push", "builds", "trivial", "--final", "--to", "main")

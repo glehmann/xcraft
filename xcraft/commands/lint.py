@@ -25,8 +25,8 @@ Spec = Annotated[
     list[Path] | None,
     typer.Option(
         "--spec",
-        help="Lint only this spec, of a package, as it is on disk, without the builds, nor resolving the packages: "
-        "for the scripts and the hooks, see docs/builds.md. Repeat it for several specs.",
+        help="Check only the spec of a package on disk. Skip dependency resolution and binary checks. Repeat for "
+        "multiple specs. Useful in hooks.",
         show_default=False,
     ),
 ]
@@ -49,23 +49,24 @@ def _lint_specs(specs: list[Path], arch: str | None) -> None:
 
 def lint(
     ctx: typer.Context,
-    packages: Annotated[list[str] | None, package_argument("Packages to lint, all by default.")] = None,
+    packages: Annotated[list[str] | None, package_argument("Package names. Omit to select all packages.")] = None,
     dev: Dev = None,
     final: Final = False,
     arch: Arch = None,
     spec: Spec = None,
 ) -> None:
-    """Lint the specs of packages, all by default, and their built binary packages, with rpmlint and Fedora's rules;
-    fail on errors, and on the specs that cannot be parsed.
+    """Check RPM specs and available binary packages with rpmlint.
 
-    The binary packages are those of the development builds, unless --final, see --dev.
+    xcraft uses Fedora rules and exits with an error if a spec fails to parse or rpmlint reports errors. By default,
+    it checks development builds for changed packages.
 
-    The configuration is in lint/: rpmlint.toml for all the packages, and <package>.rpmlintrc for the filters of one,
-    after those of its upstream rpmlintrc files, in its directory.
+    Set project rules in lint/rpmlint.toml. Package filters in lint/<package>.rpmlintrc apply after the package's
+    upstream filters. See docs/builds.md.
     """
     if spec:
         if packages or final:  # not --dev, which the environment may set
-            msg = "--spec lints RPM specs only. Remove the package arguments and --final."
+            omit = " and ".join(arg for arg, given in [("package names", packages), ("--final", final)] if given)
+            msg = f"--spec checks only the specified files. Omit {omit}."
             raise typer.BadParameter(msg)
         _lint_specs(spec, arch)
         return
@@ -74,14 +75,16 @@ def lint(
     keys = dev_keys(project, ident)[0]
     names = sorted(set(packages or project.packages))
     if broken := [n for n in names if project.packages[n].error]:
-        console.print(f"[red]specs that cannot be parsed[/]: {', '.join(broken)}")
+        console.print(f"[red]These specs could not be parsed[/]: {', '.join(broken)}")
     builds = {n: cached_build(project, n, keys[n]) for n in names if n not in broken}
     files = {n: [linter.spec(project, n), *linter.binaries(build / "RPMS")] for n, build in builds.items()}
     found = linter.findings(project, files, show="linting")
     if unbuilt := [n for n, build in builds.items() if not build.exists()]:
-        console.print(f"[dim]no builds available; linted only the specs for: {', '.join(unbuilt)}[/]")
+        console.print(f"[dim]No builds available for these packages. Checked their specs only: {', '.join(unbuilt)}[/]")
     if failed := [n for n, failed in found.items() if failed]:
-        console.print(f"[bold red]✗[/] errors in {', '.join(failed)}")
+        console.print(f"[bold red]✗[/] rpmlint errors in: {', '.join(failed)}")
     if failed or broken:
         raise typer.Exit(1)
-    console.print(f"[bold green]✓[/] {len(found)} packages linted, without errors")
+    console.print(
+        f"[bold green]✓[/] Checked {len(found)} {'package' if len(found) == 1 else 'packages'}. No errors found."
+    )

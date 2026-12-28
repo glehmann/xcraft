@@ -51,9 +51,9 @@ def download(arch: str, pins: dict[str, dict[str, str]], *, partial: bool = Fals
                 f"{pin['sha256']}: xcraft lock --update {pin['source']} pins them"
             )
         else:
-            problems.append(f"{nevra}: pinned, but in no repository anymore")
+            problems.append(f"{nevra}: the pinned package is no longer available in any repository.")
     if problems and not partial:
-        sys.exit("the pinned packages cannot be downloaded:\n" + "\n".join(problems))
+        sys.exit("Downloads failed for these pinned packages:\n" + "\n".join(problems))
     sys.stdout.write("".join(f"{p}\n" for p in problems))
     base.download_packages(wanted)
     for package in wanted:

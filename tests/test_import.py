@@ -188,7 +188,7 @@ def should_import_a_source_rpm_on_top_of_the_imported_history(
         f"Import {srpm.name}\n\nFiles deleted for legal reasons:\n - Citrix_Assets.tar.gz\n - Citrix_Logo_Black.png\n\n"
         "Signed-off-by: Test User <test@example.com>"
     )
-    assert f"import/foo/XS-9.0 has the content of {srpm} already" in xcraft("import", str(srpm))[1]
+    assert f"import/foo/XS-9.0 already contains the files from {srpm}" in xcraft("import", str(srpm))[1]
     # the history of XenServer's packaging repository cannot drop it, nor move the other branches without it
     master = git(root, "rev-parse", "import/foo/master")
     commit_files(upstream, {"SPECS/foo.spec": "Name: foo\nVersion: 1.1\n"})
@@ -258,13 +258,13 @@ def should_import_repositories_of_other_layouts(root: Path, tmp_path: Path) -> N
 
 
 def should_reject_invalid_import_arguments(root: Path, upstream: Path) -> None:
-    assert "no package given" in xcraft("import")[1]
-    assert "--all imports all the packages" in xcraft("import", "a", "--all")[1]
-    assert "no package has an import branch" in xcraft("import", "--all")[1]
-    assert "--url applies to a single package" in xcraft("import", "a", "b", "--url", "x")[1]
-    assert "not package names: '..'" in xcraft("import", "..", "--url", "x")[1]
+    assert "Specify a package name or source RPM" in xcraft("import")[1]
+    assert "Choose either --all or explicit package names" in xcraft("import", "a", "--all")[1]
+    assert "No previously imported repository histories" in xcraft("import", "--all")[1]
+    assert "Specify exactly one package with --url" in xcraft("import", "a", "b", "--url", "x")[1]
+    assert "Invalid package names: '..'" in xcraft("import", "..", "--url", "x")[1]
     output = xcraft("import", "foo", "--url", f"file://{upstream}", "--repo", "xostor")[1]
-    assert "xostor is not a repository of the project: base" in output
+    assert "Unknown project repository: xostor. Choose from: base" in output
 
 
 def should_import_into_the_given_repository_of_the_project(root: Path, upstream: Path) -> None:
@@ -319,5 +319,6 @@ def should_warn_about_archives_that_cannot_be_found(root: Path, upstream: Path) 
     next(upstream.glob(f".git/lfs/objects/*/*/{digest}")).unlink()
     code, output = xcraft("import", "foo", "--url", f"file://{upstream}", "--branch", "master")
     assert code == 0, output
-    assert "foo: foo-3.0.tar.gz is neither in the source cache, nor in the remote storage, nor in git LFS" in output
+    assert "foo: builds cannot retrieve foo-3.0.tar.gz." in output
+    assert "missing from the source cache, remote storage and Git LFS" in output
     assert (Project.find().source_cache / hashlib.sha256(b"2.0\n").hexdigest() / "foo-1.0.tar.gz").exists()

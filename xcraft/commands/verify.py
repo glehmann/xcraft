@@ -15,12 +15,24 @@ from xcraft.project import StorageName
 from xcraft.storage import remote as remotes
 
 
+def _advice(count: int, remote: str | None) -> str:
+    found = f"Found {count} problem{'s' if count != 1 else ''}"
+    if remote is None:
+        return (
+            f"{found} in the local cache.\nRun xcraft verify --fix to remove damaged cache entries. "
+            "xcraft can download or rebuild them when needed."
+        )
+    return (
+        f"{found} on {remote}. Review the affected paths before adding --fix to this command. "
+        "It can delete data. Do not run repairs during a push or publication."
+    )
+
+
 def verify(
     paths: Annotated[
         list[str] | None,
         typer.Argument(
-            help="Only check what is under these paths of the remote storage, like .xcraft/isos/aarch64/. "
-            "Needs --remote.",
+            help="Limit the remote check to these paths, for example .xcraft/isos/aarch64/. Requires --remote.",
             metavar="PATH",
             show_default=False,
         ),
@@ -30,54 +42,56 @@ def verify(
         typer.Option(
             "--remote",
             metavar="NAME",
-            help="Check this remote storage, named as in xcraft.toml, instead of the local caches.",
+            help="Check this remote from xcraft.toml instead of local caches.",
         ),
     ] = None,
     published: Annotated[
         bool,
         typer.Option(
             "--published",
-            help="Also check the published repositories and ISOs, under repos/ and isos/. They are mostly copies of "
-            "what is checked anyway, so this mainly finds broken files that only a publication writes, like the "
-            "repository metadata. Slow: everything published is downloaded.",
+            help="Also download and check published repositories and ISOs. This can be slow. Requires --remote. "
+            "Most published files are copies of files already checked.",
         ),
     ] = False,
     fix: Annotated[
         bool,
         typer.Option(
             "--fix",
-            help="Repair what is broken. In a remote storage: upload the files again from the local caches if they "
-            "have identical copies, which also repairs their published copies; otherwise, once one is confirmed lost "
-            "through S3, delete the whole source archive, build or ISO, so that the next push uploads it again, but of "
-            "a compiler cache, of a copy of the upstream packages, or of a latest snapshot, only the files lost, for "
-            "the next push or publication to write them again; the dated snapshots are checked, not repaired. Not "
-            "while a push or a publication runs, see docs/publishing.md. In the local caches: delete what is broken, "
-            "so that it is built or downloaded again.",
+            help="Repair or delete damaged entries. Review the deletion rules above before using this option. Not "
+            "while a push or a publication runs.",
         ),
     ] = False,
     delete_unreadable: Annotated[
         bool,
         typer.Option(
             "--delete-unreadable",
-            help="With --fix, also delete from the remote storage what it fails to give while it answers about it, "
-            "like when it lost a part of it, but also while one of its nodes is down: once sure that none is.",
+            help="Allow deletion when S3 confirms an object exists but repeatedly fails to return it. Rule out a "
+            "storage outage first. Requires --remote and --fix.",
         ),
     ] = False,
 ) -> None:
-    """Check that the files xcraft stored are intact: the local caches, or a remote storage with --remote.
+    """Check the integrity of local caches or remote files.
 
-    In a remote storage, every source archive, build, ISO and other file xcraft uploaded is downloaded and compared
-    with the checksum recorded for it: in the name of a source archive, or in the signed manifest of the directory of
-    the other files. This finds the files the storage lost or altered, like after its disk filled up. Listing the
-    storage needs its credentials, see xcraft login.
+    By default, check cached source archives, ISOs and builds. With --remote, xcraft needs credentials to list
+    objects. It downloads files and compares checksums with the values in their paths, signed manifests or
+    repository metadata. Use xcraft login REMOTE to save credentials.
 
-    In the local caches, the source archives, the ISOs and the RPMs of the builds are checked the same way.
+    The check exits with status 1 if it finds problems, unless --fix handles all of them. Removing a damaged entry
+    can count as a repair. This does not mean its contents have been restored.
 
-    It fails when something is broken, unless --fix repairs it.
+    Repairs can delete data. Do not run remote repairs during a push or publication. Locally, --fix removes damaged
+    cache entries so xcraft can download or rebuild them later.
+
+    On a remote, xcraft can upload matching local copies. If S3 confirms a loss, xcraft may delete a source archive,
+    a base image blob, an entire build or an entire ISO. A later push can replace them.
+
+    For compiler caches, upstream copies and latest snapshots, xcraft can remove individual files. Push the affected
+    cache or upstream files again, or republish the stage for latest. Dated snapshots and cumulative repository
+    metadata in latest need separate recovery. See docs/publishing.md.
     """
     project = unprepared_project()
     if msg := (
-        "specify --remote to check individual storage paths"
+        "Specify --remote when checking individual storage paths."
         if paths and remote is None
         else "--published requires --remote"
         if published and remote is None
@@ -99,23 +113,23 @@ def verify(
     for problem in problems:
         console.print(f"[red]✗[/] {escape(problem.path)}: {escape(problem.why)}")
     if not problems:
-        console.print("[bold green]✓[/] no integrity problems found")
+        console.print("[bold green]✓[/] No integrity problems found.")
         return
     if not fix:
-        console.print(f"{len(problems)} broken. Run with --fix to attempt repairs.")
+        console.print(_advice(len(problems), remote))
         raise typer.Exit(1)
     if storage is None:
         console.print(
-            f"[bold green]✓[/] removed {len(verifier.repair_caches(problems))} broken from the caches. "
-            "They are rebuilt or downloaded again when needed."
+            f"[bold green]✓[/] Damaged cache entries removed: {len(verifier.repair_caches(problems))}. "
+            "xcraft will rebuild or download them when needed."
         )
         return
     with activity("repairing"):
         sent, removed = verifier.repair(project, storage, problems, unreadable=delete_unreadable)
     for path in sent:
-        console.print(f"[green]↑[/] {escape(path)}: uploaded a matching copy from the local cache")
+        console.print(f"[green]↑[/] {escape(path)}: uploaded matching files from the local cache.")
     for path in removed:
-        console.print(f"[yellow]-[/] {escape(path)}: deleted so the next push can upload it again")
+        console.print(f"[yellow]-[/] {escape(path)}: {verifier.removal_message(path, str(remote))}")
     if left := len(problems) - len(sent) - len(removed):
         console.print(
             f"{left} not repaired. What to do depends on the kind of problem, shown above:\n"
