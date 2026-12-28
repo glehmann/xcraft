@@ -244,6 +244,7 @@ def should_refuse_ssh_to_a_vm_not_running(unprepared_root: Path) -> None:
 def should_log_in_by_keys_only_without_a_terminal(unprepared_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # ssh cannot ask for the password then: it would fail to ask until sshd closes the connection
     old_session(unprepared_root)
+    monkeypatch.setenv("XCRAFT_ARCH", "x86_64_v2")  # the default session, whatever the host's architecture
     commands = []
     message = "root@127.0.0.1: Permission denied (publickey,password).\n"
 
@@ -756,7 +757,6 @@ def should_not_stop_the_next_vm_of_a_directory_for_the_panic_of_the_previous_one
             monitor.accept()
 
 
-@pytest.mark.skipif(not (shutil.which("qemu-system-x86_64") and shutil.which("qemu-img")), reason="needs QEMU")
 def should_stop_a_vm_exiting_meanwhile(tmp_path: Path) -> None:
     # its QEMU closes the connection to the monitor before its greeting, then the monitor
     with socket.socket(socket.AF_UNIX) as server:
@@ -768,6 +768,7 @@ def should_stop_a_vm_exiting_meanwhile(tmp_path: Path) -> None:
         exiting.join()
 
 
+@pytest.mark.skipif(not (shutil.which("qemu-system-x86_64") and shutil.which("qemu-img")), reason="needs QEMU")
 def should_destroy_the_vm_but_keep_a_given_disk(unprepared_root: Path, tmp_path: Path, echo_disk: Path) -> None:
     directory = unprepared_root / "test vm"
     iso = tmp_path / "installer.iso"
